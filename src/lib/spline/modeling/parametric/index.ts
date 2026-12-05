@@ -1,5 +1,6 @@
 export { resampleSplineObjects } from './resample'
 export { zigZagSplineObjects } from './zigZag'
+export { noiseSplineObjects } from './noise'
 export { puckerBloatSplineObjects } from './puckerBloat'
 export type { PuckerBloatOptions } from './puckerBloat'
 export { repeatSplineObjects } from './repeat'

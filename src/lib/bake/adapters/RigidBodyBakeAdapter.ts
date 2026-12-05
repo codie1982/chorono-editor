@@ -13,6 +13,7 @@ import type { BakeAdapter, BakePreparationContext } from '../BakeContracts'
 import type { RigidBodySimulationExecutor } from '../rigid/RigidBodySimulationExecutor'
 import { RigidBodySimulationRunner } from '../rigid/RigidBodySimulationRunner'
 import { RigidBodyWorkerClient } from '../rigid/RigidBodyWorkerClient'
+import { rigidSimulationSampleCapacity } from '../rigid/RigidPoseSampleSchedule'
 import { realizeRigidFractureRecipe } from '@/lib/physics/RigidFractureRecipeRealizer'
 
 const DEFAULT_MAX_RETAINED_BYTES = 64 * 1024 ** 2
@@ -22,6 +23,8 @@ const ESTIMATED_TRACK_BYTES = 256
 
 export interface RigidBodyBakeReport {
   readonly tickCount: number
+  /** Regular sample grid count used by the portable bake record. The preview
+   * clip may additionally retain exact applied-fracture event poses. */
   readonly sampleCount: number
   readonly bodyCount: number
   readonly dynamicBodyCount: number
@@ -136,12 +139,13 @@ export class RigidBodyBakeAdapter implements BakeAdapter<RigidBodyBakeRecipe, Ri
   async prepare(recipe: RigidBodyBakeRecipe, context: BakePreparationContext): Promise<RigidBodyBakePreview> {
     this.validateRecipe(recipe)
     const clock = new SimulationClock(recipe)
+    const sampleCapacity = rigidSimulationSampleCapacity(recipe, clock)
     const dynamicCount = recipe.bodies.filter(body => body.motionType === 'dynamic').length
-    const poseValues = safeProduct(clock.sampleCount, recipe.bodies.length, 3)
+    const poseValues = safeProduct(sampleCapacity, recipe.bodies.length, 3)
     const visibilityKeyframeCount = (recipe.fractureEvents ?? [])
       .reduce((count, event) => count + (event.fragmentBodyIds.length + 1) * 2, 0)
-    const rawKeyframeCount = safeAdd(safeProduct(clock.sampleCount, dynamicCount, 3), visibilityKeyframeCount)
-    const posePayloadBytes = safeAdd(safeProduct(poseValues, Float64Array.BYTES_PER_ELEMENT), safeProduct(clock.sampleCount, Float64Array.BYTES_PER_ELEMENT))
+    const rawKeyframeCount = safeAdd(safeProduct(sampleCapacity, dynamicCount, 3), visibilityKeyframeCount)
+    const posePayloadBytes = safeAdd(safeProduct(poseValues, Float64Array.BYTES_PER_ELEMENT), safeProduct(sampleCapacity, Float64Array.BYTES_PER_ELEMENT))
     const trackCount = dynamicCount * 3 + (recipe.fractureEvents ?? [])
       .reduce((count, event) => count + event.fragmentBodyIds.length + 1, 0)
     const worstCaseTrackBytes = safeAdd(safeProduct(rawKeyframeCount, ESTIMATED_KEY_BYTES), safeProduct(trackCount, ESTIMATED_TRACK_BYTES))
@@ -172,10 +176,15 @@ export class RigidBodyBakeAdapter implements BakeAdapter<RigidBodyBakeRecipe, Ri
         bodyIds: realizedRecipe.bodies.map(body => body.bodyId), channels: ['centerX', 'centerY', 'angle'],
       }
       context.reportProgress({ value: .8, phase: 'compile', message: 'Compiling normal transform tracks.' })
+      const appliedEvent = realizedRecipe.appliedFracture ? realizedRecipe.fractureEvents?.[0] : undefined
+      const heldUntilMsByBodyId = appliedEvent?.waitForTrigger && appliedEvent.tick > 0
+        ? new Map(appliedEvent.fragmentBodyIds.map(bodyId => [bodyId, appliedEvent.timeMs]))
+        : undefined
       const clip = new RigidPoseClip({
         header,
         sampleTimesMs: simulation.sampleTimesMs,
         poses: simulation.poses,
+        heldUntilMsByBodyId,
       })
       const compilation = this.trackCompiler.compile(realizedRecipe, clip, simulation.events)
       const tracks = compilation.tracks

@@ -1,10 +1,14 @@
 import type { ChronoScene } from '../../types'
 import type { AuthoringHints } from '../../types/authoring'
+import type { ScriptBakeRequest } from '../bake/ScriptBakeRequest'
+import type { ScriptParticleHostRequest } from '../particles/ScriptParticleHostRequest'
 import { measureJson } from '../../format/json'
 
 export interface PreparedPlan {
-  kind?: 'script' | 'spline'; clientId: string; sessionId: string; documentEpoch: string; revision: number
+  kind?: 'script' | 'spline' | 'fracture'; clientId: string; sessionId: string; documentEpoch: string; revision: number
   scene: ChronoScene; expiresAt: number; logs: string[]; commandCount: number; authoringHints?: AuthoringHints; result?: unknown
+  bakeRequest?: ScriptBakeRequest
+  particleRequest?: ScriptParticleHostRequest
   retainedCharge?: number
 }
 /** Bounded owner over the broker's shared in-memory plan map. Script and native
@@ -18,7 +22,8 @@ export class PreparedPlanStore {
    * on failure. Borrowed map is never silently evicted to admit another plan. */
   put(id: string, plan: PreparedPlan): void {
     const charge = (value: PreparedPlan) => {
-      const measure = measureJson({ scene: value.scene, result: value.result, authoringHints: value.authoringHints, logs: value.logs }, { maxChars: 32 * 1024 ** 2, maxBytes: 48 * 1024 ** 2 })
+      const measure = measureJson({ scene: value.scene, result: value.result, bakeRequest: value.bakeRequest, particleRequest: value.particleRequest,
+        authoringHints: value.authoringHints, logs: value.logs }, { maxChars: 32 * 1024 ** 2, maxBytes: 48 * 1024 ** 2 })
       return measure.utf8Bytes + measure.nodes * 32
     }
     let bytes = 0

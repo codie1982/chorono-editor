@@ -12,6 +12,11 @@ import { computeSpawnParams } from '@/lib/particles/runtime/ParticleSpawner'
 import { ParticleEvaluator } from '@/lib/particles/runtime/ParticleEvaluator'
 import { paintParticleBatch } from './particlePaint'
 import { renderParticleSimulation, drawParticleSimulationOverlay } from './particleSimulationPaint'
+import { renderFluidPlayback } from './fluidPlaybackPaint'
+import { renderGasPlayback } from './gasPlaybackPaint'
+import { drawFluidPlaybackOverlay, drawGasPlaybackOverlay } from './fluidPlaybackOverlay'
+import { isLiquidOutput } from '@/lib/simulation/fluid/PhysicsFluidAuthoring'
+import { isGasOutput } from '@/lib/simulation/gas/PhysicsGasAuthoring'
 import { resolveDisplayTransform } from '@/lib/render/resolveDisplayTransform'
 import { gpuCapabilities } from '@/lib/render/gpu/GPUCapabilities'
 import { GPUCompositor } from '@/lib/render/gpu/GPUCompositor'
@@ -107,15 +112,37 @@ function renderParticlesGPU(
 export const particleRendererPlugin: LayerRendererPlugin = {
   id: 'particle-emitter-renderer',
   // Emission source layers supply geometry, not decoded pixel media.
-  nativeMediaFree: layer => layer.particleEmitter?.mode !== 'simulation',
-  mediaDependencies: layer => ({ layerIds: layer.particleEmitter?.mode === 'simulation' ? [...(layer.particleEmitter.simulation?.colliders.map(collider => collider.objectId) ?? []), ...Object.values(layer.particleEmitter.simulation?.asset.parameters ?? {}).flatMap(parameters => parameters.sourceLayerId ? [parameters.sourceLayerId] : [])] : [] }),
-  renderEditorOverlay: drawParticleSimulationOverlay,
+  nativeMediaFree: layer => !layer.fluidPlayback && !layer.gasPlayback && layer.particleEmitter?.mode !== 'simulation',
+  mediaDependencies: layer => {
+    if (layer.fluidPlayback) return { assetIds: [layer.fluidPlayback.assetId] }
+    if (layer.gasPlayback) return { assetIds: [layer.gasPlayback.assetId] }
+    const config = layer.particleEmitter
+    if (config?.mode !== 'simulation') return {}
+    const source = config.simulation
+    const prototype = source?.asset.topology.spatialMode === 'plane2d' ? config.rendering.prototype : undefined
+    return {
+      assetIds: prototype?.kind === 'image' ? [prototype.assetId] : [],
+      layerIds: [
+        ...(source?.colliders.filter(collider => collider.sourceKind !== 'helper').map(collider => collider.objectId) ?? []),
+        ...(prototype?.kind === 'sceneLayer' ? [prototype.layerId] : []),
+        ...Object.values(source?.asset.parameters ?? {}).flatMap(parameters =>
+          [parameters.sourceLayerId, parameters.targetLayerId].filter((id): id is string => !!id)),
+      ],
+    }
+  },
+  renderEditorOverlay(ctx, layer) {
+    if (isLiquidOutput(layer)) drawFluidPlaybackOverlay(ctx, layer)
+    else if (isGasOutput(layer)) drawGasPlaybackOverlay(ctx, layer)
+    else drawParticleSimulationOverlay(ctx, layer)
+  },
 
   supports(layer: Layer): boolean {
-    return layer.type === 'particleEmitter' && !!(layer as any).particleEmitter
+    return layer.type === 'particleEmitter' && (!!layer.particleEmitter || isLiquidOutput(layer) || isGasOutput(layer))
   },
 
   render(ctx: RenderContext, layer: Layer): void {
+    if (isLiquidOutput(layer)) { renderFluidPlayback(ctx, layer); return }
+    if (isGasOutput(layer)) { renderGasPlayback(ctx, layer); return }
     const authored = layer.particleEmitter
     if (!authored) return
     if (authored.mode === 'simulation') { renderParticleSimulation(ctx, layer); return }

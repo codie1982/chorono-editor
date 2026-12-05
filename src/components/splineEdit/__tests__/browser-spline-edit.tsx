@@ -19,7 +19,7 @@ import { parseSceneJson } from '@/lib/format/scene/SceneJsonConverter'
 import { acquireRasterImage } from '@/lib/export/raster/RasterExportEngine'
 import type { ChronoScene } from '@/lib/types'
 
-import { Subject, current, frames, layer, canvas, world, client, pointer, tap, drag, click, key, choose, reset, raster, assert, equal, contextAt } from './splineHarness'
+import { Subject, current, frames, layer, canvas, world, client, pointer, tap, drag, click, key, choose, reset, raster, assert, equal, contextAt, armSplineInFixture } from './splineHarness'
 import { checkSplineEditAxes } from './checkSplineEditAxes'
 import { checkGeometryEditShortcuts } from './checkGeometryEditShortcuts'
 import { checkModifierListScroll } from './checkModifierListScroll'
@@ -44,7 +44,13 @@ async function run() {
     assert(document.querySelector('[data-panel="spline-point"]'), 'Point Properties missing')
     await tap(q, { shiftKey: true }); assert(current().controller.ids.length === 2, 'Shift multi-point selection failed')
     await tap(q, { ctrlKey: true }); equal(current().controller.ids, [p.id], 'Ctrl did not toggle')
-    await contextAt(p); assert(document.querySelector('[role="menu"]')?.textContent?.includes('Bézier Corner'), 'Point context menu missing point actions'); key('Escape'); await frames(); assert(current().controller.active, 'Menu Escape closed edit context')
+    await contextAt(p)
+    const pointType = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.querySelector('span.truncate')?.textContent === 'Point type')
+    assert(pointType, 'Point context menu missing point types')
+    flushSync(() => pointType.click()); await frames()
+    assert(Array.from(document.querySelectorAll('[role="menu"]')).some(menu => menu.textContent?.includes('Bézier Corner')), 'Point type menu missing Bézier Corner')
+    key('Escape'); await frames(); assert(current().controller.active, 'Menu Escape closed edit context')
     equal(current().editor.getScene(), initial, 'Point picking modified source'); assert(!current().editor.canUndo, 'Selection wrote history')
     checks.push('Point picks and Shift/Ctrl toggles preserve exact source and create no history')
     await click('Spline edge mode'); await tap({ x: -110, y: -40 })
@@ -108,9 +114,13 @@ async function run() {
 
     await reset(true); await click('Spline point mode'); const source = structuredClone(current().editor.getScene()), driven = Object.values(layer().spline!.points)[0]
     await tap({ ...driven, x: driven.x + 20 }); await drag({ ...driven, x: driven.x + 20 }, { ...driven, x: driven.x + 50 })
-    key('Delete'); await frames(); equal(current().editor.getScene(), source, 'Driven point/keys were overwritten')
+    equal(current().editor.getScene(), source, 'Unscoped source drag overwrote a keyed point')
+    key('Delete'); await frames()
+    assert(!layer().spline!.points[driven.id] && !current().editor.getScene().timelines[0].tracks.some(track => track.target === `layers.spline.spline.points.${driven.id}.x`),
+      'Point Delete left the point or its animation track')
+    await click('Undo'); equal(current().editor.getScene(), source, 'Undo did not restore the keyed point')
     await click('Spline object mode'); await click('Select spline object Donut B'); key('ArrowRight'); await frames(); equal(layer().transform, source.layers[1].transform, 'Object arrow leaked to root animation'); equal(current().editor.getScene().timelines, source.timelines, 'Object arrow rewrote other keys'); await click('Undo'); equal(current().editor.getScene(), source, 'Object nudge Undo lost source')
-    checks.push('Key-driven geometry is selectable but rejects source overwrites and root-command leakage')
+    checks.push('Keyed points reject unscoped source drags, Delete prunes their tracks with exact Undo, and Object nudge preserves root animation')
     await click('Select parent'); await click('Select spline'); assert(!current().controller.active && !current().controller.ids.length, 'Selections leaked across layer context')
     await click('Spline edge mode'); await tap({ x: -110, y: -40 }); const edgeId = current().controller.ids[0]
     const select = document.querySelector<HTMLSelectElement>('[aria-label="Spline segment type"]')!; flushSync(() => { select.value = 'cubic'; select.dispatchEvent(new Event('change', { bubbles: true })) }); await frames()
@@ -157,7 +167,7 @@ async function run() {
     const escaped = current().editor.getScene().layers.find(item => !lineBaseline.layers.some(old => old.id === item.id))!
     assert(escaped && !Object.values(escaped.spline!.contours)[0].closed && Object.keys(escaped.spline!.points).length === 3, 'Escape lost placed anchors or unexpectedly closed the line')
     await click('Undo'); equal(current().editor.getScene().layers, lineBaseline.layers, 'Escape finish was not one Undo')
-    checks.push('New line exposes Auto Close without selection: right-click follows the preference; Escape saves placed points open; each finish has one Undo/Redo')
+    checks.push('New line exposes Auto Close without selection: right-click follows the preference; Escape preserves 3 placed points as an open line; each finish has one Undo/Redo')
     await reset(); await click('Spline object mode'); await click('Select spline object Donut B')
     const beforeObject = structuredClone(current().editor.getScene()), donutSource = Object.values(layer().spline!.subShapes).find(object => object.name === 'Donut B')!
     const donutPoints = donutSource.contourIds.flatMap(id => layer().spline!.contours[id].pointIds)
@@ -192,7 +202,7 @@ async function run() {
     }
     await click('Undo'); equal(current().editor.getScene(), beforeObject, 'Multi-object Undo lost source')
     checks.push('Multiple selected objects transform together, processing every shared anchor once and preserving outer animation')
-    await choose('Add spline object', 'rectangle'); await drag({ x: -10, y: -110 }, { x: 60, y: -60 })
+    await armSplineInFixture('rectangle'); await drag({ x: -10, y: -110 }, { x: 60, y: -60 })
     assert(current().editor.getScene().layers.length === 2 && Object.keys(layer().spline!.subShapes).length === 3, 'Append added a root layer instead of an Object')
     assert(current().controller.mode === 'object' && current().controller.ids.length === 1 && !beforeObject.layers[1].spline!.subShapes[current().controller.ids[0]], 'Append did not focus the new Object')
     for (const [id, point] of Object.entries(beforeObject.layers[1].spline!.points)) equal(layer().spline!.points[id], point, 'Append replaced old coordinates')
@@ -200,7 +210,7 @@ async function run() {
     await click('Undo'); equal(current().editor.getScene(), beforeObject, 'Append one Undo failed')
     checks.push('Add rectangle creates and focuses one new Object within the same spline; original geometry, paint and animation survive')
 
-    await choose('Add spline object', 'line'); await tap({ x: -100, y: 90 }); await tap({ x: -20, y: 110 }); key('Enter'); await frames()
+    await click('Draw Line'); await tap({ x: -100, y: 90 }); await tap({ x: -20, y: 110 }); key('Enter'); await frames()
     const addedLine = layer().spline!.subShapes[current().controller.ids[0]], addedContour = layer().spline!.contours[addedLine.contourIds[0]], end = addedContour.pointIds.at(-1)!
     assert(!addedContour.closed, 'Add line unexpectedly continued/closed an existing contour')
     const beforeContinue = structuredClone(current().editor.getScene())
@@ -215,7 +225,7 @@ async function run() {
 
     await click('Spline object mode'); const auto = document.querySelector<HTMLInputElement>('[aria-label="Spline Auto Close"]')!
     if (!auto.checked) { flushSync(() => auto.click()); await frames() }
-    await choose('Add spline object', 'line'); const start = { x: 0, y: -125 }
+    await click('Draw Line'); const start = { x: 0, y: -125 }
     await tap(start); await tap({ x: 70, y: -125 }); await tap({ x: 70, y: -80 }); await tap(start)
     const closedObject = layer().spline!.subShapes[current().controller.ids[0]], closedContour = layer().spline!.contours[closedObject.contourIds[0]]
     assert(closedContour.closed && closedContour.pointIds.length === 3 && new Set(closedContour.pointIds).size === 3, 'Auto Close duplicated an endpoint or failed to close')
@@ -230,12 +240,12 @@ async function run() {
 
     const beforeAbort = structuredClone(current().editor.getScene())
     key('3'); await frames() // Drawing new elements is an Object-level tool.
-    await choose('Add spline object', 'ellipse'); pointer(canvas(), 'pointerdown', client(world({ x: -60, y: 120 }))); await frames()
+    await armSplineInFixture('ellipse'); pointer(canvas(), 'pointerdown', client(world({ x: -60, y: 120 }))); await frames()
     pointer(window, 'pointermove', client(world({ x: -10, y: 145 }))); await frames()
     pointer(window, 'pointercancel', client(world({ x: -10, y: 145 }))); await frames(); key('Escape'); await frames()
     equal(current().editor.getScene(), beforeAbort, 'Cancelled box committed source')
     key('3'); await frames() // Escape may have exited the empty component selection.
-    await choose('Add spline object', 'rectangle'); pointer(canvas(), 'pointerdown', client(world({ x: -50, y: 130 }))); await frames()
+    await armSplineInFixture('rectangle'); pointer(canvas(), 'pointerdown', client(world({ x: -50, y: 130 }))); await frames()
     flushSync(() => { const old = layer(); current().editor.dispatchCommand(makeUpdateLayerCmd(old.id, { name: 'Human rename during draw' }, old)) }); await frames()
     pointer(window, 'pointerup', client(world({ x: 0, y: 150 }))); await frames()
     assert(layer().name === 'Human rename during draw' && Object.keys(layer().spline!.subShapes).length === Object.keys(beforeAbort.layers[1].spline!.subShapes).length, 'Stale draw overwrote an intervening edit')

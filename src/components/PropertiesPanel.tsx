@@ -44,6 +44,9 @@ import { centerOrigin, resizeCenteredOrigin } from '@/lib/editor/layerTransforms
 import AudioInspector from '@/components/audio/AudioInspector'
 import { ModelBoxViewControls } from '@/components/PropertiesPanel/ModelBoxViewControls'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
+import { LayerDepthField } from '@/components/PropertiesPanel/LayerDepthField'
+import type { Depth25DView } from '@/lib/depth25d/authoringView'
+import { DEFAULT_LAYER_Z_RANGE } from '@/lib/depth25d/validation'
 
 // ── Tab definitions ──────────────────────────────────────────────────────────
 type PropTab = 'properties' | 'motion' | 'interact'
@@ -65,9 +68,13 @@ interface Props {
   /** Reveal the Rig dock for the current selection. */
   onOpenRig?: () => void
   composition: Composition
+  viewportProjection?: Depth25DView
+  spatialEditsDisabled?: boolean
   onLayerChange: (layer: Layer) => void
   onCompositionChange: (comp: Composition) => void
   imageActions?: LayerImageActionHandlers
+  /** Controls visibility of composition layer-mask authoring. */
+  showLayerMaskControls?: boolean
   surfaceMask?: SurfaceMaskController
   onOpenSurfaceMask?(layerId: string): void
   onPickSurfaceSource?(layerId: string, particle: boolean): void
@@ -342,7 +349,8 @@ function Section({ title, children, helpTopic }: { title: string; children: Reac
 
 export default function PropertiesPanel({
   onPickMotionPath, onAssignMotionPath, pickingMotionPath,
-  layer, composition, onLayerChange, onCompositionChange, onImportPaintImage, imageActions,
+  layer, composition, viewportProjection, spatialEditsDisabled = false, onLayerChange, onCompositionChange, onImportPaintImage, imageActions,
+  showLayerMaskControls = true,
   surfaceMask, onOpenSurfaceMask, onPickSurfaceSource, pickedSurfaceSource,
   parameters = [], allLayers = [], allTimelines = [],
   onConvertToSpline,
@@ -358,6 +366,14 @@ export default function PropertiesPanel({
   // — distinct from the BL-05 `scene` prop above).
   const sceneLite = { layers: allLayers }
   const fill = layer?.style?.fill
+  const depthValue = layer ? expressionFrame?.overrides.get(`layers.${layer.id}.depth25d.z`) : undefined
+  const depthField = viewportProjection === 'perspective' && layer && !layer.camera25d && layer.type !== 'audio' && getScene && dispatchCommand
+    ? <LayerDepthField key={layer.id} layerId={layer.id} value={typeof depthValue === 'number' ? depthValue : layer.depth25d?.z ?? 0}
+        range={composition.depth25d?.layerZRange ?? DEFAULT_LAYER_Z_RANGE} timelineId={selectedTimelineId ?? undefined}
+        timeMs={expressionExternalTime && expressionExternalTime.timelineId === selectedTimelineId ? expressionExternalTime.localTimeMs : currentTimeMs}
+        getScene={getScene} dispatch={dispatchCommand}
+        disabled={spatialEditsDisabled || !!(layer.locked || layer.frozen || layer.hidden || layer.instanceOf)} />
+    : null
   const imageSource = layer && imageActions && canAssignLayerImage(layer)
     ? <LayerImageActions key={layer.id} layer={layer} assets={scene?.assets ?? []} handlers={imageActions} /> : null
 
@@ -394,6 +410,7 @@ export default function PropertiesPanel({
 
   // Active section tab. Resets to first tab when selection changes layer kind.
   const [activeTab, setActiveTab] = useState<PropTab>('properties')
+
 
   if (layer?.type === 'audio' && layer.audio && scene && dispatchCommand) {
     return <aside className="flex-1 min-h-0 overflow-y-auto bg-gray-900 p-3">
@@ -479,13 +496,24 @@ export default function PropertiesPanel({
                 the redirect hint. Shape / text / media layers keep their
                 bespoke sections below. */}
             {(layer.type === 'group' || layer.type === 'repeater') && activeTab === 'properties' && (
-              <SchemaPanel layer={layer} onLayerChange={onLayerChange} />
+              <><SchemaPanel layer={layer} onLayerChange={onLayerChange} />
+                {depthField && <Section title="Depth">{depthField}</Section>}</>
             )}
 
             {/* Particle emitter — redirect to dedicated panel. We still show
                 Transform / Appearance below so the user can position the
                 emitter; everything else lives in the Particle tab. */}
-            {layer.type === 'particleEmitter' && activeTab === 'properties' && (
+            {layer.simulationOutput === 'liquid' && activeTab === 'properties' && (
+              <p className="rounded border border-sky-800/40 bg-sky-950/30 px-3 py-2.5 text-[11px] text-sky-200">
+                Liquid settings are in <strong>Physics → Liquid</strong>.
+              </p>
+            )}
+            {layer.simulationOutput === 'gas' && activeTab === 'properties' && (
+              <p className="rounded border border-sky-800/40 bg-sky-950/30 px-3 py-2.5 text-[11px] text-sky-200">
+                Smoke settings are in <strong>Physics → Smoke</strong>.
+              </p>
+            )}
+            {layer.type === 'particleEmitter' && !layer.simulationOutput && activeTab === 'properties' && (
               <div className="rounded border border-violet-800/40 bg-violet-950/30 px-3 py-2.5 flex items-start gap-2">
                 <span className="text-xl shrink-0" aria-hidden>✨</span>
                 <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
@@ -511,6 +539,10 @@ export default function PropertiesPanel({
                   <NumInput value={layer.transform.y} onChange={(v) => updateTransform('y', v)} />
                 </WireableField>
               </Row2>
+              {layer.type === 'mesh2d' && layer.mesh2d?.source.kind === 'structuredGrid' && <SchemaPanel
+                layer={layer} scene={scene} onLayerChange={onLayerChange} filterGroup={group => group.title === 'Geometry'}
+                disabledReason={() => layer.locked || layer.hidden || layer.frozen || layer.instanceOf ? 'Select an editable Grid.' : null} />}
+              {depthField}
               <Row2>
                 <WireableField label="Scale X" layer={layer} propertyPath="transform.scaleX" {...wireProps}
                   acceptedTypes={['number']} onBindParam={(id) => bindParam('transform.scaleX', id)}>
@@ -646,6 +678,11 @@ export default function PropertiesPanel({
                 <Field label="Fill Type">
                   <FillTypeSelect fill={fill} onChange={value => update({ style: { ...layer.style, fill: value } })} />
                 </Field>
+                {layer.style.fill && layer.style.fill.type !== 'none' && <Field label="Fill Opacity (%)">
+                  <NumInput propertyPath="style.fill.opacity" fieldLabel="Fill opacity" min={0} max={100}
+                    value={layer.style.fill.opacity ?? 100}
+                    onChange={opacity => update({ style: { ...layer.style!, fill: { ...layer.style!.fill!, opacity } } })} />
+                </Field>}
                 {layer.style.fill?.type === 'solid' && (
                   <ParamBindButton
                     label="Fill Color"
@@ -947,6 +984,11 @@ export default function PropertiesPanel({
                       })} />
                   </ParamBindButton>
                 </Row2>
+                {layer.style?.stroke && <Field label="Stroke Opacity (%)">
+                  <NumInput propertyPath="style.stroke.opacity" fieldLabel="Stroke opacity" min={0} max={100}
+                    value={layer.style.stroke.opacity ?? 100}
+                    onChange={opacity => update({ style: { ...layer.style!, stroke: { ...layer.style!.stroke!, opacity } } })} />
+                </Field>}
                 {layer.style?.stroke && layer.style.stroke.width > 0 && (
                   <Row2>
                     <Field label="Cap">
@@ -1045,7 +1087,7 @@ export default function PropertiesPanel({
               <Section title="Trim Path">
                 <Row2>
                   <Field label="Start">
-                    <NumInput value={layer.style?.stroke?.trim?.start ?? 0} min={0} max={1} step={0.01}
+                    <NumInput propertyPath="style.stroke.trim.start" fieldLabel="Trim start" value={layer.style?.stroke?.trim?.start ?? 0} min={0} max={1} step={0.01}
                       onChange={(v) => update({
                         style: { ...layer.style!,
                           stroke: { ...layer.style!.stroke!,
@@ -1053,7 +1095,7 @@ export default function PropertiesPanel({
                       })} />
                   </Field>
                   <Field label="End">
-                    <NumInput value={layer.style?.stroke?.trim?.end ?? 1} min={0} max={1} step={0.01}
+                    <NumInput propertyPath="style.stroke.trim.end" fieldLabel="Trim end" value={layer.style?.stroke?.trim?.end ?? 1} min={0} max={1} step={0.01}
                       onChange={(v) => update({
                         style: { ...layer.style!,
                           stroke: { ...layer.style!.stroke!,
@@ -1062,7 +1104,7 @@ export default function PropertiesPanel({
                   </Field>
                 </Row2>
                 <Field label="Offset">
-                  <NumInput value={layer.style?.stroke?.trim?.offset ?? 0} min={-1} max={1} step={0.01}
+                  <NumInput propertyPath="style.stroke.trim.offset" fieldLabel="Trim offset" value={layer.style?.stroke?.trim?.offset ?? 0} min={-1} max={1} step={0.01}
                     onChange={(v) => update({
                       style: { ...layer.style!,
                         stroke: { ...layer.style!.stroke!,
@@ -1275,24 +1317,26 @@ export default function PropertiesPanel({
                     className="w-full accent-blue-500" aria-label="Text opacity" />
                 </Field>
 
-                <Field label="Use text as mask for…">
-                  <select value="" onChange={e => {
-                    const target = allLayers.find(item => item.id === e.target.value)
-                    if (!target) return
-                    onLayerChange({ ...target, masks: [
-                      ...(target.masks ?? []),
-                      { id: `mask_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                        maskLayerId: layer.id, mode: 'add', opacity: 1 },
-                    ] })
-                  }} className={TEXT_INPUT_CLASS}>
-                    <option value="">Choose a target layer…</option>
-                    {allLayers.filter(item => item.id !== layer.id && item.type !== 'audio' && item.type !== 'group'
-                      && !(item.masks ?? []).some(mask => mask.maskLayerId === layer.id)).map(item => (
-                      <option key={item.id} value={item.id}>{item.name} ({item.type})</option>
-                    ))}
-                  </select>
-                </Field>
-                <p className="text-[10px] text-gray-500">The text stays editable; its glyphs reveal the target layer.</p>
+                {showLayerMaskControls && <>
+                  <Field label="Use text as mask for…">
+                    <select value="" onChange={e => {
+                      const target = allLayers.find(item => item.id === e.target.value)
+                      if (!target) return
+                      onLayerChange({ ...target, masks: [
+                        ...(target.masks ?? []),
+                        { id: `mask_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                          maskLayerId: layer.id, mode: 'add', opacity: 1 },
+                      ] })
+                    }} className={TEXT_INPUT_CLASS}>
+                      <option value="">Choose a target layer…</option>
+                      {allLayers.filter(item => item.id !== layer.id && item.type !== 'audio' && item.type !== 'group'
+                        && !(item.masks ?? []).some(mask => mask.maskLayerId === layer.id)).map(item => (
+                        <option key={item.id} value={item.id}>{item.name} ({item.type})</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <p className="text-[10px] text-gray-500">The text stays editable; its glyphs reveal the target layer.</p>
+                </>}
 
                 <Row2>
                   <BooleanInput propertyPath="text.uppercase" label="Uppercase" value={!!layer.text.uppercase} onChange={value => updateText({ uppercase: value })} />
@@ -1710,7 +1754,7 @@ export default function PropertiesPanel({
               </Field>
               {layer.followPath?.pathLayerId && (<>
                 <Field label="Progress (0-1)">
-                  <NumInput value={layer.followPath.progress ?? 0} min={0} max={1} step={0.01}
+                  <NumInput propertyPath="followPath.progress" fieldLabel="Follow progress" value={layer.followPath.progress ?? 0} min={0} max={1} step={0.01}
                     onChange={(v) => update({
                       followPath: { ...layer.followPath!, progress: v },
                     })} />
@@ -1735,14 +1779,14 @@ export default function PropertiesPanel({
                     </label>
                   </label>
                   <Field label="Rotation Offset °">
-                    <NumInput value={layer.followPath.rotationOffset ?? 0} min={-360} max={360}
+                    <NumInput propertyPath="followPath.rotationOffset" fieldLabel="Follow rotation offset" value={layer.followPath.rotationOffset ?? 0} min={-360} max={360}
                       onChange={(v) => update({
                         followPath: { ...layer.followPath!, rotationOffset: v },
                       })} />
                   </Field>
                 </Row2>
                 <Field label="Perpendicular Offset (px)">
-                  <NumInput value={layer.followPath.perpendicularOffset ?? 0} min={-200} max={200}
+                  <NumInput propertyPath="followPath.perpendicularOffset" fieldLabel="Follow perpendicular offset" value={layer.followPath.perpendicularOffset ?? 0} min={-200} max={200}
                     onChange={(v) => update({
                       followPath: { ...layer.followPath!, perpendicularOffset: v },
                     })} />
@@ -1889,7 +1933,7 @@ function PathStrokeSection({
           </select>
         </Field>
         <Field label="Segment Length">
-          <NumInput value={data.trim.segmentLength ?? 0.2} min={0} max={1} step={0.01}
+          <NumInput propertyPath="pathStroke.trim.segmentLength" fieldLabel="Trim length" value={data.trim.segmentLength ?? 0.2} min={0} max={1} step={0.01}
             onChange={(v) => patchTrim({ segmentLength: v })} />
         </Field>
       </Row2>

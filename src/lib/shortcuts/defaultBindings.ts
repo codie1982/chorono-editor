@@ -76,6 +76,9 @@ export const defaultBindings: ShortcutDefinition[] = [
   { id: 'canvas.edit.meshBorder', label: 'Edit Mesh Border mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '4' }, description: 'Enter Border editing for the selected Mesh' },
   { id: 'canvas.edit.meshObject', label: 'Edit Mesh Object mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '5' }, description: 'Enter whole-geometry editing for the selected Mesh' },
 
+  { id: 'canvas.edit.meshBorder', label: 'Edit Mesh Border mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '4' }, description: 'Enter Border editing for the selected Mesh' },
+  { id: 'canvas.edit.meshObject', label: 'Edit Mesh Object mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '5' }, description: 'Enter whole-geometry editing for the selected Mesh' },
+
   // ── Playback ─────────────────────────────────────────────────────────────
   { id: 'global.playback.toggle',        label: 'Play / Pause',           contexts: ['global'],   binding: { type: 'keyboard', key: ' ' } },
   { id: 'global.playback.stepBack',      label: 'Step Back 1 Frame',      contexts: ['global'],   binding: { type: 'keyboard', key: 'arrowleft' } },

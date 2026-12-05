@@ -9,6 +9,7 @@ import { sampleController } from './animation/controllers/sample'
 import { sampleCubicBezier } from './animation/bezierEasing'
 import { interpolateAnimatableValues, isColorTarget, isVec2, isScalarNumericTrack } from './animation/typedValues'
 import { compareKeyTime } from './timeline/authoring/keyTimePolicy'
+import { isParticleGraphTimelineTarget } from './particles/simulation/ParticleParameterChannels'
 
 // ── Easing functions ──────────────────────────────────────────────────────────
 const easeIn    = (t: number) => t * t * t
@@ -295,6 +296,7 @@ export function evaluateTimelines(
         : computeLocalTime(tl, globalTimeMs)
 
     for (const track of tl.tracks) {
+      if (isParticleGraphTimelineTarget(track.target)) continue
       const val = evaluateTrack(track, localTime)
       if (val !== null) overrides.set(track.target, val)
     }

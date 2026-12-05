@@ -4,6 +4,7 @@ import type { OverrideMap } from '../../evaluator'
 import { makeUpdateLayerCmd } from '../commands-layer'
 import { assertLayerAncestors } from '../../scene/hierarchy/assertLayerAncestors'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
+import { prepareBoneChain, type BoneChainOptions } from '@/lib/rig2d/boneChain'
 import { bindMeshSkin } from '../../mesh2d/skin2d'
 import { inspectMeshSkin } from '../../mesh2d/skin2d'
 import { autoWeightSkin, paintSkinWeights, replaceSkinVertices, requireCurrentSkin, withMeshSkin, type SkinPaintOptions } from '../../mesh2d/skin2d'
@@ -63,6 +64,24 @@ function mesh(scene: ChronoScene, id: string) {
  * normal MCP boundary. Bind time is composition ms, explicit and deterministic. */
 export function registerMeshSkinActions(registry: ActionRegistry): void {
   if (registry.get('bind_mesh2d_skin')) return
+  registry.register({
+    id: 'meshSkin.createBoneChain', toolName: 'create_mesh2d_bone_chain',
+    description: 'Create native Bone controls from composition-pixel joints, optionally create or link a two-bone IK target, and auto-bind the receiving Mesh2D in one Undo. Read the created layer IDs from the scene afterward.',
+    parameters: { type: 'object', properties: { layerId,
+      joints: { type: 'array', minItems: 2, maxItems: 257, description: 'Joint positions in composition pixels, ordered from the root to the tip.',
+        items: { type: 'object', additionalProperties: false, required: ['x', 'y'],
+        properties: { x: { type: 'number' }, y: { type: 'number' } } } },
+      timeMs: { type: 'number', minimum: 0, description: 'Composition time for the bind pose. Defaults to zero.' },
+      ik: { type: 'object', additionalProperties: false, required: ['upperIndex'], description: 'Optional two-bone IK constraint on one pair of adjacent segments.', properties: {
+        upperIndex: { type: 'integer', minimum: 0, description: 'Index of the first of two adjacent segments.' },
+        targetId: { type: 'string', description: 'Existing sibling target. Omit to create a target at the second segment’s tip.' },
+      } },
+    }, required: ['layerId', 'joints'] },
+    toCommand: (p: { layerId: string; joints: BoneChainOptions['joints']; timeMs?: number; ik?: BoneChainOptions['ik'] }, scene) => {
+      const layer = mesh(scene, p.layerId)
+      return prepareBoneChain(scene, { joints: p.joints, timeMs: p.timeMs, ik: p.ik, bindMeshId: layer.id, parentId: layer.parentId }).command
+    },
+  })
   registry.register({
     id: 'meshSkin.bind', toolName: 'bind_mesh2d_skin',
     description: 'Bind a Mesh2D to ordinary sibling rig layers at a composition time. Captures inverse binds, preserves rest geometry/UV, and optionally initializes normalized weights. Existing live skin is replaced explicitly; clear an absolute deformation clip first.',

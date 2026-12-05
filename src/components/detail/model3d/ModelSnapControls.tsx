@@ -1,84 +1,164 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ModelSnapTargets } from '@/lib/model3d/modeling/object-tools/collectModelSnapTargets'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useOpenDesktopSettings } from '@/components/desktop/settings/DesktopSettingsScope'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { fromModelMeters, toModelMeters, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
+import { defaultModelSnap, modelSnapRange, type ModelSnapSettings } from '@/lib/model3d/modeling/object-tools/modelSnapSettings'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelNumber } from './ModelNumber'
-import styles from '../ItemDetailWorkspace.module.css'
+import { ModelGridSpacingControls } from './ModelMeasurementControls'
+import { defaultModelCursor } from './modelCursorPreferences'
+import type { ModelViewportProfile } from './modelViewportPreferences'
+import type { ModelViewportLayoutState } from './useModelViewportLayoutState'
+import styles from './ModelSnapControls.module.css'
 
-export interface ModelSnapSettings extends ModelSnapTargets {
-  enabled: boolean; grid: boolean; angle: boolean; scale: boolean
-  radiusPx?: number; gridStepMeters?: number; angleDegrees?: number; scalePercent?: number
+const tabs = ['Move', 'Rotate', 'Scale', 'Options'] as const
+
+const moveTargets = [
+  ['grid', 'Grid points'],
+  ['sceneOrigin', 'Scene origin'],
+  ['origins', 'Object origins'],
+  ['vertices', 'Visible vertices'],
+  ['midpoints', 'Visible edge midpoints'],
+] as const
+
+/** Open the Snap panel from the viewport tools and indicate the active pane's
+ * snap status independently of the panel's placement. */
+export function ModelSnapButton({ enabled, onOpen }: { enabled: boolean; onOpen(): void }) {
+  return <button type="button" aria-label={`Snap ${enabled ? 'On' : 'Off'}`} data-enabled={enabled}
+    title={`Open 3D Snap settings · Snap is ${enabled ? 'on' : 'off'}`} onClick={onOpen}>
+    <WelcomeIcon name="magnet" size={17} />
+  </button>
 }
-export const defaultModelSnap: ModelSnapSettings = { enabled: false, grid: true, origins: true, vertices: true, midpoints: true, angle: true, scale: true }
-const tabs = ['Targets', 'Grid', 'Options'] as const
 
-/** Resolve the active pane's grid spacing in scene-local metres. Zero turns
- * off grid acquisition without changing the saved scene measurement. */
-export function modelSnapGridStep(settings: ModelSnapSettings, measurement: ModelMeasurementSettings): number {
-  return settings.enabled && settings.grid ? settings.gridStepMeters ?? measurement.gridBaseMeters : 0
-}
-
-/** Snap is viewport state shared by construction, line drawing and move
- * gestures. All controls are keyboard reachable and stay outside scene Undo. */
-export function ModelSnapControls({ settings, measurement, onChange, disabled, open, onOpenChange }: {
-  settings: ModelSnapSettings; measurement: ModelMeasurementSettings; onChange(value: ModelSnapSettings): void; disabled?: boolean
-  open: boolean; onOpenChange(open: boolean): void
+/** Edit the active pane whether the viewport is visible, tabbed away, or in
+ * another window. Settings and the dock share the same pane preference owner. */
+export function ModelSnapPanel({ state, measurement, defaults, onDefaultsChange, onMeasurementChange, disabled, sceneGridDisabled,
+  creationOwner, docked = false }: {
+  state: ModelViewportLayoutState; measurement: ModelMeasurementSettings; defaults: ModelViewportProfile
+  onDefaultsChange(patch: ModelViewportProfile): void
+  onMeasurementChange(patch: Partial<ModelMeasurementSettings>): void
+  disabled: boolean; sceneGridDisabled: boolean; creationOwner?: number; docked?: boolean
 }) {
-  const details = useRef<HTMLDetailsElement>(null)
-  const [tab, setTab] = useState<typeof tabs[number]>('Targets')
+  const { preferences, active } = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot)
+  const pane = preferences.panes[active]
+  const settings = pane.snap ?? defaultModelSnap, cursor = defaults.cursor ?? defaultModelCursor
+  const root = useRef<HTMLFieldSetElement>(null)
+  const id = useId()
+  const [tab, setTab] = useState<typeof tabs[number]>('Move')
+  const openSettings = useOpenDesktopSettings()
+  const realtime = (pane.display ?? defaults.display) === 'realtime'
+  const blocked = disabled || (creationOwner !== undefined && creationOwner !== active) || realtime
+  const update = (patch: Partial<ModelSnapSettings>) => state.patchPane(active, { snap: { ...settings, ...patch } })
+  const hasMoveTargets = moveTargets.some(([key]) => settings[key])
   useEffect(() => {
-    if (open) details.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true })
-  }, [open])
-  const toggle = (key: 'enabled' | 'grid' | 'origins' | 'vertices' | 'midpoints' | 'angle' | 'scale', label: string) =>
-    <label key={key} className="flex items-center gap-2 py-1"><input type="checkbox" aria-label={label} checked={settings[key]}
-      onChange={event => onChange({ ...settings, [key]: event.target.checked })} />{label}</label>
-  const setNumber = (key: 'radiusPx' | 'gridStepMeters' | 'angleDegrees' | 'scalePercent', value: number) =>
-    onChange({ ...settings, [key]: value })
-  return <details ref={details} open={open} onToggle={event => onOpenChange(event.currentTarget.open)}
-    onKeyDown={event => {
-      if (!open || event.key !== 'Escape') return
+    if (root.current && root.current.ownerDocument !== document) {
+      root.current.querySelector<HTMLElement>('[data-snap-master]:not(:disabled)')?.focus({ preventScroll: true })
+    }
+  }, [])
+  return <fieldset ref={root} aria-label="3D Snap" className={styles.panel} data-docked={docked}>
+    <div role="tablist" aria-label="Snap settings sections" className={styles.tabs} onKeyDown={event => {
+      const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : offset ? (tabs.indexOf(tab) + offset + tabs.length) % tabs.length : undefined
+      if (next === undefined) return
       event.preventDefault()
       event.stopPropagation()
-      onOpenChange(false)
-      details.current?.querySelector('summary')?.focus({ preventScroll: true })
-    }}
-    className="text-xs text-slate-200">
-    <summary role="button" aria-label={`Snap ${settings.enabled ? 'On' : 'Off'}`} aria-expanded={open} data-enabled={settings.enabled}
-      title={settings.enabled ? '3D Snap is on' : '3D Snap is off'}><WelcomeIcon name="magnet" size={17} /></summary>
-    <fieldset disabled={disabled} aria-label="3D Snap" className={`${styles.modelToolPopover} mt-2 w-72 space-y-2 rounded-md border border-slate-600 bg-[#101b2d] p-3 shadow-xl`}>
-      {toggle('enabled', 'Enable 3D Snap')}
-      <div role="tablist" aria-label="Snap settings sections" className="grid grid-cols-3 gap-1 border-y border-slate-700 py-1" onKeyDown={event => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-        event.preventDefault()
-        const next = (tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : 2)) % tabs.length
-        setTab(tabs[next])
-        event.currentTarget.querySelectorAll('button')[next]?.focus()
-      }}>
-        {tabs.map(item => <button type="button" key={item} role="tab" tabIndex={item === tab ? 0 : -1} aria-selected={item === tab}
-          onClick={() => setTab(item)}
-          className={`rounded px-1 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 ${item === tab ? 'bg-sky-900 text-white' : 'text-slate-300 hover:bg-slate-700'}`}>{item}</button>)}
-      </div>
-      <div role="tabpanel" aria-label={tab} className="space-y-1">
-        {tab === 'Targets' && <>
-          {toggle('origins', 'Object origins')}{toggle('vertices', 'Visible vertices')}{toggle('midpoints', 'Visible edge midpoints')}
+      setTab(tabs[next])
+      event.currentTarget.querySelectorAll('button')[next]?.focus()
+    }}>
+      {tabs.map(item => <button type="button" key={item} id={`${id}-${item}`} role="tab" aria-controls={`${id}-panel`}
+        tabIndex={item === tab ? 0 : -1} aria-selected={item === tab} onClick={() => setTab(item)}>{item}</button>)}
+    </div>
+    <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className={styles.body}>
+      {blocked && <p role="status" className={styles.notice}>{realtime
+        ? 'Switch to a modeling display to edit Snap settings.'
+        : 'Snap settings are unavailable during the current edit.'}</p>}
+      <fieldset disabled={blocked} className={styles.controls}>
+        {tab === 'Move' && <>
+          <SnapCheckbox label="Enable move snapping" checked={settings.move !== false} onChange={move => update({ move })} />
+          <fieldset disabled={settings.move === false} className={styles.section}>
+            <legend>Move targets</legend>
+            <div className={styles.targets}>{moveTargets.map(([key, label]) =>
+              <SnapCheckbox key={key} label={label} checked={!!settings[key]} onChange={checked => update({ [key]: checked })} />)}</div>
+            <p>Axis moves use the nearest eligible target on screen. Placement uses targets on the work plane.</p>
+          </fieldset>
         </>}
-        {tab === 'Grid' && <>
-          {toggle('grid', 'Grid')}
-          <ModelNumber label={`Grid step (${measurement.unit})`} value={fromModelMeters(settings.gridStepMeters ?? measurement.gridBaseMeters, measurement)}
-            min={fromModelMeters(.0001, measurement)} max={fromModelMeters(1000, measurement)}
-            onChange={value => setNumber('gridStepMeters', toModelMeters(value, measurement))} />
-          <p className="text-slate-400">The cursor marks a captured grid point on the work plane.</p>
-        </>}
+        {tab === 'Rotate' && <SnapTransformFields kind="rotation" enabled={settings.angle} value={settings.angleDegrees}
+          onToggle={angle => update({ angle })} onStep={angleDegrees => update({ angleDegrees })} />}
+        {tab === 'Scale' && <SnapTransformFields kind="scale" enabled={settings.scale} value={settings.scalePercent}
+          onToggle={scale => update({ scale })} onStep={scalePercent => update({ scalePercent })} />}
         {tab === 'Options' && <>
-          <ModelNumber label="Snap radius (px)" min={2} max={64} step={1} value={settings.radiusPx ?? 10} onChange={value => setNumber('radiusPx', value)} />
-          {toggle('angle', 'Snap rotation')}
-          <ModelNumber label="Angle step (°)" min={1} max={180} step={1} value={settings.angleDegrees ?? 15} onChange={value => setNumber('angleDegrees', value)} />
-          {toggle('scale', 'Snap scale')}
-          <ModelNumber label="Scale step (%)" min={1} max={100} step={1} value={settings.scalePercent ?? 5} onChange={value => setNumber('scalePercent', value)} />
+          <SnapSection title="Viewport display">
+            <SnapCheckbox label="Show viewport grid" checked={pane.showGrid ?? defaults.showGrid ?? true}
+              onChange={showGrid => state.patchPane(active, { showGrid })} />
+            <SnapCheckbox label="Show snap markers" checked={cursor.snapMarks}
+              onChange={snapMarks => onDefaultsChange({ cursor: { ...cursor, snapMarks } })} />
+            <p>Grid visibility applies to this viewport. Snap markers apply to all 3D viewports.</p>
+          </SnapSection>
+          <SnapSection title="Snap precision">
+            <ModelNumber label="Snap radius" unit="px" min={modelSnapRange.radiusPx.min} max={modelSnapRange.radiusPx.max}
+              step={1} value={settings.radiusPx ?? modelSnapRange.radiusPx.fallback} onChange={radiusPx => update({ radiusPx })} />
+            <ModelNumber key={`${measurement.unit}-${measurement.pixelsPerInch}`} label="Grid step" unit={measurement.unit}
+              value={fromModelMeters(settings.gridStepMeters ?? measurement.gridBaseMeters, measurement)}
+              min={fromModelMeters(modelSnapRange.gridStepMeters.min, measurement)} max={fromModelMeters(modelSnapRange.gridStepMeters.max, measurement)}
+              onChange={value => update({ gridStepMeters: Math.min(modelSnapRange.gridStepMeters.max,
+                Math.max(modelSnapRange.gridStepMeters.min, toModelMeters(value, measurement))) })} />
+            {settings.gridStepMeters === undefined ? <p>Grid snap follows the scene grid spacing.</p>
+              : <button type="button" className={styles.button} onClick={() => update({ gridStepMeters: undefined })}>Use scene grid spacing</button>}
+          </SnapSection>
+          <SnapSection title="Scene grid">
+            <ModelGridSpacingControls settings={measurement} onChange={onMeasurementChange} disabled={sceneGridDisabled} />
+          </SnapSection>
+          <div className={styles.actions}>
+            <button type="button" className={styles.button} onClick={() => state.patchPane(active, { snap: defaultModelSnap })}>Reset Snap settings</button>
+            {docked && openSettings && <button type="button" className={styles.button} onClick={() => {
+              window.focus()
+              openSettings('snap')
+            }}>Open Snap &amp; Grid Settings…</button>}
+          </div>
         </>}
-      </div>
-      <button type="button" className="rounded border border-slate-600 px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
-        onClick={() => onChange(defaultModelSnap)}>Reset Snap settings</button>
+      </fieldset>
+    </div>
+    <div className={styles.footer}>
+      <label className={styles.check}><input data-snap-master="" type="checkbox" checked={settings.enabled}
+        disabled={blocked} onChange={event => update({ enabled: event.target.checked })} />Enable 3D Snap</label>
+      {tab === 'Move' && <button type="button" className={styles.button} aria-label="Clear move targets" disabled={blocked || !hasMoveTargets}
+        onClick={() => update(Object.fromEntries(moveTargets.map(([key]) => [key, false])))}>Clear all</button>}
+      <DocumentationHelp topic="editor/3d/modeling" compact />
+    </div>
+  </fieldset>
+}
+
+/** One editable switch shared by Move targets and the associated options. */
+function SnapCheckbox({ label, checked, onChange }: { label: string; checked: boolean; onChange(value: boolean): void }) {
+  return <label className={styles.check}>
+    <input type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} />{label}
+  </label>
+}
+
+/** Group controls with a legend so their ownership remains visible in narrow panes. */
+function SnapSection({ title, children }: { title: string; children: ReactNode }) {
+  return <fieldset className={styles.section}><legend>{title}</legend>{children}</fieldset>
+}
+
+/** Rotation and Scale share precision, presets and the same pane-owned master. */
+function SnapTransformFields({ kind, enabled, value, onToggle, onStep }: {
+  kind: 'rotation' | 'scale'; enabled: boolean; value?: number; onToggle(value: boolean): void; onStep(value: number): void
+}) {
+  const rotation = kind === 'rotation', range = rotation ? modelSnapRange.angleDegrees : modelSnapRange.scalePercent
+  const step = value ?? range.fallback, unit = rotation ? '°' : '%'
+  return <>
+    <SnapCheckbox label={`Enable ${kind} snapping`} checked={enabled} onChange={onToggle} />
+    <fieldset disabled={!enabled} className={styles.section}>
+      <legend>{rotation ? 'Rotation increments' : 'Scale increments'}</legend>
+      <ModelNumber label={rotation ? 'Rotation step' : 'Scale step'} unit={unit} min={range.min} max={range.max}
+        step={1} value={step} onChange={onStep} />
+      <div className={styles.actions}>{(rotation ? [15, 45, 90] : [5, 10, 25]).map(preset =>
+        <button key={preset} type="button" className={styles.button} aria-pressed={step === preset}
+          aria-label={`Set ${kind} snap step to ${preset} ${rotation ? 'degrees' : 'percent'}`}
+          onClick={() => onStep(preset)}>{preset}{unit}</button>)}</div>
+      <p>{rotation ? 'The angle is measured from the start of the gizmo drag.'
+        : 'Each step is relative to the starting size. A 10% step gives 100%, 110%, 120%…'}</p>
     </fieldset>
-  </details>
+  </>
 }

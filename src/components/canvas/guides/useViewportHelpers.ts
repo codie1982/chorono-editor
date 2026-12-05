@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { Matrix2D } from '@/lib/geometry/Matrix2D'
@@ -7,21 +7,75 @@ import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makeEditViewportHelperCmd, layerTangentContacts, type ViewportHelperEdit } from '@/lib/editor/guides/measurementCommands'
 import { defaultViewportCalibration, helperPointCount,
   type HelperKind, type ViewportCalibration, type ViewportHelper } from '@/lib/geometry/guides/ViewportMeasurement'
+import { canvasPointerWorld } from '../interactions/canvasCoordinates'
+import { PointerGestureSession } from '../interactions/PointerGestureSession'
+import { defaultPhysicsHelperSettings, isAccelerationHelperKind } from '@/lib/geometry/guides/physicsHelper'
+
+/** A placement belongs to the document which armed it. A completed helper
+ * can be captured by another dock without opening the Viewport Helpers dock.
+ * Optional eligibility prevents a request outliving its target controls. */
+export interface HelperPlacementRequest {
+  kind: HelperKind
+  document: AbortSignal
+  onPlaced?(helper: ViewportHelper): void
+  /** Borrow pointer placement for an editor tool which owns its own command. */
+  onCapture?(points: readonly Vec2[]): void
+  instructions?: string
+  canPlace?(): boolean
+  ownerWindow?: Window | null
+}
+
+/** Text instructions shared by the dock and the viewport. */
+export function helperPlacementInstructions(kind: HelperKind): string {
+  if (kind === 'tangent') return 'Click an origin outside the selected curve.'
+  if (kind === 'angle') return 'Click first ray, vertex, and second ray.'
+  if (kind === 'circle' || kind === 'radius' || kind === 'diameter') return 'Drag from the center or click the center and a rim point.'
+  if (kind === 'box') return 'Drag the box or click two opposite corners.'
+  if (kind === 'ground' || kind === 'collider') return 'Drag a collision box or click two opposite corners.'
+  if (isAccelerationHelperKind(kind)) return 'Drag from the origin in the direction of acceleration, or click both points.'
+  if (kind === 'distance' || kind === 'guideLine') return 'Drag the line or click both endpoints.'
+  return 'Click a position.'
+}
 
 /** Keep placement and tangent candidates transient. Each finished annotation
  * or unit setting is one source edit, so it persists and participates in Undo.
  * Borrows the host window only for Escape listeners; detaching or unmounting
  * removes those listeners and never owns or closes the native window. */
-export function useViewportHelpers({ scene, document, getScene, dispatch, selected, matrix, blocked, ownerWindow }: {
+export function useViewportHelpers({ scene, document, getScene, dispatch, selected, matrix, blocked, ownerWindow, request, onRequestHandled }: {
   scene: ChronoScene; document: AbortSignal | undefined; getScene(): ChronoScene; dispatch?: (command: EditorCommand) => void;
   selected: Layer | null | undefined; matrix: Matrix2D | null | undefined; blocked: boolean; ownerWindow?: Window | null
+  request?: HelperPlacementRequest; onRequestHandled?(request: HelperPlacementRequest): void
 }) {
   const [kind, setKind] = useState<HelperKind>()
   const [draft, setDraft] = useState<Vec2[]>([])
+  const [pointer, setPointer] = useState<Vec2>()
   const [candidates, setCandidates] = useState<Vec2[]>([])
   const [message, setMessage] = useState('')
-  const cancel = useCallback(() => { setKind(undefined); setDraft([]); setCandidates([]); setMessage('') }, [])
+  const gesture = useRef<PointerGestureSession | null>(null)
+  const placement = useRef<HelperPlacementRequest>()
+  const cancel = useCallback(() => {
+    gesture.current?.dispose(); gesture.current = null
+    placement.current = undefined
+    setKind(undefined); setDraft([]); setPointer(undefined); setCandidates([]); setMessage('')
+  }, [])
+  const cancelPanelPlacement = useCallback(() => {
+    if (!placement.current?.onPlaced && !placement.current?.onCapture) cancel()
+  }, [cancel])
+  const start = useCallback((next: HelperKind) => { cancel(); setKind(next) }, [cancel])
   useEffect(() => { cancel() }, [document, selected?.id, cancel])
+  useEffect(() => { if (blocked) cancel() }, [blocked, cancel])
+  useEffect(() => () => { gesture.current?.dispose(); gesture.current = null }, [])
+  useEffect(() => {
+    if (!request) return
+    if (request.document === document && !request.document.aborted && !blocked && request.canPlace?.() !== false) {
+      start(request.kind)
+      placement.current = request
+    }
+    onRequestHandled?.(request)
+  }, [request, document, blocked, start, onRequestHandled])
+  useEffect(() => {
+    if (placement.current?.canPlace?.() === false) cancel()
+  })
   useEffect(() => {
     if (!kind) return
     const key = (event: KeyboardEvent) => {
@@ -29,12 +83,22 @@ export function useViewportHelpers({ scene, document, getScene, dispatch, select
       event.preventDefault()
       cancel()
     }
-    const targets = new Set([window, ownerWindow].filter((target): target is Window => !!target))
+    const targets = new Set([window, ownerWindow, placement.current?.ownerWindow].filter((target): target is Window => !!target))
     targets.forEach(target => target.addEventListener('keydown', key, true))
     return () => targets.forEach(target => target.removeEventListener('keydown', key, true))
-  }, [kind, cancel, ownerWindow])
+  }, [kind, cancel, ownerWindow, request])
   const calibration = scene.editorGuides?.calibration ?? defaultViewportCalibration
   const helpers = scene.editorGuides?.helpers ?? []
+  const physicsHelperIds = scene.physics?.world?.helperIds
+  const helperUsage = useMemo(() => {
+    const particles = new Set<string>()
+    for (const layer of scene.layers) {
+      const source = layer.particleEmitter?.simulation
+      source?.colliders.forEach(binding => { if (binding.enabled && binding.sourceKind === 'helper') particles.add(binding.objectId) })
+      for (const node of Object.values(source?.asset.parameters ?? {})) if (node.helperId) particles.add(node.helperId)
+    }
+    return { physics: new Set(physicsHelperIds), particles }
+  }, [physicsHelperIds, scene.layers])
   const save = (operation: ViewportHelperEdit) => {
     if (blocked || !dispatch || document?.aborted) return false
     const live = getScene()
@@ -45,7 +109,25 @@ export function useViewportHelpers({ scene, document, getScene, dispatch, select
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); return false }
   }
   const finish = (kind: HelperKind, points: Vec2[]) => {
-    if (save({ kind: 'add', helper: { id: 'helper_' + crypto.randomUUID(), kind, points } })) cancel()
+    if (placement.current?.canPlace?.() === false) { cancel(); return }
+    if ((kind === 'circle' || kind === 'guideLine') && points[0].x === points[1].x && points[0].y === points[1].y) {
+      setMessage('Choose a second position away from the first point.')
+      return
+    }
+    const request = placement.current
+    if (request?.onCapture) {
+      if (request.document !== document || document.aborted || blocked) { cancel(); return }
+      try { request.onCapture(points); cancel() }
+      catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+      return
+    }
+    const physics = defaultPhysicsHelperSettings(kind)
+    const helper: ViewportHelper = { id: 'helper_' + crypto.randomUUID(), kind, points, ...(physics ? { physics } : {}) }
+    if (save({ kind: 'add', helper })) {
+      const complete = placement.current?.onPlaced
+      cancel()
+      complete?.(helper)
+    }
   }
   const choose = (point: Vec2) => {
     if (!kind || blocked) return
@@ -66,10 +148,34 @@ export function useViewportHelpers({ scene, document, getScene, dispatch, select
     if (points.length === helperPointCount[kind]) finish(kind, points)
     else setDraft(points)
   }
-  return { kind, start: (next: HelperKind) => { cancel(); setKind(next) }, cancel, choose, finish,
-    draft, candidates, helpers, calibration, message, blocked,
+
+  /** Two-position tools accept a single drag or a click followed by another
+   * click. Pointer capture owns terminal events while the SVG only previews. */
+  const begin = (event: PointerEvent<HTMLCanvasElement>, snap: (point: Vec2) => Vec2) => {
+    const canvas = event.currentTarget, window = canvas.ownerDocument.defaultView
+    if (!kind || blocked || gesture.current || !window) return
+    event.preventDefault(); event.stopPropagation()
+    const read = (x: number, y: number) => snap(canvasPointerWorld(canvas, x, y))
+    const first = read(event.clientX, event.clientY)
+    if (helperPointCount[kind] !== 2 || kind === 'tangent' || draft.length) { choose(first); return }
+    const { clientX, clientY } = event
+    const dragged = (x: number, y: number) => Math.hypot(x - clientX, y - clientY) >= 4
+    setDraft([first]); setPointer(first)
+    gesture.current = new PointerGestureSession({
+      eventTarget: window,
+      move: sample => setPointer(read(sample.clientX, sample.clientY)),
+      up: sample => {
+        gesture.current = null
+        if (dragged(sample.clientX, sample.clientY)) finish(kind, [first, read(sample.clientX, sample.clientY)])
+      },
+      cancel,
+    }, { currentTarget: canvas, pointerId: event.pointerId, pointerType: event.pointerType })
+  }
+  const hover = (point?: Vec2) => { if (!gesture.current && kind && kind !== 'tangent') setPointer(point) }
+  return { kind, start, cancel, cancelPanelPlacement, begin, hover, finish, instructions: placement.current?.instructions,
+    draft, pointer, candidates, helpers, calibration, message, blocked, layers: scene.layers, helperUsage,
     calibrate: (next: ViewportCalibration) => save({ kind: 'calibrate', calibration: next }),
-    update: (helper: ViewportHelper) => save({ kind: 'update', id: helper.id, patch: { points: helper.points, locked: helper.locked, hidden: helper.hidden } }),
+    update: (helper: ViewportHelper) => save({ kind: 'update', id: helper.id, patch: { points: helper.points, locked: helper.locked, hidden: helper.hidden, color: helper.color, physics: helper.physics } }),
     remove: (id: string) => save({ kind: 'remove', id }),
   }
 }

@@ -8,11 +8,11 @@ import { emptyScene } from '../../defaults'
 describe('versioned MCP discovery and callable compatibility', () => {
   it('publishes focused workflows while retaining the historical discovery profile', async () => {
     const standard = await getToolCatalog(), legacy = await getToolCatalog('legacy')
-    expect(standard).toHaveLength(112)
-    expect(legacy).toHaveLength(149)
+    expect(standard).toHaveLength(134)
+    expect(legacy).toHaveLength(170)
     expect(new Set(standard.map(tool => tool.name)).size).toBe(standard.length)
     expect(standard.map(tool => tool.name)).toEqual(expect.arrayContaining([
-      'get_handoff_context', 'get_scene', 'get_layer', 'create_layer', 'upsert_keyframes', 'render_preview',
+      'get_handoff_context', 'get_scene', 'get_layer', 'create_layer', 'upsert_keyframes', 'edit_timeline_keys', 'offset_layer_position', 'render_preview',
       'add_rig_bone_2d', 'add_rig_ik_target_2d',
       'evaluate_frame', 'batch_actions', 'import_asset', 'render_2d', 'bake_rigid_bodies',
       'bake_voronoi_fracture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake',
@@ -22,6 +22,11 @@ describe('versioned MCP discovery and callable compatibility', () => {
       'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
       'clone_layers', 'mirror_layers', 'edit_2d_effect_stack', 'edit_2d_masks',
       'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_spline_dimension',
+      'set_mesh2d_grid', 'get_mesh2d_selection', 'set_mesh2d_uv_map', 'create_mesh2d_bone_chain',
+      'set_dynamic_mesh', 'prepare_dynamic_mesh_bake', 'get_physics_world', 'edit_physics_world', 'prepare_physics_world_bake',
+      'set_particle_appearance', 'measure_particle_geometry', 'prepare_fracture_geometry', 'apply_fracture_geometry',
+      'discard_fracture_geometry', 'inspect_fracture_geometry', 'prepare_applied_fracture_bake',
+      'edit_physics_simulation', 'prepare_physics_simulation_bake', 'list_wire_parameters', 'add_parameter_wire',
     ]))
     expect(standard.some(tool => tool.name === 'get_scene_json')).toBe(false)
     expect(legacy.map(tool => tool.name)).toEqual(expect.arrayContaining([
@@ -46,10 +51,10 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('separates lightweight and exact-schema discovery from the old full response', async () => {
     const full = await getCapabilities() as any
-    expect(full.tools).toHaveLength(149)
+    expect(full.tools).toHaveLength(170)
     expect(full.scripting).toContain('scene.add')
     expect(full.catalog).toMatchObject({ version: 1, profile: 'standard' })
-    expect(full.catalog.advertisedToolNames).toHaveLength(112)
+    expect(full.catalog.advertisedToolNames).toHaveLength(134)
     expect(await getCapabilities('standard', { toolName: 'start_model3d_render' })).toMatchObject({ callableInBatch: false, advertised: true })
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', timeMs: 250 })).resolves.toBeDefined()
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', settings: { width: 64 } })).rejects.toThrow('Invalid arguments')
@@ -64,6 +69,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
     const detail = await getCapabilities('standard', { toolName: 'replace_layer_fields' }) as any
     expect(detail).toMatchObject({ implementationName: 'patch_object', canonicalName: 'replace_layer_fields', advertised: false, callableInBatch: true })
     expect(detail.tool.description.toLowerCase()).toContain('replac')
+    expect(await getCapabilities('standard', { toolName: 'list_wire_parameters' })).toMatchObject({ advertised: true, callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'evaluate_timeline_values' })).toMatchObject({ callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'run_script' })).toMatchObject({ callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'export_audio' })).toMatchObject({ callableInBatch: false })

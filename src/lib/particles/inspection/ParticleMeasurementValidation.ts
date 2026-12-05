@@ -59,6 +59,7 @@ export function validateParticleMeasurementFrame(value: unknown): asserts value 
       || !['birth', 'hit', 'contact-begin', 'contact-end', 'death'].includes(e.type) || !text(e.nodeId)
       || e.parentParticleId !== null && !validParticleSerial(e.parentParticleId)
       || e.sourceEventId !== null && !text(e.sourceEventId)
+      || e.position !== undefined && !vector(e.position, dimensions)
       || e.colliderId !== null && !text(e.colliderId) || e.reason !== null && !text(e.reason)) throw new Error('Invalid particle event identity or time')
     eventIds.set(e.id, e)
   }

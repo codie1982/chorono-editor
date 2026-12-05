@@ -47,7 +47,12 @@
 .quickMenu[data-radial='true'] .quickAction:enabled:is(:hover,:focus-visible) { background:var(--desktop-accent,#1e55d6); color:#fff; }
 .quickAction:enabled:hover { background:var(--desktop-accent,#1e55d6); }
 .quickAction:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
-.quickAction:disabled { opacity:.45; }
+.quickAction:focus-visible .quickLabel { text-decoration:underline; text-underline-offset:3px; }
+.quickAction:disabled { opacity:.48; }
+.quickSubmenu { position:absolute; overflow:auto; border:1px solid var(--desktop-line,#475569); border-radius:8px; background:var(--desktop-panel,#111c2c); box-shadow:0 12px 28px #0009; }
+.quickBack { margin:5px 8px 0; padding:5px 8px; border-radius:4px; font-size:12px; }
+.quickBack:hover,.quickBack:focus-visible { background:var(--desktop-raised,#19283c); }
+
 .cameraMenu { display:flex; flex-direction:column; gap:4px; padding:8px; }
 .cameraMenu .cameraChoice { min-height:30px; padding:4px 7px; border:1px solid var(--desktop-line,#475569); border-radius:4px; text-align:start; overflow-wrap:anywhere; }
 .cameraChoice[aria-pressed='true'] { background:var(--desktop-raised,#19283c); color:#7dd3fc; }

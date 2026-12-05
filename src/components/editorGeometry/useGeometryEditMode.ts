@@ -26,6 +26,7 @@ export function useGeometryEditMode(layer: Layer | null, spline: SplineEditContr
   const previousSubObjects = useRef(subObjects)
   const sameSession = session?.layer === layer?.id && session?.kind === layer?.type && session?.document === document
   const returningToSource = subObjects && !previousSubObjects.current && sameSession
+  const rememberedSplineMode = session?.mode === 'point' || session?.mode === 'edge' ? session.mode : 'object'
   // Adding a geometry modifier can make direct point editing read-only. Retain
   // an existing source-edit session, without creating one for modifier actions.
   useEffect(() => {
@@ -34,18 +35,20 @@ export function useGeometryEditMode(layer: Layer | null, spline: SplineEditContr
     if (!subObjects || !layer) return
     if (spline.active) setSession({ layer: layer.id, kind: layer.type, document, mode: spline.mode })
     // Disabling/removing the final operation or Bake restores an editable
-    // source. Its old sub-selection was pruned; restore Object mode only within
-    // the existing session. Explicit Escape/exit still closes it.
+    // source. Its old sub-selection was pruned; restore the existing mode
+    // without starting an Edit session for a previously inactive layer.
     else if (returning && sameSession) {
-      spline.enter('object'); setSession({ layer: layer.id, kind: layer.type, document, mode: 'object' })
+      if (!spline.pendingFocusMode) {
+        spline.enter(rememberedSplineMode)
+        setSession({ layer: layer.id, kind: layer.type, document, mode: rememberedSplineMode })
+      }
     } else setSession(null)
-  }, [subObjects, spline.active, spline.mode, layer?.id, layer?.type, document, sameSession, spline.enter])
+  }, [subObjects, spline.active, spline.mode, spline.pendingFocusMode, layer?.id, layer?.type, document, sameSession, rememberedSplineMode, spline.enter])
   const active = !!supported && (subObjects ? spline.active || returningToSource : sameSession)
-  return { active, mode: returningToSource ? 'object' : subObjects ? spline.mode : session?.mode ?? 'object',
-    enter(mode = layer?.type === 'mesh2d' ? 'face' : 'object') {
+  return { active, mode: returningToSource ? spline.pendingFocusMode ?? rememberedSplineMode : subObjects ? spline.mode : session?.mode ?? 'object',
+    enter(mode = 'object') {
       if (!supported || !layer || layer.locked || layer.hidden || layer.frozen || layer.instanceOf) return false
       if (mode === 'border' && layer.type !== 'mesh2d') return false
-      // The shared digit 3 requests Mesh Face or the editable Spline Object.
       const level = layer.type === 'spline' && mode === 'face' ? 'object' : mode
       setSession({ layer: layer.id, kind: layer.type, document, mode: level })
       if (subObjects && level !== 'face' && level !== 'border') spline.enter(level)

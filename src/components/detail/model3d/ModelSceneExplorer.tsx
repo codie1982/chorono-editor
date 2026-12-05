@@ -12,6 +12,7 @@ interface Props {
   selectedKeys: ReadonlySet<string>; isolatedKeys?: ReadonlySet<string>; isolationActive: boolean
   sceneTargetKey?: string; onSceneTargetSelect?(ownerKey: string): void
   disabled?: boolean
+  sceneSelected?: boolean; onSelectScene?(): void
   onSelect(selection?: ModelSelection, mode?: SelectionMode): void
   onSelectMany?(selections: readonly ModelSelection[], mode: SelectionMode): void
   onSelectAll(): void; onDeleteSelected(): void
@@ -25,6 +26,7 @@ interface Props {
  * view-local. Object rows use the viewport's selection keys and source
  * commands. Target rows select only the associated editor pivot through the host. */
 export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, isolatedKeys, isolationActive,
+  sceneSelected, onSelectScene,
   sceneTargetKey, onSceneTargetSelect,
   disabled = false, onSelect, onSelectMany, onSelectAll, onDeleteSelected, onOpenContextMenu, renameRequest, onRename, onCancelRename,
   onMaterial, onToggleIsolation, onChange, onRemove }: Props) {
@@ -58,6 +60,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
   }
   const choose = (item: ModelSceneTreeItem, event: MouseEvent, frozen: boolean, groupSelection: readonly ModelSelection[]) => {
     if (frozen) return
+    if (item.id === 'collection' || item.kind === 'scene') { onSelectScene?.(); return }
     if (item.pivot === 'target') { if (!disabled) onSceneTargetSelect?.(item.ownerKey); return }
     if (groupSelection.length) {
       if (!disabled) onSelectMany?.(groupSelection, selectionModeForModifiers(event))
@@ -80,7 +83,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     const key = item.selection && modelSelectionKey(item.selection)
     const selectedBody = !!key && key !== sceneTargetKey && selectedKeys.has(key) && item.kind !== 'geometry' && item.kind !== 'material'
     const active = isTarget ? sceneTargetKey === item.ownerKey
-      : selectedBody || groupSelection.length > 0 && groupSelection.every(target => selectedKeys.has(modelSelectionKey(target)))
+      : selectedBody || (item.id === 'collection' && !!sceneSelected) || groupSelection.length > 0 && groupSelection.every(target => selectedKeys.has(modelSelectionKey(target)))
     const editing = renameRequest?.id === item.id && !!item.visibility
     const commitRename = () => {
       if (!item.visibility) return

@@ -8,6 +8,7 @@ import { nextKfId } from '../defaults'
 import { assertModelContentPatch } from '../model3d/animation/modelClipOwnership'
 import { LayerIndex } from '../scene/LayerIndex'
 import { reconcileModifierLayerPatch } from '../modifiers/authoring'
+import { syncTextLayerSize, textLayoutChanged } from '../text/measureText'
 
 // ── Add layer ─────────────────────────────────────────────────────────────────
 
@@ -60,6 +61,7 @@ export function makeDeleteLayerCmd(layer: Layer): EditorCommand {
 /** Immutable source patch. Private model clip/base channels require the owning
  * detail host for forward changes; ordinary outer edits remain unchanged.
  * contentOwnerId is ephemeral internal authority and never enters scene JSON.
+ * Text metrics edits update the intrinsic logical-pixel box in the same command.
  */
 export function makeUpdateLayerCmd(
   layerId: string,
@@ -68,12 +70,14 @@ export function makeUpdateLayerCmd(
   options: { contentOwnerId?: string } = {},
 ): EditorCommand {
   const next: Layer = reconcileModifierLayerPatch(prevLayer, patch)
+  const measureText = next.type === 'text' && textLayoutChanged(prevLayer.text, next.text)
   return {
     label: 'Update Layer',
-    execute: (scene) => { assertModelContentPatch(prevLayer, next, options.contentOwnerId); return ({
-      ...scene,
-      layers: scene.layers.map((l) => l.id === layerId ? next : l),
-    }) },
+    execute: (scene) => {
+      assertModelContentPatch(prevLayer, next, options.contentOwnerId)
+      const updated = measureText ? syncTextLayerSize(next, scene.assets) : next
+      return { ...scene, layers: scene.layers.map(layer => layer.id === layerId ? updated : layer) }
+    },
     undo: (scene) => ({
       ...scene,
       layers: scene.layers.map((l) => l.id === layerId ? prevLayer : l),

@@ -247,6 +247,9 @@ try {
   }
 
   await chooseCommand(page, 'Create', 'Structured Grid')
+  assert.equal((await dump()).layers.some(layer => layer.type === 'mesh2d'), false)
+  await canvas.click({ position: await location(390, 30) })
+  await chooseCommand(page, 'Tools', 'Select')
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
   const meshQuick = quick.getByRole('region', { name: 'Mesh texture', exact: true })
   const meshProperties = page.getByRole('region', { name: 'Mesh Appearance', exact: true }).and(inProperties)

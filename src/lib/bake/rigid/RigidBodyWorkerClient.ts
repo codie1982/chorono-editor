@@ -9,6 +9,7 @@ import type {
   RigidBodySimulationResult,
 } from './RigidBodySimulationExecutor'
 import type { RigidBodyWorkerHandle, RigidBodyWorkerReply } from './RigidBodyWorkerProtocol'
+import { assertRigidEventPoseSchedule, rigidSimulationSampleCapacity } from './RigidPoseSampleSchedule'
 
 const DEFAULT_TIMEOUT_MS = 120000
 
@@ -63,7 +64,8 @@ export class RigidBodyWorkerClient implements RigidBodySimulationExecutor {
       throw new RigidBodyWorkerUnavailable(`Rigid worker setup failed: ${String(error)}`)
     }
     const clock = new SimulationClock(recipe)
-    const expectedPoseValues = clock.sampleCount * recipe.bodies.length * 3
+    const sampleCapacity = rigidSimulationSampleCapacity(recipe, clock)
+    const valuesPerSample = recipe.bodies.length * 3
     return new Promise((resolve, reject) => {
       let finished = false
       let started = false
@@ -130,12 +132,18 @@ export class RigidBodyWorkerClient implements RigidBodySimulationExecutor {
             return
           }
           try {
-            const sampleTimesMs = new Float64Array(message.sampleTimesBuffer)
-            const poses = new Float64Array(message.posesBuffer)
-            if (sampleTimesMs.length !== clock.sampleCount || poses.length !== expectedPoseValues) {
+            const timesBuffer = new Float64Array(message.sampleTimesBuffer)
+            const posesBuffer = new Float64Array(message.posesBuffer)
+            const sampleCount = recipe.appliedFracture ? message.sampleCount : clock.sampleCount
+            if (timesBuffer.length !== sampleCapacity || posesBuffer.length !== sampleCapacity * valuesPerSample
+              || typeof sampleCount !== 'number' || !Number.isSafeInteger(sampleCount)
+              || sampleCount < clock.sampleCount || sampleCount > sampleCapacity) {
               throw new Error('Rigid worker output dimensions do not match the recipe.')
             }
             const events = validateEvents(message.events, recipe, clock)
+            const sampleTimesMs = timesBuffer.subarray(0, sampleCount)
+            const poses = posesBuffer.subarray(0, sampleCount * valuesPerSample)
+            if (recipe.appliedFracture) assertRigidEventPoseSchedule(sampleTimesMs, events, clock)
             finish(undefined, { execution: this.execution, sampleTimesMs, poses, events })
           } catch (error) {
             finish(asError(error))

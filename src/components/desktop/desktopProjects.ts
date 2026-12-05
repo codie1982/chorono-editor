@@ -33,6 +33,19 @@ export type ProjectOpenTarget = { kind: keyof RecentProjectViewports; sceneId?: 
 
 export interface OpenedDesktopProject { project: DesktopProject; scene: string }
 
+/** Profile-owned schedule for portable backups of active desktop folder projects. */
+export interface ProjectBackupPreferences {
+  enabled: boolean
+  intervalMinutes: number
+  retainedCopies: number
+}
+
+export interface ProjectBackupStatus {
+  state: 'idle' | 'saving' | 'saved' | 'error'
+  lastSavedAt?: string
+  message?: string
+}
+
 /** Bounded WebP data URLs, indexed by the same stable IDs as the folder source. */
 export type ViewportPreviews = { '2d': Record<string, string>; '3d': Record<string, string> }
 
@@ -55,6 +68,10 @@ export interface DesktopProjects {
   removeRecent(key: string): Promise<void>
   activate(key: string | null): Promise<void>
   save(key: string, scene: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<void>
+  backupPreferences(): Promise<ProjectBackupPreferences>
+  setBackupPreferences(value: Partial<ProjectBackupPreferences>): Promise<ProjectBackupPreferences>
+  saveAutomaticBackup(key: string, scene: string, historyHashes: string[]): Promise<{ savedAt: string; warning?: string } | null>
+  latestAutomaticBackup(key: string): Promise<{ savedAt: string } | null>
   rename(key: string, name: string): Promise<DesktopProject>
   duplicate(key: string): Promise<DesktopProject>
   trash(key: string): Promise<boolean>

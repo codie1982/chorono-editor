@@ -2,20 +2,32 @@ import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { PathDefinition } from '@/lib/geometry/PathCommand'
 import { evaluateBezier } from '@/lib/geometry/bezier/curves'
 import type { Matrix2D } from '@/lib/geometry/Matrix2D'
+import { distToSegmentSq } from '../segmentDistance'
 
 export type MeasurementUnit = 'px' | 'cm' | 'in'
-export type HelperKind = 'point' | 'box' | 'distance' | 'radius' | 'diameter' | 'angle' | 'tangent'
+export type PhysicsHelperKind = 'ground' | 'collider' | 'gravity' | 'wind'
+export type HelperKind = 'point' | 'box' | 'circle' | 'distance' | 'radius' | 'diameter' | 'angle' | 'guideLine' | 'tangent' | PhysicsHelperKind
 export interface ViewportCalibration { unit: MeasurementUnit; pixelsPerInch: number }
+/** Optional linked surface for Collider, or explicit SI acceleration and
+ * composition-pixel influence radius for a directional force helper. */
+export interface PhysicsHelperSettings {
+  layerId?: string
+  magnitude?: number
+  radiusPx?: number
+}
 export interface ViewportHelper {
-  id: string; kind: HelperKind; points: readonly Vec2[]; locked?: boolean; hidden?: boolean
+  id: string; kind: HelperKind; points: readonly Vec2[]; locked?: boolean; hidden?: boolean; color?: string; physics?: PhysicsHelperSettings
 }
 
 export const defaultViewportCalibration: ViewportCalibration = { unit: 'px', pixelsPerInch: 96 }
+export const defaultViewportHelperColor = '#fbbf24'
 export const helperPointCount: Record<HelperKind, number> = {
-  point: 1, box: 2, distance: 2, radius: 2, diameter: 2, angle: 3, tangent: 2,
+  point: 1, box: 2, circle: 2, distance: 2, radius: 2, diameter: 2, angle: 3, guideLine: 2, tangent: 2,
+  ground: 2, collider: 2, gravity: 2, wind: 2,
 }
 export const helperLabels: Record<HelperKind, string> = {
-  point: 'Point', box: 'Box', distance: 'Distance', radius: 'Radius', diameter: 'Diameter', angle: 'Angle', tangent: 'Tangent',
+  point: 'Point', box: 'Box', circle: 'Circle', distance: 'Distance', radius: 'Radius', diameter: 'Diameter',
+  angle: 'Angle', guideLine: 'Guide Line', tangent: 'Tangent', ground: 'Ground', collider: 'Collider', gravity: 'Gravity', wind: 'Wind',
 }
 
 /** Convert composition pixels to the calibrated unit and back. Zoom only
@@ -40,6 +52,31 @@ export function guideHelperTargets(helpers: readonly ViewportHelper[]): { point:
     }
     return (kind === 'tangent' ? points.slice(-1) : points).map(point => ({ point, kind }))
   })
+}
+
+export interface HelperCurveTarget { kind: 'circle' | 'guideLine'; first: Vec2; second: Vec2 }
+
+/** Borrow visible guide endpoints in composition pixels. The caller owns the
+ * snapping tolerance; locking stops geometry edits but preserves snap targets. */
+export function guideHelperCurves(helpers: readonly ViewportHelper[]): HelperCurveTarget[] {
+  return helpers.flatMap(({ kind, hidden, points }) =>
+    !hidden && (kind === 'circle' || kind === 'guideLine') ? [{ kind, first: points[0], second: points[1] }] : [])
+}
+
+/** Nearest point on a circle circumference or a finite guide segment. A
+ * circle center has no unique projection. Its center anchor remains a
+ * separate point snap target. Coordinates and distance use composition px. */
+export function nearestHelperCurvePoint(target: HelperCurveTarget, point: Vec2): Vec2 | undefined {
+  const { first, second } = target
+  const dx = second.x - first.x, dy = second.y - first.y
+  if (target.kind === 'guideLine') {
+    const { t } = distToSegmentSq(point.x, point.y, first.x, first.y, second.x, second.y)
+    return { x: first.x + dx * t, y: first.y + dy * t }
+  }
+  const x = point.x - first.x, y = point.y - first.y, distance = Math.hypot(x, y)
+  if (distance < 1e-8) return undefined
+  const scale = Math.hypot(dx, dy) / distance
+  return { x: first.x + x * scale, y: first.y + y * scale }
 }
 
 /** Smallest of the two angles in degrees or null for a zero-length ray. */

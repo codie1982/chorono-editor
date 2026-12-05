@@ -35,6 +35,7 @@ export function ModelParticleGraphToolbar({ actions, menu, nodeCount, disabled, 
   const atLimit = nodeCount >= PARTICLE_GRAPH_LIMITS.nodes
   const items: MenuItem[] = !menu ? [] : particleNodeGroups.flatMap(group => {
     const entries: MenuItem[] = PARTICLE_NODE_KINDS.flatMap(kind => {
+      if (kind === 'output.distanceToPoint') return []
       const [label, category, description] = particleNodePresentation[kind]
       if (category !== group || !`${label} ${kind} ${group} ${description}`.toLowerCase().includes(term)) return []
       const reason = atLimit ? 'The graph has reached its 256-node limit.'

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { ToolMode } from '@/components/TopToolbar/ToolGroup'
-import { availableShapeTemplate, canPlaceShape } from '@/lib/editor/placement'
+import { availableShapeTemplate, canPlaceLayer } from '@/lib/editor/placement'
 
 interface CreationState { kind: string; template: Layer; createNext: () => Layer; hint?: { x: number; y: number } }
 interface Options {
@@ -15,7 +15,7 @@ interface Options {
   getScene: () => Pick<ChronoScene, 'layers'>
 }
 
-/** Persistent native shape-tool selection, shared by the editor and its native
+/** Persistent native placement-tool selection, shared by the editor and its native
  * acceptance adapter. Holds a registry factory and one unused template outside
  * source/history. Each committed gesture selects its ID and allocates a fresh
  * collision-free template for the next gesture, preserving the exact menu kind
@@ -40,10 +40,10 @@ export function useShapeCreationTool(options: Options) {
   }, [])
 
   /** Arm a supported registry default or toggle the already-active kind off.
-   * Returns false for nonshape capabilities; callers retain their own workflow.
+   * Returns false for layers with separate creation workflows; callers retain their own workflow.
    * The factory must return a fresh stable ID and equivalent default geometry. */
   const choose = useCallback((kind: string, template: Layer, createNext: () => Layer, hint?: { x: number; y: number }): boolean => {
-    if (!canPlaceShape(template)) return false
+    if (!canPlaceLayer(template)) return false
     const current = latest.current
     if (current.state?.kind === kind && current.options.toolMode === 'shape-draw') close()
     else {

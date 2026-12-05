@@ -1,6 +1,7 @@
 import type { Asset, ChronoScene, Layer } from '../../types'
 import type { Mesh2DGeometry } from '../../types/mesh2d'
 import { hashCanonicalRecords } from '../../hash/CanonicalRecordHash'
+import { assertDynamicMeshAssets } from './dynamicMask'
 import type { SurfaceMaskBinding, SurfaceMaskClip, SurfaceMaskRecipe } from './types'
 
 export const SURFACE_MASK_STAMP_LIMIT = 4096
@@ -94,6 +95,7 @@ export function assertSurfaceMaskBinding(layer: Layer, b: SurfaceMaskBinding): v
 
 /** Check portable references once at document admission, not each frame. */
 export function assertSceneSurfaceMasks(scene: Pick<ChronoScene, 'layers' | 'assets'>): void {
+  assertDynamicMeshAssets(scene)
   for (const layer of scene.layers) if (layer.surfaceMask2d !== undefined) {
     const binding = layer.surfaceMask2d
     assertSurfaceMaskBinding(layer, binding)

@@ -66,7 +66,7 @@ export function prepareSplineSourceOperation(scene: ChronoScene, layerId: string
     const point = operation.kind === 'pointType', ids = point ? operation.pointIds : operation.edgeIds
     selection(scene, layerId, { mode: point ? 'point' : 'edge', ids })
     if (point ? !['corner', 'smooth', 'bezier', 'bezierCorner'].includes(operation.pointType) : !['line', 'cubic'].includes(operation.edgeType)) throw new Error('Invalid spline point/edge type.')
-    return { command: splineEditCommand(scene, layerId, { kind: 'topology' }, data => ids.reduce((next, id) => operation.kind === 'pointType' ? setSplinePointType(next, id, operation.pointType) : setSegmentType(next, id, operation.edgeType), data)), result: { layerId, ids } }
+    return { command: splineEditCommand(scene, layerId, { kind: point ? 'pointType' : 'topology' }, data => ids.reduce((next, id) => operation.kind === 'pointType' ? setSplinePointType(next, id, operation.pointType) : setSegmentType(next, id, operation.edgeType), data)), result: { layerId, ids } }
   }
   throw new Error('Unsupported synchronous spline operation; solvers use prepare_spline_edit.')
 }

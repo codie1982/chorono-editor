@@ -77,6 +77,20 @@ export function polySelectionVertexIds(mesh: MeshSnapshot, selection: PolyEditSe
   return mesh.vertices.filter(vertex => vertices.has(vertex.id)).map(vertex => vertex.id)
 }
 
+/** Convert selected face boundaries to their logical edges and edge endpoints
+ * to vertices. Keep the applicable selection when changing component type in
+ * the viewport, Inspector, keyboard shortcuts or menus. */
+export function convertPolySelection(mesh: MeshSnapshot, selection: PolyEditSelection, mode: PolySelectionMode): readonly string[] {
+  if (!selection.ids.length || selection.sourceFingerprint !== topologyFingerprint(mesh)) return []
+  if (mode === 'vertex' && selection.mode !== 'object') return polySelectionVertexIds(mesh, selection)
+  if (mode === 'edge' && (selection.mode === 'polygon' || selection.mode === 'element')) {
+    const faces = new Set(selection.ids), edges = new Set(mesh.halfEdges.filter(half => faces.has(half.faceId)).map(half => half.edgeId))
+    return mesh.edges.filter(edge => edges.has(edge.id)).map(edge => edge.id)
+  }
+  if (mode === 'edge' && selection.mode === 'border') return expandPolySelectionIds(mesh, mode, selection.ids)
+  return []
+}
+
 /** IDs selected by a click remain view-local. Border selects a connected open
  * edge loop; Element selects the full connected face island. */
 export function expandPolySelection(mesh: MeshSnapshot, mode: PolySelectionMode, id: string): readonly string[] {

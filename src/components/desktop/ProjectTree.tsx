@@ -160,7 +160,8 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       ] : []),
       ...(selected.key === '2d-scenes' ? [projectAction('New 2D viewport…', 'plus', scenes2D.create, !canManage || !scenes2D.canCreate)] : []),
       ...(selected.key === '3d-scenes' ? [projectAction('New 3D viewport…', 'plus', sceneActions.create, !canManage)] : []),
-      ...(saveVersion ? [projectAction('Open Version', 'history', () => projects.restore(saveVersion), !canManage)] : []),
+      ...(saveVersion ? [projectAction(saveVersion.path.startsWith('versions/automatic/') ? 'Open Backup' : 'Open Version',
+        'history', () => projects.restore(saveVersion), !canManage)] : []),
       ...(media && onPlaceMedia ? [projectAction('Add to scene', 'plus', () => onPlaceMedia(media), !canManage)] : []),
       ...(importedFile && (onImport || sceneId && group) ? [projectAction(sceneId && group ? 'Add to scene' : 'Import asset', 'plus', () =>
         projects.importAsset(importedFile, sceneId && group ? file => sceneActions.importFile(sceneId, group, file) : onImport!), !canManage)] : []),
@@ -199,9 +200,11 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const current = node.active || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
       const icon = projectTreeIcon(node)
       const file = node.file
+      const openVersion = canManage && !node.children && file?.path.startsWith('versions/') ? () => projects.restore(file) : undefined
       const texture = node.asset
       const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
         ? () => onEditTexture(texture) : undefined
+      const openFile = openVersion ?? openTexture
       const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
       const folderPath = file?.assetLocation && file.children ? file.path : undefined
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
@@ -221,7 +224,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene && !query) toggle(node.key) }}
-            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openTexture}
+            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openFile}
             onContextMenu={event => { setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
             onKeyDown={event => {
               if (isContextKey(event)) {
@@ -249,9 +252,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
                 setFolderRequest({ kind: 'rename', path: entryPath, name: node.name })
                 return
               }
-              if (openTexture && event.key === 'Enter') {
+              if (openFile && event.key === 'Enter') {
                 event.preventDefault(); event.stopPropagation()
-                openTexture()
+                openFile()
                 return
               }
               if (!isScene || !canManage || (event.key !== 'Enter' && (event.key !== 'F2' || node.sceneFile))) return

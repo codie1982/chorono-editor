@@ -154,6 +154,8 @@ export class AssetIndex {
     if (layer.video?.assetId)  ids.push(layer.video.assetId)
     if (layer.audio?.assetId)  ids.push(layer.audio.assetId)
     if (layer.frameSequence?.assetId) ids.push(layer.frameSequence.assetId)
+    const prototype = layer.particleEmitter?.rendering?.prototype
+    if (prototype?.kind === 'image') ids.push(prototype.assetId)
     if (layer.surfaceMask2d) {
       ids.push(layer.surfaceMask2d.assetId)
       if (layer.surfaceMask2d.look.textureAssetId) ids.push(layer.surfaceMask2d.look.textureAssetId)
@@ -162,6 +164,8 @@ export class AssetIndex {
       ids.push(layer.mesh2d.appearance.textureAssetId)
     }
     if (layer.mesh2d?.deformation?.assetId) ids.push(layer.mesh2d.deformation.assetId)
+    if (layer.fluidPlayback) ids.push(layer.fluidPlayback.assetId)
+    if (layer.gasPlayback) ids.push(layer.gasPlayback.assetId)
     return ids
   }
 }

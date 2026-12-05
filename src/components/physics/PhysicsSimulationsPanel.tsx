@@ -1,5 +1,6 @@
 'use client'
 
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BakeJobStatusCard } from '@/components/bake/BakeJobStatusCard'
 import { isFractureSourceLayerCandidate } from '@/lib/fracture/FractureSourceBoundaryCompiler'
@@ -7,6 +8,11 @@ import type { RigidBakeOwnershipInspection } from '@/lib/physics/RigidBakeOwners
 import type { RigidBakeConflictPolicy } from '@/lib/physics/RigidBakeSceneMutation'
 import { isRigidRectangleLayerCandidate } from '@/lib/physics/RigidBodySceneCompiler'
 import type { ChronoScene, Layer } from '@/lib/types'
+import { physicsWorldBakeInput, physicsWorldSettings, type PhysicsWorldEdit } from '@/lib/physics/worldAuthoring'
+import { getRigidBodyCollider } from '@/lib/physics/RigidBodyLayerCompiler'
+import { PhysicsWorldBodies } from './PhysicsWorldBodies'
+import { PhysicsWorldEnvironment } from './PhysicsWorldEnvironment'
+import { PhysicsWorldTiming } from './PhysicsWorldTiming'
 import type { RigidBakeRecord, RigidBodyMaterial } from '@/lib/types/physics'
 import FractureAuthoringSection, {
   fractureSourceError,
@@ -18,14 +24,15 @@ import {
   PhysicsFieldset as Fieldset,
   PhysicsInlineNotice as InlineNotice,
   PhysicsNumberField as NumberField,
-  toggleRowClass,
 } from './PhysicsFormControls'
 import PhysicsBakeInspector from './PhysicsBakeInspector'
 import PhysicsBakePreview from './PhysicsBakePreview'
+import { FractureOverlayControls } from './FractureOverlayControls'
 import type { PhysicsViewportOverlaySettings } from './PhysicsViewportOverlayState'
 import { requestFromRecord, type PhysicsBakeController, type PhysicsBakeRequest } from './usePhysicsBakeController'
 
-type PhysicsMode = 'rigid' | 'fracture' | 'particle'
+type RigidPhysicsMode = 'rigid' | 'fracture'
+type PhysicsMode = RigidPhysicsMode | 'particle' | 'rope' | 'cloth' | 'liquid' | 'smoke'
 type PhysicsView = 'source' | 'preview' | 'inspect'
 
 export interface PhysicsDraft extends FractureAuthoringDraft {
@@ -55,12 +62,30 @@ interface Props {
   readonly currentTimeMs?: number
   readonly controller: PhysicsBakeController
   readonly onOpenParticles: () => void
+  readonly onEditWorld: (edit: PhysicsWorldEdit) => void
   readonly viewportOverlay: PhysicsViewportOverlaySettings
   readonly onViewportOverlayChange: (settings: PhysicsViewportOverlaySettings) => void
+  readonly rope?: { readonly panel: ReactNode; readonly resume?: boolean }
+  readonly cloth?: { readonly panel: ReactNode; readonly resume?: boolean }
+  readonly liquid?: { readonly panel: ReactNode; readonly resume?: boolean }
+  readonly smoke?: { readonly panel: ReactNode; readonly resume?: boolean }
 }
 
 /**
- * Product UI for rectangle rigid bodies and convex-source Voronoi fracture.
+ * The legacy Destruction section only exists for scenes that have a combined
+ * fracture bake. It borrows the workspace's physics controller, including
+ * replacement and clear, without exposing a new fracture solver operation.
+ */
+export function LegacyFractureBakes(props: Props) {
+  if (!props.scene.physics?.rigidBakes.some(record => !record.recipe.appliedFracture && record.recipe.fractureEvents?.length)) return null
+  return <details className="rounded border border-gray-700">
+    <summary className="cursor-pointer px-3 py-2 font-medium text-gray-200">Legacy fracture bakes</summary>
+    <PhysicsSimulationsPanel {...props} legacyOnly />
+  </details>
+}
+
+/**
+ * Product UI for rigid bodies and existing legacy fracture replacements.
  * Form values remain a local draft; Preview starts the
  * shared workspace job, Cancel/Discard release it and Apply is the only source
  * mutation. Unsupported geometry is excluded from pickers and described
@@ -74,29 +99,40 @@ export default function PhysicsSimulationsPanel({
   currentTimeMs = 0,
   controller,
   onOpenParticles,
+  onEditWorld,
   viewportOverlay,
   onViewportOverlayChange,
-}: Props) {
+  rope,
+  cloth,
+  liquid,
+  smoke,
+  legacyOnly = false,
+}: Props & { readonly legacyOnly?: boolean }) {
   const rigidRectangles = useMemo(() => scene.layers.filter(isSupportedRectangle), [scene.layers])
   const fractureSources = useMemo(() => scene.layers.filter(isFractureSourceLayerCandidate), [scene.layers])
   const initialSource = rigidRectangles.find(layer => layer.id === selectedLayerId)?.id ?? rigidRectangles[0]?.id ?? ''
   const initialTimeline = scene.timelines.find(timeline => timeline.id === selectedTimelineId) ?? scene.timelines[0]
-  const [mode, setMode] = useState<PhysicsMode>('rigid')
-  const [view, setView] = useState<PhysicsView>('source')
-  const [draft, setDraft] = useState<PhysicsDraft>(() => initialDraft(initialSource, initialTimeline?.id ?? '', initialTimeline?.durationMs ?? 3000))
-  const [replaceRecordId, setReplaceRecordId] = useState<string | undefined>()
+  const resumedReplacement = legacyOnly ? resumableFractureReplacement(scene, controller) : undefined
+  const [mode, setMode] = useState<PhysicsMode>(legacyOnly ? 'fracture' : smoke?.resume ? 'smoke' : liquid?.resume ? 'liquid' : cloth?.resume ? 'cloth' : rope?.resume ? 'rope' : 'rigid')
+  const [view, setView] = useState<PhysicsView>(resumedReplacement ? 'preview' : legacyOnly ? 'inspect' : 'source')
+  const [draft, setDraft] = useState<PhysicsDraft>(() => resumedReplacement
+    ? draftFromRequest(resumedReplacement)
+    : initialDraft(initialSource, initialTimeline?.id ?? '', initialTimeline?.durationMs ?? 3000))
+  const [replaceRecordId, setReplaceRecordId] = useState(resumedReplacement?.replaceRecordId)
   const [actionError, setActionError] = useState('')
   const sources = mode === 'fracture' ? fractureSources : rigidRectangles
-  const snapshot = controller.snapshot
+  const ownsJob = controller.descriptor?.mode === mode
+  const snapshot = ownsJob ? controller.snapshot : null
   const preview = snapshot?.preview
   const fractureRecords = useMemo(() => (scene.physics?.rigidBakes ?? []).filter(record => (
-    record.recipe.fractureEvents?.length && record.fractureGeneration
+    !record.recipe.appliedFracture && record.recipe.fractureEvents?.length && record.fractureGeneration
   )), [scene.physics?.rigidBakes])
   const replacementClusterGraph = replaceRecordId
     ? scene.physics?.rigidBakes.find(record => record.id === replaceRecordId)?.recipe.fractureClusters?.[0]?.graph
     : undefined
 
-  useEffect(() => { controller.checkSource() }, [controller.checkSource, scene])
+  const discardOwnJob = () => { if (ownsJob) controller.discard() }
+  useEffect(() => { if (ownsJob) controller.checkSource() }, [controller.checkSource, ownsJob, scene])
   useEffect(() => {
     const reconciled = reconcilePhysicsDraftWithScene(
       scene,
@@ -105,27 +141,26 @@ export default function PhysicsSimulationsPanel({
       mode === 'fracture' ? 'fracture' : 'rigid',
     )
     if (reconciled === draft) return
-    controller.discard()
+    if (ownsJob) controller.discard()
     setActionError('')
-    setReplaceRecordId(undefined)
-    setView('source')
+    setView(legacyOnly && !replaceRecordId ? 'inspect' : 'source')
     setDraft(reconciled)
-  }, [controller, draft, mode, scene, selectedTimelineId])
+  }, [controller, draft, mode, scene, selectedTimelineId, ownsJob, legacyOnly, replaceRecordId])
 
   const update = <K extends keyof PhysicsDraft>(key: K, value: PhysicsDraft[K]) => {
-    controller.discard()
+    discardOwnJob()
     setActionError('')
     setView('source')
     setDraft(previous => ({ ...previous, [key]: value }))
   }
   const updateFracture = <K extends keyof FractureAuthoringDraft>(key: K, value: FractureAuthoringDraft[K]) => {
-    controller.discard()
+    discardOwnJob()
     setActionError('')
     setView('source')
     setDraft(previous => ({ ...previous, [key]: value }))
   }
   const selectSource = (sourceLayerId: string) => {
-    controller.discard()
+    discardOwnJob()
     setActionError('')
     setView('source')
     setDraft(previous => ({
@@ -142,10 +177,38 @@ export default function PhysicsSimulationsPanel({
   const toggleStatic = (layerId: string) => update('staticLayerIds', draft.staticLayerIds.includes(layerId)
     ? draft.staticLayerIds.filter(id => id !== layerId)
     : [...draft.staticLayerIds, layerId])
-  const start = () => {
-    if (mode === 'particle') return
+  const editWorld = (edit: PhysicsWorldEdit) => {
     try {
-      controller.start(buildRequest(mode, draft, replaceRecordId))
+      onEditWorld(edit.kind === 'create' ? { ...edit, timelineId: selectedTimelineId } : edit)
+      discardOwnJob()
+      setActionError('')
+      setView('source')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error))
+    }
+  }
+  const explicitRigidWorld = mode === 'rigid' && !replaceRecordId
+  const world = scene.physics?.world
+  const worldSettings = physicsWorldSettings(scene, selectedTimelineId)
+  const schedule = explicitRigidWorld ? worldSettings : draft
+  const bodies = world?.bodies ?? []
+  const worldIssue = explicitRigidWorld
+    ? bodies.some(body => {
+      const layer = scene.layers.find(layer => layer.id === body.layerId)
+      return !layer || getRigidBodyCollider(layer) !== body.collider
+    }) ? 'A body source is missing or unsupported.' : null
+    : null
+  const canStartWorld = !explicitRigidWorld || (!worldIssue && scene.timelines.some(item => item.id === worldSettings.timelineId)
+    && bodies.some(body => body.motionType === 'dynamic'))
+  const start = () => {
+    if (mode === 'particle' || mode === 'rope' || mode === 'cloth' || mode === 'liquid' || mode === 'smoke'
+      || (mode === 'fracture' && !fractureRecords.some(record => record.id === replaceRecordId))) return
+    try {
+      const request = buildRequest(mode, draft, replaceRecordId)
+      if (request.mode === 'rigid' && explicitRigidWorld) {
+        if (!world || !canStartWorld) throw new Error(worldIssue ?? 'Add a Dynamic body to the Physics Scene.')
+        controller.start({ ...request, worldId: world.id, input: physicsWorldBakeInput(scene, selectedTimelineId) })
+      } else controller.start(request)
       setActionError('')
       setView('preview')
     } catch (error) {
@@ -153,6 +216,7 @@ export default function PhysicsSimulationsPanel({
     }
   }
   const apply = async (conflictPolicy: RigidBakeConflictPolicy = 'reject') => {
+    if (!ownsJob) return
     try {
       await controller.commit(conflictPolicy)
       setActionError('')
@@ -168,7 +232,7 @@ export default function PhysicsSimulationsPanel({
     ? 'Impact trigger needs at least one selected static collider.'
     : null
   const active = snapshot?.status === 'queued' || snapshot?.status === 'running'
-  const replacingRecordId = controller.descriptor?.replacingRecordId
+  const replacingRecordId = ownsJob ? controller.descriptor?.replacingRecordId : undefined
   const replacementInspection = descriptorInspection(controller, replacingRecordId)
   const replacementUnavailable = !!replacingRecordId && !replacementInspection
   const ambiguousReplacement = replacementInspection?.issues.some(issue => issue.kind === 'duplicate-track'
@@ -177,6 +241,7 @@ export default function PhysicsSimulationsPanel({
     && !replacementUnavailable && !ambiguousReplacement
   const beginRebake = (inspection: RigidBakeOwnershipInspection) => {
     const request = requestFromRecord(inspection.record, inspection.generation, inspection.generations)
+    if (request.mode === 'applied-fracture') return
     setMode(request.mode)
     setDraft(draftFromRequest(request))
     setReplaceRecordId(inspection.record.id)
@@ -184,18 +249,25 @@ export default function PhysicsSimulationsPanel({
     setView('preview')
   }
 
-  return <div className="flex h-full flex-col overflow-hidden bg-gray-900 text-xs text-gray-300" data-testid="physics-simulations-panel">
-    <div className="border-b border-gray-700 px-3 pt-3">
-      <h2 className="text-sm font-semibold text-gray-100">Physics Simulations</h2>
-      <div role="tablist" aria-label="Physics solver" className="mt-2 flex gap-1">
-        {(['rigid', 'fracture', 'particle'] as const).map(item => <TabButton key={item} selected={mode === item}
+  const dedicatedFamily = mode === 'rope' || mode === 'cloth' || mode === 'liquid' || mode === 'smoke'
+  const canEditSource = !dedicatedFamily && (!legacyOnly || !!replaceRecordId)
+  const familyTabs = ['rigid', 'particle', ...(rope ? ['rope'] as const : []), ...(cloth ? ['cloth'] as const : []),
+    ...(liquid ? ['liquid'] as const : []), ...(smoke ? ['smoke'] as const : [])] as const
+  return <div className={`flex flex-col overflow-hidden bg-gray-900 text-xs text-gray-300 ${legacyOnly ? '' : 'h-full'}`}
+    data-testid={legacyOnly ? 'legacy-fracture-bake-panel' : 'physics-simulations-panel'}>
+    {(!legacyOnly || canEditSource) && <div className="border-b border-gray-700 px-3 pt-3">
+      {!legacyOnly && <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-gray-100">Physics Simulations</h2>
+        <DocumentationHelp topic={mode === 'liquid' ? 'editor/physics/liquid' : 'editor/physics'} compact />
+      </div>}
+      {!legacyOnly && <div role="tablist" aria-label="Physics solver" className="mt-2 flex flex-wrap gap-1">
+        {familyTabs.map(item => <TabButton key={item} selected={mode === item}
           onClick={() => {
-            if (item !== mode) { controller.discard(); setReplaceRecordId(undefined) }
-            if (item !== 'particle') {
-              const nextSources = item === 'fracture' ? fractureSources : rigidRectangles
-              const preferred = nextSources.find(layer => layer.id === selectedLayerId)
-                ?? nextSources.find(layer => layer.id === draft.sourceLayerId)
-                ?? nextSources[0]
+            if (item !== mode) { discardOwnJob(); setReplaceRecordId(undefined) }
+            if (item === 'rigid') {
+              const preferred = rigidRectangles.find(layer => layer.id === selectedLayerId)
+                ?? rigidRectangles.find(layer => layer.id === draft.sourceLayerId)
+                ?? rigidRectangles[0]
               if (preferred && preferred.id !== draft.sourceLayerId) {
                 setDraft(previous => ({ ...previous, sourceLayerId: preferred.id,
                   generationId: generationIdFor(preferred.id),
@@ -204,19 +276,28 @@ export default function PhysicsSimulationsPanel({
             }
             setMode(item); setView('source'); setActionError('')
           }}>
-          {item === 'rigid' ? 'Rigid' : item === 'fracture' ? 'Fracture' : 'Particle'}
+          {item[0].toUpperCase() + item.slice(1)}
         </TabButton>)}
-      </div>
-      {mode !== 'particle' && <div role="tablist" aria-label="Physics workflow" className="mt-2 flex gap-1 border-t border-gray-800 pt-2">
+      </div>}
+      {mode !== 'particle' && !dedicatedFamily && <div role="tablist" aria-label={legacyOnly ? 'Legacy fracture workflow' : 'Physics workflow'} className="mt-2 flex gap-1 border-t border-gray-800 pt-2">
         {([['source', 'Edit Source'], ['preview', 'Preview Simulation'], ['inspect', 'Inspect Bake']] as const).map(([id, label]) =>
           <TabButton key={id} selected={view === id} onClick={() => setView(id)}>{label}</TabButton>)}
       </div>}
-    </div>
+    </div>}
 
     <div className="flex-1 overflow-auto p-3">
-      {mode === 'particle' ? <ParticleNotice onOpen={onOpenParticles} />
+      {mode === 'rope' ? rope?.panel : mode === 'cloth' ? cloth?.panel : mode === 'liquid' ? liquid?.panel : mode === 'smoke' ? smoke?.panel
+        : mode === 'particle' ? <ParticleNotice onOpen={onOpenParticles} />
         : view === 'source' ? <div className="space-y-4">
-          {!sources.length ? <InlineNotice tone="warning">{mode === 'fracture'
+          {explicitRigidWorld ? <>
+            <PhysicsWorldBodies scene={scene} selectedLayerId={selectedLayerId} pixelsPerMeter={worldSettings.pixelsPerMeter} onEdit={editWorld} />
+            {world && <>
+              <PhysicsWorldEnvironment scene={scene} onEdit={editWorld} />
+              <PhysicsWorldTiming settings={worldSettings} timelines={scene.timelines}
+                onChange={settings => editWorld({ kind: 'settings', settings })} />
+            </>}
+            {worldIssue && <InlineNotice tone="warning">{worldIssue}</InlineNotice>}
+          </> : !sources.length ? <InlineNotice tone="warning">{mode === 'fracture'
             ? 'Add a root closed shape, closed spline, fixed-topology Mesh2D or image rectangle with positive uniform scale. Concave outlines and holes are preserved with connected Mesh2D fragments and compound colliders.'
             : 'Add a root rectangle shape or image with positive uniform scale. Rigid bodies do not approximate text, hierarchy or non-uniform scale.'}</InlineNotice>
             : <>
@@ -235,9 +316,10 @@ export default function PhysicsSimulationsPanel({
           {actionError && <p role="alert" className="rounded border border-red-800 bg-red-950/30 p-2 text-red-200">{actionError}</p>}
         </div>
         : view === 'preview' ? <div className="space-y-3">
-          {snapshot ? <BakeJobStatusCard snapshot={snapshot} sourceLabel={source?.name ?? draft.sourceLayerId}
-            rangeLabel={`${draft.startTimeMs}–${draft.startTimeMs + draft.durationMs} ms`}
-            qualityLabel={`${draft.stepHz} Hz solver · ${draft.sampleFps} FPS samples`} />
+          {snapshot ? <BakeJobStatusCard snapshot={snapshot}
+            sourceLabel={explicitRigidWorld ? `Physics Scene · ${bodies.length} bodies` : source?.name ?? draft.sourceLayerId}
+            rangeLabel={`${schedule.startTimeMs}–${schedule.startTimeMs + schedule.durationMs} ms`}
+            qualityLabel={`${schedule.stepHz} Hz solver · ${schedule.sampleFps} FPS samples`} />
             : <InlineNotice>No preview is retained. Return to Edit Source and prepare one.</InlineNotice>}
           {preview && <PhysicsBakePreview scene={scene} preview={preview} />}
           {replacementInspection && <ReplacementNotice inspection={replacementInspection} />}
@@ -246,7 +328,8 @@ export default function PhysicsSimulationsPanel({
           </InlineNotice>}
           {actionError && <p role="alert" className="rounded border border-red-800 bg-red-950/30 p-2 text-red-200">{actionError}</p>}
         </div>
-        : <PhysicsBakeInspector scene={scene} controller={controller} onRebakeStarted={beginRebake} />}
+        : <PhysicsBakeInspector scene={scene} controller={controller} bakeMode={legacyOnly ? 'fracture' : 'rigid'}
+          onRebakeStarted={beginRebake} />}
       {mode === 'fracture' && <FractureOverlayControls
         records={fractureRecords}
         settings={viewportOverlay}
@@ -254,11 +337,12 @@ export default function PhysicsSimulationsPanel({
       />}
     </div>
 
-    {mode !== 'particle' && <div className="grid grid-cols-3 gap-2 border-t border-gray-700 bg-gray-900 p-3">
-      {active ? <button type="button" onClick={controller.cancel} className={secondaryButton}>Cancel</button>
-        : <button type="button" disabled={!sources.length || !!sourceError || !!triggerError} onClick={start}
-          className={secondaryButton}>{preview ? 'Refresh preview' : 'Preview'}</button>}
-      <button type="button" disabled={!snapshot || active || snapshot.status === 'committing'} onClick={controller.discard} className={secondaryButton}>Discard</button>
+    {mode !== 'particle' && canEditSource && <div className="grid grid-cols-3 gap-2 border-t border-gray-700 bg-gray-900 p-3">
+      {active ? <button type="button" onClick={controller.cancel} className={secondaryButton}>{legacyOnly ? 'Cancel re-bake' : 'Cancel'}</button>
+        : <button type="button" disabled={explicitRigidWorld ? !canStartWorld : !sources.length || !!sourceError || !!triggerError} onClick={start}
+          className={secondaryButton}>{legacyOnly ? 'Preview replacement' : preview ? 'Refresh preview' : 'Preview'}</button>}
+      <button type="button" disabled={!snapshot || active || snapshot.status === 'committing'} onClick={discardOwnJob} className={secondaryButton}>
+        {legacyOnly ? 'Discard replacement' : 'Discard'}</button>
       <button type="button" disabled={!canApply} onClick={() => void apply(replacementInspection?.canSafelyMutate === false ? 'discard-edits' : 'reject')}
         className={replacementInspection?.canSafelyMutate === false ? dangerButton : primaryButton}>
         {replacementInspection?.canSafelyMutate === false ? 'Replace edited bake' : replaceRecordId ? 'Replace bake' : 'Apply bake'}
@@ -325,90 +409,8 @@ function DynamicsSection({ draft, update }: Omit<SectionProps, 'scene'>) {
   </Fieldset>
 }
 
-/**
- * Controls editor-only diagnostics for one applied fracture bake.
- *
- * The master switch is opt-in and every setting stays outside scene/history.
- * Text status accompanies colour, controls retain a 44 px target and missing
- * records explain recovery instead of silently selecting unrelated output.
- */
-function FractureOverlayControls({ records, settings, onChange }: {
-  readonly records: readonly RigidBakeRecord[]
-  readonly settings: PhysicsViewportOverlaySettings
-  readonly onChange: (settings: PhysicsViewportOverlaySettings) => void
-}) {
-  const recordIds = new Set(records.map(record => record.id))
-  const effectiveRecordId = settings.recordId && recordIds.has(settings.recordId)
-    ? settings.recordId
-    : records.at(-1)?.id ?? null
-  const activeCount = [settings.fragments, settings.colliders, settings.centroids, settings.triangles, settings.bonds,
-    settings.clusterColors,
-    settings.topologyEvent, settings.colliderDelta]
-    .filter(Boolean).length
-  const patch = (next: Partial<PhysicsViewportOverlaySettings>) => onChange({
-    ...settings,
-    recordId: effectiveRecordId,
-    ...next,
-  })
-
-  return <div className="mt-3">
-    <Fieldset title="Canvas diagnostics">
-      {!records.length ? <InlineNotice>Apply a Voronoi fracture bake to inspect fragment, collider, centroid and triangle geometry on Canvas.</InlineNotice>
-        : <>
-          <label className={labelClass}>Applied fracture bake
-            <select aria-label="Fracture overlay bake" value={effectiveRecordId ?? ''}
-              onChange={event => patch({ recordId: event.target.value })} className={inputClass}>
-              {records.map(record => <option key={record.id} value={record.id}>{record.id}</option>)}
-            </select>
-          </label>
-          <label className={toggleRowClass}>
-            <input type="checkbox" checked={settings.enabled} onChange={event => patch({ enabled: event.target.checked })}
-              className="size-4 accent-blue-500" />
-            <span><span className="block text-gray-200">Show on Canvas</span>
-              <span className="block text-[9px] text-gray-500">{settings.enabled ? `On · ${activeCount} diagnostics` : 'Off · editor-only'}</span></span>
-          </label>
-          <div className="grid grid-cols-2 gap-2" aria-label="Fracture canvas diagnostics">
-            <OverlayToggle label="Fragments" checked={settings.fragments} disabled={!settings.enabled}
-              onChange={checked => patch({ fragments: checked })} />
-            <OverlayToggle label="Colliders" checked={settings.colliders} disabled={!settings.enabled}
-              onChange={checked => patch({ colliders: checked })} />
-            <OverlayToggle label="Centroids" checked={settings.centroids} disabled={!settings.enabled}
-              onChange={checked => patch({ centroids: checked })} />
-            <OverlayToggle label="Triangles" checked={settings.triangles} disabled={!settings.enabled}
-              onChange={checked => patch({ triangles: checked })} />
-            <OverlayToggle label="Bonds" checked={settings.bonds} disabled={!settings.enabled}
-              onChange={checked => patch({ bonds: checked })} />
-            <OverlayToggle label="Cluster colors" checked={settings.clusterColors} disabled={!settings.enabled}
-              onChange={checked => patch({ clusterColors: checked })} />
-            <OverlayToggle label="Event state" checked={settings.topologyEvent} disabled={!settings.enabled}
-              onChange={checked => patch({ topologyEvent: checked })} />
-            <OverlayToggle label="Collider delta" checked={settings.colliderDelta} disabled={!settings.enabled}
-              onChange={checked => patch({ colliderDelta: checked })} />
-          </div>
-          {settings.selectedBondId && <p role="status" className="break-all rounded border border-cyan-900/70 bg-cyan-950/20 p-2 font-mono text-[9px] text-cyan-200">
-            Selected bond · {settings.selectedBondId}
-          </p>}
-          <p className="text-[10px] leading-4 text-gray-500">Event state names the active topology. Bond lines show intact, unbreakable or realized-broken state and can be selected on Canvas. Diagnostics never appear in preview, playback or export; triangle lines remain a diagnostic fan.</p>
-        </>}
-    </Fieldset>
-  </div>
-}
-
-function OverlayToggle({ label, checked, disabled, onChange }: {
-  readonly label: string
-  readonly checked: boolean
-  readonly disabled: boolean
-  readonly onChange: (checked: boolean) => void
-}) {
-  return <label className={`${toggleRowClass} ${disabled ? 'cursor-not-allowed opacity-45' : ''}`}>
-    <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)}
-      className="size-4 accent-blue-500" />
-    <span>{label}</span>
-  </label>
-}
-
 function ParticleNotice({ onOpen }: { onOpen(): void }) {
-  return <div className="space-y-3"><InlineNotice>Visual particle emitters already have a dedicated panel. Particle rigid bodies, liquid surfaces and smoke/fire solvers remain separate planned adapters.</InlineNotice>
+  return <div className="space-y-3"><InlineNotice>Visual particle emitters already have a dedicated panel. Use Physics Scene to author shared world forces and solver families.</InlineNotice>
     <button type="button" onClick={onOpen} className={primaryButton}>Open Particle panel</button></div>
 }
 
@@ -455,7 +457,7 @@ export function reconcilePhysicsDraftWithScene(
   scene: ChronoScene,
   selectedTimelineId: string,
   draft: PhysicsDraft,
-  mode: Exclude<PhysicsMode, 'particle'> = 'rigid',
+  mode: RigidPhysicsMode = 'rigid',
 ): PhysicsDraft {
   const candidates = scene.layers.filter(mode === 'fracture' ? isFractureSourceLayerCandidate : isSupportedRectangle)
   const staticIds = new Set(scene.layers.filter(isSupportedRectangle).map(layer => layer.id))
@@ -493,10 +495,10 @@ export function reconcilePhysicsDraftWithScene(
 }
 
 function buildRequest(
-  mode: Exclude<PhysicsMode, 'particle'>,
+  mode: RigidPhysicsMode,
   draft: PhysicsDraft,
   replaceRecordId?: string,
-): PhysicsBakeRequest {
+): Exclude<PhysicsBakeRequest, { mode: 'applied-fracture' }> {
   const material: RigidBodyMaterial = { densityKgPerSquareMeter: draft.density, friction: draft.friction,
     restitution: draft.restitution, airFriction: draft.airFriction }
   const common = { timelineId: draft.timelineId, startTimeMs: draft.startTimeMs, durationMs: draft.durationMs,
@@ -558,7 +560,7 @@ function buildRequest(
   ] } }
 }
 
-function draftFromRequest(request: PhysicsBakeRequest): PhysicsDraft {
+function draftFromRequest(request: Exclude<PhysicsBakeRequest, { mode: 'applied-fracture' }>): PhysicsDraft {
   if (request.mode === 'fracture') {
     const common = request.input
     return {
@@ -683,6 +685,20 @@ function descriptorInspection(
   if (!recordId) return undefined
   try { return controller.inspectBake(recordId) }
   catch { return undefined }
+}
+
+/** Borrow the current unpublished workspace replacement after a dock remount.
+ * A removed record, finished job or aborted document cannot reopen its form. */
+function resumableFractureReplacement(scene: ChronoScene, controller: PhysicsBakeController) {
+  const { descriptor, snapshot } = controller
+  const replacement = descriptor?.fractureReplacement
+  const status = snapshot?.status
+  if (!replacement || replacement.documentSignal.aborted || descriptor.mode !== 'fracture'
+    || (status !== 'queued' && status !== 'running' && status !== 'preview-ready' && status !== 'committing')) {
+    return undefined
+  }
+  return scene.physics?.rigidBakes.some(record => record.id === replacement.request.replaceRecordId
+    && record.recipe.fractureEvents?.length) ? replacement.request : undefined
 }
 
 function ReplacementNotice({ inspection }: { inspection: RigidBakeOwnershipInspection }) {

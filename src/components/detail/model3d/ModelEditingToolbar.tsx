@@ -1,39 +1,35 @@
 'use client'
-import type { ComponentProps } from 'react'
+import { useSyncExternalStore } from 'react'
 import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
+import { useOpenDesktopSettings } from '@/components/desktop/settings/DesktopSettingsScope'
 import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
-import type { MenuActionItem } from '@/components/ui/ContextMenu'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { MODELING_TOOLBOX_EDGES, type ModelingToolboxEdge } from './modelPanelLayout'
+import { ModelToolbarButton } from './toolbars/ModelToolbarButton'
+import type { ModelToolbarActions, ModelToolbarBindings, ModelToolbarCommand } from './toolbars/modelToolbars'
 import styles from '../ItemDetailWorkspace.module.css'
 
-type Icon = ComponentProps<typeof WelcomeIcon>['name']
+const objectCommands = new Set<ModelToolbarCommand>(['clone', 'array', 'mirror'])
 
-/** Keep view controls below workspace navigation and reuse Edit's live commands
- * for pinned actions. View-local buttons and preview popovers mount in the host. */
-export function ModelEditingToolbar({ onToolsHost, selection, duplication, components, onDock }: {
+/** Render customizable commands in the existing Modeling row. View-local
+ * menus and preview popovers mount in the same host. */
+export function ModelEditingToolbar({ onToolsHost, commands, actions, bindings, components, onDock }: {
   onToolsHost(node: HTMLDivElement | null): void
-  selection: readonly [MenuActionItem, MenuActionItem]
-  duplication?: readonly [MenuActionItem, MenuActionItem, MenuActionItem]
+  commands: readonly ModelToolbarCommand[]
+  actions: ModelToolbarActions
+  bindings: ModelToolbarBindings
   components?: readonly ToolbarMenuSection[]
   onDock(edge: ModelingToolboxEdge): void
 }) {
-  const button = (item: MenuActionItem, icon: Icon) => <button type="button" aria-label={item.label}
-    title={item.disabledReason ?? item.label} disabled={item.disabled} onClick={item.onSelect}>
-    <WelcomeIcon name={icon} size={17} />
-  </button>
+  const openSettings = useOpenDesktopSettings()
+  useSyncExternalStore(bindings.subscribe, bindings.snapshot, () => '')
+  const visibleCommands = components ? commands.filter(command => !objectCommands.has(command)) : commands
   return <div role="toolbar" aria-label="3D modeling tools" aria-orientation="horizontal"
     className={styles.modelEditingToolbar} onKeyDown={handleDesktopToolKeys}>
     <div className={styles.modelHeaderTools} ref={onToolsHost} />
-    <div role="group" aria-label="Selection" className={styles.modelCommandGroup}>
-      {button(selection[0], 'selectAll')}
-      {button(selection[1], 'clearSelection')}
-    </div>
-    {duplication && <div role="group" aria-label="Duplication" className={styles.modelCommandGroup}>
-      {button(duplication[0], 'copy')}
-      {button(duplication[1], 'grid')}
-      {button(duplication[2], 'mirror')}
+    {visibleCommands.length > 0 && <div role="group" aria-label="Modeling toolbar commands" className={styles.modelCommandGroup}>
+      {visibleCommands.map(command => <ModelToolbarButton key={command} command={command} actions={actions} bindings={bindings} />)}
     </div>}
     {components && <div className={styles.modelCommandGroup}>
       <DropdownButton label="Mesh Commands" ariaLabel="Mesh Commands" sections={components} appearance="desktop-menu"
@@ -42,7 +38,8 @@ export function ModelEditingToolbar({ onToolsHost, selection, duplication, compo
     <div className={styles.modelToolbarDock}>
       <DropdownButton label="Modeling Toolbox Placement" ariaLabel="Modeling Toolbox Placement" appearance="desktop-menu" triggerContent={<WelcomeIcon name="panel" size={17} />}
         sections={[{ label: 'Modeling Toolbox', items: MODELING_TOOLBOX_EDGES.map(edge =>
-          editorMenuAction(`Dock toolbox ${edge}`, () => onDock(edge))) }]} />
+          editorMenuAction(`Dock toolbox ${edge}`, () => onDock(edge))) },
+        ...(openSettings ? [{ label: 'Toolbars', items: [editorMenuAction('Configure Toolbars…', () => openSettings('toolbars'))] }] : [])]} />
     </div>
   </div>
 }

@@ -13,13 +13,20 @@ function props(active: boolean): GeometryEditPanelProps {
     editMode: { active, mode: 'face', enter: vi.fn(), exit: vi.fn() } }
 }
 
-describe('Mesh selection panel', () => {
-  it.each([false, true])('shows all five editing levels beside the persistent stack (active=%s)', active => {
+describe('Mesh edit mode panel', () => {
+  it.each([false, true])('shows five editing levels beside the persistent stack (active=%s)', active => {
     const input = props(active), html = renderToStaticMarkup(<GeometryEditPanel {...input} />)
-    for (const mode of ['point', 'edge', 'face', 'border', 'object']) expect(html).toContain(`aria-label="Mesh ${mode} mode"`)
-    expect(html).toMatch(/aria-label="Mesh border mode"[^>]*aria-keyshortcuts="4"/)
-    expect(html).toMatch(/aria-label="Mesh object mode"[^>]*aria-keyshortcuts="5"/)
-    expect(html).toContain('Add Mesh modifiers')
+    for (const [mode, shortcut] of [['vertex', '1'], ['edge', '2'], ['border', '4'], ['face', '3'], ['object', '5']]) {
+      const button = html.match(new RegExp(`<button[^>]+aria-label="Mesh ${mode} mode"[^>]*>[\\s\\S]*?</button>`))?.[0]
+      expect(button).toContain(`aria-keyshortcuts="${shortcut}"`)
+      expect(button).toContain('<svg aria-hidden="true"')
+      expect(button!.replace(/<[^>]*>/g, '').trim()).toBe('')
+    }
+    expect(html).not.toContain('aria-label="Mesh point mode"')
+    const add = html.match(/<button[^>]+aria-label="Add Mesh modifiers"[^>]*>/)?.[0]
+    expect(add).toBeDefined()
+    expect(add?.includes(' disabled=""')).toBe(active)
+    expect(html.includes('Select mesh components to add Smooth.')).toBe(active)
     expect(html).toContain('quads')
     expect(html).toContain('data-documentation-topic="editor/canvas/mesh2d#select-vertices-edges-and-faces"')
     expect(html).toContain('data-documentation-topic="editor/canvas/mesh2d#smooth-and-subdivide-the-mesh"')

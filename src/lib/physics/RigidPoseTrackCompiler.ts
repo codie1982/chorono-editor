@@ -7,7 +7,7 @@ import {
   RigidPoseKeyframeSimplifier,
   type RigidPoseSimplificationPolicy,
 } from './RigidPoseKeyframeSimplifier'
-import { visualTransformFromRigidPose } from './RigidVisualTransform'
+import { appliedFragmentTransformFromPose, visualTransformFromRigidPose } from './RigidVisualTransform'
 import { assertRigidFractureEvents } from './RigidFractureValidation'
 
 export const DEFAULT_RIGID_POSE_SIMPLIFICATION: RigidPoseSimplificationPolicy = Object.freeze({
@@ -56,7 +56,7 @@ export class RigidPoseTrackCompiler {
   ): RigidPoseTrackCompilation {
     if (clip.header.recipeHash !== recipe.recipeHash) throw new Error('Rigid pose clip does not belong to this recipe')
     assertRigidFractureEvents(recipe, { requireRealized: true })
-    const bodies = recipe.bodies.filter(body => body.motionType === 'dynamic')
+    const bodies = rigidBakeDynamicPoseBodies(recipe)
       .map(body => this.compileBody(recipe, clip, body, protectedTimes(recipe, solverEvents, body.bodyId)))
     const visibility = this.compileFractureVisibility(recipe)
     const tracks = [...bodies.flatMap(body => body.tracks), ...visibility]
@@ -90,17 +90,21 @@ export class RigidPoseTrackCompiler {
     const samples = simplified.samples.map((sample, index) => ({
       timeMs: recipe.startTimeMs + sample.timeMs,
       index,
-      transform: visualTransformFromRigidPose(body, sample.pose),
+      transform: recipe.appliedFracture && body.activation
+        ? appliedFragmentTransformFromPose(body, sample.pose, recipe.appliedFracture)
+        : visualTransformFromRigidPose(body, sample.pose),
     }))
+    const holdUntilMs = appliedFractureHoldUntil(recipe, body)
     const tracks = (['x', 'y', 'rotationDeg'] as const).map(channel => ({
       target: `layers.${body.layerId}.transform.${channel}`,
       label: `Rigid Bake · ${channel === 'rotationDeg' ? 'Rotation' : channel.toUpperCase()}`,
       kind: 'property' as const,
-      keyframes: samples.map(sample => ({
+      keyframes: samples.map((sample, index) => ({
         id: `rigid:${recipe.recipeHash}:${body.layerId}:${channel}:${sample.index}`,
         timeMs: sample.timeMs,
         value: sample.transform[channel],
-        easing: { type: 'linear' as const },
+        easing: { type: holdUntilMs !== undefined && Math.abs((samples[index + 1]?.timeMs ?? Infinity) - holdUntilMs) <= 1e-7
+          ? 'hold' as const : 'linear' as const },
       })),
     }))
     return {
@@ -127,6 +131,13 @@ export class RigidPoseTrackCompiler {
   }
 }
 
+/** Absolute Timeline time when a held piece can first change pose. The
+ * incoming key holds the intact pose up to the exact post-contact sample. */
+export function appliedFractureHoldUntil(recipe: RigidBodyBakeRecipe, body: RigidBodySnapshot): number | undefined {
+  const event = recipe.appliedFracture && body.activation && recipe.fractureEvents?.[0]
+  return event && event.waitForTrigger && !event.outcome ? recipe.startTimeMs + event.timeMs : undefined
+}
+
 function protectedTimes(
   recipe: RigidBodyBakeRecipe,
   solverEvents: readonly RigidBodySolverEvent[],
@@ -134,14 +145,18 @@ function protectedTimes(
 ): number[] {
   const result = solverEvents.filter(event => event.bodyIds.includes(bodyId)).map(event => event.timeMs)
   for (const event of recipe.fractureEvents ?? []) {
-    if (event.sourceBodyId === bodyId || event.fragmentBodyIds.includes(bodyId)) result.push(event.timeMs)
+    if (!event.outcome && (event.sourceBodyId === bodyId || event.fragmentBodyIds.includes(bodyId)
+      || (recipe.appliedFracture && event.realization?.contactBodyId === bodyId))) result.push(event.timeMs)
+  }
+  for (const event of recipe.fractureBondBreakEvents ?? []) {
+    if (recipe.appliedFracture && event.fragmentBodyIds.includes(bodyId)) result.push(event.timeMs)
   }
   return mergeTimes([], result)
 }
 
 function uniqueEventCount(recipe: RigidBodyBakeRecipe, solverEvents: readonly RigidBodySolverEvent[]): number {
   return new Set([
-    ...(recipe.fractureEvents ?? []).map(event => `fracture:${event.id}:${event.tick}`),
+    ...(recipe.fractureEvents ?? []).filter(event => !event.outcome).map(event => `fracture:${event.id}:${event.tick}`),
     ...solverEvents.map(event => `${event.kind}:${event.tick}:${event.bodyIds.join(',')}`),
   ]).size
 }
@@ -158,12 +173,12 @@ function mergeTimes(base: ArrayLike<number>, extra: readonly number[]): number[]
 
 /** Returns the complete track target set owned by an ordinary/fracture bake. */
 export function rigidBakeTrackTargets(recipe: RigidBodyBakeRecipe): string[] {
-  const targets = new Set(recipe.bodies.filter(body => body.motionType === 'dynamic').flatMap(body => [
+  const targets = new Set(rigidBakeDynamicPoseBodies(recipe).flatMap(body => [
     `layers.${body.layerId}.transform.x`,
     `layers.${body.layerId}.transform.y`,
     `layers.${body.layerId}.transform.rotationDeg`,
   ]))
-  for (const event of recipe.fractureEvents ?? []) {
+  for (const event of recipe.appliedFracture ? [] : recipe.fractureEvents ?? []) {
     for (const bodyId of [event.sourceBodyId, ...event.fragmentBodyIds]) {
       const body = recipe.bodies.find(candidate => candidate.bodyId === bodyId)
       if (!body) throw new Error(`Rigid fracture track body is missing: ${bodyId}`)
@@ -173,11 +188,19 @@ export function rigidBakeTrackTargets(recipe: RigidBodyBakeRecipe): string[] {
   return Array.from(targets)
 }
 
+/** Dynamic render participants. The already hidden whole-source proxy of an
+ * applied fracture has no playback tracks or timeline membership. */
+export function rigidBakeDynamicPoseBodies(recipe: RigidBodyBakeRecipe): readonly RigidBodySnapshot[] {
+  const proxy = recipe.appliedFracture ? recipe.fractureEvents?.[0]?.sourceBodyId : undefined
+  return recipe.bodies.filter(body => body.motionType === 'dynamic' && body.bodyId !== proxy)
+}
+
 /** Canonical merged opacity transitions for root and recursive fracture bodies. */
 export function fractureVisibilityPlan(recipe: RigidBodyBakeRecipe): readonly {
   readonly body: RigidBodySnapshot
   readonly values: readonly { readonly timeMs: number; readonly value: 0 | 1 }[]
 }[] {
+  if (recipe.appliedFracture) return []
   const transitions = new Map<string, Array<{ timeMs: number; value: 0 | 1 }>>()
   const participants = new Set<string>()
   for (const event of recipe.fractureEvents ?? []) {
@@ -210,6 +233,7 @@ export function isRigidBodyVisibleAtTime(
 ): boolean {
   const body = recipe.bodies.find(candidate => candidate.bodyId === bodyId)
   if (!body) throw new Error(`Rigid visibility body is missing: ${bodyId}`)
+  if (recipe.appliedFracture) return bodyId !== recipe.fractureEvents?.[0]?.sourceBodyId
   let visible = !body.activation
   for (const event of recipe.fractureEvents ?? []) {
     if (timeMs + 1e-7 < event.timeMs) break

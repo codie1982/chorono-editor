@@ -41,7 +41,7 @@ export function ModelPolyToolControls({ data, tool, attachSources = [] }: {
       {request.kind === 'bevel-face' && <ModelNumber label="Height" unit={measure.unit}
         value={from(request.parameters.distance)}
         onChange={distance => tool.updateRequest({ ...request, parameters: { ...request.parameters, distance: to(distance) } })} />}
-      {request.kind === 'bevel-face' && <ModelNumber label="Cap scale" min={MIN_FACE_CAP_SCALE} max={MAX_FACE_CAP_SCALE} step={.01}
+      {request.kind === 'bevel-face' && <ModelNumber label="Cap scale" min={MIN_FACE_CAP_SCALE} max={MAX_FACE_CAP_SCALE} step={.01} resetValue={1}
         value={request.parameters.capScale ?? 1} onChange={capScale => tool.updateRequest({ ...request, parameters: { ...request.parameters, capScale } })} />}
       {request.kind === 'connect-edges' && <ModelNumber label="Connections" min={1} max={MAX_EDGE_CONNECTIONS} step={1} integer
         value={request.parameters.count ?? 1} onChange={count => tool.updateRequest({ ...request, parameters: { count } })} />}

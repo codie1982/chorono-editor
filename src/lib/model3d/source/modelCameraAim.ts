@@ -26,10 +26,11 @@ export function orientFreeCamera(camera: ModelSceneCamera, yaw: number, pitch: n
 /** Rotate an authored camera about its own position and a world axis. Rotate both
  * the aim vector and the screen-up vector, recovering roll about the new aim
  * so turning around the viewing axis still has a visible effect. */
-export function rotateSceneCamera(camera: ModelSceneCamera, axis: keyof ScenePoint, degrees: number): ModelSceneCamera {
+export function rotateSceneCamera(camera: ModelSceneCamera, axis: keyof ScenePoint | ScenePoint, degrees: number): ModelSceneCamera {
   if (degrees === 0 || !Number.isFinite(degrees)) return camera
   const radians = degrees * Math.PI / 180, spin = new Vector3()
-  spin[axis] = 1
+  if (typeof axis === 'string') spin[axis] = 1
+  else spin.set(axis.x, axis.y, axis.z).normalize()
   const { position, target } = camera
   const rotatedTarget = rotateModelAim(position, target, spin, radians, MIN_SCENE_AIM_DISTANCE)
   if (!validCameraPoint(rotatedTarget) || modelAimDistance(position, rotatedTarget) < MIN_SCENE_AIM_DISTANCE) return camera

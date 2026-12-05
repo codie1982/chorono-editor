@@ -3,10 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { rigidBakeFixture } from '@/lib/bake/__tests__/RigidBodyBakeFixture'
 import { newImageLayer, newSplineLayerFromData } from '@/lib/defaults'
+import { makeEditPhysicsWorldCmd } from '@/lib/editor/physics/worldCommands'
 import { StructuredGridMesh2DGenerator } from '@/lib/geometry/mesh2d'
+import { prepareMCPVoronoiBake } from '@/lib/mcp/bake/MCPRigidBake'
+import { RigidBakeOwnershipInspector } from '@/lib/physics/RigidBakeOwnership'
 import { createRectangleSpline } from '@/lib/spline/primitives/createRectangleSpline'
 import type { PhysicsBakeController } from './usePhysicsBakeController'
 import PhysicsSimulationsPanel, {
+  LegacyFractureBakes,
   reconcilePhysicsDraftWithScene,
   type PhysicsDraft,
 } from './PhysicsSimulationsPanel'
@@ -26,8 +30,20 @@ const controller: PhysicsBakeController = {
   commit: async () => {},
 }
 
+async function legacyFractureFixture() {
+  const fixture = rigidBakeFixture()
+  const scene = { ...fixture.scene, layers: fixture.scene.layers.map(layer => layer.id === fixture.box.id
+    ? { ...layer, style: { ...layer.style!, cornerRadius: 0 } } : layer) }
+  const { scene: baked } = await prepareMCPVoronoiBake(scene, {
+    sourceLayerId: 'box', staticLayerIds: ['floor'], timelineId: 'main',
+    durationMs: 1200, stepHz: 120, sampleFps: 30, fractureTimeMs: 400,
+    fragmentCount: 6, seed: 13, generationId: 'legacy-only-fracture',
+  })
+  return { original: fixture.scene, baked }
+}
+
 describe('PhysicsSimulationsPanel', () => {
-  it('exposes the rigid/fracture/particle workflow and explicit bake actions', () => {
+  it('exposes rigid and particle workflows and explicit bake actions', () => {
     const { scene } = rigidBakeFixture()
     const html = renderToStaticMarkup(createElement(PhysicsSimulationsPanel, {
       scene,
@@ -35,21 +51,87 @@ describe('PhysicsSimulationsPanel', () => {
       selectedTimelineId: 'main',
       controller,
       onOpenParticles() {},
+      onEditWorld() {},
       viewportOverlay: DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS,
       onViewportOverlayChange() {},
     }))
     expect(html).toContain('Physics Simulations')
     expect(html).toContain('Rigid')
-    expect(html).toContain('Fracture')
+    expect(html).not.toContain('Fracture')
     expect(html).toContain('Particle')
-    expect(html).toContain('Dynamic source')
-    expect(html).toContain('Collide with')
+    expect(html).toContain('Create Physics Scene')
+    expect(html).not.toContain('Dynamic source')
+    expect(html).not.toContain('Collide with')
     expect(html).toContain('Preview')
     expect(html).toContain('Discard')
     expect(html).toContain('Apply bake')
   })
 
-  it('offers rectangular image layers with an explicit source type label', () => {
+  it('only offers legacy inspection and replacement for a scene with an existing fracture bake', async () => {
+    const { original, baked } = await legacyFractureFixture()
+    const opts = {
+      selectedLayerId: 'box', selectedTimelineId: 'main', controller,
+      onOpenParticles() {}, onEditWorld() {}, onViewportOverlayChange() {},
+      viewportOverlay: DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS,
+    }
+    expect(renderToStaticMarkup(createElement(LegacyFractureBakes, { ...opts, scene: original }))).toBe('')
+    const moved = renderToStaticMarkup(createElement(LegacyFractureBakes, {
+      ...opts, scene: baked,
+      controller: { ...controller, inspectBake: id => new RigidBakeOwnershipInspector().inspect(baked, id) },
+    }))
+    expect(moved).toContain('Legacy fracture bakes')
+    expect(moved).toContain('Voronoi fracture')
+    expect(moved).toContain('Re-bake…')
+    expect(moved).toContain('Clear bake…')
+    expect(moved).toContain('Canvas diagnostics')
+    expect(moved).not.toContain('Physics solver')
+    expect(moved).not.toContain('Preview replacement')
+    expect(renderToStaticMarkup(createElement(PhysicsSimulationsPanel, { ...opts, scene: baked }))).not.toContain('Fracture')
+  })
+
+  it('restores the active replacement draft on remount for its original document only', async () => {
+    const { baked } = await legacyFractureFixture()
+    const record = baked.physics!.rigidBakes[0]
+    const document = new AbortController()
+    const activeController: PhysicsBakeController = {
+      ...controller,
+      inspectBake: id => new RigidBakeOwnershipInspector().inspect(baked, id),
+      snapshot: {
+        id: 'pending-fracture', kind: 'rigid-body-v1', label: 'Pending fracture',
+        source: record.recipe.source, status: 'running', progress: { value: 0.5, phase: 'solve', message: 'Solving' },
+      },
+      descriptor: {
+        mode: 'fracture', timelineId: 'main', sourceLayerId: 'box', startTimeMs: 35, durationMs: 1800,
+        replacingRecordId: record.id,
+        fractureReplacement: {
+          documentSignal: document.signal,
+          request: { mode: 'fracture', replaceRecordId: record.id, input: {
+            sourceLayerId: 'box', staticLayerIds: ['floor'], timelineId: 'main', startTimeMs: 35, durationMs: 1800,
+            fractureTimeMs: 650, fragmentCount: 6, seed: 13, generationId: 'legacy-only-fracture',
+          } },
+        },
+      },
+    }
+    const render = (dockController: PhysicsBakeController) => renderToStaticMarkup(createElement(LegacyFractureBakes, {
+      scene: baked, selectedLayerId: 'box', selectedTimelineId: 'main', controller: dockController,
+      onOpenParticles() {}, onEditWorld() {}, onViewportOverlayChange() {},
+      viewportOverlay: DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS,
+    }))
+    const remounted = render(activeController)
+    expect(remounted).toContain('Cancel re-bake')
+    expect(remounted).toContain('Discard replacement')
+    expect(remounted).toContain('35–1835 ms')
+    expect(remounted).not.toContain('Re-bake…')
+    const foreign = render({ ...activeController, descriptor: { ...activeController.descriptor!, mode: 'rigid' } })
+    expect(foreign).toContain('Re-bake…')
+    expect(foreign).not.toContain('Cancel re-bake')
+    document.abort()
+    const stale = render(activeController)
+    expect(stale).toContain('Re-bake…')
+    expect(stale).not.toContain('Discard replacement')
+  })
+
+  it('offers rectangular image layers after explicit Physics Scene creation', () => {
     const { scene } = rigidBakeFixture()
     const image = { ...newImageLayer('poster', 160, 90), id: 'poster-layer', name: 'Poster Art' }
     const nextScene = {
@@ -58,17 +140,19 @@ describe('PhysicsSimulationsPanel', () => {
       assets: [{ id: 'poster', name: 'Poster.png', type: 'image' as const, url: 'embedded:poster', width: 640, height: 360 }],
     }
     const html = renderToStaticMarkup(createElement(PhysicsSimulationsPanel, {
-      scene: nextScene,
+      scene: makeEditPhysicsWorldCmd({ kind: 'create' }).execute(nextScene),
       selectedLayerId: image.id,
       selectedTimelineId: 'main',
       controller,
       onOpenParticles() {},
+      onEditWorld() {},
       viewportOverlay: DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS,
       onViewportOverlayChange() {},
     }))
 
-    expect(html).toContain('Poster Art · Image · poster-layer')
-    expect(html).toContain('shape rect')
+    expect(html).toContain('Poster Art')
+    expect(html).toContain('No bodies in this Physics Scene.')
+    expect(html).toContain('Ground / Static')
   })
 
   it('repairs stale source, collider and timeline ids after project replacement', () => {

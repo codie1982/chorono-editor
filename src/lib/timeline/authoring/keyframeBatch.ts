@@ -1,3 +1,5 @@
+import { assertParticleParameterKey } from './particleKeys'
+import { assertModifierParameterKey } from '../../modifiers/parameterAnimation'
 import type { ChronoScene, Keyframe, Track } from '../../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
 import { boundedKeyTime, compareKeyTime, sameKeyTime } from './keyTimePolicy'
@@ -32,7 +34,12 @@ export function applyKeyframeBatch(scene: ChronoScene, batch: KeyframeBatch, opt
     if (!targets) { targets = new Map(); groups.set(item.timelineId, targets) }
     let group = targets.get(item.target)
     if (!group) { group = { moves: [], inserts: [] }; targets.set(item.target, group) }
-    if ('kfId' in item) group.moves.push(item); else group.inserts.push(item)
+    if ('kfId' in item) group.moves.push(item)
+    else {
+      assertModifierParameterKey(scene, item.target, item.kf.value)
+      assertParticleParameterKey(scene, item.target, item.kf.value)
+      group.inserts.push(item)
+    }
   }
   return { ...scene, timelines: scene.timelines.map(timeline => {
     const targets = groups.get(timeline.id)

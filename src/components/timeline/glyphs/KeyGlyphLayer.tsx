@@ -9,6 +9,8 @@ interface Props {
   pointerCursor?: CSSProperties['cursor']
   points: readonly KeyGlyphPoint[]; width: number; height: number; label: string; left?: number
   selected: ReadonlySet<string>; radius?: number; shape?: KeyGlyphShape
+  /** Optional lane chrome below both native and dense key targets. */
+  children?: ReactNode
   palette?: readonly [string, string, string]
   renderKey(point: KeyGlyphPoint, accessibility: KeyGlyphAccessibility): ReactNode
   onPointerDown(point: KeyGlyphPoint, event: React.PointerEvent<HTMLDivElement>): void
@@ -73,7 +75,16 @@ export function KeyGlyphLayer(props: Props) {
     data-key-shape={props.shape}
     data-key-glyph-layer={layout.dense ? 'dense' : 'native'} data-glyph-count={layout.count} data-glyph-cells={layout.cellCount}
     onFocusCapture={event => { const id = itemOf(event.target); if (id) setCursor(id) }}
-    onPointerDownCapture={event => { const id = itemOf(event.target); if (id) { setCursor(id); setPressed(id) } }}
+    onPointerDownCapture={event => {
+      const id = itemOf(event.target)
+      if (id) { setCursor(id); setPressed(id); return }
+      // Dense keys are painted, not DOM hit targets. Resolve an overlapping
+      // key before an interactive range underneath can start its own drag.
+      if (layout.dense && event.button === 0 && event.target instanceof Element && event.target.closest('[data-key-range-body]')) {
+        const point = hit(event)
+        if (point) { focusRequested.current = true; setCursor(point.id); setPressed(point.id); props.onPointerDown(point, event) }
+      }
+    }}
     onPointerMove={event => { if (layout.dense && !pressed && !nativeTarget(event.target)) setHover(hit(event)?.id ?? '') }}
     onPointerLeave={() => { if (!pressed) setHover('') }}
     onPointerDown={event => {
@@ -107,6 +118,7 @@ export function KeyGlyphLayer(props: Props) {
         : event.key === 'Home' ? 0 : event.key === 'End' ? layout.count - 1 : null
       if (next !== null) { event.preventDefault(); event.stopPropagation(); navigate(Math.max(0, Math.min(layout.count - 1, next))) }
     }}>
+    {props.children}
     {layout.dense && <>
       <span id={helpId} className="sr-only">{layout.count} visible keys. Use arrow keys, Home or End to browse, then Enter or Space to select. Browse keys accepts an exact key number.</span>
       <svg className="absolute inset-0 overflow-visible pointer-events-none" width="100%" height="100%" aria-hidden="true">

@@ -142,6 +142,25 @@ well as the pixels; for explosion, compare the same seed before/after activation
 Then validate and save. Dense solver buffers and Matter.js handles
 are never persisted in ordinary scene JSON.
 
+### Destruction geometry and applied physics
+
+Start with `prepare_fracture_geometry({settings,previewWidth?})` for an
+explicit editable layer or fragment. Supply the native Voronoi, Point
+distribution, Spline, pattern or Mask Map settings. Review the fragment
+manifest and PNG. Call `apply_fracture_geometry` with the plan's bound
+revision and token, or `discard_fracture_geometry` to release it. Apply
+publishes geometry in one Undo and preserves existing Timeline keys.
+`inspect_fracture_geometry` pages applied fragments and topology.
+
+`scene.prepareFractureGeometry({settings,previewWidth?})` requests the same
+plan from QuickJS. `scene.inspectFractureGeometry({generationId,offset?,limit?})`
+reads an applied manifest. With an applied generation and saved Physics Scene,
+use `prepare_applied_fracture_bake` or `scene.prepareAppliedFractureBake(request)`
+for Time or Impact with optional radial impulse and Bonds. Inspect the
+standard bake preview before committing. A missed impact reports
+`outcome:'not-triggered'` and preserves intact playback. Host requests use
+their own script without source edits.
+
 ## Particle emitters
 
 `scene.particlePresets` lists detached preset metadata: `id`, `name`, `category`, `description`, `tags`, `mobileSafe`, and `complexity`. Pass the metadata `id` to preset methods; a display name is not necessarily a recognized alias. Create an emitter with `scene.addEmitter(presetId,options)` and access its particle domain with `emitter.particles`.
@@ -162,11 +181,19 @@ Native motion modifier types are `noiseDrift`, `sineWave`, and `spiral`; options
 
 Emitter shapes include point, line, circle, rectangle, path, and sourceLayer. Path emission uses `emitter.area.pathLayerId`; source-layer emission uses `area.sourceLayerId`. Create the referenced geometry first. Path/spline geometry and its hierarchy transforms drive actual emission. `area.emitFromEdge` selects circle/rectangle edges instead of interiors. Animated emitter configuration is evaluated deterministically for the requested frame; it does not integrate a separate configuration history over previous frames.
 
-The v0.6.6 `cpu-reference-v1` simulation profile is separate from analytical presets. Discover `particleSimulation` capabilities and `get_particle_node_catalog` before authoring it. `particles.simulation('plane2d'|'world3d')` creates an owned editable 24-node SI graph; `particles.editGraph(edit)` uses the native atomic transaction, also available as `edit_particle_graph`. `seed()` addresses the active profile. All lengths are metres and times seconds in graph parameters; display/export FPS does not change physics ticks. Existing analytical methods retain pixel/ms contracts.
+The v0.6.6 `cpu-reference-v1` simulation profile is separate from analytical presets. Discover `particleSimulation` capabilities and `get_particle_node_catalog` before authoring it. `particles.simulation('plane2d'|'world3d')` creates an owned editable SI graph; `particles.editGraph(edit)` uses the native atomic transaction, also available as `edit_particle_graph`. `seed()` addresses the active profile. All lengths are metres and times seconds in graph parameters; display/export FPS does not change physics ticks. Existing analytical methods retain pixel/ms contracts.
+
+In 2D, `source.emitBurst` accepts `shape:'grid'`, `gridColumns`, `gridRows`, `gridSpacingX`, and `gridSpacingY`. Spacing and center position are emitter-local metres. The burst derives its count from rows × columns. Disconnect the count socket for Grid. Connect `state.ageAndKill → output.distanceToPoint → output.particles` for draw-only linear distance scaling. Choose one `pointHelperId` or `targetLayerId` (a 2D Target layer), then set `distanceMeters`, `minVisualScale`, and `maxVisualScale`. The current target pose scales drawn particles, including during baked playback. Positions, collisions and physical recording identity are unchanged. Use portable scene JSON and prepared raster output.
 
 For exact runtime channels use `inspect_particle_simulation({layerId, timeMs, particleId})`; IDs are decimal strings, never row indices. `recordedTick` reads full capture or explicitly reports missing data. `control_particle_capture` starts/stops a full inclusive tick window with explicit byte/event budgets. Pagination limits returned rows, not captured IDs. `export_particle_capture` returns complete JSON/CSV with source/generation/time/unit/completion metadata. View selection never changes seed. Use `control_playback` for pause/step/seek clocks and inspect real `render_preview` PNGs.
 
-`prepare_particle_bake` creates a document-owned candidate shared with Jobs & Bake; it requires a fresh source read/token even though preparation leaves source/history unchanged. Poll `get_particle_bake`, inspect its exact tick preview and real rendered UI candidate, then authorize `commit_particle_bake` with a NEW scene read/token. Apply is one Undo. Playback is CHPTCL01 data, not a resumable solver checkpoint. Source/stale/capacity errors are explicit. Thin layer instances share graph source but have independent live runtime IDs; make an independent copy before baking an instance.
+Use `set_particle_appearance({layerId,source?,displayLimits?})` or `layer.particles.appearance({source?,displayLimits?})` for 2D graph draw settings. A source is `{kind:'primitive'}`, `{kind:'sceneLayer',layerId}` for supported vector art, or `{kind:'image',assetId}`. Set `displayLimits` to `{viewport,final}` with integer limits from 0 to 4096. These settings leave particle identity and physics unchanged.
+
+Use `measure_particle_geometry({layerId,particleId,timeMs?,recordedTick?,target:{kind,id}})` for a living 2D particle at one exact tick. Choose `kind:'layer'` with a live time, or `kind:'collider'` with a live time or a compatible capture tick. Center distance, signed surface clearance, and nearest world point use metres. Instantaneous intersection is separate from recorded swept hits.
+
+`scene.inspectParticleSimulation(request)` and `scene.measureParticleGeometry(request)` submit one host read from QuickJS and return `particleRead` in the tool response. They use the matching MCP tool schemas. Use `scene.controlParticleCapture(request)` with the MCP capture schema to start, stop or reset runtime capture. Its result is `particleCapture`. Run one host request per script after publishing source edits. A dry run reports `pendingParticleRead` or `pendingParticleCapture` and executes the operation on `apply_script_plan` with its bound revision and token. Use the native `export_particle_capture` tool for JSON/CSV.
+
+`prepare_particle_bake` creates a document-owned candidate shared with Jobs & Bake. `scene.prepareParticleBake({layerId,firstTick?,lastTick?,maxBytes?})` requests that same job from an authorizing QuickJS script with no source edits. A dry run waits for `apply_script_plan` before starting. Poll `get_particle_bake({jobId})`, inspect its exact tick preview, then call `commit_particle_bake({jobId})` with a new scene read/token. Apply is one Undo. Playback uses CHPTCL01 data. Source, stale and capacity errors are explicit. Thin layer instances share graph source but have independent live runtime IDs. Make an independent copy before baking an instance.
 
 This profile supports real 2D shape/path/spline/Mesh2D and an explicitly limited single normal glyph outline, plus world3d point/box/sphere and explicit model-root plane/sphere/box proxies. Complex/styled text should be converted to native spline. Collider kinematics require continuous physics-aligned linear translation/vertex keys; nonlinear motion must first be baked. The legacy 2D particle-layer world3d view uses an explicitly labelled isometric projection. The desktop editor provides **3D Modeling → Simulation**, with model-owned `Model3DData.simulation` sources and actual depth-tested 3D geometry; add systems or the bounce/hit demo through that workspace. The layer-addressed MCP and Bake tools above currently address the legacy particle layers only; do not claim they author or inspect the new model-owned systems. The new 3D inspector supports exact ID/capture through the shared runtime, and native static box/sphere/infinite-plane collision. Imported mesh surfaces and animated primitive colliders are unsupported. Use portable editor projects or prepared raster output; do not promise basic/native/standalone/SVG or an unshipped external Player/SDK capability.
 
@@ -289,13 +316,18 @@ verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.
 
 Discover `configure_depth25d`. `enabled` is saved output projection;
 `viewportMode:flat2d|perspective` is transient editor inspection, outside source
-history/revision. First `enabled:true` creates/reuses an independent empty group
-camera without entering the 3D workspace. Flat inspection locks spatial edits,
+history/revision. Perspective inspection can use a temporary editor camera.
+First `enabled:true` creates/reuses an independent empty group camera without
+entering the 3D workspace. Flat inspection locks spatial edits,
 including their Timeline channels. Switch to Perspective before authoring them.
+In QuickJS, `scene.configureDepth25D(options)` uses the same authored fields.
+Use the native `configure_depth25d` tool for the transient inspection mode.
 
 Layer `z`, `tiltXDeg`, `tiltYDeg`; camera `cameraZ`, `cameraX/Y`, and
-`cameraRotationXDeg/YDeg/ZDeg` are scalar/keyable. Optical camera XY are offsets
-from composition center; legacy camera group TRS stays non-optical. Defaults:
+`cameraRotationXDeg/YDeg/ZDeg` are scalar/keyable. `layerZRange:{min,max}` limits
+new layer Z edits and explicit keys in pixels; existing playback and camera depth
+are unchanged by range edits. Optical camera XY are offsets from composition
+center; legacy camera group TRS stays non-optical. Defaults:
 cameraZ -1000, focal 1000, near 1. Focal/near are static. Explicit timelineId/timeMs
 keys through ordinary tracks; literal Apply refuses existing keys/drivers.
 Never write transform.z or store projected XY/scale. Additive tilt/optical fields
@@ -318,4 +350,49 @@ Inspect actual render_preview frames, validate, and report real export warnings.
 
 Use `edit_2d_effect_stack` and `edit_2d_masks`, or `layer.editEffect(operation)` and `layer.editMask(operation)`, for row-ID operations. Read ordered source rows first. Reordering or removing a row can be refused when an existing track, expression or binding uses its indexed address. For native geometry modifiers on shapes, splines and 2D meshes, inspect `edit_2d_modifier_stack` capability descriptors and use their supported source types. `assign_layer_image` and `layer.assignImage(assetId)` reuse an existing image asset. Gradient stops expose `offset`, `color`, optional `opacity` and optional `midpoint` through the layer style schema.
 
-Use `measure_2d` or `scene.measure({kind,points,layerId?,timeMs?})` to query composition-space points. A tangent query with a source layer uses one origin point and returns candidate contacts. `edit_viewport_helpers` and `scene.editViewportHelpers(operation)` persist calibration and helper records. `set_spline_dimension` and `layer.setSplineDimension({dimension,value,unit?,segmentId?,timeMs?})` use the viewport unit by default. Segment length uses a stable segment ID.
+Use `measure_2d` or `scene.measure({kind,points,layerId?,timeMs?})` to query composition-space points. A tangent query with a source layer uses one origin point and returns candidate contacts. A `circle` uses center and rim points and returns calibrated radius and diameter. A `guideLine` uses two endpoints of a finite segment. `edit_viewport_helpers` and `scene.editViewportHelpers(operation)` persist calibration and helper records, including optional display `color`, lock and visibility. Helpers remain available in editable projects and stay out of rendered output. `set_spline_dimension` and `layer.setSplineDimension({dimension,value,unit?,segmentId?,timeMs?})` use the viewport unit by default. Segment length uses a stable segment ID.
+
+### Saved Physics Scene and Dynamic Mesh jobs
+
+Use `get_physics_world` and `edit_physics_world` for a persistent Physics Scene.
+The matching SceneAPI calls are `scene.physicsWorld()` and
+`scene.editPhysicsWorld(operation)`. Use explicit body roles and helper
+membership. Gravity and wind magnitude are m/s². Placement and optional
+helper radius are composition pixels. An optional body mass is converted to
+density using current collider area and the saved pixels-per-metre scale.
+
+Start that scene with `prepare_physics_world_bake`. For contact maps, add a
+Dynamic Mesh modifier, set its targets and optional pattern and playback
+images with `set_dynamic_mesh` or
+`layer.geometry2d('set_dynamic_mesh', options)`, then call
+`prepare_dynamic_mesh_bake({layerId, modifierId})`. Contact preview times are
+composition milliseconds. Preview reports marked texels and minimum grayscale
+intensity. Apply attaches the managed atlas to the modifier.
+
+The QuickJS counterparts `scene.preparePhysicsWorldBake()` and
+`scene.prepareDynamicMeshBake({layerId, modifierId})` request one native job
+after the script returns. Run them in a separate script after committing source
+edits. A dry run only records the request. Apply its plan to start preparation.
+Both surfaces return a job ID for `get_bake_job`, `preview_bake_job`,
+`cancel_bake_job`, `discard_bake_job` and `commit_bake_job`.
+
+
+### Native 3D modeling controls
+
+In Modeling, use W/E/R for Move/Rotate/Scale and 1–5 for Vertex, Edge,
+Face, Border and Element on an editable native mesh. ⌘1–⌘5 switch Modeling,
+UV, Texture, Material and Animation. For rectangular creation on a work plane,
+⌘ locks a square base and Shift anchors it at the centre. Radial primitives
+are centre-first. Sphere, Cylinder and Cone support 3–64 radial segments in the
+creation panel (24 by default). The wire colour is an editor preview setting.
+Native v5/v6 source stores a custom segment count in
+`geometry.radialSegments` using modeling profile v2. Editor and mesh exports
+use the authored topology. Released Web Player/Runtime packages reject
+`editable-poly-3d` through the playback compatibility check.
+MCP and QuickJS do not create primitives through this viewport gesture.
+
+For a native object copy, use `duplicate_model3d_objects` with a fresh source
+read, explicit object IDs and optional scene-local metre XYZ offset. The
+optional `cloneMode` is `copy` by default. Use `reference` for a linked native
+mesh occurrence with independent placement. In the editor, Shift-drag a Move
+axis for Copy and ⌘+Shift-drag for Reference Clone.

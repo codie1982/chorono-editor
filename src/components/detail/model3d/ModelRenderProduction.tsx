@@ -15,6 +15,7 @@ export interface ModelRenderProductionSource {
   timeMs: number
   capture(timeMs: number, width: number, height: number): Promise<Uint8Array>
   onReview(id: string): void
+  startRequest?: { consume(): void }
 }
 
 export type RenderInspectorView = 'image' | 'realtime'
@@ -50,6 +51,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const [busy, setBusy] = useState(false)
   const [pickingHdr, setPickingHdr] = useState(false)
   const operation = useRef<AbortController | undefined>()
+  const acceptedRequest = useRef<ModelRenderProductionSource['startRequest']>()
   useEffect(() => () => operation.current?.abort(), [])
   const clustered = settings.shader === 'pbr' && settings.antiAliasing === 'standard'
   const selectedRenderer = settings.device === 'cpu' ? 'cpu-embree' : clustered ? renderer : 'gpu-webgl2'
@@ -90,6 +92,14 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       if (!controller.signal.aborted) setError((failure as Error).message)
     } finally { operation.current = undefined; setBusy(false) }
   }
+
+  useEffect(() => {
+    const request = source.startRequest
+    if (!request || view !== 'image' || acceptedRequest.current === request) return
+    acceptedRequest.current = request
+    request.consume()
+    void produce()
+  })
 
   /** Keep the HDR picker feedback beside the affected settings. */
   const pickHdr = async () => {

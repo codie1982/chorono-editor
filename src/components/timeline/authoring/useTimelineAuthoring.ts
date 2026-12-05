@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChronoScene } from '@/lib/types'
+import type { AnimatableValue, ChronoScene } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { parseTrackTarget } from '@/lib/timeline/TrackTargetParser'
 import { prepareSetKey, type SetKeyPlan } from '@/lib/timeline/authoring/setKey'
@@ -18,6 +18,8 @@ interface Params {
   onSeek: (timeMs: number) => void
   /** Outer host explicitly permits atomic initial Timeline creation. */
   onActivateTimeline?: (id: string) => void
+  /** Existing edit context can scope Set Key to selected sub-object coordinates. */
+  focusedKeyInput?: { paths: readonly string[]; values: ReadonlyMap<string, AnimatableValue>; label?: string }
 }
 
 /** React command owner shared by toolbar and keyboard. Modes/review notices are
@@ -58,8 +60,12 @@ export function useTimelineAuthoring(params: Params) {
       const ids = Array.from(current.selectedIds.size ? current.selectedIds : current.selectedId ? [current.selectedId] : [])
         .filter(id => !current.layerScope || current.layerScope.has(id))
       const timeMs = active ? authoringTime(active, current.currentTimeMs, current.timeBasis === 'global' && current.isPlaying ? 'globalPlayback' : 'local') : Math.min(source.composition.durationMs, Math.max(0, current.currentTimeMs))
-      const options = { layerIds: ids, timeMs, keyset: paths ? 'selected' as const : keyset,
-        selectedTargets: paths ? new Set(ids.flatMap(id => paths.map(path => `layers.${id}.${path}`))) : selectedTargets }
+      const focused = paths ? undefined : current.focusedKeyInput
+      if (focused && !focused.paths.length) return
+      const propertyPaths = paths ?? focused?.paths
+      const options = { layerIds: ids, timeMs, keyset: propertyPaths ? 'selected' as const : keyset,
+        selectedTargets: propertyPaths ? new Set(ids.flatMap(id => propertyPaths.map(path => `layers.${id}.${path}`))) : selectedTargets,
+        authoredValues: focused?.values }
       const plan = active ? prepareSetKey(source, { ...options, timelineId: active.id }) : prepareInitialSetKey(source, options)
       if (active && active.id !== current.timelineId) plan.activateTimelineId = active.id
       if (plan.diagnostics.length) { setPending(plan); setNotice(`${plan.targets.length} channels ready; ${plan.diagnostics.length} skipped. Review before applying.`) }
@@ -77,9 +83,9 @@ export function useTimelineAuthoring(params: Params) {
     current.onSeek(navigateTimeline(source, active.id, timeMs, intent,
       selection.length ? new Set(selection) : current.layerScope ?? new Set(), frames))
   }, [])
-  const setKeyDisabled = params.enabled === false || params.editor.isTransactionActive?.() || !selectedCount || (!timeline && !params.onActivateTimeline)
+  const setKeyDisabled = params.focusedKeyInput?.paths.length === 0 || params.enabled === false || params.editor.isTransactionActive?.() || !selectedCount || (!timeline && !params.onActivateTimeline)
   return { keyset, setKeyset, setKey, navigate, localTimeMs, selectedCount, disabled, setKeyDisabled,
     collisionPolicy, setCollisionPolicy, notice, pending, applyPending: () => pending && executePlan(pending),
-    dismiss: () => { setPending(null); setNotice('') }, scopeLabel: selectedCount ? `${selectedCount} selected branches` : 'Active timeline' }
+    dismiss: () => { setPending(null); setNotice('') }, scopeLabel: params.focusedKeyInput ? params.focusedKeyInput.label ?? 'Spline point positions' : selectedCount ? `${selectedCount} selected branches` : 'Active timeline' }
 }
 export type TimelineAuthoringControls = ReturnType<typeof useTimelineAuthoring>

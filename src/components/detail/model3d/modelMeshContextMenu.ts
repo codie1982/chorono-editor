@@ -1,4 +1,4 @@
-import type { MenuActionItem, MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
+import type { MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
 import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { polySelectionStepActions, supportsPolySelectionStep, type PolyEditSelection, type PolySelectionMode,
   type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
@@ -23,10 +23,10 @@ interface CommandOptions {
  * and desktop menus. Actions target the same owning draft as the Inspector. */
 export function modelMeshCommandSections(selection: PolyEditSelection, options: CommandOptions): ToolbarMenuSection[] {
   if (selection.mode === 'object') return []
-  const geometry: MenuActionItem[] = [], selectionItems: ToolbarMenuSection['items'][number][] = []
+  const geometry: ToolbarMenuSection['items'][number][] = [], selectionItems: ToolbarMenuSection['items'][number][] = []
   for (const { tool, label, disabled, hint, selectionOnly } of meshToolsForSelection(selection, options.mesh, options.elements)) {
     const items = selectionOnly ? selectionItems : geometry
-    items.push({ kind: 'action', label, disabled, disabledReason: disabled ? hint : undefined, onSelect: () => options.onTool(tool) })
+    items.push({ id: tool, kind: 'action', label, disabled, disabledReason: disabled ? hint : undefined, onSelect: () => options.onTool(tool) })
   }
   if (selection.mode === 'edge') selectionItems.push(...edgeSelectionActions.map(({ id, label }) => ({
     kind: 'action' as const, label, disabled: !selection.ids.length,
@@ -52,6 +52,7 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   view?: MenuSubmenuItem
   onMode(mode: PolySelectionMode): void
   onExit(): void
+  onEditMaterial?(): void
 }): MenuItem[] {
   const items: MenuItem[] = []
   for (const section of modelMeshCommandSections(selection, options)) items.push(...section.items, { kind: 'separator' })
@@ -60,6 +61,7 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   })
   items.push({ kind: 'separator' })
   if (options.view) items.push(options.view)
+  if (options.onEditMaterial) items.push({ kind: 'action', label: 'Edit material', onSelect: options.onEditMaterial })
   items.push({ kind: 'action', label: 'Exit Edit Mode', onSelect: options.onExit })
   return items
 }

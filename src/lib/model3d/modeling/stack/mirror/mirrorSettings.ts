@@ -3,6 +3,12 @@ import { topologyFingerprint } from '../contracts'
 
 export type MirrorAxis = 'x' | 'y' | 'z'
 export const mirrorAxes = ['x', 'y', 'z'] as const
+/** Authored Mirror limits in object-local metres. */
+export const mirrorFieldLimits = {
+  offset: { min: -1e5, max: 1e5 },
+  mergeThreshold: { min: 0, max: 1 },
+} as const
+
 export interface MirrorClipping {
   readonly inputFingerprint: string
   readonly vertices: Readonly<Partial<Record<MirrorAxis, readonly string[]>>>
@@ -25,12 +31,12 @@ export interface MirrorSettings extends Readonly<Record<string, unknown>> {
 export function assertMirrorSettings(value: Readonly<Record<string, unknown>>): asserts value is MirrorSettings {
   const keys = ['offset', 'axes', 'offsetY', 'offsetZ', 'bisect', 'flipAxes', 'merge', 'mergeThreshold', 'clipping']
   const axes = (v: unknown) => Array.isArray(v) && v.length <= 3 && new Set(v).size === v.length && v.every(a => mirrorAxes.includes(a))
-  if (Object.keys(value).some(key => !keys.includes(key)) || typeof value.offset !== 'number' || !Number.isFinite(value.offset) || Math.abs(value.offset) > 1e5
-    || ['offsetY', 'offsetZ'].some(key => value[key] !== undefined && (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || Math.abs(value[key] as number) > 1e5))
+  if (Object.keys(value).some(key => !keys.includes(key)) || typeof value.offset !== 'number' || !Number.isFinite(value.offset) || Math.abs(value.offset) > mirrorFieldLimits.offset.max
+    || ['offsetY', 'offsetZ'].some(key => value[key] !== undefined && (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || Math.abs(value[key] as number) > mirrorFieldLimits.offset.max))
     || value.axes !== undefined && (!axes(value.axes) || !(value.axes as unknown[]).length)
     || value.flipAxes !== undefined && !axes(value.flipAxes)
     || ['bisect', 'merge'].some(key => value[key] !== undefined && typeof value[key] !== 'boolean')
-    || value.mergeThreshold !== undefined && (typeof value.mergeThreshold !== 'number' || !Number.isFinite(value.mergeThreshold) || value.mergeThreshold < 0 || value.mergeThreshold > 1)
+    || value.mergeThreshold !== undefined && (typeof value.mergeThreshold !== 'number' || !Number.isFinite(value.mergeThreshold) || value.mergeThreshold < mirrorFieldLimits.mergeThreshold.min || value.mergeThreshold > mirrorFieldLimits.mergeThreshold.max)
   ) throw new Error('Mirror requires finite local plane offsets, one to three unique axes and a merge threshold within 0–1 m.')
   const clip = value.clipping as MirrorClipping | null | undefined
   if (clip != null && (!clip || typeof clip !== 'object' || Array.isArray(clip) || Object.keys(clip).sort().join(',') !== 'inputFingerprint,vertices'

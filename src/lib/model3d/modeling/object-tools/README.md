@@ -304,6 +304,24 @@ X sürüklemesi 3 cm→20 cm, Y/Z=0; yerel Undo/Redo, tek ana Apply, portable
 reopen ve 8043 bayt raster gözlendi. Daha geniş çoklu eksen/düzlem sürüklemesi
 ve yüz/normal hizalama bu profile ait değildir.
 
+**v0.6.0 · Snap ayarları.** §6.2 ve §6.4 (ana kitap s. 21–22) ile Model Edit
+kitabı s. 5–6 uygulanan ekseni, piksel eşiğini ve gerçek komut girişini
+tanımlar. Move anahtarı konum hedeflerini ve grid edinmesini durdurur,
+saklanan hedefleri korur. Scene origin isteğe bağlı sahne-yerel `(0, 0, 0) m`
+referansıdır. Obje gizmosunun kısıtlı koordinatına ve oluşturma düzlemine
+mevcut kamera projeksiyonuyla girer. Hedef mesh gerektirmez ve obje örtülme
+testine girmez. Eşit ekran uzaklığında obje origin → vertex → edge midpoint →
+scene origin → grid sırası kullanılır. Ayarlar viewport tercihinde kalır.
+Yüz/normal edinme ayrı yetenektir.
+
+Bağımsız beklenti: X=0.4 m, Y=0.03 m, Z=−0.02 m başlangıcından −0.35 m X
+hareketi, 100 CSS px/m ve 10 px radyusta X=0 m noktasını edinir. Y ile Z aynı
+kalır. Scale adımı başlangıç çarpanı 1'e göre hesaplanır. %30 adımda
+1.11→1.0, 1.21→1.3 ve 0.79→0.7 elde edilir. Move kapalıken bu ölçek
+ve açı adımları kendi anahtarlarıyla çalışır. Kamera, profil decode ve
+bağlantı doğrulamaları `modelAxisSnap.test.ts` ile `modelSnapEdit.test.ts`
+üzerinden çalıştırılır.
+
 ## OBJ-ARRAY-3D-001 ve M02 uygulaması
 
 Başvuru: ana kitap §8.5 fiziksel s.33; modifier kitabı M02/M03 s.13 ve UI s.6.

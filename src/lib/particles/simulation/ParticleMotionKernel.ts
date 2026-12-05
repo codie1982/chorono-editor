@@ -36,6 +36,13 @@ export class ParticleMotionKernel {
         p.previousPosition = p.position; p.activeStart = Math.max(c.start, p.birthTimeSeconds)
         p.activeEnd = Math.max(p.activeStart, Math.min(c.end, p.birthTimeSeconds + p.lifetimeSeconds))
         const h = p.activeEnd - p.activeStart
+        if (p.surface) {
+          p.previousPosition = p.stateTimeSeconds === p.activeStart ? p.proposedPosition : p.surface.at(p.activeStart)
+          const next = p.surface.at(p.activeEnd)
+          p.velocity = h > 0 ? scale(sub(next, p.previousPosition), 1 / h) : scale(p.velocity, 0)
+          p.proposedPosition = p.position = next; p.stateTimeSeconds = p.activeEnd
+          continue
+        }
         let acceleration: ParticleVector = scale(p.velocity, 0)
         for (const field of fields.filter(f => f.role !== 'damping')) acceleration = add(acceleration, this.sample(field, p, h))
         p.velocity = add(p.velocity, scale(acceleration, h))
@@ -45,7 +52,7 @@ export class ParticleMotionKernel {
     } else if (node.kind === 'solve.queryCollision') {
       const candidates = new Map<string, ParticleSweepHit>(), events: ParticleEvent[] = []
       const motions = params.colliderIds!.length ? this.motions.filter(m => params.colliderIds!.includes(m.id)) : this.motions
-      for (const p of particles) if (p.activeEnd > p.activeStart) {
+      for (const p of particles) if (!p.surface && p.activeEnd > p.activeStart) {
         const hit = this.query.first(p.previousPosition, p.proposedPosition, p.radiusMeters, 0, motions,
           (p.activeStart - c.start) / c.duration, (p.activeEnd - c.start) / c.duration)
         if (hit) {
@@ -79,7 +86,7 @@ export class ParticleMotionKernel {
           if (params.response === 'kill') {
             p.alive = false; p.deathTimeSeconds = time; p.stateTimeSeconds = time
             c.emit({ type: 'death', particleId: p.particleId, parentParticleId: p.parentParticleId, sourceEventId: event?.id ?? null,
-              nodeId: node.id, timeSeconds: time, colliderId: hit.collider.id, reason: 'collision' })
+              nodeId: node.id, timeSeconds: time, colliderId: hit.collider.id, reason: 'collision', position })
             break
           }
         }
@@ -101,7 +108,8 @@ export class ParticleMotionKernel {
           contacts.delete(colliderId)
           this.contactMargins.delete(key)
           if (particle) c.emit({ type: 'contact-end', particleId: id, parentParticleId: particle.parentParticleId,
-            sourceEventId: null, nodeId: 'contacts', timeSeconds: particle.deathTimeSeconds ?? c.end, colliderId, reason: particle.alive ? 'separated' : 'death' })
+            sourceEventId: null, nodeId: 'contacts', timeSeconds: particle.deathTimeSeconds ?? c.end, colliderId,
+            reason: particle.alive ? 'separated' : 'death', position: particle.position })
         }
       }
       if (!contacts.size) c.contacts.delete(id)
@@ -126,7 +134,7 @@ export class ParticleMotionKernel {
       if (contacts.size >= 8) throw new Error('Particle persistent contact capacity exceeded')
       contacts.add(hit.collider.id); p.hitCount++
       c.emit({ type: 'contact-begin', particleId: p.particleId, parentParticleId: p.parentParticleId, sourceEventId: null,
-        nodeId, timeSeconds: time, colliderId: hit.collider.id, reason: null })
+        nodeId, timeSeconds: time, colliderId: hit.collider.id, reason: null, position: add(hit.point, scale(hit.normal, hit.collider.thicknessMeters / 2)) })
     }
     const event = prior ?? c.emit({ id, type: 'hit', particleId: p.particleId, parentParticleId: p.parentParticleId, sourceEventId: null,
       nodeId, timeSeconds: time, colliderId: hit.collider.id, reason: null })

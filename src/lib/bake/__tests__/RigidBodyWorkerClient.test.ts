@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { SimulationClock } from '@/lib/simulation/SimulationClock'
 import { RigidBodyWorkerClient } from '../rigid/RigidBodyWorkerClient'
+import { rigidSimulationSampleCapacity } from '../rigid/RigidPoseSampleSchedule'
 import type {
   RigidBodyWorkerHandle,
   RigidBodyWorkerReply,
   RigidBodyWorkerRequest,
 } from '../rigid/RigidBodyWorkerProtocol'
-import { rigidBakeFixture } from './RigidBodyBakeFixture'
+import { rigidAppliedFractureScheduleFixture, rigidBakeFixture } from './RigidBodyBakeFixture'
 
 /** Deterministic Worker port for transport/lifecycle tests, not Matter output. */
 class FakeWorker implements RigidBodyWorkerHandle {
@@ -61,6 +63,32 @@ it('handshakes, forwards monotonic solver progress and accepts transferred dense
   expect(worker.onmessage).toBeNull()
   expect(worker.onerror).toBeNull()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('accepts only the used regular and exact event rows in an applied-fracture result', async () => {
+  const { recipe, events } = rigidAppliedFractureScheduleFixture()
+  const capacity = rigidSimulationSampleCapacity(recipe, new SimulationClock(recipe))
+  const valuesPerSample = recipe.bodies.length * 3
+  const times = new Float64Array(capacity)
+  const poses = new Float64Array(capacity * valuesPerSample)
+  times.set([0, 20, 50, 70, 100])
+  poses[3 * valuesPerSample] = 49
+  function run() {
+    const worker = new FakeWorker()
+    const pending = new RigidBodyWorkerClient({ createWorker: () => worker })
+      .simulate(recipe, { signal: new AbortController().signal, reportProgress: () => {} })
+    worker.emit({ kind: 'ready', supported: true })
+    worker.emit({
+      kind: 'result', sampleTimesBuffer: times.buffer, posesBuffer: poses.buffer, sampleCount: 5, events,
+    })
+    return pending
+  }
+  const result = await run()
+  expect(Array.from(result.sampleTimesMs)).toEqual([0, 20, 50, 70, 100])
+  expect(result.poses.length).toBe(5 * valuesPerSample)
+  expect(result.poses[3 * valuesPerSample]).toBe(49)
+  times[1] = 30
+  await expect(run()).rejects.toThrow(/pose schedule/)
 })
 
 it('retains a running worker until cooperative cancellation is acknowledged', async () => {

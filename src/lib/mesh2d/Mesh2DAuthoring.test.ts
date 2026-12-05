@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newStructuredGridMesh2DLayer } from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
+import { mesh2DDefinition, newStructuredGridMesh2DLayer } from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
 import {
   isMesh2DPinSelectionCurrent,
   selectMesh2DPinPreset,
@@ -49,7 +49,10 @@ describe('Mesh2D authoring', () => {
   })
 
   it('selects deterministic structured-grid pin presets by stable vertex id', () => {
-    const layer = newStructuredGridMesh2DLayer()
+    const empty = newStructuredGridMesh2DLayer()
+    const layer = mesh2DDefinition.applyPropertyChange!(
+      mesh2DDefinition.applyPropertyChange!(empty, 'mesh2d.source.columns', 8), 'mesh2d.source.rows', 6,
+    )
     const top = selectMesh2DPinPreset(layer, 'topEdge')
     const corners = selectMesh2DPinPreset(layer, 'corners')
     const boundary = selectMesh2DPinPreset(layer, 'boundary')

@@ -1,4 +1,5 @@
 import type { ChronoScene, Layer } from '../../types'
+import { EFFECT_PARAMETER_PATH_PREFIX, effectParameterLimits } from '../../effects/EffectParameterChannels'
 import type { PluginEffect } from '../../types/effects'
 import type { MaskDefinition } from '../../types/mask'
 import { validateExpressionResult } from '../../core/expression/ExpressionValue'
@@ -16,10 +17,7 @@ type MaskFields = Partial<Omit<MaskDefinition, 'id'>>
 export type MaskEdit = RowEdit | ({ kind: 'add'; id: string; maskLayerId: string } & MaskFields)
   | ({ kind: 'update'; id: string } & MaskFields)
 
-export const effectParameterLimits: Readonly<Record<string, readonly [number, number]>> = {
-  radius: [0, 50], blur: [0, 50], offsetX: [-50, 50], offsetY: [-50, 50],
-  opacity: [0, 1], intensity: [0, 1], strength: [0, 1], innerStop: [0, 1],
-}
+export { effectParameterLimits } from '../../effects/EffectParameterChannels'
 
 /** Screen-space appearance is supported on flat, editable visual layers. */
 export function canEditLayerEffects(layer: Layer): boolean {
@@ -132,7 +130,10 @@ export function makeEditLayerEffectCmd(scene: ChronoScene, layerId: string, edit
     for (const [key, value] of Object.entries(patch)) if (row.params[key] !== value) touched.push(prefix + '.params.' + key)
     if (edit.enabled !== undefined && edit.enabled !== row.enabled) touched.push(prefix + '.enabled')
     next = rows.map(item => item.id === edit.id ? { ...row, enabled: edit.enabled ?? row.enabled, params: { ...row.params, ...patch } } : item)
-  } else next = editRows(rows, edit)
+  } else {
+    if (edit.kind === 'remove') touched.push(EFFECT_PARAMETER_PATH_PREFIX + edit.id)
+    next = editRows(rows, edit)
+  }
   validateChange(scene, layer, 'effectsChain', rows, next, touched)
   return makeUpdateLayerCmd(layerId, { effectsChain: next }, layer)
 }

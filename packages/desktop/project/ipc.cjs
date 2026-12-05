@@ -36,6 +36,10 @@ function registerProjects({ window, origin, profile, documents }) {
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
     save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
+    backupPreferences: () => store.backups.preferences(),
+    setBackupPreferences: value => store.backups.setPreferences(value),
+    saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
+    latestAutomaticBackup: key => store.latestAutomaticBackup(key),
     rename: (key, name) => store.rename(key, name),
     duplicate: key => store.duplicate(key),
     trash: key => store.trash(key, async project => {

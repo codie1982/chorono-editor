@@ -285,6 +285,8 @@ export interface Transform {
 //   UI: right-click layer → "Add Modifier ▶" submenu in LayerPanel.
 
 export interface Layer {
+  /** Editor-only shape of an ordinary skeletal control. IK and skin remain native layer relationships. */
+  bone2d?: import('../rig2d/types').BoneGuide2D
   /** Separate from planar Transform: additive local Z for the optional 2.5D view. */
   depth25d?: import('../depth25d/types').Depth25DLayer
   /** Nonvisual camera component on an independent empty group; never a 3D camera. */
@@ -356,7 +358,6 @@ export interface Layer {
   /** Temporal trail effect driven by layer velocity. See renderMotionBlurTrails. */
   motionBlur?: MotionBlurConfig
   /** Authoring segment measured from the anchor of an independent Group. */
-  bone2d?: import('../rig2d/types').RigBone2D
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
   /** Explicit planar support and deterministic foot stance source. */
@@ -390,6 +391,12 @@ export interface Layer {
   // ── Particle Emitter (BL-13) ─────────────────────────────────────────────
   /** Particle emitter config — only used when type === 'particleEmitter'. */
   particleEmitter?: import('../particles/types').ParticleEmitterData
+  /** Physics Scene liquid output uses packed, independently versioned playback. */
+  simulationOutput?: 'liquid' | 'gas'
+  fluidPlayback?: import('../simulation/fluid/PhysicsFluidAuthoring').FluidPlaybackBinding
+  fluidSurface?: import('../simulation/fluid/surface/FluidSurfaceSettings').FluidSurfaceSettings
+  gasPlayback?: import('../simulation/gas/PhysicsGasAuthoring').GasPlaybackBinding
+  gasLook?: import('../simulation/gas/PhysicsGasAuthoring').GasLook
 
   // ── Interactive runtime ──────────────────────────────────────────────────
   /** When true, runtime hit-testing will fire 'click' triggers on this layer. */

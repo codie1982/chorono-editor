@@ -1,0 +1,7 @@
+.anchor { position: absolute; z-index: 11; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--desktop-line, #4b6078); border-radius: 6px; background: var(--desktop-bg, #111c2c); color: var(--desktop-text, #f1f5fa); box-shadow: 0 4px 16px #0007; }
+.toggle, .action { display: flex; align-items: center; gap: 6px; min-height: 28px; flex: 0 0 auto; padding: 4px 8px; text-align: left; font-size: 12px; }
+.toggle { background: var(--desktop-raised, #19283c); }
+.body { display: flex; flex-direction: column; gap: 3px; min-height: 0; padding: 4px; overflow: auto; font-size: 12px; }
+.action:hover:not(:disabled) { background: var(--desktop-raised, #19283c); }
+.action:disabled { opacity: .5; }
+.anchor :is(button, summary):focus-visible { outline: 2px solid var(--desktop-focus, #84c1ff); outline-offset: -2px; }

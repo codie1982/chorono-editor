@@ -7,7 +7,7 @@ import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
-import { projectModelGizmoAxes } from '../inspection/projectModelGizmo'
+import { projectModelGizmoAxes, projectOrientedModelGizmo } from '../inspection/projectModelGizmo'
 import { ModelParticleView } from '../simulation/ModelParticleView'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
@@ -666,11 +666,7 @@ export class ModelComposition {
       ? this.primitives.getTopology(s.nodeId)?.vertices.filter(vertex => vertexIds.has(vertex.id)) : undefined
     const pivot = vertices?.length ? vertices.reduce((sum, vertex) => sum.add(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)), new Vector3()).multiplyScalar(1 / vertices.length) : undefined
     if (vertexIds.size && !pivot) return null
-    const position = pivot ? node.localToWorld(pivot.clone()) : node.getWorldPosition(new Vector3()), project = (v: Vector3) => { v.project(this.camera); return { x: (v.x + 1) * width / 2, y: (1 - v.y) * height / 2 } }
-    const handles = projectModelGizmoAxes(project(position.clone()), axis => {
-      const local = (pivot ?? node.position).clone(); local[axis] += 1
-      return project(pivot ? node.localToWorld(local) : node.parent ? node.parent.localToWorld(local) : local)
-    })
+    const handles = projectOrientedModelGizmo(node, this.camera, width, height, this.currentInspection?.transformSpace ?? 'scene', pivot)
     refreshSkinBounds(node)
     const box = collectVisibleBounds(this.placement).get(node)
     const rect = projectedVisibleBounds(box, this.camera, width, height)

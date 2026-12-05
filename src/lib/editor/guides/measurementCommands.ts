@@ -8,13 +8,14 @@ import { bezierPathToPathDefinition } from '../../path/bezierToPathDefinition'
 import { circleTangencies, pathTangencies, defaultViewportCalibration, helperPointCount, helperAngle, pixelsPerUnit,
   type ViewportCalibration, type ViewportHelper } from '../../geometry/guides/ViewportMeasurement'
 import { assertSceneGuides } from '../../geometry/guides/sceneGuideData'
+import { isPhysicsHelperKind } from '../../geometry/guides/physicsHelper'
 import type { ChronoScene, Layer } from '../../types'
 import { makeSceneMeasurementsCmd } from './SceneGuides'
 
 export type ViewportHelperEdit =
   | { kind: 'calibrate'; calibration: ViewportCalibration }
   | { kind: 'add'; helper: ViewportHelper }
-  | { kind: 'update'; id: string; patch: Partial<Pick<ViewportHelper, 'points' | 'locked' | 'hidden'>> }
+  | { kind: 'update'; id: string; patch: Partial<Pick<ViewportHelper, 'points' | 'locked' | 'hidden' | 'color' | 'physics'>> }
   | { kind: 'remove'; id: string }
 
 export interface MeasurementQuery {
@@ -36,11 +37,16 @@ export function makeEditViewportHelperCmd(scene: ChronoScene, operation: Viewpor
   const before = rows.find(item => item.id === operation.id)
   if (!before) throw new Error('Viewport helper no longer exists.')
   if (operation.kind === 'remove') return makeSceneMeasurementsCmd(scene, { ...source, helpers: rows.filter(row => row.id !== before.id) }, 'Remove viewport helper')
-  const { points, locked, hidden } = operation.patch
+  const { points, locked, hidden, color, physics } = operation.patch
   if (before.locked && points && (before.points.length !== points.length ||
       before.points.some((point, index) => point.x !== points[index]?.x || point.y !== points[index]?.y)))
     throw new Error('Unlock this viewport helper before moving it.')
-  const updated = { ...before, points: points ?? before.points, locked: locked ?? before.locked, hidden: hidden ?? before.hidden }
+  if (before.locked && physics && (before.physics?.layerId !== physics.layerId || before.physics?.magnitude !== physics.magnitude
+    || before.physics?.radiusPx !== physics.radiusPx)) throw new Error('Unlock this viewport helper before changing its physics settings.')
+  if (physics?.layerId && physics.layerId !== before.physics?.layerId && !scene.layers.some(layer => layer.id === physics.layerId))
+    throw new Error('Choose a Collider layer that still exists.')
+  const updated = { ...before, points: points ?? before.points, locked: locked ?? before.locked, hidden: hidden ?? before.hidden,
+    ...(color === undefined ? {} : { color }), ...(physics === undefined ? {} : { physics }) }
   return makeSceneMeasurementsCmd(scene, { ...source, helpers: rows.map(row => row.id === updated.id ? updated : row) }, 'Edit viewport helper')
 }
 
@@ -66,6 +72,7 @@ export function layerTangentContacts(layer: Layer, matrix: Matrix2D, origin: Vec
  * candidate contact positions; an ordinary tangent annotation uses two points. */
 export function measureViewport(scene: ChronoScene, query: MeasurementQuery) {
   const { points, kind, layerId, timeMs = 0 } = query
+  if (isPhysicsHelperKind(kind)) throw new Error('Physics helpers are not measurement queries.')
   const seekTangencies = kind === 'tangent' && layerId !== undefined
   const count = seekTangencies ? 1 : helperPointCount[kind]
   assertSceneGuides({ version: 1, guides: [], helpers: [{ id: 'measure', kind: seekTangencies ? 'point' : kind, points }] })
@@ -85,5 +92,9 @@ export function measureViewport(scene: ChronoScene, query: MeasurementQuery) {
   if (kind === 'point') return { kind, point: { ...a }, x: length(a.x), y: length(a.y) }
   if (kind === 'angle') return { kind, degrees: helperAngle(a, b, c) }
   if (kind === 'box') return { kind, width: length(Math.abs(b.x - a.x)), height: length(Math.abs(b.y - a.y)) }
+  if (kind === 'circle') {
+    const radius = Math.hypot(b.x - a.x, b.y - a.y)
+    return { kind, radius: length(radius), diameter: length(radius * 2) }
+  }
   return { kind, length: length(Math.hypot(b.x - a.x, b.y - a.y)) }
 }

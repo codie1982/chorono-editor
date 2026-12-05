@@ -1,3 +1,4 @@
+import { makeWireRef } from '../../wiring/WireAdmission'
 // ── Interactive Actions (parameters / triggers / bindings / wires) ────────────
 // AI surface over commands-interactive.ts + layer interactivity flags. Lets the
 // planner build interactive scenes: scene parameters, event→action triggers,
@@ -9,7 +10,7 @@ import type {
   Trigger, TriggerEvent, TriggerEventType, TriggerAction, TriggerActionType,
   TriggerCondition, TriggerConditionOp, ParamValueSource,
   Binding, BindingSourceType, BindingTargetType,
-  ParameterWire, ParameterRef, ParameterValueType,
+  ParameterWire, ParameterValueType,
   DragConfig, DragAxis, Layer,
 } from '@/lib/types'
 import {
@@ -257,20 +258,20 @@ export function registerInteractiveActions(reg: ActionRegistry): void {
       'Add an expression-driven wire. The source value is bound as `source` (alias `s`) in a ' +
       'whitelist expression — map/clamp/lerp/min/max/abs/round/floor/ceil/sin/cos/tan/sqrt/pow/' +
       'smoothstep — e.g. "map(source,0,1,0,360)". Source/target are scene params (propertyPath = ' +
-      'param id, no layerId) or layer properties (layerId + dot-path).',
+      'param id, no layerId) or layer properties. Target is a layer property. Use list_wire_parameters to discover typed paths.',
     parameters: {
       type: 'object',
-      required: ['sourceProperty', 'targetProperty', 'expression'],
+      required: ['sourceProperty', 'targetLayerId', 'targetProperty', 'expression'],
       properties: {
         id:              { type: 'string', description: 'Optional wire id' },
         name:            { type: 'string', description: 'Optional wire name' },
         enabled:         { type: 'boolean', description: 'Enabled (default true)' },
         sourceLayerId:   { type: 'string', description: 'Source layer id (omit for a scene parameter)' },
         sourceProperty:  { type: 'string', description: 'Source dot-path, or param id for a scene param' },
-        sourceValueType: { type: 'string', enum: VALUE_TYPE_ENUM, description: 'Source value type (default number)' },
-        targetLayerId:   { type: 'string', description: 'Target layer id (omit for a scene parameter)' },
-        targetProperty:  { type: 'string', description: 'Target dot-path, or param id for a scene param' },
-        targetValueType: { type: 'string', enum: VALUE_TYPE_ENUM, description: 'Target value type (default number)' },
+        sourceValueType: { type: 'string', enum: VALUE_TYPE_ENUM, description: 'Source value type (inferred when omitted)' },
+        targetLayerId:   { type: 'string', description: 'Target layer id' },
+        targetProperty:  { type: 'string', description: 'Typed target property path' },
+        targetValueType: { type: 'string', enum: VALUE_TYPE_ENUM, description: 'Target value type (inferred when omitted)' },
         expression:      { type: 'string', description: 'e.g. "map(source,0,1,0,360)"' },
         blendMode:       { type: 'string', enum: ['override', 'add'], description: 'Default override' },
         clampMin:        { type: 'number', description: 'Optional output clamp min' },
@@ -281,16 +282,8 @@ export function registerInteractiveActions(reg: ActionRegistry): void {
       if (!p.sourceProperty || !p.targetProperty || !p.expression) {
         return errorCmd('add_parameter_wire missing sourceProperty / targetProperty / expression')
       }
-      const source: ParameterRef = {
-        ...(p.sourceLayerId ? { layerId: p.sourceLayerId } : {}),
-        propertyPath: p.sourceProperty,
-        valueType: p.sourceValueType ?? 'number',
-      }
-      const target: ParameterRef = {
-        ...(p.targetLayerId ? { layerId: p.targetLayerId } : {}),
-        propertyPath: p.targetProperty,
-        valueType: p.targetValueType ?? 'number',
-      }
+      const source = makeWireRef(scene, p.sourceLayerId, p.sourceProperty, p.sourceValueType)
+      const target = makeWireRef(scene, p.targetLayerId, p.targetProperty, p.targetValueType)
       const now = Date.now()
       const wire: ParameterWire = {
         id: p.id ?? uid('wire'),
@@ -306,7 +299,6 @@ export function registerInteractiveActions(reg: ActionRegistry): void {
           : {}),
         createdAt: now, updatedAt: now,
       }
-      void scene
       return makeAddParameterWireCmd(wire)
     },
   })

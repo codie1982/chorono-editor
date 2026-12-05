@@ -1,3 +1,4 @@
+import { sampleEffectParameter } from '../effects/EffectParameterChannels'
 import { modelRenderPropertyParts } from '../model3d/animation/modelCharacterPath'
 import { meshDepthConstraints } from '../mesh2d/spatial25d/channels'
 import type { AnimatableValue, ChronoScene, Layer } from '@/lib/types'
@@ -8,8 +9,11 @@ import type { PropertySchema } from '@/lib/registry/PropertySchema'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { projectBooleanOperations, isBooleanProjection, markBooleanProjection } from '../booleanOperations/projectOperations'
 import { projectModifierStacks, projectModifierLayer } from '../modifiers'
+import { projectAnimatedModifierStacks } from '../modifiers/scene'
 import { projectMeshSkins } from '../mesh2d/skin2d'
 import { projectDepth25dScene } from '../depth25d'
+import { splineCoordinateAddress } from '../spline/animation/splineCoordinateAddress'
+import { projectSplinePointHandles } from '../spline/animation/pointPosition'
 
 type PropertyOverride = { path: string[]; value: AnimatableValue }
 type LayerOverrideIndex = Map<string, PropertyOverride[]>
@@ -40,7 +44,10 @@ function indexOverrides(overrides: OverrideMap): LayerOverrideIndex {
     const match = target.match(/^layers\.([^.]+)\.(.+)$/)
     if (!match || (typeof value === 'number' && !Number.isFinite(value))) return
     const path = match[2].startsWith('model3d.') ? modelRenderPropertyParts(match[2]) : match[2].split('.')
-    if (identity.has(path[0]) || path.some(part => !part || forbidden.has(part))) return
+    // The particle graph owns its authored inputs. Projecting a fixed-step
+    // channel here would rebase the solver on a render-time parameter value.
+    if (path[0] === 'particleEmitter' && path[1] === 'simulation') return
+    if (path[0] === 'modifierStack' || identity.has(path[0]) || path.some(part => !part || forbidden.has(part))) return
     const entries = byLayer.get(match[1]) ?? []
     entries.push({ path, value })
     byLayer.set(match[1], entries)
@@ -99,8 +106,31 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
   const supplied = schemasForLayer?.(layer)
   const schemas: ReadonlyMap<string, PropertySchema> = !supplied ? new Map()
     : isSchemaArray(supplied) ? new Map(supplied.map(schema => [schema.path, schema])) : supplied
-  for (const { path, value } of entries ?? []) {
+  let pointOverride = false
+  let handleAxes: Map<string, number> | undefined
+  for (const entry of entries) {
+    const { path } = entry
+    let { value } = entry
     const property = path.join('.')
+    if (path[0] === 'effectsChainById') { result = sampleEffectParameter(result, property, value); continue }
+    if (path[0] === 'spline') {
+      const coordinate = splineCoordinateAddress(property)
+      if (coordinate) {
+        if (!layer.spline || !Object.hasOwn(layer.spline[coordinate.family], coordinate.id)) continue
+        if (coordinate.component) {
+          if (typeof value !== 'number') continue
+        } else {
+          if (!isVec2(value)) continue
+          value = { x: value.x, y: value.y }
+        }
+        if (coordinate.family === 'points') pointOverride = true
+        else {
+          handleAxes ??= new Map()
+          handleAxes.set(coordinate.id, (handleAxes.get(coordinate.id) ?? 0) |
+            (coordinate.component === 'x' ? 1 : coordinate.component === 'y' ? 2 : 3))
+        }
+      } else if (path[1] === 'points' || path[1] === 'handles') continue
+    }
     const depth=meshDepthConstraints(layer,property)
     if(property.startsWith('mesh2d.spatialOperations')||property.startsWith('mesh2d.spatial.')&&!depth)continue
     const schema = schemas.get(property)
@@ -118,6 +148,10 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
       ? parseAnimatableColor(bounded) ?? bounded
       : color && (typeof bounded === 'number' || isColorValue(bounded)) ? renderColor(bounded) : bounded
     result = setProperty(result, path, projected, copies) as Layer
+  }
+  if (pointOverride && layer.spline && result.spline && Object.keys(result.spline.handles).length) {
+    const spline = projectSplinePointHandles(layer.spline, result.spline, handleAxes)
+    if (spline !== result.spline) result = { ...result, spline }
   }
   return result
 }
@@ -151,8 +185,12 @@ export function materializeLayerOverrides(layer: Layer, overrides: OverrideMap, 
  * consecutive sibling writes. Only copies created here enter that scratch. No
  * snapshot, index, scratch or output is retained internally between calls.
  */
-export function materializeRenderScene(scene: ChronoScene, overrides: OverrideMap, schemasForLayer?: RenderSchemaProvider): ChronoScene {
-  scene = projectBooleanOperations(projectModifierStacks(scene))
+export function materializeRenderScene(scene: ChronoScene, overrides: OverrideMap, schemasForLayer?: RenderSchemaProvider,
+  strictModifierProjection = false): ChronoScene {
+  const authoredGeometry = projectModifierStacks(scene, strictModifierProjection)
+  const evaluatedGeometry = projectAnimatedModifierStacks(scene, authoredGeometry, overrides, strictModifierProjection)
+  scene = projectBooleanOperations(evaluatedGeometry)
+  let sourceScene: ChronoScene | undefined
   const index = indexOverrides(overrides)
   const copies: Array<object | undefined> = []
   // Source lookups stay separate from the projected frame so an instance
@@ -161,8 +199,11 @@ export function materializeRenderScene(scene: ChronoScene, overrides: OverrideMa
   let layers: Layer[] | undefined
   for (let position = 0; position < scene.layers.length; position++) {
     const layer = scene.layers[position]
-    if (layer.instanceOf) sourceIndex ??= new LayerIndex(scene.layers)
-    const resolved = resolveInstanceLayer(layer, scene.layers, 0, sourceIndex)
+    if (layer.instanceOf) {
+      sourceScene ??= evaluatedGeometry === authoredGeometry ? scene : projectBooleanOperations(authoredGeometry)
+      sourceIndex ??= new LayerIndex(sourceScene.layers)
+    }
+    const resolved = resolveInstanceLayer(layer, sourceScene?.layers ?? scene.layers, 0, sourceIndex)
     if (!resolved) {
       layers ??= scene.layers.slice(0, position)
       continue

@@ -8,6 +8,7 @@ import {
 } from '../timeline/keyframeOps'
 import { prepareSetKey } from '../timeline/authoring/setKey'
 import { makeKeyframeBatchCmd, type KeyframeBatchOptions } from '../timeline/authoring/keyframeBatch'
+import { modifierParameterChannel } from '../modifiers/parameterAnimation'
 import { readPropertyPath } from '../scene/properties/readPropertyPath'
 import { assertTimelineEditTarget } from '../timeline/authoring/timelinePropertyScope'
 import type { TimelineAuthoringContext } from '../timeline/authoring/TimelineAuthoringContext'
@@ -170,7 +171,7 @@ export function makeKeyframeLayerSnapshotCmd(timelineId: string, layer: Layer, t
       const selectedTargets = new Set(properties.map(path => `layers.${layer.id}.${path}`))
       const authoredValues = new Map<string, AnimatableValue>()
       const definition = context?.kind === 'content' ? layerRegistry.findForLayer(layer) : undefined
-      for (const path of properties) { const value = definition?.readContentTimelineValue?.(layer, path) ?? readPropertyPath(layer, path); if (value !== undefined) authoredValues.set(`layers.${layer.id}.${path}`, value as AnimatableValue) }
+      for (const path of properties) { const value = definition?.readContentTimelineValue?.(layer, path) ?? modifierParameterChannel(layer, path)?.value ?? readPropertyPath(layer, path); if (value !== undefined) authoredValues.set(`layers.${layer.id}.${path}`, value as AnimatableValue) }
       plan = prepareSetKey(scene, { timelineId, layerIds: [layer.id], timeMs, keyset: 'selected', selectedTargets, authoredValues, context }); baseline = scene
     }
     return plan?.command?.execute(scene) ?? scene

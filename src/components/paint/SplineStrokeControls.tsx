@@ -8,8 +8,8 @@ import { StrokeDashControls } from './StrokeDashControls'
 /** Shared source stroke editor. Paint/geometry are independent of Fill; all
  * inactive values remain. Open paths explicitly use Center alignment. Width,
  * dash/gap are local px, opacity percent; the host owns native Undo and assets. */
-export function SplineStrokeControls({ value, assets, onChange, closed = true }: {
-  value?: ShapeStroke; assets: readonly Asset[]; onChange(value: ShapeStroke): void; closed?: boolean
+export function SplineStrokeControls({ value, assets, onChange, closed = true, sharedPropertyPaths }: {
+  value?: ShapeStroke; assets: readonly Asset[]; onChange(value: ShapeStroke): void; closed?: boolean; sharedPropertyPaths?: boolean
 }) {
   const type = strokeType(value), stroke = value ?? withStrokeType(undefined, 'solid')
   const update = (patch: Partial<ShapeStroke>) => onChange({ ...stroke, ...patch })
@@ -20,12 +20,12 @@ export function SplineStrokeControls({ value, assets, onChange, closed = true }:
       <option value="none">None</option><option value="solid">Solid</option><option value="gradient">Gradient</option><option value="pattern">Pattern</option>
     </select></label>
     {type !== 'none' && <>
-      {type === 'solid' && <ColorInput fieldLabel="Spline stroke color" value={stroke.color} onChange={color => update({ color })} />}
+      {type === 'solid' && <ColorInput propertyPath={sharedPropertyPaths ? 'style.stroke.color' : undefined} fieldLabel="Spline stroke color" value={stroke.color} onChange={color => update({ color })} />}
       {type === 'gradient' && <GradientInput value={stroke.gradient} onChange={gradient => update({ gradient })} />}
       {type === 'pattern' && stroke.image && <ImagePaintControls value={stroke.image} assets={assets} onChange={image => update({ image: { ...image, repeat: true } })} />}
       <div className="grid grid-cols-2 gap-2">
-        <PaintNumber label="Spline stroke width" unit="px" min={0} value={stroke.width} onChange={width => update({ width })} />
-        <PaintNumber label="Spline stroke opacity" unit="%" min={0} max={100} value={stroke.opacity ?? 100} onChange={opacity => update({ opacity })} />
+        <PaintNumber propertyPath={sharedPropertyPaths ? 'style.stroke.width' : undefined} label="Spline stroke width" unit="px" min={0} value={stroke.width} onChange={width => update({ width })} />
+        <PaintNumber propertyPath={sharedPropertyPaths ? 'style.stroke.opacity' : undefined} label="Spline stroke opacity" unit="%" min={0} max={100} value={stroke.opacity ?? 100} onChange={opacity => update({ opacity })} />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="block space-y-1">Stroke Align<select aria-label="Spline stroke alignment" value={closed ? stroke.alignment ?? 'center' : 'center'} disabled={!closed} className={paintSelectClass}

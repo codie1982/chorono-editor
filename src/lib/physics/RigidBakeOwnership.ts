@@ -8,6 +8,7 @@ import type {
   RigidBodyBakeRecipe,
 } from '@/lib/types/physics'
 import { RigidBodySceneCompiler } from './RigidBodySceneCompiler'
+import { isAppliedFractureBakeCurrent } from './AppliedFractureBakeCompiler'
 import { hashRigidBakeTrack } from './RigidPoseTrackCompiler'
 
 export type RigidBakeOwnershipState = 'current' | 'edited' | 'incomplete' | 'legacy'
@@ -81,7 +82,10 @@ export class RigidBakeOwnershipInspector {
 
     let generation: AnyFractureGeneration | undefined
     let generations: readonly AnyFractureGeneration[] | undefined
-    if (fracture) {
+    if (record.recipe.appliedFracture) {
+      generation = resolveFractureGeneration(scene, record)
+      generations = generation ? [generation] : []
+    } else if (fracture) {
       if (!record.generatedLayers) {
         issues.push(issue('unverified-generated-layers', record.id, 'This legacy bake has no generated-layer hashes.'))
       } else {
@@ -180,6 +184,10 @@ export function resolveFractureGeneration(
   record: RigidBakeRecord,
 ): AnyFractureGeneration | undefined {
   const generations = scene.physics?.fractureGenerations ?? []
+  if (record.recipe.appliedFracture) {
+    const binding = record.recipe.appliedFracture
+    return generations.find(generation => generation.generationId === binding.generationId && generation.topologyHash === binding.topologyHash)
+  }
   if (record.fractureGeneration) {
     return generations.find(generation => generation.generationId === record.fractureGeneration!.generationId)
   }
@@ -222,6 +230,10 @@ function inspectSourceState(
       : timeline),
   }
   try {
+    if (recipe.appliedFracture) {
+      if (!generation) return 'unavailable'
+      return isAppliedFractureBakeCurrent(sourceScene, recipe) ? 'current' : 'changed'
+    }
     if (recipe.fractureEvents?.length) {
       if (!generation) return 'unavailable'
       const generations = resolveFractureGenerations(scene, record)

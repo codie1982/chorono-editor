@@ -18,8 +18,9 @@ import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
 import { assignedLayerImageId } from '@/lib/paint/layerImage'
 import { STATIC_IMAGE_ACCEPT } from '@/lib/import/acceptFormats'
-import { useSnapSettings } from '@/app/hooks/useSnapSettings'
+import { useOpenDesktopSettings } from '@/components/desktop/settings/DesktopSettingsScope'
 import { ImageSnapControls } from './ImageSnapControls'
+import { useTextureViewSettings, type TextureViewSettings } from './useTextureViewSettings'
 import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboardShortcut, type ImageSelectionControls, type ImageViewportSample } from './ImageCanvas'
 import { ImageLayerPanel, type ImageCommand, type ImageInspectorPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
@@ -57,6 +58,7 @@ interface ImageEditorWorkspaceProps {
   assetWorkspace?: boolean
   /** Host a linked draft inside the current Texture Edit workspace. */
   boundWorkspace?: boolean
+  viewSettings?: TextureViewSettings
   layerTarget?: LayerTextureTarget
   meshTexture?: { layerId: string; expectedAssetId: string }
 }
@@ -99,7 +101,7 @@ function useImageWorkspaceSources(snapshot: ImageDocumentSnapshot, onError: (err
 /** Coordinates one raster document across Image, Sprite, and Texture views.
  * Source history belongs to the draft. The surrounding editor receives an
  * atomic result only after a frozen output job and target validation succeed. */
-export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, boundWorkspace = false, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
+export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, boundWorkspace = false, viewSettings, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
   const clipboardShortcut = useRef<ImageClipboardShortcut>(null)
   const [store] = useState(() => {
     const draft = initial ?? imageDocumentFromAsset(asset, assets)
@@ -124,9 +126,10 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [brush, setBrush] = useState<ImageBrushSettings>({
     size: binding ? 24 : 12, opacity: 1, flow: 1, hardness: binding ? 1 : .8, color: '#d97347',
   })
-  const snap = useSnapSettings({ storageKey: 'chorono.texture-viewport-grid.v1' })
-  const [rulers, setRulers] = useState(true)
-  const [guides, setGuides] = useState(true)
+  const localView = useTextureViewSettings({ persist: !viewSettings, model: Boolean(binding) })
+  const { snap, overlay } = viewSettings ?? localView
+  const { rulers, guides } = overlay.values
+  const openDesktopSettings = useOpenDesktopSettings()
   const rasterSnap = useMemo(() => ({ ...snap.settings, grid: { ...snap.settings.grid, sizePx: Math.round(snap.settings.grid.sizePx) } }), [snap.settings])
   const [tolerance, setTolerance] = useState(24)
   const [wandSoftness, setWandSoftness] = useState(0)
@@ -440,8 +443,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     ]} />}
     <ImageWorkspaceMenu label="View" items={[
       { label: 'Fit canvas', invoke: () => fitCanvas.current?.() },
-      { label: 'Rulers', pressed: rulers, invoke: () => setRulers(!rulers) },
-      { label: 'Guides', pressed: guides, invoke: () => setGuides(!guides) },
+      { label: 'Rulers', pressed: rulers, invoke: () => overlay.set('rulers', !rulers) },
+      { label: 'Guides', pressed: guides, invoke: () => overlay.set('guides', !guides) },
       { label: 'Grid', pressed: snap.settings.grid.visible, invoke: () => snap.setGridVisible(!snap.settings.grid.visible) },
       { label: 'Snap to guides', pressed: snap.settings.targets.guides, disabled: busy || !snap.settings.enabled,
         invoke: () => snap.setTarget('guides', !snap.settings.targets.guides) },
@@ -478,9 +481,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       canvasTitle={`${viewLabels[view]} · ${doc.width} × ${doc.height} px`}
       disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
     <div className={styles.viewportBar}>
-      <label><input type="checkbox" checked={rulers} onChange={event => setRulers(event.target.checked)} />Rulers</label>
-      <label><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Guides</label>
-      <ImageSnapControls snap={snap} disabled={busy} />
+      <label><input type="checkbox" checked={rulers} onChange={event => overlay.set('rulers', event.target.checked)} />Rulers</label>
+      <label><input type="checkbox" checked={guides} onChange={event => overlay.set('guides', event.target.checked)} />Guides</label>
+      <ImageSnapControls snap={snap} disabled={busy} onOpenSettings={viewSettings && openDesktopSettings ? () => openDesktopSettings('snap') : undefined} />
       {view === 'texture' && <button type="button" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}>Repeat</button>}
       {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
         {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}

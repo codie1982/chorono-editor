@@ -2,13 +2,10 @@
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import ToolGroup, { type ToolGroupProps } from '@/components/TopToolbar/ToolGroup'
-import type { DockEdge } from '@/components/dock/types'
+import { viewportToolbarDockEdge, viewportToolbarEdgeKeys, type ViewportToolbarDockEdge } from './viewportToolbarDockEdge'
 
-type Edge = Exclude<DockEdge, 'center'>
+type Edge = ViewportToolbarDockEdge
 const storageKey = 'chorono.desktop.viewport-tool-edge'
-const edgeForKey: Partial<Record<string, Edge>> = {
-  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom',
-}
 
 /** Dock the viewport tools on the work-area perimeter without remounting
  * the canvas or moving its dock panels. Pointer capture belongs to the grip,
@@ -34,14 +31,8 @@ export function DesktopViewportToolDock({ tools, children }: { tools?: ToolGroup
    * a release outside the work area leave the current edge selected. */
   const target = (event: PointerEvent): Edge | null => {
     const start = drag.current, bounds = area.current?.getBoundingClientRect()
-    if (!bounds || !start || event.pointerId !== start.id ||
-        Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return null
-    const { clientX: x, clientY: y } = event
-    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null
-    const distances: Record<Edge, number> = {
-      left: x - bounds.left, right: bounds.right - x, top: y - bounds.top, bottom: bounds.bottom - y,
-    }
-    return (Object.keys(distances) as Edge[]).reduce((nearest, side) => distances[side] < distances[nearest] ? side : nearest)
+    if (!bounds || !start || event.pointerId !== start.id) return null
+    return viewportToolbarDockEdge(bounds, start, { x: event.clientX, y: event.clientY })
   }
 
   return <div ref={area} className="desktop-tool-workarea relative flex min-w-0 min-h-0 flex-1"
@@ -59,7 +50,7 @@ export function DesktopViewportToolDock({ tools, children }: { tools?: ToolGroup
         onPointerUp={event => { const next = target(event); cancel(); if (next) place(next) }}
         onPointerCancel={cancel} onLostPointerCapture={cancel}
         onKeyDown={event => {
-          const side = edgeForKey[event.key]
+          const side = viewportToolbarEdgeKeys[event.key]
           if (!side && event.key !== 'Escape') return
           event.preventDefault()
           event.stopPropagation()
@@ -70,7 +61,9 @@ export function DesktopViewportToolDock({ tools, children }: { tools?: ToolGroup
           <path d="M3 4h2v2H3zm3 0h2v2H6zm3 0h2v2H9zM3 8h2v2H3zm3 0h2v2H6zm3 0h2v2H9z"/>
         </svg>
       </button>
-      <ToolGroup {...tools} dockEdge={edge} vertical={edge === 'left' || edge === 'right'} />
+      <div className="desktop-tool-scroll">
+        <ToolGroup {...tools} dockEdge={edge} vertical={edge === 'left' || edge === 'right'} />
+      </div>
     </aside>}
   </div>
 }

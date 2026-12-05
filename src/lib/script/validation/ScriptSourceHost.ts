@@ -21,7 +21,9 @@ export class ScriptSourceHost implements ScriptHost {
         assertScript2DTransition(before, after)
         const previous = new Map(before.layers.map(layer => [layer.id, layer]))
         for (const layer of after.layers) if (previous.get(layer.id) !== layer) {
-          assertSafeScriptData(layer)
+          // The full saved layer can contain validated, typed particle artwork.
+          // Raw script patches still use the default strict source-key check.
+          assertSafeScriptData(layer, true)
           assertScriptLayerValues(previous.get(layer.id), layer, after)
         }
         for (const timeline of after.timelines) {

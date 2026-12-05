@@ -5,16 +5,17 @@ import type { PolyEdgePath } from '@/lib/model3d/modeling/poly/edgeSelection'
 
 /** Pointer-transparent logical mesh overlay. Render triangulation diagonals
  * are not shown as editable edges; only the current selection is emphasized. */
-export function ModelPolyOverlay({ mesh, projection, selection, width, height, candidateEdges, edgePath }: {
+export function ModelPolyOverlay({ mesh, projection, selection, width, height, candidateEdges, edgePath, softWeights }: {
   mesh: MeshSnapshot; projection: PolyProjection | null; selection: PolyEditSelection; width: number; height: number; candidateEdges?: ReadonlySet<string>
-  edgePath?: PolyEdgePath
+  edgePath?: PolyEdgePath; softWeights?: ReadonlyMap<string, number>
 }) {
   // The render effect refreshes projection after a topology-changing preview.
   if (!projection || selection.mode === 'object' || mesh.vertices.some(vertex => !projection.vertices[vertex.id])) return null
   const visible = new Set(projection.visibleFaces), selected = new Set(selection.ids)
   const visibleVertices = new Set(projection.visibleVertices ?? mesh.faces.filter(face => visible.has(face.id)).flatMap(face => face.corners.map(corner => corner.vertexId)))
+  const facesByHalf = new Map(mesh.halfEdges.map(half => [half.id, half.faceId]))
   const visibleEdges = new Set(mesh.edges.filter(edge => edge.halfEdgeIds.some(id => {
-    const faceId = mesh.halfEdges.find(half => half.id === id)?.faceId
+    const faceId = facesByHalf.get(id)
     return !!faceId && visible.has(faceId)
   })).map(edge => edge.id))
   const faceSelected = selection.mode === 'polygon' || selection.mode === 'element'
@@ -32,11 +33,12 @@ export function ModelPolyOverlay({ mesh, projection, selection, width, height, c
         stroke={selected.has(edge.id) ? '#fb923c' : preview ? '#bfdbfe' : '#67e8f9aa'}
         strokeWidth={selected.has(edge.id) ? 4 : preview ? 3 : 1.5} strokeDasharray={preview ? '5 3' : undefined} />
     })}
-    {selection.mode === 'vertex' && mesh.vertices.map(vertex => {
+    {(selection.mode === 'vertex' || !!softWeights?.size) && mesh.vertices.map(vertex => {
       const p = projection.vertices[vertex.id]
-      if (!visibleVertices.has(vertex.id) || p.depth < -1 || p.depth > 1) return null
-      return <circle key={vertex.id} cx={p.x} cy={p.y} r={selected.has(vertex.id) ? 6 : 3.5}
-        fill={selected.has(vertex.id) ? '#fb923c' : '#67e8f9'} stroke="#08111e" strokeWidth="1.5" />
+      const weight = softWeights?.get(vertex.id) ?? 0, hard = selected.has(vertex.id) || weight === 1
+      if (!visibleVertices.has(vertex.id) || p.depth < -1 || p.depth > 1 || selection.mode !== 'vertex' && !weight) return null
+      return <circle key={vertex.id} cx={p.x} cy={p.y} r={hard ? 6 : 3.5 + weight}
+        fill={hard ? '#fb923c' : weight ? '#fde68a' : '#67e8f9'} opacity={hard || !weight ? 1 : .4 + weight * .6} stroke="#08111e" strokeWidth="1.5" />
     })}
   </svg>
 }

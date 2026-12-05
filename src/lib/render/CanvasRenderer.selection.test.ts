@@ -16,6 +16,7 @@ function recordingCanvas() {
   const fills: string[] = []
   let strokes = 0
   const events: string[] = []
+  const strokePaint: Array<{ color: string; alpha: number }> = []
   const states: Array<{ matrix: Matrix2D; alpha: number; fill: string; stroke: string; dash: number[] }> = []
   const ctx = {
     globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
@@ -49,10 +50,12 @@ function recordingCanvas() {
     },
     setLineDash(dash: number[]) { this.dash = dash },
     clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
-    bezierCurveTo() {}, quadraticCurveTo() {}, arcTo() {}, closePath() {}, stroke() { strokes++; events.push('grid') },
+    bezierCurveTo() {}, quadraticCurveTo() {}, arcTo() {}, closePath() {}, stroke() {
+      strokes++; events.push('grid'); strokePaint.push({ color: this.strokeStyle, alpha: this.globalAlpha })
+    },
     fill() { fills.push(this.fillStyle); events.push('layer') },
   }
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, rectangles, fills, events,
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, rectangles, fills, events, strokePaint,
     strokeCount: () => strokes, saveDepth:()=>states.length }
 }
 
@@ -109,8 +112,11 @@ describe('CanvasRenderer selection outlines', () => {
 
   it('draws editor grid on either side of opaque content and never in preview/export mode', () => {
     const layer = triangle()
-    expect(render([layer], layer.id, { grid: { size: 20, inFront: false } }).events).toEqual(['grid', 'layer'])
-    expect(render([layer], layer.id, { grid: { size: 20, inFront: true } }).events).toEqual(['layer', 'grid'])
+    for (const inFront of [true, false]) {
+      const frame = render([layer], layer.id, { grid: { size: 20, inFront, color: '#de7a42' } })
+      expect(frame.events).toEqual(inFront ? ['layer', 'grid'] : ['grid', 'layer'])
+      expect(frame.strokePaint).toEqual([{ color: '#de7a42', alpha: 0.18 }])
+    }
     expect(render([layer], layer.id, { grid: { size: 20 } }).events).toEqual(['layer', 'grid'])
     for (const inFront of [true, false]) expect(render([layer], layer.id,
       { grid: { size: 20, inFront }, renderMode: 'preview' }).events).toEqual(['layer'])

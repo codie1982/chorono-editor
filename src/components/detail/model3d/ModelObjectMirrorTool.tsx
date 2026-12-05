@@ -1,28 +1,26 @@
-import { useCallback, useState } from 'react'
+import { useCallback, type Dispatch, type SetStateAction } from 'react'
 import type { Model3DData } from '@/lib/model3d/types'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
-import { defaultModelObjectMirror, prepareModelObjectMirror, type ModelObjectMirrorSettings } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
+import { prepareModelObjectMirror, type ModelObjectMirrorSettings } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
 import { mirrorAxes } from '@/lib/model3d/modeling/stack/mirror/mirrorSettings'
 import { ModelNumber } from './ModelNumber'
-import styles from '../ItemDetailWorkspace.module.css'
 import { useModelDuplicationPreview } from './useModelDuplicationPreview'
 
 type MirrorPlan = ReturnType<typeof prepareModelObjectMirror>
 
 /** Preview one separate occurrence per axis with the same bounded wire guide
  * as Object Array. A changed source or selection ends the pending operation. */
-export function ModelObjectMirrorTool({ data, objectIds, paneSize, onClose, onApply, onPreview }: {
-  data: Model3DData; objectIds: readonly string[]; paneSize: { width: number; height: number }
+export function ModelObjectMirrorTool({ data, objectIds, settings, setSettings, onClose, onApply, onPreview }: {
+  data: Model3DData; objectIds: readonly string[]
+  settings: ModelObjectMirrorSettings; setSettings: Dispatch<SetStateAction<ModelObjectMirrorSettings>>
   onClose(): void; onApply(settings: ModelObjectMirrorSettings, basis: Model3DData): boolean; onPreview(plan?: MirrorPlan): void
 }) {
-  const [settings, setSettings] = useState(defaultModelObjectMirror)
   const measure = modelMeasurement(data)
   const solve = useCallback((source: Model3DData, ids: readonly string[]) => prepareModelObjectMirror(source, ids, settings), [settings])
   const { panel, prepared: preparation } = useModelDuplicationPreview({ data, objectIds, solve, enabled: settings.axes.length > 0, onClose, onPreview })
 
   return <section ref={panel} tabIndex={-1} aria-label="Object Mirror"
-    style={{ maxWidth: Math.max(0, paneSize.width - 16), maxHeight: Math.max(60, Math.min(490, paneSize.height - (paneSize.width < 360 ? 100 : 58))) }}
-    className={styles.modelToolPopover + ' pointer-events-auto mt-1 w-72 space-y-3 overflow-y-auto rounded border border-slate-600 bg-[#101b2d] p-3 text-xs text-slate-200 shadow-xl'}
+    className="space-y-3 p-3 text-xs text-slate-200 outline-none"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }}>
     <h3 className="font-semibold text-cyan-200">Object Mirror</h3>
     <label className="flex items-center justify-between gap-2">Axes

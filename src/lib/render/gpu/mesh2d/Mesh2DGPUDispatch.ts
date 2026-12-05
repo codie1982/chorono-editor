@@ -11,7 +11,7 @@ import { Mesh2DGPUCompositor } from './Mesh2DGPUCompositor'
 import { Mesh2DGPUVertexConverter } from './Mesh2DGPUVertexConverter'
 import { WebGLMesh2DBackend } from './WebGLMesh2DBackend'
 
-export type Mesh2DGPURenderResult = 'rendered' | 'fallback-unavailable' | 'fallback-invalid' | 'fallback-filter'
+export type Mesh2DGPURenderResult = 'rendered' | 'fallback-unavailable' | 'fallback-invalid' | 'fallback-filter' | 'fallback-wrap'
 
 let backend: Mesh2DGPUBackend | null = null
 let attempted = false
@@ -44,12 +44,14 @@ export function renderMesh2DOnGPU(
     return 'fallback-invalid'
   }
   if (!placement) return 'fallback-invalid'
+  const gpu = getBackend()
+  if (!gpu || gpu.contextLost) return 'fallback-unavailable'
+  const textureWrap = mesh.geometry.textureWrap
+  if (textureWrap === 'repeat' && !gpu.supportsTextureRepeat(dimensions.width, dimensions.height)) return 'fallback-wrap'
   const converted = Mesh2DGPUVertexConverter.convert(
     mesh.geometry, positions, placement, dimensions.width, dimensions.height,
   )
   if (!converted) return 'fallback-invalid'
-  const gpu = getBackend()
-  if (!gpu || gpu.contextLost) return 'fallback-unavailable'
   const matrix = context.canvas.getTransform()
   const fillOpacity = getLayerValue(context.overrides, layer.id, 'style.fill.opacity', layer.style?.fill?.opacity ?? 100)
   const rendered = gpu.draw({
@@ -58,6 +60,7 @@ export function renderMesh2DOnGPU(
     sourceWidth: dimensions.width,
     sourceHeight: dimensions.height,
     sampling: appearance.sampling,
+    textureWrap,
     backingWidth: context.canvas.canvas.width,
     backingHeight: context.canvas.canvas.height,
     localToBacking: { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f },

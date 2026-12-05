@@ -1,4 +1,6 @@
 import { helperPointCount } from './ViewportMeasurement'
+import { assertPhysicsHelper } from './physicsHelper'
+import { parseAnimatableColor } from '../../color/ColorValue'
 import type { SceneGuide, SceneGuideData } from './SceneGuide'
 
 export const MAX_SCENE_GUIDES = 1000
@@ -30,9 +32,11 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
     if (!helper || typeof helper.id !== 'string' || !/^[\w-]{1,128}$/.test(helper.id) || ids.has(helper.id) ||
       !Object.hasOwn(helperPointCount, helper.kind) || !Array.isArray(helper.points) || helper.points.length !== helperPointCount[helper.kind] ||
       helper.points.some(point => !point || ![point.x, point.y].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_GUIDE_POSITION)) ||
+      (helper.color !== undefined && (typeof helper.color !== 'string' || helper.color.length > 512 || !parseAnimatableColor(helper.color))) ||
       (helper.locked !== undefined && typeof helper.locked !== 'boolean') || (helper.hidden !== undefined && typeof helper.hidden !== 'boolean'))
       throw new Error('Invalid or duplicate viewport helper.')
     ids.add(helper.id)
+    assertPhysicsHelper(helper, MAX_GUIDE_POSITION)
   }
 }
 
@@ -42,6 +46,13 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
 export function readSceneGuides(scene: { editorGuides?: SceneGuideData }): { guides: readonly SceneGuide[]; error?: string } {
   try { assertSceneGuides(scene.editorGuides); return { guides: scene.editorGuides?.guides ?? [] } }
   catch (error) { return { guides: [], error: error instanceof Error ? error.message : String(error) } }
+}
+
+/** Resolve a saved Point helper by stable ID in composition pixels. Hiding a
+ * helper changes its presentation, so existing source references stay valid.
+ * Missing or mismatched IDs resolve to undefined; no spatial fallback. */
+export function viewportPointHelper(data: SceneGuideData | undefined, id: string): Readonly<{ x: number; y: number }> | undefined {
+  return data?.helpers?.find(helper => helper.id === id && helper.kind === 'point')?.points[0]
 }
 
 /** Copy a new version of the guide payload for scene or image source.

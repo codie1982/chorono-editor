@@ -16,7 +16,7 @@ export function SplineAppearanceControls({ layer, assets, onChange, imageSource 
   const [target, setTarget] = useState(''), objects = splinePaintTargets(layer)
   const object = objects.find(o => o.id === target), style = object ? splineObjectStyle(object, layer.style, layer.splinePaintOverrides?.objects[object.id]) ?? {} : layer.style ?? {}
   const controls = <SplinePaintControls independent={!!object} style={style} assets={assets} imageSource={object ? undefined : imageSource}
-    closed={!!layer.spline && (object ? object.contourIds : Object.keys(layer.spline.contours)).every(id => layer.spline!.contours[id].closed)}
+    closed={object ? object.closed : !!layer.spline && Object.values(layer.spline.contours).every(contour => contour.closed)}
     onChange={next => onChange(object ? withSplineObjectPaint(layer, object.id, next) : { ...layer, style: next })} />
   return <section aria-label="Spline appearance">
     <div className="flex items-center justify-between gap-2">

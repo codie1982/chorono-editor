@@ -189,8 +189,7 @@ async function dragMaterialGraphWire(graph, source, target) {
 /** Capture a Final High frame and finish a short real video in the packaged
  * app. The renderer drives the normal menu, preview and download paths. */
 async function exerciseIntegratedVideo(application, page, profile) {
-  await chooseCommand(page, 'File', 'Render…')
-  const dialog = page.getByRole('dialog', { name: 'Render Settings' })
+  const dialog = await openExportFormat(page, 'Render')
   await dialog.getByText(/Chorono Render · Integrated .*AVFoundation H\.264/).waitFor()
   await dialog.getByRole('combobox', { name: 'Render quality' }).selectOption('final-high')
   await dialog.getByRole('button', { name: 'Preview final' }).click()
@@ -227,9 +226,8 @@ async function exerciseLottie(application,page,profile){
   await page.getByRole('heading',{name:'Import editable-path.json',exact:true}).waitFor()
   await page.getByRole('button',{name:'Import',exact:true}).click()
   await page.getByText('Imported editable-path.json',{exact:true}).waitFor()
-  await chooseCommand(page,'File','Lottie JSON…')
-  const dialog=page.getByRole('dialog',{name:'Lottie JSON'})
-  assert.match(await dialog.getByRole('combobox').inputValue(),/^editable-path-/)
+  const dialog = await openExportFormat(page, 'Lottie JSON')
+  assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^editable-path-/)
   const output=join(profile,'lottie-smoke.json')
   await application.evaluate(({BrowserWindow},path)=>{
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_event,item)=>item.setSavePath(path))
@@ -293,8 +291,7 @@ async function exerciseDotLottie(application, page, profile, saveArtifacts) {
     await importDotLottie(page, join(root, 'examples/lottie', filename), filename, selection, initial)
     await assertLinkedImagePixels(page, color)
     if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, `dotlottie-v${version}-import.png`) })
-    await chooseCommand(page, 'File', 'dotLottie (.lottie)…')
-    const dialog = page.getByRole('dialog', { name: 'dotLottie v2' })
+    const dialog = await openExportFormat(page, 'dotLottie (.lottie)')
     assert.ok((await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue()).startsWith(`${selection}-`))
     const exportedName = `dotlottie-v${version}-reexport.lottie`
     const exportedPath = join(profile, exportedName)
@@ -346,8 +343,7 @@ async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
   const input = join(root, 'examples/after-effects', inputName)
   const source = JSON.parse(await readFile(input, 'utf8'))
   await importPackage(input, inputName)
-  await chooseCommand(page, 'File', 'After Effects Project…')
-  const dialog = page.getByRole('dialog', { name: 'After Effects Project' })
+  const dialog = await openExportFormat(page, 'After Effects Project')
   assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^bridge-example-/)
   const downloadBridge = dialog.getByRole('link', { name: 'Download Chorono Bridge for After Effects' })
   assert.equal(await downloadBridge.evaluate(async link => {
@@ -2409,7 +2405,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await capture('texture', 'Texture Preview', () => image.getByText('64 × 64 px', { exact: true }).waitFor())
 
   await go('Modeling')
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const slots = page.getByRole('region', { name: 'Material slots', exact: true })
   await slots.getByRole('button', { name: 'Material 0', exact: true }).click()
   const material = page.getByRole('region', { name: 'PBR material', exact: true })
@@ -2826,7 +2822,7 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await search.clear()
   const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
 
   const slots = page.getByRole('region', { name: 'Material slots', exact: true })
   const paint = slots.getByRole('button', { name: 'Terracotta paint', exact: true })
@@ -2946,7 +2942,7 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await scene.click()
   await search.fill('Door B')
   await page.getByRole('treeitem', { name: 'Door B', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await unique.waitFor()
   await graph.getByRole('button', { name: 'Material Output', exact: true }).click()
   assert.equal(await color.inputValue(), '#347ac4')
@@ -3057,7 +3053,7 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   await scene.click()
   await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await connections.getByRole('button', { name: 'Channel Extract 1', exact: true }).click()
   assert.equal(await settings.getByRole('combobox', { name: 'Image channel', exact: true }).inputValue(), 'b')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -3125,7 +3121,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const go = name => openModelWorkspace(workspace, name)
   const add = name => addMaterialGraphNode(page, name)
@@ -3211,7 +3207,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   await scene.click()
   await search.fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await node('Normal Decode 1')
   assert.equal(await settings.getByRole('combobox', { name: 'Normal convention', exact: true }).inputValue(), 'directx')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -3239,7 +3235,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await selectDoor()
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
-  const editMaterial = () => page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  const editMaterial = () => openModelMaterial(page)
   await editMaterial()
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const go = name => openModelWorkspace(workspace, name)
@@ -3419,7 +3415,7 @@ async function exerciseMaterialPresets(application, page, profile, screenshot) {
   const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
   await search.fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
   const go = name => openModelWorkspace(page.getByRole('navigation', { name: '3D workspace · Beta' }), name)
@@ -8238,11 +8234,12 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   assert.match(png[0], /^chorono-icon-.*[.]png$/)
   assert.deepEqual(await readFile(join(folder, 'assets/images', png[0])), await readFile(join(root, 'public/desktop/chorono-icon.png')))
 
-  await chooseCommand(page, 'File', 'Runtime JSON (lean)')
+  const runtimeExport = await openExportFormat(page, 'Runtime JSON')
+  await runtimeExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'runtime'), /^chorono-runtime-.*[.]json$/, data => JSON.parse(data.toString()))
 
-  await chooseCommand(page, 'File', 'Image (PNG / WEBP / JPEG)…')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const imageExport = await openExportFormat(page, 'Image (PNG / WebP / JPEG)')
+  await imageExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'output/render'), /[.]png$/, data => data.subarray(1, 4).toString() === 'PNG')
 
 
@@ -8778,7 +8775,7 @@ async function exerciseProjectHubTools(application, page, destination) {
   await page.mouse.down()
   await page.mouse.move(x + 64, y + 52, { steps: 6 })
   await page.mouse.up()
-  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
+  await page.getByRole('tab', { name: 'Edit & Modifiers', exact: true }).click()
   const edit = page.locator('[data-panel="geometry-edit"]')
   await edit.getByRole('heading', { name: 'Rectangle Spline', exact: true }).waitFor()
   const point = page.getByRole('button', { name: 'Spline point mode', exact: true })
@@ -8798,27 +8795,20 @@ async function exerciseProjectHubTools(application, page, destination) {
   await page.keyboard.press('Escape')
   assert.equal(await point.getAttribute('aria-pressed'), 'false')
 
-  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
   const canvas = viewport.locator('canvas').first()
   const original = await canvas.evaluate(element => element.toDataURL())
-  await page.getByRole('button', { name: 'Add Spline modifiers', exact: true }).click()
+  await edit.getByRole('button', { name: 'Add Spline modifiers', exact: true }).click()
   await page.getByRole('menuitem', { name: /Repeater/ }).click()
   await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, original)
   const committed = await canvas.evaluate(element => element.toDataURL())
-  const count = page.getByRole('spinbutton', { name: 'Repeater Count', exact: true })
+  const count = edit.getByRole('textbox', { name: 'Repeater Count', exact: true })
   await count.fill('2')
-  await page.getByText('Viewport preview · Execute to keep settings.', { exact: true }).waitFor()
+  await count.press('Enter')
   await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, committed)
-  const preview = await canvas.evaluate(element => element.toDataURL())
-  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'modifier-viewport-preview.png') })
-  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
-  await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === previous, committed)
-  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
-  assert.equal(await count.inputValue(), '3')
-  await count.fill('2')
-  await page.getByRole('button', { name: 'Execute stack', exact: true }).click()
-  await page.getByText('Stack executed.', { exact: true }).waitFor()
-  await page.waitForFunction(expected => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === expected, preview)
+  await edit.getByText('Modifier updated.', { exact: true }).waitFor()
+  assert.equal(await count.inputValue(), '2')
+  assert.equal(await edit.getByRole('button', { name: 'Execute stack', exact: true }).count(), 0)
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'modifier-live-settings.png') })
 
   await chooseCommand(page, 'File', 'Save Project')
   await page.getByText('Project saved', { exact: true }).waitFor()
@@ -9084,6 +9074,33 @@ async function smoke() {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
+    if (process.argv.includes('--modeling-interactions')) {
+      await exerciseModelingInteractions(page, {
+        resize: (width, height) => resizeWindow(application, page, width, height),
+        createModel: () => createNamedScene(page, 'Modeling interactions'),
+        addBox: async () => { await chooseCommand(page, 'Create', 'Box'); await finishNumericPrimitive(page) },
+        execute: (menu, command) => chooseCommand(page, menu, command),
+        openToolWindow: async action => {
+          const [child] = await Promise.all([application.waitForEvent('window'), action()])
+          return child
+        },
+        screenshot: process.argv.includes('--screenshot') ? (name, target = page) => target.screenshot({ path: join(desktopOutput, name) }) : undefined,
+      })
+      return
+    }
+    if (process.argv.includes('--settings')) {
+      await exerciseDesktopSettings(page, {
+        resize: (width, height) => resizeWindow(application, page, width, height),
+        open: () => chooseCommand(page, 'Window', 'Settings…'),
+        createModel: () => createNamedScene(page, 'Settings verification'),
+        openPanel: async button => {
+          const [child] = await Promise.all([application.waitForEvent('window'), button.click()])
+          return child
+        },
+        screenshot: process.argv.includes('--screenshot') ? name => page.screenshot({ path: join(desktopOutput, name) }) : undefined,
+      })
+      return
+    }
     if (process.argv.includes('--viewport-helpers')) {
       await exerciseViewportHelpers(application, page, profile, desktopOutput, process.argv.includes('--screenshot'))
       return

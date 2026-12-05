@@ -6,9 +6,9 @@ const unsafe = new Set(['__proto__', 'prototype', 'constructor'])
  * rejects cycles, getters, native instances and custom serializers without
  * invoking them. Undefined remains an explicit optional-field clearing value;
  * functions/symbols/nonfinite numbers are never silently lost to JSON. */
-export function assertSafeScriptData(value: unknown): void {
+export function assertSafeScriptData(value: unknown, savedLayer = false): void {
   measureJson({ value })
-  const visit = (item: unknown): void => {
+  const visit = (item: unknown, depth = 0, parentKey = '', ownerKey = ''): void => {
     if (typeof item === 'number' && !Number.isFinite(item)) throw new Error('Script data must contain finite numbers.')
     if (['function','symbol','bigint'].includes(typeof item)) throw new Error('Script source accepts data, not executable or native values.')
     if (item && typeof item === 'object') {
@@ -17,8 +17,9 @@ export function assertSafeScriptData(value: unknown): void {
         if (!Object.hasOwn(item, index) || item[index] === undefined) throw new Error('Source arrays require explicit serializable elements.')
       }
       for (const [key, child] of Object.entries(item)) {
-        if (unsafe.has(key)) throw new Error(`Unsafe property: ${key}`)
-        visit(child)
+        const particleAppearance = savedLayer && key === 'prototype' && depth === 2 && ownerKey === 'particleEmitter' && parentKey === 'rendering'
+        if (unsafe.has(key) && !particleAppearance) throw new Error(`Unsafe property: ${key}`)
+        visit(child, depth + 1, key, parentKey)
       }
     }
   }

@@ -10,10 +10,11 @@ import { MeshDeformationClip } from '@/lib/mesh2d'
 function recordingContext() {
   let path: unknown[][] = []
   const fills: Array<{ path: unknown[][]; style: unknown; alpha: number }> = []
-  const strokes: Array<{ path: unknown[][]; width: number; dash: number[] }> = []
+  const strokes: Array<{ path: unknown[][]; width: number; dash: number[]; style: string }> = []
   const draws: unknown[][] = []
   const transforms: number[][] = []
   const circles: number[][] = []
+  const patterns: Array<{ source: unknown; repetition: string }> = []
   const state: Array<Record<string, unknown>> = []
   const ctx = {
     globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1, filter: 'none', dash: [] as number[], imageSmoothingEnabled: true,
@@ -28,13 +29,18 @@ function recordingContext() {
     clip() {},
     transform(...values: number[]) { transforms.push(values) },
     drawImage(...values: unknown[]) { draws.push(values) },
+    createPattern(source: unknown, repetition: string) {
+      const pattern = { source, repetition }
+      patterns.push(pattern)
+      return pattern
+    },
     setLineDash(dash: number[]) { this.dash = dash },
     fill() { fills.push({ path: [...path], style: this.fillStyle, alpha: this.globalAlpha }) },
-    stroke() { strokes.push({ path: [...path], width: this.lineWidth, dash: [...this.dash] }) },
+    stroke() { strokes.push({ path: [...path], width: this.lineWidth, dash: [...this.dash], style: this.strokeStyle }) },
     createLinearGradient() { return { addColorStop() {} } },
     createRadialGradient() { return { addColorStop() {} } },
   }
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, fills, strokes, draws, transforms, circles }
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, fills, strokes, draws, transforms, circles, patterns }
 }
 
 describe('Mesh2D canvas rendering', () => {
@@ -89,7 +95,7 @@ describe('Mesh2D canvas rendering', () => {
       [`layers.${layer.id}.style.fill.opacity`, 25],
     ]))
     expect(fills).toHaveLength(1)
-    expect(fills[0].path.filter(command => command[0] === 'M')).toHaveLength(8 * 6 * 2)
+    expect(fills[0].path.filter(command => command[0] === 'M')).toHaveLength(2)
     expect(fills[0].style).toBe('#ff0000')
     expect(fills[0].alpha).toBe(0.25)
   })
@@ -101,6 +107,7 @@ describe('Mesh2D canvas rendering', () => {
     expect(plain.strokes).toHaveLength(0)
     const editor = recordingContext()
     drawMesh2DWireframe(editor.ctx, layer.mesh2d!.geometry, 2)
+    expect(editor.strokes[0].style).toBe('rgba(255, 255, 255, 0.9)')
     expect(editor.strokes[0].width).toBe(0.5)
     expect(editor.strokes[0].dash).toEqual([1.5, 1])
   })
@@ -109,7 +116,7 @@ describe('Mesh2D canvas rendering', () => {
     const layer = newStructuredGridMesh2DLayer()
     layer.mesh2d = { ...layer.mesh2d!, geometry: {
       ...layer.mesh2d!.geometry,
-      topology: { ...layer.mesh2d!.geometry.topology, triangleIndices: [0, 1, 999, 0, 1, 10] },
+      topology: { ...layer.mesh2d!.geometry.topology, triangleIndices: [0, 1, 999, 0, 1, 3] },
     } }
     const { ctx, fills } = recordingContext()
     expect(() => drawMesh2DLayer(ctx, layer, new Map())).not.toThrow()
@@ -124,9 +131,23 @@ describe('Mesh2D canvas rendering', () => {
     const texture = { naturalWidth: 240, naturalHeight: 160 } as unknown as CanvasImageSource
     const recorded = recordingContext()
     drawMesh2DLayer(recorded.ctx, layer, new Map(), texture)
-    expect(recorded.draws).toHaveLength(8 * 6 * 2)
-    expect(recorded.transforms).toHaveLength(8 * 6 * 2)
+    expect(recorded.draws).toHaveLength(2)
+    expect(recorded.transforms).toHaveLength(2)
     expect(recorded.fills).toHaveLength(0)
+  })
+
+  it('shares one repeat pattern across triangles while preserving their texture affine', () => {
+    const layer = newStructuredGridMesh2DLayer()
+    const mesh = layer.mesh2d!
+    layer.mesh2d = { ...mesh, geometry: { ...mesh.geometry, textureWrap: 'repeat' },
+      appearance: { schemaVersion: 1, kind: 'texture', textureAssetId: 'fabric', sampling: 'linear' } }
+    const texture = { naturalWidth: 60, naturalHeight: 40 } as unknown as CanvasImageSource
+    const recorded = recordingContext()
+    drawMesh2DLayer(recorded.ctx, layer, new Map(), texture)
+    expect(recorded.patterns).toEqual([{ source: texture, repetition: 'repeat' }])
+    expect(recorded.draws).toHaveLength(0)
+    expect(recorded.fills.map(call => call.style)).toEqual([recorded.patterns[0], recorded.patterns[0]])
+    expect(recorded.transforms).toEqual([[4, 0, 0, 4, 0, 0], [4, 0, 0, 4, 0, 0]])
   })
 
   it('applies portable aspect-fit placement before mapping UV triangles', () => {

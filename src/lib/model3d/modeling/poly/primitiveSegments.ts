@@ -81,3 +81,8 @@ export function primitiveSegmentControls(geometry: PrimitiveGeometry) {
     return { ...field, value, max }
   })
 }
+
+/** Radial creation controls use the legacy default with a bounded native draft. */
+export const DEFAULT_PRIMITIVE_RADIAL_SEGMENTS = 24
+export const MIN_PRIMITIVE_RADIAL_SEGMENTS = 3
+export const MAX_PRIMITIVE_RADIAL_SEGMENTS = 64

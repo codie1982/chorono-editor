@@ -4,6 +4,12 @@ export function numberSetting(settings: Readonly<Record<string, unknown>>, key: 
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new Error(`${key} must be between ${min} and ${max}.`)
   return value
 }
+/** Portable nonnegative 31-bit seed, bounded by the signed integer noise input. */
+export function splineSeedSetting(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 0x7fffffff)
+    throw new Error('Seed must be an integer between 0 and 2,147,483,647.')
+  return value
+}
 /** Enum setting validation shared by descriptors' strategies, not their UI. */
 export function enumSetting<T extends string>(settings: Readonly<Record<string, unknown>>, key: string, values: readonly T[]): T {
   const value = settings[key]

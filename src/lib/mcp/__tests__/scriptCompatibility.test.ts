@@ -19,6 +19,8 @@ function hostAPI() {
     get scene() { return scene }, get writes() { return writes } }
 }
 const publicNames = (prototype: object, privateNames: string[] = []) => Object.getOwnPropertyNames(prototype).filter(name => !['constructor', ...privateNames].includes(name)).sort()
+const brokerMethods = ['prepareDynamicMeshBake', 'preparePhysicsWorldBake', 'preparePhysicsSimulationBake', 'prepareParticleBake',
+  'inspectParticleSimulation', 'measureParticleGeometry', 'controlParticleCapture', 'prepareFractureGeometry', 'prepareAppliedFractureBake']
 
 describe('Script Console / QuickJS feature compatibility', () => {
   it('projects every public scene/handle function and getter into the real QuickJS proxy', async () => {
@@ -31,7 +33,7 @@ describe('Script Console / QuickJS feature compatibility', () => {
         timeline:names(scene.timeline('audit')),machine:names(scene.addStateMachine('audit')),particles:names(layer.particles),explorer:names(scene.explorer)}));
     `, emptyScene())
     const actual = JSON.parse(result.logs[0])
-    expect(actual.scene).toEqual(Object.getOwnPropertyNames(api).sort())
+    expect(actual.scene).toEqual([...Object.getOwnPropertyNames(api), ...brokerMethods].sort())
     expect(actual.layer).toEqual(publicNames(LayerHandle.prototype, ['_layer', '_audioTimeline', '_patchTransform', '_write']))
     expect(actual.spline).toEqual([...publicNames(SplineHandle.prototype, ['id', 'layer', 'change', 'point', 'contour', 'segment', 'removeContours', 'parallelContour', 'cornerTreatment']), 'layerId'].sort())
     expect(actual.timeline).toEqual(publicNames(TimelineHandle.prototype))

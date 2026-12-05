@@ -713,7 +713,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
         <path d={uvGuide} fill="none" stroke="#a0cefa" strokeWidth="1" vectorEffect="non-scaling-stroke" />
       </svg>}
       {snap.grid.visible&&<ImageViewportGrid width={document.width} height={document.height}
-        step={snap.grid.sizePx} inFront={!!snap.grid.inFront}/>}
+        step={snap.grid.sizePx} inFront={!!snap.grid.inFront} color={snap.grid.color}/>}
       {sample&&<span className={styles.sampleCursor} aria-hidden="true"
         style={{left:(aim.x+.5)*zoom,top:(aim.y+.5)*zoom}}/>}
       {!quickMask&&(rings?.length||freehand?.length||outline&&!outline.coverage)?<svg className={styles.outline} width={document.width*zoom} height={document.height*zoom}

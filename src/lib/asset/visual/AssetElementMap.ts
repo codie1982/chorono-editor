@@ -3,6 +3,8 @@ import type { MediaFrameBridge } from '../../render/media/types'
 import type { FontBindings } from '../fonts'
 import type { MeshDeformationBindings } from '../meshDeformation'
 import type { ParticleFrameBindings } from '../../particles/simulation/ParticleFrameBindings'
+import type { FluidPlaybackClip } from '../../simulation/fluid/FluidPlaybackClip'
+import type { GasPlaybackClip } from '../../simulation/gas/GasPlaybackClip'
 
 /** Compatibility Map surface. Managed consumers additionally resolve video by
  * clip identity; absence of the optional method means legacy per-asset lookup.
@@ -11,6 +13,8 @@ export interface AssetElementMap extends Map<string, HTMLImageElement | HTMLVide
   /** Borrowed 3D source; never keep after the media session releases its pin. */
   readonly finalOutput?: boolean
   modelForAsset?(assetId: string): Model3DResource | undefined
+  fluidPlaybackForAsset?(assetId: string): FluidPlaybackClip | undefined
+  gasPlaybackForAsset?(assetId: string): GasPlaybackClip | undefined
   videoForLayer?(layerId: string, assetId: string): HTMLVideoElement | undefined
   readonly media?: MediaFrameBridge
   readonly fonts?: FontBindings

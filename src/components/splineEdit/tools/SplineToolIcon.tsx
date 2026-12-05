@@ -1,0 +1,57 @@
+const glyphs = {
+  point: 'M5 19l7-14 7 14M9.5 2.5h5v5h-5z',
+  edge: 'M7 18 17 6M3 16h4v5H3zM17 3h4v5h-4z',
+  object: 'M3 3h18v18H3zM3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5',
+  exit: 'M13 4H4v16h9m-2-8h10m-4-4 4 4-4 4',
+  line: 'M4 19 20 5',
+  curve: 'M3 18c7 0 5-12 12-12h6M3 21v-6m18-6V3',
+  break: 'M3 17h6m6-10h6m-8-4-4 8h6l-4 8',
+  fuse: 'M3 5l9 7m9-7-9 7m0 0v8',
+  resetTangents: 'M4 4v5h5M4 9a8 8 0 1 1 0 6m4-3h8',
+  copyTangents: 'M7 8V3h11v13h-3M3 8h12v13H3zM6 16l6-4',
+  pasteTangents: 'M8 5H4v16h16V5h-4M8 3h8v4H8zm0 14 8-5',
+  split: 'M3 17 9 12m6 0 6-5m-9-4v18',
+  addVertex: 'M3 18l7-5m4-2 7-5M12 7v10m-5-5h10',
+  trim: 'M3 14h18M8 7l8 14m0-14L8 21',
+  extend: 'M3 12h17m-5-5 5 5-5 5M8 5v14',
+  simplify: 'M3 17l4-6 4 2 4-6 6-2M3 21 21 9',
+  smooth: 'M3 17c5 0 4-8 9-8s4 6 9 6',
+  subdivide: 'M3 4h18v16H3zM3 12h18M12 4v16',
+  interpolation: 'M3 20c7 0 5-16 18-16M5 15h.01m5-6h.01m5-5h.01',
+  connect: 'm3 17 5-5h8l5-5M8 9v6m8-6v6',
+  weld: 'm3 7 7 5-7 5m18-10-7 5 7 5m-9-8v6',
+  targetWeld: 'M11 5a7 7 0 1 1-6 7m5-9v5m-7 3h5m7 0-5 5m0-5v5h5',
+  edgeConnect: 'M4 4v16M20 4v16M4 8h16M4 16h16',
+  refine: 'M3 18l7-5m4-2 7-5m-9 3 3 3-3 3-3-3z',
+  divide: 'M3 18 21 6M6 12l4 6m4-12 4 6',
+  duplicate: 'M8 8h12v13H8zM16 8V3H3v13h5',
+  detach: 'M10 4H4v16h16v-6M12 12l8-8m-6 0h6v6',
+  attach: 'M3 4h18v16H3zM12 7v10M7 12h10',
+  delete: 'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 7v4m4-4v4',
+  closed: 'M6 4h12l3 8-3 8H6l-3-8z',
+  open: 'M18 4H6l-3 8 3 8h12l3-8',
+  reverse: 'M3 8h17m-4-4 4 4-4 4m5 4H4m4-4-4 4 4 4',
+  chamfer: 'M3 19h7l9-9V3M10 19h9v-9',
+  fillet: 'M3 19h5a11 11 0 0 0 11-11V3M12 19h7v-7',
+  band: 'M3 17c8 0 5-12 18-12M3 21c11 0 8-12 18-12',
+  offset: 'M3 17c8 0 5-12 18-12M4 21c11 0 8-12 17-12M3 10v4m-2-2h4',
+  apply: 'm5 12 4 4L19 6',
+  cancel: 'm5 5 14 14M19 5 5 19',
+  mirror: 'M12 3v18M8 6 3 17h5V6Zm8 0 5 11h-5V6Z',
+  draw: 'm4 16 12-12 4 4L8 20H4zm10-10 4 4M4 20l5-1',
+  boolean: 'M9 3a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm6 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z',
+  union: 'M14 4a6 6 0 1 0-9 8 6 6 0 1 0 7 8 6 6 0 1 0 2-16Z',
+  subtract: 'M14 4a6 6 0 1 0-3 11 6 6 0 0 1 3-11Z',
+  intersect: 'M12 7a7 7 0 0 0 0 10 7 7 0 0 0 0-10Z',
+  xor: 'M11 5a7 7 0 1 0-1 14 8 8 0 0 1 1-14Zm2 14a7 7 0 1 0 1-14 8 8 0 0 1-1 14Z',
+  compound: 'M3 3h18v18H3zM8 8h8v8H8z',
+  separate: 'M3 4h7v16H3zM14 4h7v16h-7z',
+} as const
+
+export type SplineToolGlyph = keyof typeof glyphs
+
+/** Decorative line glyph shared by a spline action wherever it is shown. */
+export function SplineToolIcon({ glyph }: { glyph: SplineToolGlyph }) {
+  return <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[glyph]} /></svg>
+}

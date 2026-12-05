@@ -157,7 +157,7 @@ export function ModelViewCube({ camera, onCamera, onViewKey, compact }: {
     </div>
     <div className="mt-1 flex justify-center gap-1 border-t border-slate-700 pt-1" role="group" aria-label="3D projection">
       {([['perspective', 'Perspective'], ['orthographic', 'Orthographic'], ['isometric', 'Isometric']] as const).map(([preset, label]) =>
-        <button key={preset} type="button" aria-label={`${label} view`} title={`${label} view · ${MODEL_VIEW_SHORTCUTS[preset]}`} aria-keyshortcuts={MODEL_VIEW_SHORTCUTS[preset]}
+        <button key={preset} type="button" aria-label={`${label} view`} title={MODEL_VIEW_SHORTCUTS[preset] ? `${label} view · ${MODEL_VIEW_SHORTCUTS[preset]}` : `${label} view`} aria-keyshortcuts={MODEL_VIEW_SHORTCUTS[preset]}
           aria-pressed={preset === 'isometric' ? isIsometric : preset === camera.projection && !isIsometric}
           className={`flex h-7 ${compact ? 'min-w-7' : 'min-w-8'} items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 aria-pressed:bg-sky-700`}
           onClick={() => onCamera(modelViewPreset(camera, preset))}><ProjectionIcon kind={preset} /></button>)}

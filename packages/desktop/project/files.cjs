@@ -57,12 +57,14 @@ async function readBounded(filename, limit) {
 }
 
 /** Publish a completed file on the same volume. Errors leave the last saved
- * version intact. The temporary file never appears in the project tree. */
-async function writeAtomic(filename, content) {
+ * version intact. Exclusive publication refuses to overwrite an existing path.
+ * The temporary file never appears in the project tree. */
+async function writeAtomic(filename, content, { exclusive = false } = {}) {
   const temporary = path.join(path.dirname(filename), '.chorono-' + randomUUID())
   try {
     await io.writeFile(temporary, content, { flag: 'wx', mode: 0o600 })
-    await io.rename(temporary, filename)
+    if (exclusive) await io.link(temporary, filename)
+    else await io.rename(temporary, filename)
   } finally { await io.rm(temporary, { force: true }) }
 }
 

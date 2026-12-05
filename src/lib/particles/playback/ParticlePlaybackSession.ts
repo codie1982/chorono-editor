@@ -1,10 +1,12 @@
 import { evaluatedParticleSourceHash } from '../simulation/ParticleSourceIdentity'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { ParticleMeasurementFrame } from '../inspection'
+import type { ParticleDeathRecord } from '../inspection/ParticleDeathIndex'
 import { ParticleProgramCompiler } from '../simulation/ParticleProgramCompiler'
 import { particleSceneDependencyHash } from '../adapters/ParticleSceneDependencies'
 import { particlePlaybackAssetService, type ParticlePlaybackLease } from './ParticlePlaybackAssetService'
 import type { ParticleSessionStatus } from '../simulation/ParticleSimulationSession'
+import { heldParticlePlaybackTick } from './ParticlePlaybackClip'
 
 interface Entry {
   key: string; abort: AbortController; pending?: Promise<void>; lease?: ParticlePlaybackLease
@@ -22,7 +24,11 @@ export class ParticlePlaybackSession {
     if (!binding?.enabled) { this.remove(layer.id); return undefined }
     try {
       const asset = scene.assets.find(asset => asset.id === binding.assetId)
-      if (!asset || asset.type !== 'particlePlayback') throw new Error('Applied particle playback asset is missing')
+      if (!asset || asset.type !== 'particlePlayback') {
+        // A removed input cannot keep publishing or pinning the previous clip.
+        if (this.entries.get(layer.id)?.key) this.remove(layer.id)
+        throw new Error('Applied particle playback asset is missing')
+      }
       const key = JSON.stringify([asset.url, binding.generationId]), old = this.entries.get(layer.id)
       let entry = old
       if (!entry || entry.key !== key) {
@@ -37,6 +43,7 @@ export class ParticlePlaybackSession {
           current.lease = lease; current.pending = undefined; this.changed()
         }).catch(error => { if (this.entries.get(layer.id) === current) { current.error = String(error); current.pending = undefined; this.changed() } })
       }
+      const previousStale = entry.stale
       try {
         const source = layer.particleEmitter?.simulation
         if (!source) throw new Error('Source is unavailable')
@@ -45,15 +52,24 @@ export class ParticlePlaybackSession {
       } catch { entry.stale = true }
       const clip = entry.lease?.value
       if (!clip) return undefined
-      entry.tick = Math.floor(Math.max(0, timeMs - (layer.startMs ?? 0)) / 1000 * clip.identity.stepHz + 1e-9)
-      if (entry.frame?.tick === entry.tick && !entry.error) return entry.frame
+      const originMs = clip.identity.originTimeMs ?? layer.startMs ?? 0
+      if (timeMs < originMs) throw new Error('Particle playback time is outside the recorded interval')
+      entry.tick = heldParticlePlaybackTick(timeMs, originMs, clip.identity.stepHz)
+      if (entry.frame?.tick === entry.tick && !entry.error) {
+        if (entry.stale !== previousStale) this.changed()
+        return entry.frame
+      }
       const frame = clip.frame(entry.tick)
       if (!frame) throw new Error(`Particle playback tick ${entry.tick} is outside the recorded interval ${clip.firstTick}–${clip.lastTick}`)
       entry.error = undefined; entry.frame = frame; this.changed(); return frame
     } catch (error) {
       const entry = this.entries.get(layer.id)
       const message = error instanceof Error ? error.message : String(error)
-      if (entry) { if (entry.error !== message) { entry.error = message; this.changed() } }
+      if (entry) {
+        const changed = !!entry.frame || entry.error !== message
+        entry.frame = undefined; entry.error = message
+        if (changed) this.changed()
+      }
       else { this.entries.set(layer.id, { key: '', abort: new AbortController(), stale: true, tick: 0, error: message }); this.changed() }
       return undefined
     }
@@ -65,6 +81,11 @@ export class ParticlePlaybackSession {
   frame(layerId: string): ParticleMeasurementFrame | undefined { return this.entries.get(layerId)?.frame }
   /** Detached exact tick for capture traversal; the clip remains pinned by this session. */
   recordedFrame(layerId: string, tick: number): ParticleMeasurementFrame | undefined { return this.entries.get(layerId)?.lease?.value.frame(tick) }
+  /** Borrow the currently pinned clip's exact terminal row, if its tick has passed. */
+  death(layerId: string, particleId: string, tick: number): ParticleDeathRecord | undefined {
+    return this.entries.get(layerId)?.lease?.value.death(particleId, tick)
+  }
+
   /** Detached status exposes staleness explicitly, without silently switching solver authority. */
   status(layerId: string): ParticleSessionStatus | undefined {
     const entry = this.entries.get(layerId)

@@ -16,15 +16,15 @@ async function reset(data: SplinePathData, editing = true) {
 }
 async function number(label: string, value: number) {
   const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`); assert(input, `Missing ${label}`)
-  flushSync(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(value)); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) }); await frames()
+  input.focus()
+  flushSync(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(value)); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) }); flushSync(() => input.blur()); await frames()
 }
 async function open() {
-  const details = document.querySelector<HTMLDetailsElement>('[aria-label="Spline Outline band"]'); assert(details, 'Outline native form missing')
-  if (!details.open) { flushSync(() => details.querySelector('summary')!.click()); await frames() }
   await click('Preview Outline')
+  assert(document.querySelector('[aria-label="Outline · Live preview settings"]'), 'Outline native form missing')
 }
 async function settled() {
-  for (let i = 0; i < 600; i++) { await frames(1); if (!document.querySelector('[aria-label="Spline Outline band"]')?.textContent?.includes('Calculating Outline')) return }
+  for (let i = 0; i < 600; i++) { await frames(1); if (!document.querySelector('[aria-label="Outline · Live preview settings"]')?.textContent?.includes('Calculating Outline')) return }
   throw new Error('Band worker did not settle')
 }
 async function check(label: string, checked: boolean) {
@@ -79,11 +79,11 @@ async function run() {
     checks.push('Enable/Off keeps source editable; only explicit Bake converts to boundary vertices, with one Undo')
     await reset(line()); await apply(16); key('2'); await frames()
     const refineObjects = Object.keys(layer().spline!.subShapes)
-    await click('Add Vertex'); await tap({ x: -10, y: 0 })
-    assert(Object.keys(layer().spline!.points).length === 3, 'Continuous Add Vertex did not edit the source')
+    await click('Add Point'); await tap({ x: -10, y: 0 })
+    assert(Object.keys(layer().spline!.points).length === 3, 'Continuous Add Point did not edit the source')
     assert(layer().modifierStack!.modifiers[0].type === 'liveOutline' && visual().spline, 'Refine lost the live recipe')
     key('Escape'); await frames(); equal(Object.keys(layer().spline!.subShapes), refineObjects, 'Refine changed ownership')
-    checks.push('Edge Add Vertex refines the live source and re-evaluates its band without stale topology scope')
+    checks.push('Edge Add Point refines the live source and re-evaluates its band without stale topology scope')
     await reset(createCircleSpline({ radius: 90 })); await apply(18); key('1'); await frames()
     const handle = Object.values(layer().spline!.handles)[0], anchors = structuredClone(layer().spline!.points), handleBand = boundary()
     await drag(handle, { x: handle.x + 12, y: handle.y + 18 })
@@ -91,20 +91,19 @@ async function run() {
     checks.push('Bezier handles remain source controls and deform the live band without replacing anchors')
     await reset(createRectangleSpline({ width: 100, height: 80 })); key('2'); await frames()
     flushSync(() => current().controller.enter('edge', [Object.keys(layer().spline!.segments)[0]])); await frames()
-    const details = document.querySelector<HTMLDetailsElement>('[aria-label="Spline Outline band"]')!; flushSync(() => { details.open = true }); await frames()
-    const previewButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent === 'Preview Outline')!
-    assert(previewButton.disabled && details.textContent?.includes('partial-chain'), 'Partial source tracking silently expanded to a contour')
+    const previewButton = document.querySelector<HTMLButtonElement>('button[aria-label="Preview Outline"]')!
+    assert(previewButton.disabled && previewButton.getAttribute('aria-description')?.includes('partial-chain'), 'Partial source tracking silently expanded to a contour')
     await reset(line()); await contextAt({ x: 0, y: 0 }); assert(Array.from(document.querySelectorAll('[role="menuitem"]')).some(e => e.textContent?.includes('Outline · Live')), 'Context menu lacks Live Outline')
     checks.push('Panel/context menu share live admission; unsupported partial chains explain their restriction')
     await reset(createDonutSpline({ outerRadius: 95, innerRadius: 38 }), false)
     await click('Add Spline modifiers')
     const menuItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(e => e.querySelector('span.truncate')?.textContent?.trim() === 'Outline')
     assert(menuItem, 'Live Outline absent outside Edit'); flushSync(() => menuItem.click()); await frames(); assert(!current().geometryEdit.active, 'Adding Outline forced Edit')
-    const beforeDraft = snapshot(); await number('Outline Width', 20); equal(current().editor.getScene(), beforeDraft, 'Modifier draft changed source'); await click('Execute stack')
+    const previousBoundary = boundary(); await number('Outline Width', 20); assert(boundary() !== previousBoundary, 'Outline width did not apply immediately')
     const sourceId = Object.keys(layer().spline!.subShapes)[0], beforePaint = structuredClone(layer().spline)
     await choose('Spline paint target', sourceId); await choose('Spline Fill Type', 'gradient'); equal(layer().spline, beforePaint, 'Band paint rewrote source geometry')
     assert(visual().spline!.subShapes[sourceId].paint?.style?.fill?.type === 'gradient', 'Properties paint did not reach the evaluated band')
-    checks.push('Live Outline works outside Edit; draft/Execute and independent Properties paint preserve source')
+    checks.push('Live Outline works outside Edit; live settings and independent Properties paint preserve source')
     const portable = snapshot(), parsed = parseSceneJson(JSON.stringify(portable), true), svg = exportSVG(parsed, { timeMs: current().time }).svg
     assert(svg.includes('linearGradient') && svg.includes('fill-rule="evenodd"') && !svg.includes('data-spline-source-guide'), 'SVG lost paint/holes or exported the guide')
     document.getElementById('portable-output')!.textContent = JSON.stringify(portable, null, 2); document.getElementById('svg-output')!.textContent = svg

@@ -19,6 +19,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 | Change an ordinary exposed layer field | `update_layer` | Uses flat named fields such as `fillColor`; preserve other data. It is not a generic recursive object patch. |
 | Edit a boxed 3D model | `update_model3d` | Deep-merges static pose/camera/light fields and optional 2D box size on an imported source model. Import bytes through `import_asset`. |
 | Add or update typed keys | `upsert_keyframes` | Takes explicit `timelineId`, `layerId`, `property` and `keyframes`; legacy name is `set_keyframes`. It does not replace the entire track. |
+| Discover Wire sources and targets | `list_wire_parameters` | Returns typed stable addresses. QuickJS: `scene.wireParameters(layerId)`. |
 | Verify evaluated values | `evaluate_frame` | Includes bindings, parameter wires and runtime inputs. Legacy `evaluate_at_time` / `evaluate_timeline_values` is timeline-only. |
 | Verify pixels | `render_preview` | Produces actual PNG content; evaluated values alone do not prove appearance. |
 | Start a deliberately empty editable scene | `clear_scene` | Clears layers and timelines together with dependent physics, runtime and authoring records in one undo step. It preserves composition settings, assets, asset collections and editor guides. |

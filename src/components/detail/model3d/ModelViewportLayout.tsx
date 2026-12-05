@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { MODEL_VIEW_LABELS } from '@/lib/model3d/inspection/viewPresets'
@@ -8,6 +8,7 @@ import { decodeModelViewportPreferences, MODEL_VIEWPORT_LAYOUTS, promoteRigViewp
   type ModelViewportLayoutId, type ModelViewportPanePreferences, type ModelViewportPreferences, type RigViewportSlot } from './modelViewportPreferences'
 import { ModelRigViewportMenu } from './rig/ModelRigViewportMenu'
 import { ModelRigViewTransfer } from './rig/ModelRigViewTransfer'
+import type { ModelViewportLayoutState } from './useModelViewportLayoutState'
 
 const minWidth = 186, minHeight = 148
 const rigSpec = { areas: '"a b" "a c" "a d"', columns: 2, rows: 3, count: 4 }
@@ -24,20 +25,13 @@ export interface ModelViewportLayoutControls {
   onPromote?(): void
 }
 
-/** Host fixed layouts of up to four viewports over the same scene. Only UI
- * preferences are persisted, by the caller's stable scene/workspace key.
- * The session's memory survives dock remounts before a debounced disk write.
- * Compact tabs retain mounted panes and suspend hidden pane rendering. */
-export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = false, children }: {
-  storageKey: string; initialCamera: ModelViewCamera; memory: Map<string, ModelViewportPreferences>
-  rig?: boolean
+/** Host up to four panes for the current layout state and suspend rendering
+ * in viewports hidden by compact navigation. */
+export function ModelViewportLayout({ state, rig = false, children }: {
+  state: ModelViewportLayoutState; rig?: boolean
   children(pane: ModelViewportPanePreferences, onChange: (patch: Partial<ModelViewportPanePreferences>) => void, controls: ModelViewportLayoutControls, index: number): ReactNode
 }) {
-  const [preferences, setPreferences] = useState(() => {
-    try { return memory.get(storageKey) ?? decodeModelViewportPreferences(localStorage.getItem(storageKey), initialCamera, rig) }
-    catch { return decodeModelViewportPreferences(null, initialCamera, rig) }
-  })
-  const [active, setActive] = useState(0)
+  const { preferences, active } = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [savedSlot, setSavedSlot] = useState<RigViewportSlot>()
   const host = useRef<HTMLDivElement>(null)
@@ -66,7 +60,6 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    memory.set(storageKey, preferences)
     if (focusFirstPane.current) {
       focusFirstPane.current = false
       host.current?.querySelector<HTMLButtonElement>('[data-viewport-settings]')?.focus({ preventScroll: true })
@@ -75,24 +68,13 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
       focusMainView.current = false
       host.current?.querySelector<HTMLElement>('[data-model-viewport-canvas]')?.focus({ preventScroll: true })
     }
-  }, [memory, storageKey, preferences])
-  useEffect(() => {
-    const flush = () => { try { localStorage.setItem(storageKey, JSON.stringify(memory.get(storageKey))) } catch { /* Profiles may disable storage. */ } }
-    window.addEventListener('pagehide', flush)
-    return () => { window.removeEventListener('pagehide', flush); flush() }
-  }, [memory, storageKey])
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem(storageKey, JSON.stringify(preferences)) } catch { /* Layout still works in memory. */ }
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [storageKey, preferences])
+  }, [preferences])
   useEffect(() => () => { gesture.current?.dispose(); gesture.current = null }, [layout, compact, visible])
   useEffect(() => () => { clearTimeout(feedbackTimer.current) }, [])
 
   /** Save a UI preference and briefly identify the destination without touching scene history. */
   const saveView = (slot: RigViewportSlot, step: boolean) => {
-    setPreferences(current => saveRigViewport(current, slot, step))
+    state.saveRigView(slot, step)
     clearTimeout(feedbackTimer.current)
     setSavedSlot(slot)
     feedbackTimer.current = setTimeout(() => setSavedSlot(undefined), 1000)
@@ -101,14 +83,9 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
   const setLayout = (next: ModelViewportLayoutId) => {
     if (rig) return
     focusFirstPane.current = activePane >= MODEL_VIEWPORT_LAYOUTS[next].count
-    setActive(current => Math.min(current, MODEL_VIEWPORT_LAYOUTS[next].count - 1))
-    setPreferences(current => ({ ...current, layout: next }))
+    state.setLayout(next)
   }
-  const setRatio = (axis: Axis, value: number) => setPreferences(current => {
-    if (current.layout !== layout) return current
-    const next = clampRatio(axis, value), currentRatio = current.ratios[layout] ?? savedRatio
-    return currentRatio[axis] === next ? current : { ...current, ratios: { ...current.ratios, [layout]: { ...currentRatio, [axis]: next } } }
-  })
+  const setRatio = (axis: Axis, value: number) => state.resize(layout, axis, clampRatio(axis, value), savedRatio)
   /** One captured pointer owns the temporary resize. Cancel restores the
    * position at drag start and leaves model resources and history untouched. */
   const beginResize = (axis: Axis, event: React.PointerEvent<HTMLDivElement>) => {
@@ -119,8 +96,7 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
       ? (sample.clientX - bounds.left) / bounds.width : (sample.clientY - bounds.top) / bounds.height)
     gesture.current = new PointerGestureSession({ eventTarget: event.currentTarget.ownerDocument.defaultView ?? window, move, up: sample => { move(sample); gesture.current = null },
       cancel: () => {
-        setPreferences(current => current.layout === layout
-          ? { ...current, ratios: { ...current.ratios, [layout]: { ...(current.ratios[layout] ?? savedRatio), [axis]: start } } } : current)
+        state.resize(layout, axis, start, savedRatio)
         gesture.current = null
       }, diagnostics: { owner: 'model3d.viewport-divider' } }, event)
   }
@@ -135,15 +111,12 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
     className={`absolute z-40 touch-none bg-slate-600/50 transition-colors hover:bg-sky-500 focus-visible:bg-sky-500 focus-visible:outline-none ${axis === 'x'
       ? 'inset-y-0 w-1.5 -translate-x-1/2 cursor-col-resize' : 'right-0 h-1.5 -translate-y-1/2 cursor-row-resize'}`} style={style} />
 
-  const patchPane = (index: number, patch: Partial<ModelViewportPanePreferences>) => setPreferences(current => {
-    const next = rig && patch.camera ? { ...patch, rigFramed: true as const } : patch
-    if (Object.entries(next).every(([key, value]) => current.panes[index][key as keyof ModelViewportPanePreferences] === value)) return current
-    return { ...current, panes: current.panes.map((item, i) => i === index ? { ...item, ...next } : item) }
-  })
+  const patchPane = (index: number, patch: Partial<ModelViewportPanePreferences>) =>
+    state.patchPane(index, rig && patch.camera ? { ...patch, rigFramed: true } : patch)
 
   return <div ref={host} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden" aria-label="3D viewport layout">
     {compact && <div role="group" aria-label="Switch viewport" className="flex shrink-0 gap-1 overflow-auto bg-slate-900 p-1">
-      {panes.slice(0, spec.count).map((pane, index) => <button key={index} type="button" onClick={() => setActive(index)} aria-pressed={activePane === index}
+      {panes.slice(0, spec.count).map((pane, index) => <button key={index} type="button" onClick={() => state.activate(index)} aria-pressed={activePane === index}
         data-rig-view-slot={rig && index > 0 ? index : undefined}
         className={`shrink-0 rounded px-2 py-1 text-xs text-slate-200 focus-visible:outline focus-visible:outline-sky-400 aria-pressed:bg-sky-900 ${savedSlot === index ? 'ring-2 ring-inset ring-yellow-400' : ''}`}>
         {rig ? index ? `${index} · ${MODEL_VIEW_LABELS[pane.preset ?? pane.camera.projection]}` : 'Main view' : `Viewport ${index + 1}`}</button>)}
@@ -159,14 +132,14 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
         const preview = rig && index > 0
         return <div key={index} className="relative min-h-0 min-w-0 overflow-hidden" style={{ gridArea: compact ? 'a' : paneAreas[index] }} hidden={!shown}
           data-rig-view-slot={preview ? index : undefined}
-          onFocusCapture={() => setActive(index)} onPointerDownCapture={() => setActive(index)}>
+          onFocusCapture={() => state.activate(index)} onPointerDownCapture={() => state.activate(index)}>
           {children(pane, patch => patchPane(index, patch), {
             active: rig ? index === 0 : activePane === index, visible: visible && shown, layout, onLayout: setLayout,
             saveView: rig && index === 0 && shown ? <ModelRigViewTransfer layout={host} nextSlot={preferences.nextRigSlot ?? 1} onSave={saveView} /> : undefined,
             layoutLocked: rig, onPromote: preview ? () => {
               focusMainView.current = true
-              setPreferences(current => promoteRigViewport(current, index))
-              setActive(0)
+              state.promoteRigView(index)
+              state.activate(0)
             } : undefined,
           }, index)}
           {preview && <ModelRigViewportMenu pane={pane} index={index} onView={preset => patchPane(index, rigPreviewView(pane.camera, preset))} />}

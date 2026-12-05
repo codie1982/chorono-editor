@@ -1,4 +1,5 @@
 'use client'
+import { assertWireDefinition } from '@/lib/wiring/WireAdmission'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── WiringListPanel (BL-05) ───────────────────────────────────────────────────
 // All-wires-at-a-glance view. Lives as a dock panel ("Wires") alongside
@@ -96,10 +97,11 @@ function WireCard({
   const targetLabel = formatParameterRef(wire.target, scene)
 
   function toggle() {
-    editor.dispatchCommand(makeUpdateParameterWireCmd(
-      wire.id, wire,
-      { ...wire, enabled: !wire.enabled, updatedAt: Date.now() },
-    ))
+    const next = { ...wire, enabled: !wire.enabled, updatedAt: Date.now() }
+    if (next.enabled) {
+      try { assertWireDefinition(editor.getScene(), next) } catch { onEdit(); return }
+    }
+    editor.dispatchCommand(makeUpdateParameterWireCmd(wire.id, wire, next))
   }
   function del() {
     if (!window.confirm('Delete this wire? Can be undone with ⌘Z.')) return

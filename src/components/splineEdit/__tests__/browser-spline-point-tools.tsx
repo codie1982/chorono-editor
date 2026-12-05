@@ -4,13 +4,10 @@ import { copySplineTangents } from '@/lib/spline/edit/tangents'
 import { assertSplineTopology } from '@/lib/spline/topology'
 import { Subject, current, frames, layer, click, key, reset, assert, equal, contextAt, raster } from './splineHarness'
 
-/** Open both production disclosure levels so actions are visibly reachable. */
+/** Verify the production mode tools are directly reachable. */
 async function openTools() {
-  for (const text of ['Selection actions', 'Topology']) {
-    const summary = Array.from(document.querySelectorAll('summary')).find(item => item.textContent?.startsWith(text))!
-    assert(summary, `Missing ${text}`)
-    if (!(summary.parentElement as HTMLDetailsElement).open) { flushSync(() => summary.click()); await frames() }
-  }
+  const group = document.querySelector(`[aria-label="${current().controller.mode} topology"]`)
+  assert(group && !group.closest('details'), 'Topology group is not directly visible')
 }
 /** Use the actual context-menu row, never a similarly named inspector button. */
 async function menu(label: string) {
@@ -77,14 +74,14 @@ async function run() {
     checks.push('Split works in Edge panel and at the right-click position, keeps Edge mode and focuses both exact curve pieces with one Undo/Redo')
 
     await reset(true); key('1'); await frames(); const lockedPoint = Object.keys(layer().spline!.points)[0]; await select('point', [lockedPoint])
-    const breakButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(item => item.textContent === 'Break')!
+    const breakButton = document.querySelector<HTMLButtonElement>('[aria-label="point topology"] button[aria-label="Break"]')!
     assert(breakButton.disabled, 'Driven Break not disabled'); await contextAt(layer().spline!.points[lockedPoint])
     const breakRow = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(item => item.textContent?.trim() === 'Break')!
     assert(breakRow.getAttribute('aria-disabled') === 'true' && !!breakRow.title, 'Menu driver restriction missing'); key('Escape'); await frames()
     checks.push('Driven geometry uses the same disabled state and reason in panel and menu')
 
     await reset(); key('1'); await frames(); await select('point', [Object.keys(layer().spline!.points)[0]])
-    const paste = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(item => item.textContent === 'Paste Tangents')!
+    const paste = document.querySelector<HTMLButtonElement>('[aria-label="point topology"] button[aria-label="Paste Tangents"]')!
     assert(paste.disabled, 'Document replacement retained old clipboard')
     const pixels = await raster(); assert(pixels.some(channel => channel > 0), 'Actual PNG export is empty')
     checks.push('New document clears the clipboard; actual PNG export remains valid')

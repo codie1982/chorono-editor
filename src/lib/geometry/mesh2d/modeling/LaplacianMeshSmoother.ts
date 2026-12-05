@@ -8,6 +8,8 @@ export interface MeshSmoothingSettings {
   readonly strength: number
   readonly iterations: number
   readonly preserveBoundary: boolean
+  /** Optional validated moving indices. Other vertices still serve as neighbors. */
+  readonly vertexIndices?: ReadonlySet<number>
 }
 /** Uniform relaxed Laplacian smoothing with simultaneous (Jacobi) updates.
  * Each interior vertex moves strength × (neighbor mean − position). Boundary
@@ -21,11 +23,14 @@ export interface MeshSmoothingSettings {
  */
 export class LaplacianMeshSmoother {
   /** Return detached changed positions in local px; source is never mutated.
-   * Strength 0–1, iterations 1–50. Zero strength returns the validated input. */
+   * Strength 0–1, iterations 1–50. Only supplied indices move when scoped.
+   * Zero strength returns the validated input. */
   smooth(input: Mesh2DGeometry, settings: MeshSmoothingSettings): Mesh2DGeometry {
-    const { strength, iterations, preserveBoundary } = settings
+    const { strength, iterations, preserveBoundary, vertexIndices } = settings
     if (!Number.isFinite(strength) || strength < 0 || strength > 1 || !Number.isInteger(iterations) || iterations < 1 || iterations > 50 || typeof preserveBoundary !== 'boolean')
       throw new Error('Smooth requires strength 0–1, integer iterations 1–50 and a boundary policy.')
+    if (vertexIndices && Array.from(vertexIndices).some(index => !Number.isInteger(index) || index < 0 || index >= input.topology.vertexIds.length))
+      throw new Error('Smooth selection contains an invalid vertex index.')
     const adjacency = new MeshModelingTopology().prepare(input)
     if (strength === 0) return input
     if (adjacency.edges.length * 2 * iterations > 8000000) throw new Error('Smooth workload limit exceeded. Reduce iterations or Subdivision levels.')
@@ -35,7 +40,7 @@ export class LaplacianMeshSmoother {
     for (let pass = 0; pass < iterations; pass++) {
       const next = [...positions]
       neighbors.forEach((ids, vertex) => {
-        if (!ids.length) return
+        if (!ids.length || vertexIndices && !vertexIndices.has(vertex)) return
         for (let component = 0; component < 2; component++) {
           const offset = vertex * 2 + component, value = positions[offset]
           const mean = ids.reduce((sum, id) => sum + positions[id * 2 + component] / ids.length, 0)

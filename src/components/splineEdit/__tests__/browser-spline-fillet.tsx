@@ -7,7 +7,7 @@ import { buildSplineData } from '@/lib/spline/util/buildSplineData'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { assertSplineTopology, deleteSplineEdges } from '@/lib/spline/topology'
 import { parseSceneJson } from '@/lib/format/scene/SceneJsonConverter'
-import { Subject, fixture, current, frames, layer, tap, click, key, choose, assert, equal, raster, canvas } from './splineHarness'
+import { Subject, fixture, current, frames, layer, tap, click, key, assert, equal, raster, canvas } from './splineHarness'
 
 /** Disposable fixture with animated rotated/nonuniform parent. Select corners
  * through the production Point-mode viewport handlers, not test-only UI state. */
@@ -25,29 +25,24 @@ async function load(curved = false, keyed = false) {
   assert(current().controller.ids.length === (curved ? 1 : 2), 'Viewport did not select the corner(s)')
   return structuredClone(current().editor.getScene())
 }
-async function openControls() {
-  const details = document.querySelector<HTMLDetailsElement>('[aria-label="Spline Fillet"]')!
-  assert(details, 'Point-mode Fillet controls missing')
-  if (!details.open) { flushSync(() => details.querySelector('summary')!.click()); await frames() }
-}
 /** Drive the controlled calculation widget through actual input events. */
 async function number(value: number) {
   const field = document.querySelector<HTMLInputElement>('[aria-label="Fillet radius"]')!
   flushSync(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(value)); field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })) }); await frames()
 }
 async function settled() {
-  for (let i = 0; i < 600; i++) { await frames(1); if (!document.querySelector('[aria-label="Spline Fillet"]')?.textContent?.includes('Calculating Fillet')) return }
+  for (let i = 0; i < 600; i++) { await frames(1); if (!document.querySelector('[aria-label="Fillet preview settings"]')?.textContent?.includes('Calculating Fillet')) return }
   throw new Error('Fillet worker acceptance timeout')
 }
-function applyButton() { return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent === 'Apply Fillet') }
+function applyButton() { return document.querySelector<HTMLButtonElement>('button[aria-label="Apply Fillet"]') }
 
 async function run() {
   const status = document.getElementById('status')!, report = document.getElementById('report')!, checks: string[] = []
   const button = document.getElementById('run') as HTMLButtonElement; button.disabled = true; status.textContent = 'Running'
   try {
     const before = await load(), pixels = await raster()
-    await openControls(); await click('Preview Fillet'); await number(12); await settled()
-    assert(Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent === 'Preview Chamfer')?.disabled, 'Concurrent Chamfer preview was not disabled')
+    await click('Preview Fillet'); await number(12); await settled()
+    assert(document.querySelector<HTMLButtonElement>('button[aria-label="Preview Chamfer"]')?.disabled, 'Concurrent Chamfer preview was not disabled')
     assert(document.querySelector('[aria-label="Spline Fillet preview"]') && !applyButton()!.disabled, 'Actual worker preview cannot Apply')
     equal(current().editor.getScene(), before, 'Preview changed source/manual keys'); assert(!current().editor.canUndo, 'Preview wrote history')
     const preview = await raster(); assert(pixels.every((v, i) => v === preview[i]), 'Preview leaked into export')
@@ -55,7 +50,7 @@ async function run() {
     assert(!current().editor.canUndo && !document.querySelector('[aria-label="Spline Fillet preview"]'), 'Cancel kept history or overlay')
     checks.push('Actual worker previews two corners under animated/nonuniform parent; preview/Cancel preserve exact source, history and raster pixels')
 
-    await openControls(); await click('Preview Fillet'); await number(12); await settled(); await click('Apply Fillet')
+    await click('Preview Fillet'); await number(12); await settled(); await click('Apply Fillet')
     const applied = structuredClone(current().editor.getScene()), data = layer().spline!
     assert(!layer().modifierStack, 'Native Fillet created a modifier stack')
     assertSplineTopology(data); assert(Object.keys(data.points).length > 4 && current().controller.ids.length === 4, 'Apply did not focus both cut pairs')
@@ -69,7 +64,7 @@ async function run() {
     await click('Redo'); equal(current().editor.getScene(), applied, 'Redo changed IDs/geometry')
     checks.push('Apply focuses fresh cut points, preserves paint/manual animation and portable JSON; viewport equals raster; one Undo/Redo restores exact source')
 
-    const curved = await load(true); await openControls(); await click('Preview Fillet'); await number(10); await settled(); assert(!applyButton()!.disabled, 'Cubic–cubic preview refused')
+    const curved = await load(true); await click('Preview Fillet'); await number(10); await settled(); assert(!applyButton()!.disabled, 'Cubic–cubic preview refused')
     await click('Apply Fillet'); assert(Object.keys(curved.layers[1].spline!.segments).every(id => layer().spline!.segments[id]?.type === 'cubic'), 'Fillet flattened original circle curves')
     equal(current().editor.getScene().timelines, curved.timelines, 'Curve Fillet changed animation')
     checks.push('Cubic–cubic corner retains both exact original cubic source edges')
@@ -83,13 +78,13 @@ async function run() {
     flushSync(() => { current().editor.resetScene(bandScene); current().select('spline'); current().setTime(400); current().setTool('select') }); await frames()
     await click('Spline object mode')
     const arc = Object.values(open.contours)[0], offsetArc = Object.values(generated.contours)[0]
-    await choose('Add spline object', 'line'); await tap(layer().spline!.points[arc.pointIds[0]]); await tap(layer().spline!.points[offsetArc.pointIds[0]])
+    await click('Draw Line'); await tap(layer().spline!.points[arc.pointIds[0]]); await tap(layer().spline!.points[offsetArc.pointIds[0]])
     const joined = Object.values(layer().spline!.contours)[0]
-    await choose('Add spline object', 'line'); await tap(layer().spline!.points[joined.pointIds[0]]); await tap(layer().spline!.points[joined.pointIds.at(-1)!])
+    await click('Draw Line'); await tap(layer().spline!.points[joined.pointIds[0]]); await tap(layer().spline!.points[joined.pointIds.at(-1)!])
     key('1'); await frames(); await tap(layer().spline!.points[arc.pointIds[0]]); await tap(layer().spline!.points[arc.pointIds.at(-1)!], { shiftKey: true })
     const bandBefore = structuredClone(current().editor.getScene())
     assert(Object.values(layer().spline!.contours)[0].closed && current().controller.ids.length === 2, 'Closed band corners could not be selected')
-    await openControls(); await click('Preview Fillet'); await number(5); await settled()
+    await click('Preview Fillet'); await number(5); await settled()
     assert(!applyButton()!.disabled, 'Cut-circle/Offset/Connect mixed cubic–line Fillet refused: ' + document.querySelector('[role="alert"]')?.textContent)
     await click('Apply Fillet'); assertSplineTopology(layer().spline!)
     assert(Object.keys(open.segments).every(id => layer().spline!.segments[id]?.type === 'cubic'), 'Mixed Fillet lost the three original cubic arcs')
@@ -97,7 +92,7 @@ async function run() {
     await click('Undo'); equal(current().editor.getScene(), bandBefore, 'Band Fillet did not undo in one step')
     checks.push('Cut circle → Offset → two drawn vertex-snapped bridges → Fillet supports mixed cubic–line corners and retains exact source curves')
 
-    const invalid = await load(); await openControls(); await click('Preview Fillet'); await number(100); await settled()
+    const invalid = await load(); await click('Preview Fillet'); await number(100); await settled()
     assert(applyButton()!.disabled && document.querySelector('[role="alert"]')?.textContent?.includes('overlap'), 'Overlapping cuts stayed applicable')
     equal(current().editor.getScene(), invalid, 'Refused cuts changed source')
     await number(0); await settled(); assert(applyButton()!.disabled, 'Zero cut distance stayed applicable')
@@ -105,18 +100,18 @@ async function run() {
     await click('Cancel Fillet'); assert(!current().editor.canUndo, 'Invalid settings created history')
     checks.push('Overlapping and zero cuts refuse visibly and atomically; correcting the distance recovers without losing source')
 
-    await openControls(); await click('Preview Fillet'); await number(9); flushSync(() => current().setTime(500)); await frames(30)
+    await click('Preview Fillet'); await number(9); flushSync(() => current().setTime(500)); await frames(30)
     assert(!applyButton() && !document.querySelector('[aria-label="Spline Fillet preview"]'), 'Time change kept stale work')
     equal(current().editor.getScene(), invalid, 'Time cancellation changed source')
-    await load(); await openControls(); await click('Preview Fillet'); await number(8); await click('Spline edge mode'); await frames(30)
+    await load(); await click('Preview Fillet'); await number(8); await click('Spline edge mode'); await frames(30)
     assert(!document.querySelector('[aria-label="Spline Fillet preview"]'), 'Mode change kept Fillet overlay')
-    const keyed = await load(false, true); await openControls()
-    const blocked = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Preview Fillet')!
-    assert(blocked.disabled && document.querySelector('[aria-label="Spline Fillet"]')?.textContent?.match(/keyed|timeline/i), 'Coordinate-driven geometry was not blocked before preview')
+    const keyed = await load(false, true)
+    const blocked = document.querySelector<HTMLButtonElement>('button[aria-label="Preview Fillet"]')!
+    assert(blocked.disabled && blocked.getAttribute('aria-description')?.match(/keyed|timeline/i), 'Coordinate-driven geometry was not blocked before preview')
     equal(current().editor.getScene(), keyed, 'Driver refusal changed manual source')
     checks.push('Time/mode changes invalidate and abort pending work; coordinate key ownership refuses without changing animations')
 
-    await load(); await openControls(); await click('Preview Fillet'); await number(18); await settled()
+    await load(); await click('Preview Fillet'); await number(18); await settled()
     status.textContent = `PASS · ${checks.length} groups`; report.textContent = JSON.stringify({ passed: true, checks }, null, 2)
   } catch (error) { status.textContent = 'FAIL'; report.textContent = JSON.stringify({ passed: false, error: String(error), checks }, null, 2) }
   finally { button.disabled = false }

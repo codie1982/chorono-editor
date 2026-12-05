@@ -102,7 +102,7 @@ export function makeCreateRigBoneCommand(scene: ChronoScene, options: CreateRigB
   }
   const group = newGroupLayer()
   const bone: Layer = { ...group, parentId, name: options.name?.trim() || defaultBoneName(scene, parentId),
-    bone2d: { schemaVersion: 1, length: boneLength },
+    bone2d: { schemaVersion: 1, kind: 'segment', length: boneLength },
     transform: { ...group.transform, x: pivot.x, y: pivot.y, rotationDeg: Math.atan2(vector.y, vector.x) * 180 / Math.PI } }
   const add = makeAddLayerCmd(bone)
   const commands = [add]

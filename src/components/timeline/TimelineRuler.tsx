@@ -1,12 +1,14 @@
 'use client'
 import { useMemo, useRef, useState, useCallback } from 'react'
-import { computeTickIntervalMs } from '@/lib/timeline/coordinates'
+import { timelineRulerTicks, timelineFrameSeek, visibleTimelineLineLeft } from '@/lib/timeline/viewport'
 import { usePlayheadScrub } from './hooks/usePlayheadScrub'
 
 interface Props {
   durationMs: number
   currentTimeMs: number
   totalContentPx: number
+  trackWidth?: number
+  frameRate?: number
   scrollLeftPx: number
   msToScreenPx: (timeMs: number) => number
   clientXToMs: (clientX: number) => number
@@ -32,11 +34,12 @@ interface Props {
  */
 export default function TimelineRuler(props: Props) {
   const {
-    durationMs, currentTimeMs, totalContentPx, scrollLeftPx,
+    durationMs, currentTimeMs, totalContentPx, trackWidth = totalContentPx, frameRate, scrollLeftPx,
     msToScreenPx, clientXToMs, onSeek, onRangeSelect, onCreateMarker, frameStepMs,
   } = props
 
-  const scrub = usePlayheadScrub({ onSeek, clientXToMs, durationMs })
+  const seekFrame = useCallback((timeMs: number) => onSeek(timelineFrameSeek(timeMs, durationMs, frameRate)), [onSeek, durationMs, frameRate])
+  const scrub = usePlayheadScrub({ onSeek: seekFrame, clientXToMs, durationMs })
 
   // BL-07: range-select drag state. Active only when Shift was held on
   // pointerDown — plain drags fall through to the playhead scrub.
@@ -96,21 +99,10 @@ export default function TimelineRuler(props: Props) {
   }, [clientXToMs, durationMs, onRangeSelect, scrub])
 
   // ── Compute visible tick positions ────────────────────────────────────────
-  const ticks = useMemo(() => {
-    if (durationMs <= 0 || totalContentPx <= 0) return []
-    const approximate = computeTickIntervalMs(totalContentPx, durationMs)
-    const interval = frameStepMs ? Math.max(1, Math.round(approximate / frameStepMs)) * frameStepMs : approximate
-    const startMs  = Math.floor(scrollLeftPx / totalContentPx * durationMs / interval) * interval
-    const endMs    = durationMs
-    const out: number[] = []
-    for (let ms = Math.max(0, startMs); ms <= endMs; ms += interval) {
-      out.push(ms)
-      if (out.length > 200) break  // safety against runaway loop
-    }
-    return out
-  }, [durationMs, totalContentPx, scrollLeftPx, frameStepMs])
+  const ticks = useMemo(() => timelineRulerTicks(durationMs, totalContentPx, trackWidth, scrollLeftPx, frameRate ?? (frameStepMs ? 1000 / frameStepMs : undefined)),
+    [durationMs, totalContentPx, trackWidth, scrollLeftPx, frameRate, frameStepMs])
 
-  const playheadX = msToScreenPx(currentTimeMs)
+  const playheadX = visibleTimelineLineLeft(msToScreenPx(currentTimeMs), trackWidth)
 
   // BL-07: range preview rectangle pixel coords
   const rangeRect = useMemo(() => {
@@ -129,20 +121,20 @@ export default function TimelineRuler(props: Props) {
         'Click/drag: scrub playhead',
         onRangeSelect ? 'Shift+drag: select keyframes in range' : null,
         onCreateMarker ? 'Cmd/Ctrl+click: add marker' : null,
+        frameRate ? 'Cmd/Ctrl+wheel: zoom · Shift+wheel: pan' : null,
       ].filter(Boolean).join(' · ')}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
       {/* Ticks + labels */}
-      {ticks.map((ms) => {
+      {ticks.map(({ timeMs: ms, frame }) => {
         const x = msToScreenPx(ms)
-        if (x < -40 || x > totalContentPx) return null  // off-screen culling
         return (
           <div key={ms} className="absolute top-0 h-full" style={{ left: `${x}px` }}>
             <div className="w-px h-full bg-gray-600" />
             <span className="absolute bottom-0.5 left-1 text-[9px] text-gray-500 font-mono whitespace-nowrap">
-              {frameStepMs ? `${Math.round(ms / frameStepMs)}f` : ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s` : `${Math.round(ms)}`}
+              {frame !== undefined ? `f${frame}` : ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s` : `${Math.round(ms)}`}
             </span>
           </div>
         )
@@ -162,10 +154,10 @@ export default function TimelineRuler(props: Props) {
       )}
 
       {/* Playhead */}
-      <div
+      {playheadX !== null && <div data-timeline-ruler-playhead=""
         className="absolute top-0 h-full w-0.5 bg-red-500 z-10 pointer-events-none"
         style={{ left: `${playheadX}px` }}
-      />
+      />}
     </div>
   )
 }

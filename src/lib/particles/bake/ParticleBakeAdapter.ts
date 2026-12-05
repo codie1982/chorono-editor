@@ -6,12 +6,14 @@ import { ParticleProgramCompiler } from '../simulation/ParticleProgramCompiler'
 import { ParticleSimulationRuntime } from '../simulation/ParticleSimulationRuntime'
 import { ParticleSceneEnvironment } from '../adapters/ParticleSceneEnvironment'
 import { particleSceneDependencyHash } from '../adapters/ParticleSceneDependencies'
+import { particleParameterTimelineHash, particleParameterTimelines } from '../adapters/ParticleParameterSampling'
 import { ParticlePlaybackClip } from '../playback/ParticlePlaybackClip'
 import { ParticlePlaybackCodec } from '../playback/ParticlePlaybackCodec'
 import type { ParticleMeasurementFrame } from '../inspection'
 
 export interface ParticleBakeRecipe {
   readonly version: 1; readonly layerId: string; readonly sourceHash: string; readonly dependencyHash: string
+  readonly parameterTimelineHash?: string
   readonly previousGenerationId: string | null; readonly generation: number; readonly firstTick: number; readonly lastTick: number
   readonly maxBytes: number
 }
@@ -24,8 +26,10 @@ export function createParticleBakeRecipe(scene: ChronoScene, layer: Layer, first
   const end = lastTick ?? program.source.settings.stepHz * program.source.settings.durationSeconds
   if (![firstTick, end, maxBytes].every(Number.isSafeInteger) || firstTick < 0 || end < firstTick
     || end > program.source.settings.stepHz * program.source.settings.durationSeconds || maxBytes < 1024 || maxBytes > 32 * 1024 ** 2) throw new Error('Invalid particle bake range/budget')
+  const parameterHash = particleParameterTimelineHash(particleParameterTimelines(scene, program.source, layer.id))
   return { version: 1, layerId: layer.id, sourceHash: program.sourceHash,
-    dependencyHash: particleSceneDependencyHash(scene, program.source, layer.id),
+    dependencyHash: particleSceneDependencyHash(scene, program.source, layer.id, undefined, 'sweep', parameterHash ?? null),
+    ...(parameterHash ? { parameterTimelineHash: parameterHash } : {}),
     previousGenerationId: layer.particleEmitter.playback?.generationId ?? null, generation: program.source.instance.generation,
     firstTick, lastTick: end, maxBytes }
 }
@@ -36,7 +40,8 @@ export function isParticleBakeCurrent(scene: ChronoScene, recipe: ParticleBakeRe
     const layer = scene.layers.find(layer => layer.id === recipe.layerId)
     if (!layer) return false
     const current = createParticleBakeRecipe(scene, layer, recipe.firstTick, recipe.lastTick, recipe.maxBytes)
-    return current.sourceHash === recipe.sourceHash && current.dependencyHash === recipe.dependencyHash && current.previousGenerationId === recipe.previousGenerationId
+    return current.sourceHash === recipe.sourceHash && current.dependencyHash === recipe.dependencyHash
+      && current.parameterTimelineHash === recipe.parameterTimelineHash && current.previousGenerationId === recipe.previousGenerationId
   } catch { return false }
 }
 

@@ -1,4 +1,5 @@
 import type { Layer } from '../types'
+import { dynamicMeshAssetIds } from '../mesh2d/surfaceMask/dynamicMask'
 import { geometryModifierRegistry } from './builtins'
 
 /** Editable source references include disabled steps, so orphan cleanup never
@@ -7,8 +8,8 @@ import { geometryModifierRegistry } from './builtins'
  * Returns unique IDs and owns no decoded media or geometry resources. */
 export function modifierAssetIds(layer: Layer): readonly string[] {
   const stack = layer.modifierStack
-  if (!stack) return []
-  const ids = new Set<string>()
+  const ids = new Set(dynamicMeshAssetIds(layer))
+  if (!stack) return Array.from(ids)
   if (stack.source.kind === 'mesh2d') {
     const mesh = stack.source.mesh
     if (mesh.appearance?.kind === 'texture' && mesh.appearance.textureAssetId) ids.add(mesh.appearance.textureAssetId)

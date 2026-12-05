@@ -15,9 +15,12 @@ import { renderSurfacePool } from '../resources/CanvasSurfacePool'
  * masked on a borrowed, budgeted surface; it never erases underlying layers and
  * works with No Fill/alpha. Open/mixed contours use Center. Widths/geometry are
  * local px; temporary resolution follows CTM and every lease releases in finally.
- * Source/history/decoded assets are borrowed; no own cache or per-frame state. */
+ * Source/history/decoded assets are borrowed; no own cache or per-frame state.
+ * A drawing draft can supply its own closure/rule without replacing the
+ * borrowed layer's persistent contours. */
 export function drawSplineStroke(ctx: CanvasRenderingContext2D, layer: Layer, overrides: OverrideMap, box: PaintBox,
-  fullPath: PathDefinition, assets: AssetElementMap | undefined, color: () => string): void {
+  fullPath: PathDefinition, assets: AssetElementMap | undefined, color: () => string,
+  draft?: { closed: boolean; fillRule: CanvasFillRule }): void {
   const stroke = layer.style?.stroke
   if (!stroke || strokeType(stroke) === 'none') return
   const value = (key: string, fallback: number) => getLayerValue(overrides, layer.id, `style.stroke.${key}`, fallback)
@@ -26,8 +29,8 @@ export function drawSplineStroke(ctx: CanvasRenderingContext2D, layer: Layer, ov
   const trim = stroke.trim, trimmed = !!trim || ['start', 'end', 'offset'].some(key => overrides.has(`layers.${layer.id}.style.stroke.trim.${key}`))
   const path = trimmed ? trimSplinePath(fullPath, value('trim.start', trim?.start ?? 0), value('trim.end', trim?.end ?? 1), value('trim.offset', trim?.offset ?? 0)) : fullPath
   if (!path.commands.length) return
-  const closed = !!layer.spline && Object.values(layer.spline.contours).every(contour => contour.closed)
-  const align = closed ? stroke.alignment ?? 'center' : 'center', rule = layer.spline?.fillRule ?? 'nonzero'
+  const closed = draft?.closed ?? (!!layer.spline && Object.values(layer.spline.contours).every(contour => contour.closed))
+  const align = closed ? stroke.alignment ?? 'center' : 'center', rule = draft?.fillRule ?? layer.spline?.fillRule ?? 'nonzero'
   const paintBox = strokePaintBox(box, width)
   const draw = (target: CanvasRenderingContext2D, thickness: number) => {
     buildPathOnCanvas(target, path)

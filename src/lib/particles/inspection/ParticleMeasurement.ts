@@ -56,6 +56,8 @@ export interface ParticleEvent {
   readonly timeSeconds: number
   readonly colliderId: string | null
   readonly reason: string | null
+  /** Optional exact world-SI position for source-event playback. Older clips omit it. */
+  readonly position?: ParticleVector
 }
 
 /**

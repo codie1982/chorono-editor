@@ -11,7 +11,7 @@ export interface ViewportQuickAction {
   readonly icon: ComponentProps<typeof WelcomeIcon>['name']
   readonly disabled?: boolean
   readonly perform?: () => void
-  readonly submenu?: ReactNode
+  readonly submenu?: ReactNode | ((close: () => void) => ReactNode)
 }
 
 /** A pane-local command menu shared by mouse and keyboard. Measured screen
@@ -69,7 +69,7 @@ export function ModelViewportQuickMenu({ actions, size, pointer, onClose }: {
     {submenu ? <>
       <div className={styles.quickSubmenuHeader}><button type="button" onClick={() => setActive(undefined)}>‹ Back</button>
         <strong>{submenu.label}</strong></div>
-      {submenu.submenu}
+      {typeof submenu.submenu === 'function' ? submenu.submenu(() => onClose(true)) : submenu.submenu}
     </> : <>
       {radial && <span aria-hidden="true" className={styles.quickCenter}><WelcomeIcon name="viewport" size={22} /></span>}
       {actions.map(({ label, icon, disabled, perform, submenu }, i) => {
@@ -85,4 +85,24 @@ export function ModelViewportQuickMenu({ actions, size, pointer, onClose }: {
       })}
     </>}
   </div>
+}
+
+/** Clip the button and its pointer target to an annular sector in CSS
+ * percentages. Equal angles preserve command positions as the viewport scales. */
+function ringSegment(angle: number, count: number) {
+  const half = Math.PI / count - .018
+  const point = (theta: number, radius: number) => ({ x: 50 + Math.cos(theta) * radius, y: 50 + Math.sin(theta) * radius })
+  const arc = (radius: number, direction: number) =>
+    Array.from({ length: 13 }, (_, index) => point(angle + direction * half * (index / 6 - 1), radius))
+  const vertices = [...arc(49.8, 1), ...arc(22, -1)]
+  const left = Math.min(...vertices.map(vertex => vertex.x)), top = Math.min(...vertices.map(vertex => vertex.y))
+  const width = Math.max(...vertices.map(vertex => vertex.x)) - left, height = Math.max(...vertices.map(vertex => vertex.y)) - top
+  const relative = (x: number, y: number) => ({ x: `${(x - left) / width * 100}%`, y: `${(y - top) / height * 100}%` })
+  const clip = vertices.map(({ x, y }) => { const local = relative(x, y); return `${local.x} ${local.y}` }).join(',')
+  const center = point(angle, 35)
+  const label = relative(center.x, center.y)
+  return {
+    button: { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%`, clipPath: `polygon(${clip})` },
+    label: { left: label.x, top: label.y },
+  }
 }

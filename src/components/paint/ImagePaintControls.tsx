@@ -53,9 +53,9 @@ export function ImageFitSelect({ value, onChange, className = paintSelectClass }
 }
 
 /** Config values are finite; invalid typing never enters source or Undo. */
-export function PaintNumber({ label, unit, value, onChange, min, max }: { label: string; unit: string; value: number; onChange(value: number): void; min?: number; max?: number }) {
+export function PaintNumber({ label, unit, value, onChange, min, max, propertyPath }: { label: string; unit: string; value: number; onChange(value: number): void; min?: number; max?: number; propertyPath?: string }) {
   const commit = (n: number) => { if (Number.isFinite(n) && (min === undefined || n >= min) && (max === undefined || n <= max)) onChange(n) }
   return <label className="flex min-w-0 flex-col gap-1 text-xs text-gray-400"><span>{label.replace('Image ', '')} ({unit})</span>
-    <CalculationNumberInput aria-label={label} value={value} min={min} max={max} step="any" onCalculate={commit}
+    <CalculationNumberInput propertyPath={propertyPath} aria-label={label} value={value} min={min} max={max} step="any" onCalculate={commit}
       onChange={event => { if (event.target.value !== '') commit(+event.target.value) }} className="min-w-0 w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-gray-100" /></label>
 }

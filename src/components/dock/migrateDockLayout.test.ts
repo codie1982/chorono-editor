@@ -44,15 +44,20 @@ describe('retired settings panel migration', () => {
 })
 
 describe('desktop layer dock migration', () => {
-  it('inserts Modifiers just after Edit and retains the active tab and collapsed state', () => {
+  it.each([1, 3])('merges the retired Modifiers tab into Edit and preserves focus from index %s', activeIndex => {
     const layout: DockNode = {
-      kind: 'leaf', id: 'custom', panels: ['geometryEdit', 'properties', 'assets'], activeIndex: 2, collapsed: true,
+      kind: 'leaf', id: 'custom', panels: ['geometryEdit', 'geometryModifiers', 'properties', 'assets'], activeIndex, collapsed: true,
     }
-    const migrated = migrateDesktopLayerDock(layout)
+    const migrated = migrateDockLayout(layout)
     expect(migrated).toEqual({
-      ...layout, panels: ['geometryEdit', 'geometryModifiers', 'properties', 'assets'], activeIndex: 3,
+      ...layout, panels: ['geometryEdit', 'properties', 'assets'], activeIndex: activeIndex === 1 ? 0 : 2,
     })
-    expect(migrateDesktopLayerDock(migrated)).toBe(migrated)
+    expect(migrateDockLayout(migrated)).toBe(migrated)
+  })
+
+  it('renames a legacy Modifiers-only dock to Edit in place', () => {
+    const dock: DockNode = { kind: 'leaf', id: 'custom', panels: ['assets', 'geometryModifiers'], activeIndex: 1 }
+    expect(migrateDockLayout(dock)).toEqual({ ...dock, panels: ['assets', 'geometryEdit'] })
   })
 
   it('removes the old layer tab and preserves its neighboring dock and ratios', () => {

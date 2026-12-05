@@ -296,7 +296,7 @@ export function applyPatchToLayer(prev: Layer, patch: UpdateLayerParams): Layer 
   // Text merge
   if (
     prev.type === 'text' && (
-      patch.text || patch.fontSize != null ||
+      patch.text != null || patch.fontSize != null ||
       patch.textColor || patch.textAlign || patch.letterSpacing != null
     )
   ) {
@@ -305,7 +305,7 @@ export function applyPatchToLayer(prev: Layer, patch: UpdateLayerParams): Layer 
       fontSize: prev.text?.fontSize ?? 24,
       color:    prev.text?.color    ?? '#FFFFFF',
       ...prev.text,
-      ...(patch.text                ? { value:     patch.text          } : {}),
+      ...(patch.text         != null ? { value:     patch.text          } : {}),
       ...(patch.fontSize     != null ? { fontSize:  patch.fontSize      } : {}),
       ...(patch.textColor            ? { color:     patch.textColor     } : {}),
       ...(patch.textAlign            ? { textAlign: patch.textAlign     } : {}),

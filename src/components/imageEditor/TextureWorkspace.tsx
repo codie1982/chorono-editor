@@ -15,6 +15,7 @@ import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureVie
 import { ImageEditorWorkspace, type LayerTextureTarget } from './ImageEditorWorkspace'
 import { TextureCreationPage } from './TextureCreationPage'
 import { TextureProjectGallery } from './TextureProjectGallery'
+import type { TextureViewSettings } from './useTextureViewSettings'
 import styles from './imageEditor.module.css'
 
 interface TextureWorkspaceProps {
@@ -26,6 +27,7 @@ interface TextureWorkspaceProps {
   embedded?: boolean
   /** A captured model binding and its painter, owned by the originating draft. */
   linkedEditor?: ReactElement
+  viewSettings?: TextureViewSettings
   onClose(): void
   onDocumentClose?(): void
   onEditingChange?(open: boolean): void
@@ -41,7 +43,7 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, layerTarget, surfaceMask, meshTexture, embedded = false, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, initialAsset, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
@@ -129,7 +131,7 @@ export function TextureWorkspace({
   if (surfaceMask && editor) return <SurfaceMaskTextureView editor={editor} id={surfaceMask.id} initialTime={surfaceMask.timeMs} close={onClose} />
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
-    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget}
+    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget} viewSettings={viewSettings}
     meshTexture={entry.asset?.id === meshTexture?.expectedAssetId ? meshTexture : undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />

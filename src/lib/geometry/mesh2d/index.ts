@@ -13,6 +13,8 @@ export type {
   Mesh2DValidationSeverity,
 } from './Mesh2DTopologyValidator'
 export { computeMesh2DLocalBounds, computeMesh2DPositionBounds, containsMesh2DPoint } from './Mesh2DGeometryQueries'
+export { Mesh2DSurfaceSampler } from './Mesh2DSurfaceSampler'
+export { MeshUVSampler } from './modeling/subdivision/MeshUVSampler'
 export { SplineBoundaryRingBuilder } from './SplineBoundaryRings'
 export type { SplineBoundaryPoint, SplineBoundaryRing } from './SplineBoundaryRings'
 export { SplineBoundaryMesh2DGenerator } from './SplineBoundaryMesh2DGenerator'

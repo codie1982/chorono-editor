@@ -7,13 +7,18 @@
 // Default: no work area set → renders nothing. Use the toolbar button to
 // initialize one covering the full duration, then drag handles in/out.
 
-import { useCallback, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
+
+type Range = readonly [inMs: number, outMs: number]
+type Part = 'in' | 'out' | 'body'
 
 interface Props {
   /** undefined → no work area set; component renders nothing. */
   inMs:  number | undefined
   outMs: number | undefined
   durationMs: number
+  trackWidth: number
   msToScreenPx: (timeMs: number) => number
   clientXToMs:  (clientX: number) => number
   /** Commit a new (in, out) pair. Caller wraps in makeSetWorkAreaCmd for undo. */
@@ -23,59 +28,55 @@ interface Props {
 const HANDLE_W = 8
 const TOP = 0 // sit on top of the ruler
 
+/** Edit the work-area brackets or translate the whole range in Timeline ms.
+ * Pointer movement only previews; release commits one pair, and cancellation
+ * or a change to the source range discards the preview. */
 export default function WorkAreaOverlay({
-  inMs, outMs, durationMs, msToScreenPx, clientXToMs, onChange,
+  inMs, outMs, durationMs, trackWidth, msToScreenPx, clientXToMs, onChange,
 }: Props) {
-  // Drag state — separate refs so the user can grab either edge independently.
-  const dragRef = useRef<{ edge: 'in' | 'out'; otherMs: number } | null>(null)
-  const [previewIn,  setPreviewIn]  = useState<number | null>(null)
-  const [previewOut, setPreviewOut] = useState<number | null>(null)
+  const drag = useRef<PointerGestureSession | null>(null)
+  const [preview, setPreview] = useState<Range | null>(null)
+  useEffect(() => {
+    setPreview(null)
+    return () => { drag.current?.dispose(); drag.current = null }
+  }, [inMs, outMs, durationMs])
+  const effectiveIn = preview?.[0] ?? inMs
+  const effectiveOut = preview?.[1] ?? outMs
 
-  const effectiveIn  = previewIn  ?? inMs
-  const effectiveOut = previewOut ?? outMs
-
-  const onPointerDown = useCallback((edge: 'in' | 'out') => (e: React.PointerEvent) => {
-    if (e.button !== 0) return
-    if (inMs == null || outMs == null) return
-    ;(e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId)
-    dragRef.current = { edge, otherMs: edge === 'in' ? outMs : inMs }
-    if (edge === 'in') setPreviewIn(inMs)
-    else               setPreviewOut(outMs)
-    e.preventDefault()
-    e.stopPropagation()
-  }, [inMs, outMs])
-
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragRef.current) return
-    const { edge, otherMs } = dragRef.current
-    const ms = Math.max(0, Math.min(durationMs, clientXToMs(e.clientX)))
-    if (edge === 'in') {
-      // In can't pass Out; leave 1ms minimum span
-      setPreviewIn(Math.min(ms, otherMs - 1))
-    } else {
-      setPreviewOut(Math.max(ms, otherMs + 1))
+  /** Borrow the shared pointer scope for motion beyond the visible ruler. */
+  function start(part: Part, event: PointerEvent) {
+    const window = event.currentTarget.ownerDocument.defaultView
+    if (event.button !== 0 || !window || drag.current || inMs == null || outMs == null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const initialMs = clientXToMs(event.clientX)
+    const rangeAt = (clientX: number): Range => {
+      const delta = clientXToMs(clientX) - initialMs
+      const span = Math.min(1, outMs - inMs)
+      if (part === 'in') return [Math.max(0, Math.min(outMs - span, inMs + delta)), outMs]
+      if (part === 'out') return [inMs, Math.min(durationMs, Math.max(inMs + span, outMs + delta))]
+      const boundedDelta = Math.max(-inMs, Math.min(durationMs - outMs, delta))
+      return [inMs + boundedDelta, outMs + boundedDelta]
     }
-  }, [clientXToMs, durationMs])
-
-  const onPointerUp = useCallback((e: React.PointerEvent) => {
-    const drag = dragRef.current
-    if (!drag) return
-    ;(e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId)
-    const finalIn  = previewIn  ?? inMs
-    const finalOut = previewOut ?? outMs
-    if (finalIn != null && finalOut != null && (finalIn !== inMs || finalOut !== outMs)) {
-      onChange(finalIn, finalOut)
-    }
-    dragRef.current = null
-    setPreviewIn(null)
-    setPreviewOut(null)
-  }, [previewIn, previewOut, inMs, outMs, onChange])
+    const clear = () => { drag.current = null; setPreview(null) }
+    drag.current = new PointerGestureSession({
+      eventTarget: window,
+      move: sample => setPreview(rangeAt(sample.clientX)),
+      up: sample => {
+        const [nextIn, nextOut] = rangeAt(sample.clientX)
+        clear()
+        if (nextIn !== inMs || nextOut !== outMs) onChange(nextIn, nextOut)
+      },
+      cancel: clear,
+    }, event)
+  }
 
   if (effectiveIn == null || effectiveOut == null) return null
 
   const xIn  = msToScreenPx(effectiveIn)
   const xOut = msToScreenPx(effectiveOut)
   const width = Math.max(0, xOut - xIn)
+  const handleLeft = (x: number) => Math.max(0, Math.min(x, trackWidth - HANDLE_W))
 
   return (
     <>
@@ -93,39 +94,36 @@ export default function WorkAreaOverlay({
           borderBottom: '1px solid rgba(56, 189, 248, 0.4)',
         }}
       />
+      <button type="button" aria-label="Move work area" title="Drag to move the work area"
+        className="absolute top-0 z-10 h-1.5 cursor-grab touch-none border-t border-sky-400/60 hover:bg-sky-400/60"
+        style={{ left: xIn, width }} onPointerDown={event => start('body', event)} />
 
       {/* In handle — left bracket */}
-      <Handle
-        x={xIn - HANDLE_W}
+      {xIn >= 0 && xIn <= trackWidth && <Handle
+        x={handleLeft(xIn - HANDLE_W)}
         label="["
         tooltip={`Work area IN: ${Math.round(effectiveIn)}ms — drag to adjust`}
-        onPointerDown={onPointerDown('in')}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      />
+        onPointerDown={event => start('in', event)}
+      />}
 
       {/* Out handle — right bracket */}
-      <Handle
-        x={xOut}
+      {xOut >= 0 && xOut <= trackWidth && <Handle
+        x={handleLeft(xOut)}
         label="]"
         tooltip={`Work area OUT: ${Math.round(effectiveOut)}ms — drag to adjust`}
-        onPointerDown={onPointerDown('out')}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      />
+        onPointerDown={event => start('out', event)}
+      />}
     </>
   )
 }
 
 function Handle({
-  x, label, tooltip, onPointerDown, onPointerMove, onPointerUp,
+  x, label, tooltip, onPointerDown,
 }: {
   x: number
   label: string
   tooltip: string
   onPointerDown: (e: React.PointerEvent) => void
-  onPointerMove: (e: React.PointerEvent) => void
-  onPointerUp:   (e: React.PointerEvent) => void
 }) {
   return (
     <div
@@ -133,8 +131,6 @@ function Handle({
       style={{ left: `${x}px`, width: `${HANDLE_W}px`, height: 22, top: TOP + 1 }}
       title={tooltip}
       onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
     >
       {label}
     </div>

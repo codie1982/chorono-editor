@@ -63,11 +63,13 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
   meshSurfaceMask: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: 'UV' },
   particlePlayback: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: '◌' },
+  fluidPlayback: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '≈' },
+  gasPlayback: { bg: 'bg-slate-700', fg: 'text-slate-200', icon: '≋' },
 }
 
 const MEDIA_FILTERS: Record<string, readonly Asset['type'][]> = {
   Images: ['image', 'svg', 'gif', 'spriteSheet'], Videos: ['video'], Audio: ['audio'],
-  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation', 'meshSurfaceMask'],
+  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation', 'meshSurfaceMask', 'particlePlayback', 'fluidPlayback', 'gasPlayback'],
 }
 
 /** Browse assets used by the document or jump to the wider folder library. */

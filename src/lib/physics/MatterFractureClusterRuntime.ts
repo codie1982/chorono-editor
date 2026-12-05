@@ -9,6 +9,7 @@ import type {
 import type { RigidBondBreakSolverEvidence } from './PhysicsBackend'
 import type { RigidPose2D } from './RigidVisualTransform'
 import { MatterBodyFactory } from './MatterBodyFactory'
+import { applyMatterFractureRadialImpulse } from './MatterFractureImpulse'
 import { MatterFractureClusterActions } from './MatterFractureClusterActions'
 import {
   applyConservedMatterClusterField,
@@ -65,7 +66,7 @@ export class MatterFractureClusterRuntime {
   constructor(
     private readonly engine: Matter.Engine,
     private readonly factory: MatterBodyFactory,
-    recipe: RigidBodyBakeRecipe,
+    private readonly recipe: RigidBodyBakeRecipe,
     private readonly emitBreak: (event: MatterClusterRuntimeEvent) => void,
   ) {
     const clusterRecipes = recipe.fractureClusters ?? []
@@ -82,8 +83,10 @@ export class MatterFractureClusterRuntime {
     return this.clusterRecipes.has(eventId)
   }
 
-  /** Replace the source with one initially intact compound cluster. */
-  activate(event: RigidFractureEvent, source: Matter.Body, fragments: readonly RigidBodySnapshot[]): Matter.Body {
+  /** Replace the source with one body per currently connected component.
+   * Legacy recipes retain their original whole-cluster activation. Authored
+   * radial impulse is aggregated across each physically connected body. */
+  activate(event: RigidFractureEvent, source: Matter.Body, fragments: readonly RigidBodySnapshot[]): Matter.Body[] {
     const recipe = this.clusterRecipes.get(event.id)
     if (!recipe) throw new Error(`Fracture cluster recipe is missing: ${event.id}`)
     const requested = new Set(fragments.map(fragment => fragment.layerId))
@@ -98,8 +101,40 @@ export class MatterFractureClusterRuntime {
         angleDeg: source.angle * 180 / Math.PI,
       }] as const
     }))
-    const cluster = this.createComponent(recipe.graph, recipe.graph.fragmentIds, poses, source, true)
-    return cluster.body
+    const authored = Boolean(this.recipe.appliedFracture)
+    const components = authored
+      ? this.components.resolve(recipe.graph, []).map(component => component.fragmentIds)
+      : [recipe.graph.fragmentIds]
+    const inheritFullMass = components.length === 1
+    const clusters = components.map(ids => this.createComponent(recipe.graph, ids, poses, source, inheritFullMass))
+    if (authored) applyConservedMatterClusterField(source, clusters.map(cluster => cluster.body))
+    const radial = event.radialImpulse
+    if (radial && authored) {
+      clusters.forEach(cluster => {
+        const centers = cluster.fragmentLayerIds.map(layerId => {
+          const { centerX, centerY } = poses.get(this.snapshotsByLayerId.get(layerId)!.bodyId)!
+          return { x: centerX, y: centerY }
+        })
+        applyMatterFractureRadialImpulse(cluster.body, radial, centers, this.recipe.pixelsPerMeter)
+      })
+    }
+    return clusters.map(cluster => cluster.body)
+  }
+
+  /** Route the release contact through the ordinary nearest-bond damage
+   * rule once. Its load is evidence only; Matter already transferred
+   * momentum to the original body before creating these components. */
+  applyInitialStrike(eventId: string, point: Matter.Vector, impulse: number, speed: number): void {
+    const graphId = this.clusterRecipes.get(eventId)?.graph.graphId
+    const loads = new Map<string, ContactLoad>()
+    this.clusters.forEach(cluster => {
+      if (cluster.graph.graphId === graphId) this.retainStrongest(loads, cluster, point, impulse, speed)
+    })
+    let strongest: ContactLoad | undefined
+    loads.forEach(load => {
+      if (!strongest || load.load > strongest.load) strongest = load
+    })
+    if (strongest) this.applyContactLoad(strongest)
   }
 
   /** Returns a detached virtual pose for one fragment, if currently clustered. */
@@ -260,29 +295,14 @@ export class MatterFractureClusterRuntime {
     inheritMassProperties = false,
   ): RuntimeCluster {
     const runtimeId = `${graph.graphId}-runtime-${this.sequence++}`
-    const partBodies: Matter.Body[] = []
-    fragmentLayerIds.forEach(layerId => {
+    const members = fragmentLayerIds.map(layerId => {
       const snapshot = this.snapshotsByLayerId.get(layerId)
       if (!snapshot) throw new Error(`Fracture cluster snapshot is missing: ${layerId}`)
       const pose = poses.get(snapshot.bodyId)
       if (!pose) throw new Error(`Fracture cluster pose is missing: ${snapshot.bodyId}`)
-      const fragmentBody = this.factory.create(snapshot, { x: pose.centerX, y: pose.centerY }, pose.angleDeg)
-      const physicalParts = fragmentBody.parts.length > 1 ? fragmentBody.parts.slice(1) : [fragmentBody]
-      physicalParts.forEach(part => { part.label = snapshot.bodyId })
-      partBodies.push(...physicalParts)
+      return { snapshot, pose }
     })
-    const material = this.snapshotsByLayerId.get(fragmentLayerIds[0])!.material
-    const body = Matter.Body.create({
-      label: runtimeId,
-      parts: partBodies,
-      friction: material.friction,
-      restitution: material.restitution,
-      frictionAir: material.airFriction,
-    })
-    if (inheritMassProperties) {
-      Matter.Body.setMass(body, velocitySource.mass)
-      Matter.Body.setInertia(body, velocitySource.inertia)
-    }
+    const body = this.factory.createFractureComponent(runtimeId, members, inheritMassProperties ? velocitySource : undefined)
     const offset = { x: body.position.x - velocitySource.position.x, y: body.position.y - velocitySource.position.y }
     Matter.Body.setVelocity(body, {
       x: velocitySource.velocity.x - velocitySource.angularVelocity * offset.y,

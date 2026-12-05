@@ -23,7 +23,7 @@ describe('3D viewport shortcuts and projection presets', () => {
     expect(input).toEqual(before)
   })
   it('maps only focused viewport keys and tilts without changing yaw or source', () => {
-    expect(['F', 'T', 'L', 'R', 'B', 'P', 'U', 'Z', 'I'].map(modelViewPresetForKey)).toEqual(['front', 'top', 'left', 'right', 'bottom', 'perspective', 'orthographic', 'frame', 'isometric'])
+    expect(['F', 'T', 'L', 'R', 'B', 'P', 'U', 'Z', 'I'].map(modelViewPresetForKey)).toEqual(['front', 'top', 'left', undefined, 'bottom', 'perspective', 'orthographic', 'frame', 'isometric'])
     expect(modelViewPresetForKey('x')).toBeUndefined()
     expect([inspectionPointerMode(0, false, false), inspectionPointerMode(0, true, false), inspectionPointerMode(1, false, false),
       inspectionPointerMode(1, false, true), inspectionPointerMode(1, false, true, true),

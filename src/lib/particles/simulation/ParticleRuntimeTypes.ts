@@ -13,6 +13,13 @@ export type MutableSimulationParticle = { -readonly [K in keyof ParticleMeasurem
   activeStart: number
   activeEnd: number
   stateTimeSeconds: number
+  /** Runtime-only kinematic material point. Published frames carry positions only. */
+  surface?: ParticleSurfaceFollower
+}
+
+export interface ParticleSurfaceFollower {
+  readonly position: ParticleVector
+  at(timeSeconds: number): ParticleVector
 }
 
 /** Borrowed immutable placement source. Its signature covers all physical inputs, excluding editor selection and appearance. */
@@ -28,11 +35,18 @@ export interface ParticleSimulationEnvironment {
   readonly originTimeMs?: number
   readonly dependencyHash: string
   readonly emitterPlacement?: ParticleEmissionPlacement
+  /** Immutable authored physics parameters sampled at one interval start, in local SI seconds. */
+  readonly sampleParameters?: (timeSeconds: number) => ReadonlyMap<string, ParticleNodeParameters>
   toWorld(value: ParticleVector, timeSeconds: number, point: boolean): ParticleVector
   toLocal(value: ParticleVector, timeSeconds: number, point: boolean): ParticleVector
   localVelocity(position: ParticleVector, velocity: ParticleVector, timeSeconds: number): ParticleVector
   worldVelocity(localPosition: ParticleVector, localVelocity: ParticleVector, timeSeconds: number): ParticleVector
   sampleLayer(layerId: string, boundary: 'outline' | 'fill', u: number, v: number, timeSeconds: number): ParticleVector
+  bindLayerSurface?(layerId: string, boundary: 'outline' | 'fill', u: number, v: number, timeSeconds: number): ParticleSurfaceFollower
+  samplePointHelper?(id: string): ParticleVector
+  recordedEvent?(nodeId: string): { readonly timeSeconds: number; readonly id: string } | undefined
+  recordedPosition?(nodeId: string, timeSeconds: number): ParticleVector | undefined
+  accelerationHelper?(id: string): (position: ParticleVector) => ParticleVector
   colliders(startTimeSeconds: number, endTimeSeconds: number): readonly ParticleColliderMotion[]
 }
 
@@ -62,9 +76,10 @@ export interface ParticleTickContext {
   readonly events: ParticleEvent[]
   readonly hits: ParticleHit[]
   readonly contacts: Map<string, Set<string>>
+  parameters(node: ParticleGraphNode): ParticleNodeParameters
   input(node: ParticleGraphNode, port: string): readonly ParticleRuntimeValue[]
   output(node: ParticleGraphNode, port: string, value: ParticleRuntimeValue): void
-  spawn(sourceNodeId: string, position: ParticleVector, time: number, template?: { parent: MutableSimulationParticle; event: ParticleEvent; params: ParticleNodeParameters }): MutableSimulationParticle
+  spawn(sourceNodeId: string, position: ParticleVector, time: number, template?: { parent: MutableSimulationParticle; event: ParticleEvent; params: ParticleNodeParameters }, recordedEventId?: string): MutableSimulationParticle
   emit(event: Omit<ParticleEvent, 'id' | 'tick' | 'substep'> & { readonly id?: string }): ParticleEvent
   deferBirth(sourceNodeId: string, position: ParticleVector, parent: MutableSimulationParticle, event: ParticleEvent, params: ParticleNodeParameters): void
 }

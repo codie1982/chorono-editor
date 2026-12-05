@@ -1,4 +1,5 @@
 'use client'
+import ContextMenu from './ui/ContextMenu'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -98,6 +99,7 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     props.onSelectKeyframes?.(ids)
   }, [props.selectedKeyframeIds, props.onSelectKeyframes])
   const curves = useMotionCurveEditing({ model, editor, canvasRef, zoom, enabled: mode === 'select' && !props.interactionDisabled && model.capability.editable,
+    passiveHost: mode === 'off' && props.showPassivePath && !props.interactionDisabled && model.capability.editable ? props.controlsHostRef : undefined,
     onSelect: select, onSeek: props.onSeek, onWarning: setWarning })
   const editingCallback = useRef(props.onEditingChange); editingCallback.current = props.onEditingChange
   useEffect(() => {
@@ -194,6 +196,9 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     </div>
   return <>
     {active && (targetHost ? createPortal(controls, targetHost) : !docked ? controls : null)}
+    {!active && curves.menu && <ContextMenu x={curves.menu.x} y={curves.menu.y} items={curves.items}
+      onClose={curves.closeMenu} label="Motion path" />}
+    {!active && warning && <div role="status" className="pointer-events-none absolute left-2 top-2 z-40 rounded bg-slate-900 px-2 py-1 text-xs text-amber-300">{warning}</div>}
     {!!movingLines.length && <svg aria-hidden="true" data-testid="motion-path-preview"
       className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
       {movingLines.map((samples, index) => <polyline key={index} points={samples.map(({ world }) => `${world.x * zoom},${world.y * zoom}`).join(' ')}

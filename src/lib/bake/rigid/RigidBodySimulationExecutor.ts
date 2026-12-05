@@ -14,6 +14,8 @@ export interface RigidBodySimulationProgress {
  *
  * Buffers are exclusively owned by the receiver. A worker implementation
  * transfers them; an inline implementation returns newly allocated buffers.
+ * The views expose only used rows. Applied fracture may include one exact
+ * post-step row between regular samples for a fracture or bond break.
  */
 export interface RigidBodySimulationResult {
   readonly execution: RigidBodySimulationExecution

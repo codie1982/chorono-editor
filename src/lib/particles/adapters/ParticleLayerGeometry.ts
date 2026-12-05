@@ -12,17 +12,20 @@ import { SplineToMeshConverter } from '@/lib/geometry/conversion/SplineToMeshCon
 import { splineToPathDefinition } from '@/lib/spline'
 import { bezierPathToNormalized } from '@/lib/registry/definitions/path/BezierPathDefinition'
 import { Mesh2DBoundaryRingExtractor } from '@/lib/geometry/mesh2d'
-import { Mesh2DSurfaceSampler } from '@/lib/geometry/mesh2d/Mesh2DSurfaceSampler'
+import { Mesh2DSurfaceSampler, resolveMeshSurfaceCoordinate } from '@/lib/geometry/mesh2d/Mesh2DSurfaceSampler'
 import { canonicalJson } from '@/lib/hash/CanonicalRecordHash'
 import { measureJson } from '@/lib/format/json'
 import { textToSplineData } from '@/lib/text/GlyphOutlineExtractor'
 import { fontCatalog } from '@/lib/asset/fonts/FontCatalog'
+import { splineTopologySignature } from '@/lib/modifiers/spline/identity'
 import type { ResourceAllocator, ResourceReservation } from '@/lib/resources/budget/types'
 
 export interface ParticleLocalGeometry {
   readonly contours: readonly FlattenedContour[]
   readonly solidContours: readonly FlattenedContour[]
   readonly mesh?: Mesh2DGeometry
+  readonly meshRingIndices?: readonly (readonly number[])[]
+  readonly outlineIdentity?: string
 }
 
 /**
@@ -34,7 +37,7 @@ export interface ParticleLocalGeometry {
  */
 export class ParticleLayerGeometry {
   private readonly outlines = new Map<string, SplinePathData>()
-  private readonly cache = new Map<string, { key: string; geometry: ParticleLocalGeometry; bytes: number; sampler?: Mesh2DSurfaceSampler }>()
+  private readonly cache = new Map<string, { layer: Layer; key: string; geometry: ParticleLocalGeometry; bytes: number; sampler?: Mesh2DSurfaceSampler }>()
   private readonly reservation: ResourceReservation
   private bytes = 256
   private disposed = false
@@ -89,6 +92,8 @@ export class ParticleLayerGeometry {
   /** Resolve current local geometry; caller owns evaluated layer selection and world transforms. */
   get(layer: Layer, fill = false): ParticleLocalGeometry {
     if (this.disposed) throw new Error('Particle geometry is disposed')
+    const cached = this.cache.get(layer.id)
+    if (cached?.layer === layer && (!fill || cached.geometry.mesh)) return cached.geometry
     const scratch = this.budget.reserve('scratch', 8 * 1024 ** 2)
     if (!scratch) throw new Error('Particle geometry scratch admission refused')
     try {
@@ -96,15 +101,17 @@ export class ParticleLayerGeometry {
         cornerRadius: layer.style?.cornerRadius, spline: layer.spline, path: layer.path, mesh: layer.mesh2d?.geometry, text: layer.text }
       measureJson(source, { maxBytes: 1024 ** 2, maxChars: 1024 ** 2, maxNodes: 50000 })
       const key = canonicalJson(source)
-      const cached = this.cache.get(layer.id)
-      if (cached?.key === key && (!fill || cached.geometry.mesh)) return cached.geometry
+      if (cached?.key === key && (!fill || cached.geometry.mesh)) {
+        cached.layer = layer
+        return cached.geometry
+      }
       let geometry: ParticleLocalGeometry
       if (layer.type === 'mesh2d' && layer.mesh2d) {
         const mesh = layer.mesh2d.geometry
         if (mesh.topology.vertexIds.length > 2048 || mesh.topology.triangleIndices.length > 12288) throw new Error('Particle Mesh2D source exceeds reference geometry budget')
         const rings = new Mesh2DBoundaryRingExtractor().extract(mesh)
         const contours = rings.map(ring => ({ closed: true, points: ring.points.map(p => ({ ...p })) }))
-        geometry = { contours, solidContours: contours, mesh }
+        geometry = { contours, solidContours: contours, mesh, meshRingIndices: rings.map(ring => ring.vertexIndices) }
       } else {
         const spline = this.spline(layer), path = splineToPathDefinition(spline)
         if (path.commands.length > 4096) throw new Error('Particle outline command budget exceeded')
@@ -119,12 +126,13 @@ export class ParticleLayerGeometry {
           ]) }
           mesh = new SplineToMeshConverter().convert(layer.id, pathDefinitionToSpline(flat, 'evenodd'), 0.25).geometry
         }
-        geometry = { contours, solidContours, mesh }
+        const outlineIdentity = layer.spline ? splineTopologySignature(layer.spline) : layer.shapeKind ?? layer.shape ?? layer.type
+        geometry = { contours, solidContours, mesh, outlineIdentity }
       }
       const measured = measureJson(geometry), bytes = measured.chars * 2 + measured.nodes * 48 + key.length * 2 + (geometry.mesh?.topology.triangleIndices.length ?? 0) / 3 * 8
       if (!this.reservation.resize(this.bytes + bytes)) throw new Error('Particle geometry cache admission refused')
       const sampler = geometry.mesh ? new Mesh2DSurfaceSampler(geometry.mesh) : undefined
-      this.cache.set(layer.id, { key, geometry, bytes, sampler })
+      this.cache.set(layer.id, { layer, key, geometry, bytes, sampler })
       this.bytes += bytes - (cached?.bytes ?? 0); this.reservation.resize(this.bytes)
       return geometry
     } catch (error) { this.reservation.resize(this.bytes); throw error } finally { scratch.release() }
@@ -138,12 +146,28 @@ export class ParticleLayerGeometry {
     return sampler.sample(u, v)
   }
 
+  /** Bind the chosen filled material point to its source triangle. */
+  bindFill(layer: Layer, u: number, v: number): (layer: Layer) => { x: number; y: number } {
+    const birth = this.get(layer, true)
+    const sampler = this.cache.get(layer.id)?.sampler
+    if (!sampler) throw new Error('Particle source has no triangle surface')
+    const coordinate = sampler.coordinate(u, v)
+    const outlineIdentity = birth.outlineIdentity
+    return next => {
+      const { mesh, outlineIdentity: current } = this.get(next, true)
+      if (!mesh) throw new Error('Particle emission surface is missing')
+      if (current !== outlineIdentity) throw new Error('Particle emission surface topology changed')
+      return resolveMeshSurfaceCoordinate(mesh, coordinate)
+    }
+  }
+
   /** Drop all copied geometry before releasing its shared-budget reservation. */
   dispose(): void { this.disposed = true; this.cache.clear(); this.outlines.clear(); this.reservation.release() }
 
   /** Named representation adapters preserve real contours; unknown source types fail explicitly. */
   private spline(layer: Layer): SplinePathData {
     if (layer.type === 'shape' && layer.size) return new ShapeToSplineConverter().convert({ kind: layer.shapeKind ?? layer.shape ?? 'rect', size: layer.size, params: layer.shapeParams, cornerRadius: layer.style?.cornerRadius })
+    if (layer.type === 'image' && layer.size) return new ShapeToSplineConverter().convert({ kind: 'rect', size: layer.size })
     if (layer.type === 'spline' && layer.spline) return layer.spline
     if (layer.type === 'path' && layer.path) return pathDefinitionToSpline(bezierPathToNormalized(layer), 'nonzero')
     if (layer.type === 'text') {

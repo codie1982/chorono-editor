@@ -332,3 +332,48 @@ compat ve production/Electron build geçti.17 gerçek tarayıcı senaryosu ve
 paketli0.6.3’te sekiz tür + numeric/portable roundtrip geçti.1000 CPU hazırlık/
 buffer örneği sonrası managed byte/entry sayısı başlangıca(0) döndü.
 GPU süre ölçümü yapılmadı. Ayrıntı ve sınırlamalar yukarıdaki kabul JSON’undadır.
+
+
+## v0.6.0 Modeling etkileşimleri
+
+- Box, Plane ve Rectangle tabanında **⌘** iki yerel düzlem boyutunu büyük
+  mutlak bileşene eşitler. **Shift** ikinci köşeyi ilk basış noktasına göre
+  yansıtır. İşaretler sürükleme yönünü korur. Cylinder, Cone, Sphere, Circle
+  ve Ellipse ilk noktayı merkez alır. Örnek olarak XZ'de merkez `(2,0,-1)`
+  ve imleç `(-1,0,0)` metre, ⌘+Shift ile 6×6 metre taban üretir.
+- Oluşturma panelinde boyut, tel kafes önizleme rengi ve Sphere, Cylinder,
+  Cone için tam sayı **Radial segments** ayarı bulunur. 3–64 aralığı geçerlidir.
+  Eski dosyalar 24 segmentle aynı mesh ve kimlikleri üretir. 8 segmentli
+  Cylinder 16 köşe, 24 kenar ve 10 mantıksal yüz üretir. Farklı sayı `geometry.radialSegments`
+  olarak v5/v6, modeling v2 profiline kaydedilir. Viewport, UV, yüz materyali
+  ve mesh tabanlı çıktılar aynı topolojiyi kullanır. Web Player/Runtime
+  `editable-poly-3d` uyumluluk kontrolü, yeni topolojiyi desteklemeyen
+  paketlere JSON oynatma çıktısı vermeyi engeller. Önizleme rengi araç tercihidir. Oluşturma komutu tek
+  Undo kaydıdır. Segment sayısı topoloji parametresidir ve Timeline, FX, Wire
+  Parameters veya State Machine kanalı değildir. MCP bildirimi desteklenen
+  okuma biçimini gösterir. QuickJS ve MCP'de primitive oluşturma bu sürümde
+  editör aracına aittir.
+- **Space** halka menüsünü açar. Ekleme, kamera ve materyal seçenekleri kendi alt
+  menülerinden seçilir. **Esc** önce bir menü seviyesi geri döner. Dar
+  viewport aynı komutları iki sütunda gösterir.
+- Modeling viewport'unda **W/E/R** Move/Rotate/Scale açar. Sağ görünüm
+  View Cube'da bulunur. Uygun mesh seçiliyken **1–5** Vertex, Edge, Face,
+  Border ve Element arasında geçiş yapar. **⌘1–⌘5** Modeling, UV, Texture,
+  Material ve Animation alanlarını açar. Scene Placement kontrollerine
+  Modeling'de Scene Explorer'daki sahne adı üzerinden erişilir.
+- Object Mode Move gizmosunda **Shift** bağımsız kopya, **⌘+Shift** bağlı
+  native mesh referansı oluşturur. Eksen ofseti sahne-yerel metredir. Bir
+  sürükleme, mevcut kopyalama komutuyla tek Undo kaydıdır ve orijinali
+  yerinde bırakır. Boş viewport'ta kamera jestleri geçerlidir. MCP
+  `duplicate_model3d_objects` aynı komutta `cloneMode: "copy" | "reference"`
+  ve isteğe bağlı XYZ ofseti kabul eder. QuickJS 3D kaynak düzenlemesini
+  desteklemez.
+- Object Array, Line Clone ve Object Mirror, Modeling'de ortak dock paneli
+  kullanır. İlk açılış masaüstünde yüzer paneldir. **Dock panel** düğmesi
+  tıklanabilir veya başka bir grubun merkezine ya da kenarına sürüklenebilir.
+  Panel sekmesindeki pencere düğmesi native pencere açar. Ayar ve önizleme
+  aynı araç oturumuna aittir.
+
+3D Teknik El Kitabı v1 §4.1–4.6 (s. 11–14) ve §6.3–6.4 (s. 22) ile
+Model Edit ve Modifier Teknik El Kitabı v1.0 §3–4 (s. 5–6) başvuru olarak kullanıldı. Dalın W/E/R
+ve Face/Border sırası ürün davranışını izler.

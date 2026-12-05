@@ -16,7 +16,7 @@ export interface RigBoneSegment {
  * anchor channels, using the same coordinates as the affine layer transform. */
 export function rigBoneLocalSegment(layer: Layer, overrides?: OverrideMap): RigBoneSegment | undefined {
   const bone = layer.bone2d
-  if (layer.type !== 'group' || !layer.transform || layer.instanceOf || layer.camera25d || bone?.schemaVersion !== 1 ||
+  if (layer.type !== 'group' || !layer.transform || layer.instanceOf || layer.camera25d || bone?.schemaVersion !== 1 || typeof bone.length !== 'number' ||
     !Number.isFinite(bone.length) || bone.length < MIN_RIG_BONE_LENGTH) return undefined
   const start = overrides ? {
     x: getLayerValue(overrides, layer.id, 'transform.anchorX', layer.transform.anchorX),
@@ -30,7 +30,7 @@ export function rigBoneLocalSegment(layer: Layer, overrides?: OverrideMap): RigB
  * pivot links and IK but no explicit segment remain valid. */
 export function assertSceneRigBones(scene: Pick<ChronoScene, 'layers'>): void {
   for (const layer of scene.layers) {
-    if (layer.bone2d !== undefined && !rigBoneLocalSegment(layer)) {
+    if (layer.bone2d !== undefined && layer.bone2d.kind !== 'target' && !rigBoneLocalSegment(layer)) {
       throw new Error('A 2D bone requires an independent Group with a finite, positive v1 segment length.')
     }
   }

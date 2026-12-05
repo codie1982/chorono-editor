@@ -47,7 +47,8 @@ export class RemeshedGeometryBuilder {
     const triangleIndices = this.faces.map(index => remap.get(index)!), quadIndices = this.quads.map(index => remap.get(index)!)
     const topology = { schemaVersion: 1 as const, vertexIds, triangleIndices, ...(quadIndices.length ? { quadIndices } : {}) }
     const geometry: Mesh2DGeometry = { positions, uvs, topology: { ...topology, topologyHash: new Mesh2DTopologyHasher().hash(topology) },
-      textureReferenceBounds: this.source.geometry.textureReferenceBounds ?? this.source.bounds }
+      textureReferenceBounds: this.source.geometry.textureReferenceBounds ?? this.source.bounds,
+      ...(this.source.geometry.textureWrap ? { textureWrap: this.source.geometry.textureWrap } : {}) }
     const valid = new Mesh2DTopologyValidator().validate(geometry)
     if (!valid.valid) throw new Error(`Subdivision output is invalid: ${valid.diagnostics.map(item => item.code).join(', ')}.`)
     let area = 0

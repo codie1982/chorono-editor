@@ -53,6 +53,8 @@ export interface ResizeState {
   worldToLocal?: Matrix2D
   /** Evaluated layer-local TRS, when animation changes the visible pose. */
   displayTransform?: Layer['transform']
+  /** Measured local text bounds at the start of the gesture, in pixels. */
+  textSize?: NonNullable<Layer['size']>
 }
 
 export interface AnchorState {
@@ -172,6 +174,8 @@ export interface ScaleAxisState {
 export interface SplinePointDrag {
   /** Captured unit axes in composition space; omitted means legacy Scene. */
   axisFrame?: Matrix2D
+  /** Existing timeline edit context for an evaluated point pose. */
+  pointPose?: import('@/components/splineEdit/useSplinePointAuthoring').SplinePointPoseDrag
   kind: 'splinePoint'
   /** Optional multi-point selection; omitted preserves the legacy single-point drag. */
   pointIds?: readonly string[]
@@ -189,6 +193,8 @@ export interface SplinePointDrag {
 
 /** BL-73 Sprint 4 — dragging a spline bezier handle. */
 export interface SplineHandleDrag {
+  /** A native keyed handle gesture borrows the same pose recorder as Point. */
+  pointPose?: import('@/components/splineEdit/useSplinePointAuthoring').SplineHandlePoseDrag
   /** Captured unit axes in composition space; omitted means legacy Scene. */
   axisFrame?: Matrix2D
   kind: 'splineHandle'
@@ -209,6 +215,8 @@ export interface SplineHandleDrag {
  * pinned at gesture start, with unique point IDs and immutable source geometry.
  * No layer transform or keyframe target is edited by this drag. */
 export interface SplineGeometryDrag {
+  /** Point-level keyed pose owns source admission and recording when present. */
+  pointPose?: import('@/components/splineEdit/useSplinePointAuthoring').SplinePointPoseDrag
   /** Captured unit axes in composition space; omitted means legacy Scene. */
   axisFrame?: Matrix2D
   kind: 'splineGeometry'
@@ -227,10 +235,12 @@ export interface SplineGeometryDrag {
 
 /** Whole-mesh local geometry gesture; its stable modifier ID belongs to this
  * preview/commit session. Layer placement, anchor, topology and UVs stay fixed. */
-export interface MeshGeometryDrag extends Omit<SplineGeometryDrag, 'kind' | 'pointIds'> {
+export interface MeshGeometryDrag extends Omit<SplineGeometryDrag, 'kind' | 'pointIds' | 'pointPose'> {
   kind: 'meshGeometry'
   /** Selected stable vertices; omission preserves whole-mesh Object editing. */
   vertexIds?: readonly string[]
+  /** Snapshot of local influence at gesture start. */
+  weights?: ReadonlyMap<string, number>
   modifierId: string
 }
 

@@ -52,6 +52,19 @@ ardından Lasso, Magic Wand ve Flood Fill uygulandı. Lasso örnekleme, 2D
 kompozisyon seçimiyle ortak kullanılır.
 [Texture Mode kullanım ve kabulü](image-editor.md#v062-seçili-piksel-düzenleme-profili).
 
+## TODO — Kompozisyon siluet maskeleri
+
+- [ ] Quick Appearance'ın **Masks** ve Properties'in **Use text as mask for…**
+  kontrollerini sonraki maske geliştirmesinde doğrula ve yeniden aç.
+  v0.6.0'da bu panellerden kompozisyon maskesi düzenleme kapalı.
+  Kaydedilmiş sahneler mevcut `layer.masks` verisini kullanarak açılır ve çizilir.
+- [ ] Basic Shape, text, kapalı spline, Mesh2D ve görsel kaynaklarıyla
+  Add, Subtract, Intersect ve birden fazla maskenin sıra davranışını doğrula.
+  Hareket eden ve iç içe gruplardaki kaynaklar için Invert, Feather ve
+  Opacity kontrollerini aynı fixture ile önizleme ve raster çıktısında karşılaştır.
+- [ ] Maskeyi ekleme, düzenleme ve kaldırma için Undo/Redo'yu, maskeli sahnenin
+  kaydedilip yeniden açılmasını ve maske kaynağı silindiğindeki davranışı test et.
+
 ## 1. Düzeltilmiş kapsam
 
 - Sprite/frame switching ile baş açısı, göz/ağız/kaş, yanak ve önceden çizilmiş

@@ -1,14 +1,18 @@
 import { RigidBodySceneCompiler } from '@/lib/physics/RigidBodySceneCompiler'
+import { isAppliedFractureBakeCurrent } from '@/lib/physics/AppliedFractureBakeCompiler'
 import { createRigidBakeRecord } from '@/lib/physics/RigidBakeOwnership'
 import { clearRigidBakeOwnedContent, type RigidBakeConflictPolicy } from '@/lib/physics/RigidBakeSceneMutation'
 import { assertRigidBakeTracks } from '@/lib/physics/RigidBakeTrackValidation'
+import { rigidBakeDynamicPoseBodies } from '@/lib/physics/RigidPoseTrackCompiler'
+import { assertRigidFractureEvents } from '@/lib/physics/RigidFractureValidation'
+import { SimulationClock } from '@/lib/simulation/SimulationClock'
 import type { ChronoScene, Timeline, Track } from '@/lib/types'
 import type { PhysicsSceneData, RigidBodyBakeRecipe } from '@/lib/types/physics'
 import type { EditorCommand } from './commands-keyframe'
 
-/** Compares the live source rectangles and settings to a prepared recipe. */
+/** Compare live rigid inputs or the previously applied fracture binding. */
 export function isRigidBodyBakeSourceCurrent(recipe: RigidBodyBakeRecipe, scene: ChronoScene): boolean {
-  return new RigidBodySceneCompiler().isCurrent(recipe, scene)
+  return recipe.appliedFracture ? isAppliedFractureBakeCurrent(scene, recipe) : new RigidBodySceneCompiler().isCurrent(recipe, scene)
 }
 
 /**
@@ -30,15 +34,19 @@ export function makeApplyRigidBodyBakeCmd(input: {
   let beforePhysics: PhysicsSceneData | undefined
   let hadPhysics = false
   return {
-    label: `Bake Rigid Bodies (${input.sampleCount} samples)`,
+    label: `Bake ${input.recipe.appliedFracture ? 'Fracture Motion' : 'Rigid Bodies'} (${input.sampleCount} samples)`,
     execute(scene: ChronoScene): ChronoScene {
-      if (input.recipe.fractureEvents?.length) {
+      if (input.recipe.fractureEvents?.length && !input.recipe.appliedFracture) {
         throw new Error('Fracture recipes require the atomic Voronoi fracture bake command')
       }
       if (!isRigidBodyBakeSourceCurrent(input.recipe, scene)) {
         throw new Error('Rigid body source changed. Prepare a new bake preview.')
       }
       if (!Number.isSafeInteger(input.sampleCount) || input.sampleCount < 2) throw new RangeError('Rigid bake sample count is invalid')
+      if (input.recipe.appliedFracture) {
+        assertRigidFractureEvents(input.recipe, { requireRealized: true })
+        if (input.sampleCount !== new SimulationClock(input.recipe).sampleCount) throw new Error('Fracture bake sample count does not match its fixed clock.')
+      }
       assertRigidBakeTracks(input.recipe, input.tracks)
       const timeline = scene.timelines.find(candidate => candidate.id === input.recipe.timelineId)
       if (!timeline) throw new Error(`Rigid bake timeline does not exist: ${input.recipe.timelineId}`)
@@ -52,7 +60,7 @@ export function makeApplyRigidBodyBakeCmd(input: {
       hadPhysics = Object.hasOwn(scene, 'physics')
       const layerIds = new Set(timeline.layerIds ?? [])
       const addedLayerIds: string[] = []
-      input.recipe.bodies.filter(body => body.motionType === 'dynamic').forEach(body => {
+      rigidBakeDynamicPoseBodies(input.recipe).forEach(body => {
         if (!layerIds.has(body.layerId)) addedLayerIds.push(body.layerId)
         layerIds.add(body.layerId)
       })
@@ -114,8 +122,11 @@ export function makeReplaceRigidBodyBakeCmd(input: {
   })
   let before: ChronoScene | undefined
   return {
-    label: `Re-bake Rigid Bodies (${input.sampleCount} samples)`,
+    label: `Re-bake ${input.recipe.appliedFracture ? 'Fracture Motion' : 'Rigid Bodies'} (${input.sampleCount} samples)`,
     execute(scene: ChronoScene): ChronoScene {
+      const previous = scene.physics?.rigidBakes.find(record => record.id === input.existingRecordId)?.recipe.appliedFracture
+      const next = input.recipe.appliedFracture
+      if (previous?.generationId !== next?.generationId) throw new Error('Choose the matching applied fracture bake to replace.')
       before = scene
       const cleared = clearRigidBakeOwnedContent(scene, input.existingRecordId, input.conflictPolicy)
       return apply.execute(cleared)

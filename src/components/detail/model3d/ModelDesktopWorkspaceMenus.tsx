@@ -10,6 +10,9 @@ import { MODEL_OBJECT_ARRAY_LABEL, type ModelObjectArrayEntry } from './ModelObj
 export interface ModelPanelRequest {
   panel: string
   dockEdge?: ModelingToolboxEdge
+  /** Prefer a native window for a tool without a dock placement. */
+  native?: boolean
+  float?: boolean
   animationView?: ModelAnimationView
 }
 

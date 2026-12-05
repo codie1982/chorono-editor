@@ -2,7 +2,7 @@ import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makeAddLayerCmd } from '@/lib/editor/commands-layer'
-import { canPlaceShape, placeShapeInGesture } from '@/lib/editor/placement'
+import { canPlaceLayer, placeLayerInGesture } from '@/lib/editor/placement'
 import { canvasPointerWorld } from '../interactions/canvasCoordinates'
 import { EditorPointerSession, type EditorPointerSample } from '../interactions/EditorPointerSession'
 import type { SnapResult, Vec2 } from '@/lib/snap/SnapCandidate'
@@ -26,7 +26,7 @@ export interface ShapePlacementSessionOptions {
 }
 
 /**
- * One Add → draw gesture, adapting native shape geometry to the shared pointer
+ * One Add → draw gesture, adapting native primitive and grid geometry to the shared pointer
  * transaction owner. The caller begins the transaction before construction.
  * The factory template supplies one stable ID and appearance; every preview
  * appends exactly one layer to the same immutable baseline. Existing hierarchy,
@@ -45,7 +45,7 @@ export class ShapePlacementSession extends EditorPointerSession<PlacementPreview
   private readonly phase: { finishing: boolean }
 
   constructor(options: ShapePlacementSessionOptions) {
-    if (!canPlaceShape(options.template)) throw new Error('This layer does not support drag placement.')
+    if (!canPlaceLayer(options.template)) throw new Error('This layer does not support drag placement.')
     if (options.getEditor().getScene().layers.some(layer => layer.id === options.template.id)) {
       throw new Error('The placement layer already belongs to the scene.')
     }
@@ -63,7 +63,7 @@ export class ShapePlacementSession extends EditorPointerSession<PlacementPreview
         if (useDefaultSize && !phase.finishing) return { scene: base, layer: null, command: null }
         const rawEnd = canvasPointerWorld(options.canvas, sample.clientX, sample.clientY), acquisition = options.resolveSnap?.(rawEnd)
         const end = acquisition?.point ?? resolve(rawEnd)
-        const layer = placeShapeInGesture(options.template, start, end, { useDefaultSize, constrain: sample.shiftKey })
+        const layer = placeLayerInGesture(options.template, start, end, { useDefaultSize, constrain: sample.shiftKey })
         const command = makeAddLayerCmd(layer)
         const segment = (layer.shapeKind ?? layer.shape) === 'line' || (layer.shapeKind ?? layer.shape) === 'arrow'
         const endpoint = segment ? { x: layer.transform.x + (layer.shapeParams?.x2 ?? 0), y: layer.transform.y + (layer.shapeParams?.y2 ?? 0) }
