@@ -10,7 +10,7 @@ Hedef, bir 3D sahnedeki sürülebilir özellikleri ortak bir kanal kataloğu
 | --- | --- | --- |
 | 1 · Sahne kanalları | Yerel ve içe aktarılan obje dönüşümleri, yerel parametrik ölçüler, kamera konumu/hedefi ve optik alanları, noktasal, spot ve yönlü ışıkların konumu/hedefi ve yoğunluğu. Inspector üzerinden bağlantı kurma, düzenleme, devre dışı bırakma ve silme. Graph Editors üzerinden sahne listesi. | Animasyonlu Box X → Sphere Y → ışık yoğunluğu. Önizleme ve render hazırlığı aynı sonucu verir. Kaydet/aç, Undo ve kaynak silme doğrulanır. |
 | 2 · Şekillendirme ve malzeme | Tür ve aralık sahibi malzeme, Material Graph ve modifier adaptörleri. | Bağlı materyal girişinde ikinci sürücü reddedilir. Bend gibi sayısal alanlar kendi geometri geçerlilik kurallarıyla değerlendirilir. |
-| 3 · Rig ve simülasyon | Yerel kemik pozları, IK hedefleri, morph ağırlıkları ve alanın yayımladığı temas/süspansiyon kontrolleri. | Rig çözümünden önce kontrol girdileri, çözümden sonra ayrı tanısal çıktılar. Zaman, topoloji ve solver sahipliği her kanal için belirlenir. |
+| 3 · Rig ve simülasyon | Modelden bağımsız Rig kontrolleri, kullanıcı tanımlı roller, zincirler ve çözücü kanalları. Kemik pozu, morph ve temas gibi alanlar kendi girdilerini ve ölçümlerini yayımlar. | Aynı kontrol yapısıyla farklı sayıda zincir kurulur. Girdiler çözümden önce, ölçümler çözümden sonra değerlendirilir. Her yazılan kanalın sahibi bellidir. |
 | 4 · Otomasyon ve çıktı | MCP, SceneAPI ve State Machine için sürümlü uçlar, destekleyen Player sürümleri ve GLB animasyon bake profili. | Aynı kanal kimliği ve doğrulama üzerinden düzenleme, oynatma ve çıktı kabulü. |
 
 ## Kaynak ve değerlendirme
@@ -44,6 +44,50 @@ Hedef, bir 3D sahnedeki sürülebilir özellikleri ortak bir kanal kataloğu
   Inspector kaynak/hedef seçicileri, birim ve etkinlik durumunu gösterir.
   Graph Editors girişi seçili 3D sahnenin aynı panelini açar. **Apply &
   return** taşınabilir projenin sahibi olan sahneye yazar.
+
+## Modelden bağımsız Rig kontrolleri
+
+Pose alanında kullanıcı boş bir kontrol grubundan başlayabilir veya bir şablon
+uygulayabilir. Sayı, aç/kapat, XY ve konum/dönüş kontrolleri gerektiğinde
+sürgü, pad veya viewport tutamacı olarak gösterilir. Inspector, Timeline ve
+Wire aynı tür, birim, koordinat uzayı ve kimliği kullanır. Kontrol grupları,
+roller ve isimler kullanıcı tarafından düzenlenir. Şablon, rolleri modele
+uygularken kullanıcı seçilen kemikleri, mesh'leri ve yardımcıları eşler.
+Bir rol, bağımsız kimlikleri olan birden fazla zincire bağlanabilir.
+Yeniden adlandırma ve sıralama bağlantıları değiştirmez. Eksik rol eşlemesi
+arayüzde görünür kalır. Etkilenen bağlantı yeniden eşleme beklerken hedef,
+alanın tanımladığı taban değeri kullanır.
+
+Çözücü zincir başına seçilir. FK, iki segmentli IK, Aim ve Parent gibi
+işlemler kendi girdi ve uygunluk kurallarını yayımlar. Ortak kök birden
+fazla zincirin referansı olabilir. Aynı kemik kanalına birden fazla etki,
+açık bir karıştırıcıda birleşir ve sonucu tek kanal sahibi yazar. Wire
+çözümden önce kontrol hedeflerini ve karışım ağırlıklarını sürer.
+Çözümden sonraki temas ve mesafe gibi ölçümler salt okunur kaynaklardır.
+Aynı karede kendi girdisini etkileyen bir bağımlılık döngüsü tanıyla
+reddedilir. Rig'de kullanılabilen zincir adedini model profilinin kapasitesi
+belirler. Zincirin segment ve dönüşüm sınırlarını seçilen çözücü belirler.
+İlk çoklu zincir dilimi, mevcut tek kayıtlı iki kemik
+zinciri profilini genişletir. Daha uzun zincirlerin ilk kurulumu FK ile
+doğrulanır. Uzun zincir IK'si kendi çözücü ve kabul adımını gerektirir.
+
+| Örnek şablon | Ortak kontrollerle kurulan akış |
+| --- | --- |
+| El | Kavrama sürgüsü parmak zincirlerini sürer. Her parmağın kendi ofseti ve pozu vardır. |
+| Araç | Direksiyon, teker rolleriyle eşlenen dönüşleri sürer. Süspansiyon, profilin yayımladığı temas mesafesini okur ve hareket sınırını uygular. |
+| Sekiz kollu ahtapot | Ortak gövde altında bağımsız kol zincirleri kurulur. Kıvrılma kontrolü tüm kolları sürer. Her kolun ayrı ofseti ve varsa kendi IK hedefi bulunur. |
+
+Çoklu zincir kabulünde aynı kurulum bir, iki ve sekiz zincirle açılır.
+Sekiz kollu örnekte ortak kıvrılma `0,5`, üçüncü kolun ofseti `+0,2`
+olduğunda poz eşlemesine giren değerler üçüncü kol için `0,7`, diğer yedi
+kol için `0,5` olur. Ayrı IK denemesinde bir kolun hedefi tutamaçla, başka
+bir kolunki Wire ile sürülür. Diğer altı kol sabit kalır.
+Dokuzuncu kol ekleme, yeniden sıralama, yeniden adlandırma, Undo/Redo ve
+kaydet/aç akışlarında mevcut kimlikler ve bağlantılar korunur. İkinci rig
+örneği bağımsız değerlendirilir. Farklı uzunlukta FK zincirleri ve iki
+segmentli IK zincirlerinin erişim sınırları ayrı doğrulanır. İki birimlik
+toplam erişime sahip test kolu, üç birim ötedeki hedefe iki birimde
+durur ve erişim sınırına ulaştığını bildirir.
 
 ## İlk dilimin yüzeyleri
 

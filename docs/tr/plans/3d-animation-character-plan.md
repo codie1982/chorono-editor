@@ -6,6 +6,12 @@ ve kayıtlı rig kontrollerini düzenler. 28 Kasım tarihli geliştirici fazlar�
 kapsam ve önceki test kayıtları aşağıdadır. Faz 1 için v0.6.5 planı izlenir.
 Faz 2 ve Faz 3 için sürüm atanmadı.
 
+Humanoid, el, araç ve sekiz kollu ahtapot bu araçlarla kurulan şablon ve
+kabul örnekleridir. Bu plandaki anatomik roller ve humanoid kabulü karakter
+profiline aittir. Ortak Rig ve Pose kapsamını, değişken sayıda zinciri ve
+Wire kanallarını [modelden bağımsız Rig kontrol sözleşmesi](3d-wire-parameters-plan.md#modelden-bağımsız-rig-kontrolleri)
+tanımlar.
+
 ## 0. Elle kemik çizimi, Skin ve bağımsız Rig görünümleri
 
 IK / Rig çalışma alanında **Skeleton**, **Skin** ve **Pose / Face** kurulum
@@ -99,8 +105,10 @@ Genel Game3D dünya, fizik, query, navigasyon ve dağıtım
 Kurulum görevleri **IK / Rig → Skeleton · Skin · Pose / Face** altında
 açılır. Animation sahnenin kliplerini ve kayıtlı kontrollerini gösterir.
 İskelet ağacı ve rest incelemesi Skeleton'da, Weight Paint Skin'de,
-geçici Motion Rig, Face Rig ve IK denemeleri Pose / Face'tedir. Wire Parameters İskelet'te açılır ve `content.parameters` içindeki
-kayıt biçimini korur. Corrective araçları F2'de Poz/Yüz'e eklenir.
+geçici Motion Rig, Face Rig ve IK denemeleri Pose / Face'tedir. Mevcut
+Skeleton Wire kayıtları `content.parameters` biçimini korur. Sahne
+bağlantıları **Graph Editors → Wire Parameters** altında açılır.
+Corrective araçları F2'de Poz/Yüz'e eklenir.
 
 | Görev / işlem | Yazılan kaynak | Korunan sınır |
 | --- | --- | --- |
@@ -140,7 +148,7 @@ Explorer / Project  | Viewport / çalışma kamerası | Inspector | araç sütun
 Durum: Bind geçerli / Rebind gerekli              Birincil görev eylemi
 ```
 
-- İskelet: kemik ağacı ve anatomik L/R rolleri; joint ekle/parent/ayna,
+- İskelet: kemik ağacı ve şablona bağlı roller (humanoid için L/R), joint ekle/parent/ayna,
   rest yönü/uzunluğu, bind durumu. Döngü ve sıfır kemik uzunluğu alan yanında
   tanı alır. F1 genel RigGraph editörü içermez.
 - Ağırlık: aktif kemik, influence listesi, kilitler, normalize durumu,
