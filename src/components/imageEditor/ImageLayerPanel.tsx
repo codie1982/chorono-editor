@@ -36,7 +36,7 @@ interface ImageLayerPanelProps {
   onChannel(channel: ImageViewChannel): void
 }
 
-const transformFields = { x: 'X', y: 'Y', scaleX: 'Ölçek X', scaleY: 'Ölçek Y', rotationDeg: 'Açı' } as const
+const transformFields = { x: 'X', y: 'Y', scaleX: 'Scale X', scaleY: 'Scale Y', rotationDeg: 'Angle' } as const
 const stackIcons = {
   add: 'M8 3v10M3 8h10', mask: 'M2 4h12v8H2zM10 8a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z',
   effects: 'm8 2 1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5Z', group: 'M2 5h5l2 2h5v6H2z',
@@ -132,33 +132,33 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
   function layerCommands(item?: ImageDocumentLayer) {
     const blocked = !item || layerHierarchy(document, item).locked
     return {
-      mask: { label: item?.mask ? 'Maskeyi düzenle' : 'Maske ekle', disabled: !item || !item.mask && blocked,
+      mask: { label: item?.mask ? 'Edit mask' : 'Add mask', disabled: !item || !item.mask && blocked,
         onSelect: () => { if (item) openMask(item) } },
-      effects: { label: 'Efektleri düzenle', disabled: !item || !f1,
+      effects: { label: 'Edit effects', disabled: !item || !f1,
         onSelect: () => { if (item) { onSelect(item.id, 'paint'); openInspector('effects') } } },
-      front: { label: 'Öne al', disabled: blocked || !canMoveLayer(document, item, 1),
+      front: { label: 'Bring forward', disabled: blocked || !canMoveLayer(document, item, 1),
         onSelect: () => { if (item) run({ kind: 'moveLayer', id: item.id, direction: 1 }) } },
-      back: { label: 'Arkaya al', disabled: blocked || !canMoveLayer(document, item, -1),
+      back: { label: 'Send backward', disabled: blocked || !canMoveLayer(document, item, -1),
         onSelect: () => { if (item) run({ kind: 'moveLayer', id: item.id, direction: -1 }) } },
-      remove: { label: 'Katmanı sil', disabled: blocked, onSelect: () => { if (item) removeLayer(item.id) } },
+      remove: { label: 'Delete layer', disabled: blocked, onSelect: () => { if (item) removeLayer(item.id) } },
     }
   }
 
   const stackActions = [
-    { icon: 'add', label: 'Yeni katman', title: 'Katman ekle', onSelect: () => onAddLayer(false) },
-    { icon: 'group', label: 'Yeni grup', title: 'Grup ekle', onSelect: () => onAddLayer(true) },
+    { icon: 'add', label: 'New layer', title: 'Add layer', onSelect: () => onAddLayer(false) },
+    { icon: 'group', label: 'New group', title: 'Add group', onSelect: () => onAddLayer(true) },
     ...Object.entries(layerCommands(layer)).map(([icon, action]) => ({ ...action, icon: icon as keyof typeof stackIcons,
-      title: { mask: 'Maske', effects: 'Efektler', front: 'Öne al', back: 'Arkaya al', remove: 'Sil' }[icon] })),
+      title: { mask: 'Mask', effects: 'Effects', front: 'Bring forward', back: 'Send backward', remove: 'Delete' }[icon] })),
   ] as const
 
   const menuItems: MenuItem[] = menuLayer ? [
-    { kind: 'action', label: 'Yeniden adlandır', disabled: layerHierarchy(document, menuLayer).locked, onSelect: () => {
+    { kind: 'action', label: 'Rename', disabled: layerHierarchy(document, menuLayer).locked, onSelect: () => {
       openInspector('properties')
       requestAnimationFrame(() => { nameField.current?.focus(); nameField.current?.select() })
     } },
-    { kind: 'action', label: menuLayer.visible ? 'Katmanı gizle' : 'Katmanı göster', onSelect: () =>
+    { kind: 'action', label: menuLayer.visible ? 'Hide layer' : 'Show layer', onSelect: () =>
       run({ kind: 'patchLayer', id: menuLayer.id, patch: { visible: !menuLayer.visible } }) },
-    { kind: 'action', label: menuLayer.locked ? 'Kilidi aç' : 'Katmanı kilitle', onSelect: () =>
+    { kind: 'action', label: menuLayer.locked ? 'Unlock' : 'Lock layer', onSelect: () =>
       run({ kind: 'patchLayer', id: menuLayer.id, patch: { locked: !menuLayer.locked } }) },
     { kind: 'separator' },
     ...Object.values(layerCommands(menuLayer)).map(action => ({ kind: 'action' as const, ...action })),
@@ -167,12 +167,12 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
   return <aside className={styles.side} aria-label="Image layers and properties">
     {layer && <section className={styles.propertiesSection}>
       <div className={styles.panelTabs} role="group" aria-label="Layer inspector views">
-        <button type="button" aria-pressed={panel === 'properties'} onClick={() => openInspector('properties')}>Özellikler</button>
+        <button type="button" aria-pressed={panel === 'properties'} onClick={() => openInspector('properties')}>Properties</button>
         <button type="button" aria-pressed={panel === 'mask'} onClick={() => {
           if (layer.mask) onSelect(layer.id, 'mask')
           openInspector('mask')
-        }}>Maske</button>
-        {f1 && <button type="button" aria-pressed={panel === 'effects'} onClick={() => openInspector('effects')}>Efektler</button>}
+        }}>Mask</button>
+        {f1 && <button type="button" aria-pressed={panel === 'effects'} onClick={() => openInspector('effects')}>Effects</button>}
       </div>
       <fieldset className={styles.inspector} disabled={disabled || locked} key={`${layer.id}:${panel}`}>
         {(panel === 'properties' || panel === 'effects' && !f1) && <>
@@ -188,9 +188,9 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
           })}
           </div>
           <details className={styles.moreProperties}>
-            <summary>Katman ayarları</summary>
-            <label>Üst grup<select aria-label="Layer parent" value={layer.parentId ?? ''} onChange={event => patch({ parentId: event.target.value || undefined })}>
-              <option value="">Tuval</option>{document.layers.filter(item => item.kind === 'group' && item.id !== selected &&
+            <summary>Layer settings</summary>
+            <label>Parent group<select aria-label="Layer parent" value={layer.parentId ?? ''} onChange={event => patch({ parentId: event.target.value || undefined })}>
+              <option value="">Canvas</option>{document.layers.filter(item => item.kind === 'group' && item.id !== selected &&
                 !layerHierarchy(document, item).ancestors.has(selected)).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
             </select></label>
             {f1 && <label>Blend space<select aria-label="Layer blend space" value={layer.blendSpace ?? ''}
@@ -250,25 +250,25 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
           width={document.width} readEffectInput={readEffectInput ? histogram : undefined} requestSample={requestSample} />}
       </fieldset>
     </section>}
-    <section className={styles.layersSection} aria-label="Katman ve kanal yığını">
-      <div className={styles.panelTabs} role="group" aria-label="Katman paneli görünümleri">
-        {([['layers', 'Katmanlar'], ['channels', 'Kanallar'], ['paths', 'Yollar']] as const).map(([id, label]) =>
+    <section className={styles.layersSection} aria-label="Layers and channels">
+      <div className={styles.panelTabs} role="group" aria-label="Layer tabs">
+        {([['layers', 'Layers'], ['channels', 'Channels'], ['paths', 'Paths']] as const).map(([id, label]) =>
           <button key={id} type="button" aria-pressed={dockTab === id} onClick={() => setDockTab(id)}>{label}</button>)}
       </div>
       {dockTab === 'layers' && <>
         {layer && <fieldset className={styles.layerBlendControls} disabled={disabled || locked}>
           {f1 ? <ImageBlendPicker blend={layer.blend} onChange={blend => patch({ blend })}
             onPreview={blend => preview(blend ? { blend } : undefined)} />
-            : <label>Karışım<select aria-label="Layer blend" value={layer.blend} onChange={event => patch({ blend: event.target.value as ImageDocumentLayer['blend'] })}>
+            : <label>Blend<select aria-label="Layer blend" value={layer.blend} onChange={event => patch({ blend: event.target.value as ImageDocumentLayer['blend'] })}>
               <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
             </select></label>}
-          <ImagePropertyField label="Opaklık" value={layer.opacity * 100} min={0} max={100} step={1} slider unit="%"
+          <ImagePropertyField label="Opacity" value={layer.opacity * 100} min={0} max={100} step={1} slider unit="%"
             onCommit={value => patch({ opacity: value / 100 })} onPreview={value => preview(value === undefined ? undefined : { opacity: value / 100 })} />
-          {f1 && <ImagePropertyField label="Dolgu" value={(layer.fill ?? 1) * 100} min={0} max={100} step={1}
+          {f1 && <ImagePropertyField label="Fill" value={(layer.fill ?? 1) * 100} min={0} max={100} step={1}
             onCommit={value => patch({ fill: value / 100 })} onPreview={value => preview(value === undefined ? undefined : { fill: value / 100 })} />}
         </fieldset>}
-        <div className={styles.layerOrder}>Kompozit sırası <span>Alt → Üst</span></div>
-        <fieldset ref={layerList} className={styles.layerList} disabled={disabled} aria-label="Katman sırası, alttan üste">
+        <div className={styles.layerOrder}>Compositing order <span>Bottom → Top</span></div>
+        <fieldset ref={layerList} className={styles.layerList} disabled={disabled} aria-label="Layer stack, bottom to top">
           {document.layers.map(item => {
             const isSelected = item.id === selected
             const depth = Math.min(layerHierarchy(document, item).depth, 4)
@@ -285,7 +285,7 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
                 const bounds = anchor.getBoundingClientRect()
                 openLayerMenu(item, bounds.left, bounds.bottom, anchor)
               }}>
-              <button type="button" aria-label={`Show ${item.name}`} title={item.visible ? 'Gizle' : 'Göster'}
+              <button type="button" aria-label={`Show ${item.name}`} title={item.visible ? 'Hide' : 'Show'}
                 className={styles.layerVisibility} aria-pressed={item.visible}
                 onClick={() => run({ kind: 'patchLayer', id: item.id, patch: { visible: !item.visible } })}>
                 <span aria-hidden="true">{item.visible ? '◉' : '○'}</span>
@@ -296,17 +296,17 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
               }}>
                 <span aria-hidden="true">{item.kind === 'group' && !f1 ? <ChoronoIcon name="group" size={17} />
                   : <ImageLayerThumbnail document={document} frame={frame} images={images} layerId={item.id} />}</span>
-                <span className={styles.layerName}><strong>{item.name}</strong><small>{isSelected && target === 'mask' ? 'Maske düzenleniyor' : item.kind === 'group' ? 'Grup'
-                  : document.frames.length > 1 ? `Piksel · ${Object.keys(item.cels).length} cel` : 'Piksel katmanı'}</small></span>
+                <span className={styles.layerName}><strong>{item.name}</strong><small>{isSelected && target === 'mask' ? 'Editing mask' : item.kind === 'group' ? 'Group'
+                  : document.frames.length > 1 ? `Pixels · ${Object.keys(item.cels).length} cels` : 'Pixel layer'}</small></span>
               </button>
               {item.mask && <button type="button" className={styles.layerIcon} aria-label={`Paint mask ${item.name}`}
-                title="Maskeyi düzenle" aria-pressed={isSelected && target === 'mask'} onClick={() => openMask(item)}>
+                title="Edit mask" aria-pressed={isSelected && target === 'mask'} onClick={() => openMask(item)}>
                 <span aria-hidden="true"><ImageLayerThumbnail document={document} frame={frame} images={images} layerId={item.id} mask /></span>
               </button>}
               {f1 && !!item.effects?.length && <button type="button" className={styles.layerIcon} aria-label={`Effects on ${item.name}`}
-                title="Efektler" onClick={() => { onSelect(item.id); openInspector('effects') }}>fx</button>}
+                title="Effects" onClick={() => { onSelect(item.id); openInspector('effects') }}>fx</button>}
               <button type="button" className={styles.layerLock} aria-label={`Lock ${item.name}`} aria-pressed={item.locked}
-                title={item.locked ? 'Kilidi aç' : 'Kilitle'} onClick={() => run({ kind: 'patchLayer', id: item.id, patch: { locked: !item.locked } })}>
+                title={item.locked ? 'Unlock' : 'Lock'} onClick={() => run({ kind: 'patchLayer', id: item.id, patch: { locked: !item.locked } })}>
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4">
                   <rect x="4" y="7" width="8" height="6" rx="1" /><path d="M6 7V5a2 2 0 0 1 4 0v2" />
                 </svg>
@@ -314,7 +314,7 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
             </div>
           })}
         </fieldset>
-        <fieldset className={styles.layerActions} disabled={disabled} aria-label="Katman komutları">
+        <fieldset className={styles.layerActions} disabled={disabled} aria-label="Layer commands">
           {stackActions.map(action => <button type="button" key={action.icon} aria-label={action.label} title={action.label}
             disabled={'disabled' in action && action.disabled} onClick={action.onSelect}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -322,7 +322,7 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
             <span>{action.title}</span>
           </button>)}
         </fieldset>
-        {menu && menuLayer && !disabled && <ContextMenu x={menu.x} y={menu.y} items={menuItems} autoFocus label={`Katman işlemleri · ${menuLayer.name}`}
+        {menu && menuLayer && !disabled && <ContextMenu x={menu.x} y={menu.y} items={menuItems} autoFocus label={`Layer actions · ${menuLayer.name}`}
           onClose={() => {
             if (menu.anchor.ownerDocument.activeElement?.closest('[role=menu]')) menu.anchor.focus({ preventScroll: true })
             setMenu(undefined)
@@ -334,8 +334,8 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
         </button>)}
       </div>}
       {dockTab === 'paths' && <div className={styles.pathList}>
-        {selection?.hasSelection ? <><p>Etkin seçim</p><button type="button" disabled={disabled} onClick={selection.deselect}>Seçimi kaldır</button></>
-          : <p>Bu karede etkin yol veya seçim yok.</p>}
+        {selection?.hasSelection ? <><p>Active selection</p><button type="button" disabled={disabled} onClick={selection.deselect}>Deselect</button></>
+          : <p>No active path or selection in this frame.</p>}
       </div>}
     </section>
   </aside>

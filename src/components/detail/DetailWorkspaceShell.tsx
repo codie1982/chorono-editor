@@ -1,4 +1,6 @@
 'use client'
+
+import { DismissibleDetailNotice } from './DismissibleDetailNotice'
 import { useEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ItemDetailSession } from '@/lib/editor/detail'
@@ -14,9 +16,9 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, nestedEditor = false, focus: controlledFocus, onFocusChange, onShortcut, onEscape, onClose, onApplied, children, desktop, editSections = [], fileSections = [] }: {
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, onDismissDraftError, clipMode = false, nestedEditor = false, focus: controlledFocus, onFocusChange, onShortcut, onEscape, onClose, onApplied, children, desktop, editSections = [], fileSections = [] }: {
   session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
-  draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
+  draftError?: string | null; onDismissDraftError?(): void; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** A child draft owns Save, Cancel and history until it returns. */
   nestedEditor?: boolean
   /** Return true after consuming Escape for a nested view-only mode. */
@@ -94,7 +96,9 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
       <button type="button" className={button} onClick={() => { setConfirmExit(false); backRef.current?.focus() }}>Stay</button>
     </div>}
     {stale && <div role="alert" className={styles.notice}>The scene changed while this detail was open. Cancel and reopen it before applying; newer edits are preserved.</div>}
-    {(error || draftError) && <div role="alert" className={styles.notice}>{error || draftError}</div>}
+    {error && <div role="alert" className={styles.notice}>{error}</div>}
+    {draftError && (onDismissDraftError ? <DismissibleDetailNotice message={draftError} onDismiss={onDismissDraftError} />
+      : <div role="alert" className={styles.notice}>{draftError}</div>)}
     {children}
     <footer className={styles.footer}><span>Draft only · Apply creates one main Undo step</span>
       <span>{session.projectModel ? 'Project 3D scene · private Timeline' : clipMode ? 'Private content Timeline · outer keys remain in the scene' : 'Static content controls · existing keys are preserved'}</span>

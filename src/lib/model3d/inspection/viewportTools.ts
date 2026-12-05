@@ -5,9 +5,9 @@ export type ModelViewportTool = 'select' | 'move' | 'rotate' | 'scale' | ModelNa
 
 export const MODEL_VIEWPORT_TOOLS: readonly { id: ModelViewportTool; label: string; key: string; shift?: true; gesture?: string }[] = [
   { id: 'select', label: 'Select', key: 'V' },
-  { id: 'move', label: 'Move', key: 'G' },
+  { id: 'move', label: 'Move', key: 'W' },
   { id: 'rotate', label: 'Rotate', key: 'E' },
-  { id: 'scale', label: 'Scale', key: 'S' },
+  { id: 'scale', label: 'Scale', key: 'R' },
   { id: 'pan', label: 'Pan', key: 'H', gesture: 'Shift + drag' },
   { id: 'orbit', label: 'Orbit', key: 'O', gesture: '⌘ + drag' },
   { id: 'dolly', label: 'Dolly', key: 'Z', shift: true, gesture: 'Drag up or down' },

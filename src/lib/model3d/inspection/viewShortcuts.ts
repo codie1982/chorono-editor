@@ -5,7 +5,7 @@ import { MODEL_VIEWPORT_TOOLS } from './viewportTools'
 /** Viewport-local keyboard actions. The focused 3D viewport consumes these
  * keys, so identical keys in the 2D editor keep their existing meaning. */
 export const MODEL_VIEW_KEY_ACTIONS: Readonly<Record<string, ModelViewPreset | 'frame'>> = {
-  f: 'front', t: 'top', l: 'left', r: 'right', b: 'bottom',
+  f: 'front', t: 'top', l: 'left', b: 'bottom',
   p: 'perspective', u: 'orthographic', z: 'frame',
   i: 'isometric',
 }
@@ -16,7 +16,7 @@ export const MODEL_VIEW_SHORTCUTS: Readonly<Partial<Record<ModelViewPreset | 'fr
   Object.fromEntries(Object.entries(MODEL_VIEW_KEY_ACTIONS).map(([key, action]) => [action, key.toUpperCase()]))
 
 const keyLabels: Readonly<Record<keyof typeof MODEL_VIEW_KEY_ACTIONS, string>> = {
-  f: 'Front view', t: 'Top view', l: 'Left view', r: 'Right view', b: 'Bottom view',
+  f: 'Front view', t: 'Top view', l: 'Left view', b: 'Bottom view',
   p: 'Perspective projection', u: 'Orthographic projection',
   z: 'Frame selection', i: 'Isometric view',
 }

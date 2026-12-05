@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { Asset } from '@/lib/types'
 import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
@@ -10,6 +10,7 @@ import AssetThumbnail from '../panels/assets/AssetThumbnail'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureView'
 import { ImageEditorWorkspace, type LayerTextureTarget } from './ImageEditorWorkspace'
+import type { TextureViewSettings } from './useTextureViewSettings'
 import styles from './imageEditor.module.css'
 
 interface TextureWorkspaceProps {
@@ -19,6 +20,9 @@ interface TextureWorkspaceProps {
   layerTarget?: LayerTextureTarget
   surfaceMask?: { id: string; timeMs: number }
   embedded?: boolean
+  /** A captured model binding and its painter, owned by the originating draft. */
+  linkedEditor?: ReactElement
+  viewSettings?: TextureViewSettings
   onClose(): void
   onDocumentClose?(): void
   onEditingChange?(open: boolean): void
@@ -34,7 +38,7 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, layerTarget, surfaceMask, meshTexture, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, initialAsset, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
@@ -53,7 +57,7 @@ export function TextureWorkspace({
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const load = useRef<AbortController | null>(null)
-  const editing = entry !== null
+  const editing = entry !== null || !!linkedEditor
 
   useEffect(() => () => load.current?.abort(), [])
   useLayoutEffect(() => {
@@ -89,10 +93,11 @@ export function TextureWorkspace({
     }
   }
 
+  if (linkedEditor) return linkedEditor
   if (surfaceMask && editor) return <SurfaceMaskTextureView editor={editor} id={surfaceMask.id} initialTime={surfaceMask.timeMs} close={onClose} />
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
-    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget}
+    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget} viewSettings={viewSettings}
     meshTexture={entry.asset?.id === meshTexture?.expectedAssetId ? meshTexture : undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />

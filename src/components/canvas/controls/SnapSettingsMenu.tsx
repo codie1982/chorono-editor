@@ -5,9 +5,9 @@ import { SnapMenu } from './SnapMenu'
 /** Single settings adapter for viewport and documentation hosts. All controls
  * borrow the same hook; opening/closing the menu changes no scene or history.
  * Spline drawing and Mesh/Spline component moves share the vertex target setting. */
-export function SnapSettingsMenu({ snap }: { snap: SnapSettingsHook }) {
+export function SnapSettingsMenu({ snap, onOpenSettings }: { snap: SnapSettingsHook; onOpenSettings?(): void }) {
   const s = snap.settings
-  return <SnapMenu enabled={s.enabled} onToggleEnabled={() => snap.setEnabled(!s.enabled)}
+  return <SnapMenu onOpenSettings={onOpenSettings} enabled={s.enabled} onToggleEnabled={() => snap.setEnabled(!s.enabled)}
     toObjects={s.targets.objects} onToggleObjects={() => snap.setTarget('objects', !s.targets.objects)}
     toPoints={s.targets.points} onTogglePoints={() => snap.setTarget('points', !s.targets.points)}
     toParent={s.targets.parent} onToggleParent={() => snap.setTarget('parent', !s.targets.parent)}

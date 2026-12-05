@@ -111,6 +111,46 @@ describe('FractureOverlayGeometryResolver', () => {
     expect(moved.bonds[0].start.x - baseline.bonds[0].start.x).toBeCloseTo(25, 9)
     expect(moved.bonds[0].end).toEqual(baseline.bonds[0].end)
   })
+
+  it('keeps bond diagnostics on the explicitly selected rigid record', () => {
+    const { scene, record: bonded } = overlayFixture()
+    const unbonded = { ...bonded, id: 'another-bake', recipe: { ...bonded.recipe, fractureClusters: undefined } }
+    const resolver = new FractureBondOverlayResolver()
+    const available = { ...scene, physics: { ...scene.physics!, rigidBakes: [bonded, unbonded] } }
+
+    expect(resolver.resolve(available, unbonded.id, 1000)).toBeNull()
+    expect(resolver.resolve(available, 'missing-record', 1000)).toBeNull()
+    expect(resolver.resolve(available, null, 1000)?.recordId).toBe(bonded.id)
+    expect(resolver.resolve(available, bonded.id, 1000)?.recordId).toBe(bonded.id)
+  })
+
+  it('keeps line state and components in agreement for initial and realized breaks', () => {
+    const { scene, record } = overlayFixture()
+    const cluster = record.recipe.fractureClusters![0]
+    const [bond] = cluster.graph.bonds
+    const resolver = new FractureBondOverlayResolver()
+    const frameFor = (timeMs: number, initialState: 'broken' | 'intact') => {
+      const revised: RigidBakeRecord = { ...record, recipe: { ...record.recipe,
+        fractureClusters: [{ ...cluster, graph: { ...cluster.graph, bonds: [{ ...bond, initialState }] } }],
+        fractureBondBreakEvents: [{
+          tick: 144, timeMs: 1200, graphId: cluster.graph.graphId, bondId: bond.bondId,
+          fragmentBodyIds: [bond.fragmentAId, bond.fragmentBId], load: 50,
+          accumulatedDamage: 50, reason: 'impulse', componentIds: [],
+        }],
+      } }
+      const available = { ...scene, physics: { ...scene.physics!, rigidBakes: [revised] } }
+      return resolver.resolve(available, record.id, timeMs)!
+    }
+    const intact = frameFor(1199, 'intact')
+    expect(intact.bonds[0].state).toBe('intact')
+    expect(intact.components.find(component => component.fragmentIds.includes(bond.fragmentAId))?.fragmentIds)
+      .toContain(bond.fragmentBId)
+    const split = frameFor(1200, 'intact')
+    expect(split.bonds[0]).toMatchObject({ state: 'broken', breakTimeMs: 1200 })
+    expect(split.components.find(component => component.fragmentIds.includes(bond.fragmentAId))?.fragmentIds)
+      .toEqual([bond.fragmentAId])
+    expect(frameFor(1000, 'broken').bonds[0].state).toBe('broken')
+  })
 })
 
 function overlayFixture() {

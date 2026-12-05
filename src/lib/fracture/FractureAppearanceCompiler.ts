@@ -6,6 +6,7 @@ import type {
   FractureAppearanceSnapshot,
   FractureGeneration,
   FractureRegionFragmentGeometry,
+  FractureRegionGeneration,
   FragmentGeometry,
 } from '@/lib/types/fracture'
 import type { Mesh2DData, Mesh2DTextureFit, Mesh2DTopology } from '@/lib/types/mesh2d'
@@ -13,6 +14,7 @@ import { FractureMesh2DClipper } from './FractureMesh2DClipper'
 import { FractureSourceRegionCompiler } from './FractureSourceRegionCompiler'
 
 export type FractureFragmentAppearance = Pick<Layer, 'type' | 'path' | 'mesh2d' | 'style'>
+type RegionFragmentAppearance = Pick<Layer, 'style'> & { type: 'mesh2d'; mesh2d: Mesh2DData }
 
 /**
  * Converts one supported convex source appearance into bake-owned fragments.
@@ -101,10 +103,22 @@ export class FractureAppearanceCompiler {
   }
 
   /**
-   * Build one FRACTURE1 Mesh2D appearance from already clipped render geometry.
+   * Build one generation's Mesh2D appearances from already clipped render geometry.
    * Solid, image and authored Mesh2D sources all use the same fixed-topology
-   * fragment layer so holes and disconnected-cell components stay explicit.
+   * fragment representation. Check source provenance once before materializing
+   * independently usable appearance snapshots for each component.
    */
+  createRegionFragmentAppearances(
+    scene: Pick<ChronoScene, 'assets'>,
+    source: Layer,
+    generation: FractureRegionGeneration,
+    snapshot: FractureAppearanceSnapshot,
+  ): RegionFragmentAppearance[] {
+    this.assertCurrentAppearance(scene, source, snapshot)
+    return generation.fragments.map(fragment => this.regionFragmentAppearance(source, generation.generationId, fragment, snapshot))
+  }
+
+  /** Build a single region appearance for callers that already own a clip result. */
   createRegionFragmentAppearance(
     scene: Pick<ChronoScene, 'assets'>,
     source: Layer,
@@ -112,11 +126,17 @@ export class FractureAppearanceCompiler {
     fragment: FractureRegionFragmentGeometry,
     snapshot: FractureAppearanceSnapshot,
   ): FractureFragmentAppearance {
-    const current = this.snapshot(scene, source)
-    if (current.kind !== snapshot.kind || current.sourceLayerId !== snapshot.sourceLayerId
-      || current.contentHash !== snapshot.contentHash) {
-      throw new Error('Fracture source appearance changed. Prepare a new bake preview.')
-    }
+    this.assertCurrentAppearance(scene, source, snapshot)
+    return this.regionFragmentAppearance(source, generationId, fragment, snapshot)
+  }
+
+  /** Materialize one clip result after checking its common source provenance. */
+  private regionFragmentAppearance(
+    source: Layer,
+    generationId: string,
+    fragment: FractureRegionFragmentGeometry,
+    snapshot: FractureAppearanceSnapshot,
+  ): RegionFragmentAppearance {
     const referenceBounds = snapshot.kind === 'image' && source.size
       ? { x: 0, y: 0, width: source.size.width, height: source.size.height }
       : fragment.geometry.textureReferenceBounds
@@ -173,11 +193,7 @@ export class FractureAppearanceCompiler {
     fragment: FragmentGeometry,
     snapshot: FractureAppearanceSnapshot,
   ): FractureFragmentAppearance {
-    const current = this.snapshot(scene, source)
-    if (current.kind !== snapshot.kind || current.sourceLayerId !== snapshot.sourceLayerId
-      || current.contentHash !== snapshot.contentHash) {
-      throw new Error('Fracture source appearance changed. Prepare a new bake preview.')
-    }
+    this.assertCurrentAppearance(scene, source, snapshot)
     if (snapshot.kind === 'solid') {
       return {
         type: 'path',
@@ -205,6 +221,15 @@ export class FractureAppearanceCompiler {
     return {
       type: 'mesh2d',
       mesh2d: this.createImageFragmentMesh(source, generation, fragment, snapshot),
+    }
+  }
+
+  /** Revalidate a prepared appearance against the borrowed current source. */
+  private assertCurrentAppearance(scene: Pick<ChronoScene, 'assets'>, source: Layer, snapshot: FractureAppearanceSnapshot): void {
+    const current = this.snapshot(scene, source)
+    if (current.kind !== snapshot.kind || current.sourceLayerId !== snapshot.sourceLayerId
+      || current.contentHash !== snapshot.contentHash) {
+      throw new Error('Fracture source appearance changed. Prepare a new fracture preview.')
     }
   }
 

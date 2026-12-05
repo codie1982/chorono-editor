@@ -72,8 +72,10 @@ require remeasuring the DOM at every pointer event.
 
 Material Output shows the selected material's Base Color, Specular, Roughness
 and Metallic values as inherited inputs. A connected input also shows its
-source and a shortcut to that node. The inspector reuses the same material
-commands and registered keyframe channels. Explicit links from legacy Base
+sampled value in the card and a shortcut to its source in the inspector.
+The Material Output, Material and legacy Base Material cards expose editable
+values beside their sockets. Inline controls and the inspector use the same
+material commands and registered keyframe channels. Explicit links from legacy Base
 Material keep that card visible and read the same sampled base surface,
 including existing layers.
 

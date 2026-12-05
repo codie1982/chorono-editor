@@ -11,6 +11,7 @@ export interface ModelSceneMenuOptions {
   editModeReason?: string
   editing?: boolean
   onEditMode?(): void
+  onEditMaterial?(): void
   duplicateReason?: string
   onDuplicate?(): void
   onReferenceClone?(): void
@@ -35,6 +36,7 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
     { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mesh', disabled: sourceDisabled || !options.onEditMode || !options.editing && !!options.editModeReason,
       disabledReason: !options.onEditMode ? 'Edit Mesh is unavailable here.' : options.editing ? undefined : options.editModeReason,
       onSelect: () => options.onEditMode?.() },
+    ...(options.onEditMaterial ? [{ kind: 'action' as const, label: 'Edit material', disabled: sourceDisabled, onSelect: options.onEditMaterial }] : []),
     { kind: 'separator' },
     ...(options.view ? [options.view] : []),
     ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Clone', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,

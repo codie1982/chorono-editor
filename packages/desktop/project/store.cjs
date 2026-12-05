@@ -8,6 +8,7 @@ const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describePro
 const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
+const { AutomaticBackups } = require('./automaticBackups.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -29,6 +30,7 @@ class ProjectStore {
     this.#defaultFolderFile = path.join(profile, 'default-project-folder.json')
     this.defaultFolder = path.join(documents, 'Chorono Projects')
     this.renderEnvironments = new RenderEnvironments(profile)
+    this.backups = new AutomaticBackups(profile)
   }
 
   /** Serialize user commands so index updates and version writes cannot race. */
@@ -272,15 +274,48 @@ class ProjectStore {
     await writeAtomic(source, text)
   }
 
+  /** Write only a portable backup of committed source for the active folder.
+   * The broker validates source and policy under the normal project queue. */
+  async saveAutomaticBackup(key, text, historyHashes = []) {
+    const root = this.#root(key)
+    const preferences = await this.backups.preferences()
+    if (!preferences.enabled) return null
+    const manifest = await this.#manifest(root)
+    if (manifest.id !== this.#active.id) throw new Error('Open this project again before backing it up.')
+    const scene = parseScene(text)
+    if (scene.editorSession?.sessionId !== manifest.id) throw new Error('The backup belongs to a different project.')
+    if (!Array.isArray(historyHashes) || historyHashes.length > SCENE_LIMIT / 64 ||
+      historyHashes.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) throw new Error('Invalid backup render environment references.')
+    const missing = await this.renderEnvironments.mirror(root, scene, historyHashes)
+    if (missing.length) throw new Error(`Automatic backup failed. ${missing.length} referenced HDR environment file(s) are missing.`)
+    return this.backups.write(root, text, preferences.retainedCopies)
+  }
+
+  /** New sessions can show the most recent backup already on disk. */
+  async latestAutomaticBackup(key) {
+    const latest = (await this.backups.list(this.#root(key)))[0]
+    return latest ? { savedAt: latest.savedAt } : null
+  }
+
+  /** Read a verified manual version or automatic backup for the shared loader. */
   async readVersion(key, relative) {
     const root = this.#root(key)
-    if (typeof relative !== 'string' || !relative.startsWith('versions/') || !VERSION_NAME.test(relative.slice(9))) throw new Error('Invalid version.')
+    const manual = typeof relative === 'string' && relative.startsWith('versions/') && VERSION_NAME.test(relative.slice(9))
+    if (!manual && !(await this.backups.owns(root, relative))) throw new Error('Invalid version.')
     return (await readBounded(projectPath(root, relative), SCENE_LIMIT)).toString('utf8')
   }
 
   async tree(key) {
     const root = this.#root(key)
     const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    const versions = tree.find(item => item.path === 'versions')
+    const backups = await this.backups.list(root).catch(() => [])
+    if (versions) {
+      versions.children = (versions.children ?? []).filter(item => item.path !== 'versions/automatic')
+      if (backups.length) versions.children.unshift({ name: 'automatic', path: 'versions/automatic', children: backups })
+    } else if (backups.length) {
+      tree.push({ name: 'versions', path: 'versions', children: [{ name: 'automatic', path: 'versions/automatic', children: backups }] })
+    }
     await attachModeAssets(root, tree.find(item => item.path === 'assets'))
     const files = await identifySceneFolders(root, tree)
     describeAssetLocations(files)

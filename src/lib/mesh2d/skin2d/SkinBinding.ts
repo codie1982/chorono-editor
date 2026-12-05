@@ -43,7 +43,8 @@ export function bindMeshSkin(mesh: Layer, layers: readonly Layer[], boneIds: rea
   const bindings: MeshSkinBone2D[] = bones.map(bone => {
     const inverse = skinLayerMatrix(bone, overrides).invert()
     const child = layers.find(layer => layer.pivotLink2d?.driverId === bone.id && layer.parentId === bone.parentId)
-    const tip = child ? inverse.applyToPoint(skinLayerMatrix(child, overrides).applyToPoint({ x: child.transform.anchorX, y: child.transform.anchorY }))
+    const tip = bone.bone2d?.kind === 'segment' ? { x: bone.transform.anchorX + bone.bone2d.length, y: bone.transform.anchorY }
+      : child ? inverse.applyToPoint(skinLayerMatrix(child, overrides).applyToPoint({ x: child.transform.anchorX, y: child.transform.anchorY }))
       : { x: bone.transform.anchorX + (bone.size?.width || 40), y: bone.transform.anchorY }
     return { layerId: bone.id, inverseBind: skinAffine(inverse.multiply(matrix)), origin: { x: bone.transform.anchorX, y: bone.transform.anchorY }, tip }
   })

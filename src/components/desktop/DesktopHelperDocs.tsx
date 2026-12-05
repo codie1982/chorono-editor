@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { documentationPages, documentationUrl, type DocumentationTopic } from '@/components/help/documentation'
+import { release060PlanHelp } from '@/components/help/release060PlanHelp'
 import { makeRegistry } from '@/components/dock/registry'
 import { DockPanelWindowPortals, useDockPanelWindows } from './DockPanelWindows'
 
@@ -9,9 +10,15 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/projects': 'Open a portable Chorono JSON project from File. Use Save Scene JSON to save a shareable copy. Local recovery restores your current editing session and a bounded Undo history.',
   'editor/canvas/tools': 'Use the right tool rail or the Tools menu to select a tool. In 2D Graphics, Layers and Properties stay beside the canvas while the timeline is available from Window.',
   'editor/timeline': 'Open the Timeline in 2D Graphics. Select a layer and place the playhead at the time you want before adding a key. The active timeline determines where keys are added.',
+  'editor/state-machines/wires': 'Choose Wires → + New Wire or right-click an eligible Timeline channel and choose Wire This Parameter…. Pick a source and a layer target. Try source * 3 for a numeric input or source for a color. Check the preview and choose Create Wire.',
+  'editor/state-machines/wires#find-supported-channels': 'Switch to Perspective for spatial Wires. Pick 2.5D Z, spline point or Bézier handle coordinates, modifier and UV Map settings, or effect slot numbers and colors. The picker uses the IDs of existing points, handles and slots.',
+  'editor/state-machines/wires#drive-a-visual-wire-from-a-state-machine': 'Use a scene parameter as the source and a layer property as the target. In the State Machine, use a guard to route the transition and a setParam action to change the source. Run the event in Preview and check the target.',
+  'editor/state-machines/wires#wire-a-2d-particle-graph': 'Choose an unconnected numeric node input such as emission rate. Wire it from a saved scene parameter default or an independent numeric Timeline channel. Preview, seek and Bake sample at fixed steps. Re-bake after a source or Wire change.',
+  'editor/state-machines/wires#discover-channels-with-mcp-and-sceneapi': 'Use MCP list_wire_parameters or QuickJS scene.wireParameters() to discover the same typed paths. Pass the returned IDs and property paths to add_parameter_wire or scene.wire(). For MCP edits, read get_scene for the current revision and read token.',
+  'editor/state-machines/wires#save-and-export-wired-scenes': 'Save editable Scene JSON to keep the Wire. Raster output evaluates it as preview does. Lean Runtime JSON rejects live modifier Wires. For typed Web Player JSON Wires, check player support for typed-wire-properties-v1.',
   'editor/preview': 'Use the viewport preview in 2D Graphics to test the active composition.',
   'editor/desktop': 'Open Home for recent projects. Use File to open a folder, save the project or record a version. Open independent 3D scenes from the Project panel.',
-  'editor/desktop#render-a-2d-composition': 'In 2D Graphics, open File → Render… and choose an image or video. Use the PNG sequence fallback if integrated MP4 encoding is unavailable.',
+  'editor/desktop#render-a-2d-composition': 'In 2D Graphics, open File → Export… and select Render to choose an image or video. Use the PNG sequence fallback if integrated MP4 encoding is unavailable.',
   'editor/3d': 'Choose 3D Modeling → New 3D viewport, or open a GLB or embedded glTF. Apply edits and save the project from File.',
   'editor/3d#use-3d-inside-a-2d-composition': 'Import new 3D content in 3D Modeling. To edit an existing boxed 3D layer, double-click it in 2D Graphics. Use Properties → 3D box picture to select a camera, image or video.',
   'editor/3d/modeling': 'Add a primitive, then select it in Scene Explorer or the viewport. Use Inspector for exact transforms and Viewport settings to split the view.',
@@ -25,20 +32,53 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/3d/material': 'Select an object, slot or primitive face assignment. Use Node Library to add inputs and connect them in Graph. Inspect the result on the model.',
   'editor/3d/animation': 'Open Animation and choose + Clip. Select a channel and set keys at two times, then inspect the move in Timeline, Dope Sheet or Curve Editor.',
   'editor/3d/animation#test-an-imported-rig': 'Open Animation and choose a bone in Skeleton to test FK or IK. Use Face Rig for imported blend shapes and Reset test pose to clear the preview.',
-  'editor/3d/render': 'Choose Image Render and select an output camera. When the local renderer is ready, set the image size and format and choose Render frame.',
+  'editor/3d/render': 'Choose an output camera in Final render. Set the frame size and select Current frame or Animation, then submit the render.',
+  'editor/3d/render#review-render-jobs-and-export': 'Select a job in Render queue. Inspect its rendered frames or resume an interrupted job, then choose Open Export for image, ZIP or video delivery.',
   'editor/3d/render#render-a-3d-layer-through-mcp': 'From a connected editor, start a 3D render job for a layer and time. Use the returned job ID to read progress or cancel on the same connection.',
+  'editor/3d/simulation': 'Open 3D Modeling → Simulation. Load Bounce & Sparks Demo, step through a tick, then select a node to see its settings.',
+  'editor/3d/simulation#place-an-emitter-in-the-viewport': 'In Node Settings, choose Point, Object, Surface or Volume. Pick in the viewport, then select the emitter marker to move it.',
+  'editor/3d/simulation#inspect-a-particle-and-its-contacts': 'Pause, open Inspect Particles and enter the exact decimal ID. Record a tick range to read a particle’s hit history.',
+  'editor/3d/simulation#record-a-tick-range-and-export-data': 'In Record & Export, start recording and play or step through the desired tick range. Stop, then view recorded ticks or export JSON or CSV.',
+  'editor/layers/particles/graph': 'Select a Particle Emitter and choose Use Particle Graph. Connect emission, motion and output, then preview and apply the bake for Timeline playback.',
+  'editor/layers/particles/graph#build-a-grid-that-responds-to-a-target': 'Use Grid on a 2D Emit Burst node. Add Distance to Point before Particle Output, then bind a Point Helper or 2D Target and set the visual scale range.',
+  'editor/layers/particles/nodes': 'Find emission, state, forces, selection, collision, event, data and output nodes. Use Inputs and Outputs to check a port’s type, unit and space.',
+  'editor/canvas/viewport-helpers': 'Open Tools → Viewport Helpers…. Pick Point, Distance, Ground, Wind or another tool, follow the viewport prompts, and adjust saved helpers in the dock.',
+  'editor/desktop/2d-authoring': 'Open 2D Graphics. Use Window for dock panels, the view menu for Perspective, and Timeline for Manual, Auto and REC.',
+  'editor/desktop/2d-authoring#edit-a-spline-and-its-modifier-stack': 'Open Edit & Modifiers. Edit Spline · Source changes the underlying points. Select a modifier to adjust its result and use Collapse stack to commit the geometry.',
+  'editor/canvas/mesh2d#skin-the-mesh-and-add-a-dynamic-mask': 'Map the image to the rest mesh, set bones and weights in Mesh Skin, then use Dynamic Mesh for a UV mask driven by an object or recorded particles.',
+  'editor/physics': 'In Physics → Rigid, create a Physics Scene. Use Add Body to assign dynamic, static or kinematic roles, then preview and apply a bake.',
+  'editor/physics/calculations': 'Use Pixels per metre to set scene scale, Solver step for the calculation interval and Bake samples for playback. In Bodies, use Density or Mass and check both collision masks.',
+  'editor/physics/liquid': 'In Physics → Liquid, add a source and put the emitter and optional drain inside the container. Set spacing, density and iterations. Preview the counts and use Apply Liquid Bake.',
+  'editor/physics/liquid#turn-particles-into-a-metaball-surface': 'In Liquid → Appearance, enable Metaball surface after applying a bake. Adjust Surface radius and Iso threshold, then set Viewport cell and Final cell for different drawing quality.',
+  'editor/layers/particles/graph#tune-particle-physics-and-limits': 'Open Physics settings and seed and set scale, stepHz and solver capacity. In Node properties, set velocity, lifetime and collision radius, then validate the graph.',
+  'editor/layers/particles/graph#inspect-and-measure-a-particle': 'Pause and enter an Exact ID. Pick a Measurement target for clearance and intersection. Record completed ticks for event and contact export.',
+  'editor/canvas/viewport-helpers#add-a-field-or-collider': 'Place a Ground box or link a Collider to a layer. Draw a Gravity or Wind arrow and set magnitude, direction and influence radius. Enable the helper under Fields & Colliders.',
+  'editor/physics#simulate-rope-and-cloth': 'Open Physics. Draw Rope endpoints in the viewport or add a selected Mesh2D in Cloth. Set pins and shared environment, then preview and apply a bake.',
+  'editor/physics#simulate-liquid-and-metaballs': 'In Physics → Liquid, set up the emitter and container. Preview the solve, then adjust the Metaball surface threshold and quality.',
+  'editor/physics#simulate-smoke-and-flame': 'In Physics → Smoke, define the domain and emitter. Set density and temperature, or enable combustion and set fuel and ignition. Preview before applying a bake.',
+  'editor/destruction': 'Choose a source and pattern in Destruction, preview the fragments, then apply them. Use Fracture Physics for timed or impact-driven playback.',
+  'editor/desktop/texture-edit': 'Open a linked image in Texture Edit. Add a paint or fill layer, set opacity and blend mode, and use Apply & return to update the project asset.',
   'editor/3d/export': 'In Export, check the GLB material report for the current pose. Resolve blockers and choose Export GLB. Keep the project for editable source data.',
   'export/editable-animation#exchange-lottie-json-and-dotlottie': 'Import Lottie JSON or .lottie through File → From File…. To export, choose a timeline in the matching format dialog and check the result in the receiving player.',
-  'export/editable-animation#transfer-an-after-effects-composition': 'Use File → After Effects Project… for the bridge and transfer package. Run the bridge in After Effects to import or export an editable composition.',
-  'releases/0.6.0': 'Find the desktop, 3D and editable animation workflows implemented in the v0.6.0 development build, along with their release acceptance status.',
+  'export/editable-animation#transfer-an-after-effects-composition': 'Select After Effects Project in File → Export… for the bridge and transfer package. Run the bridge in After Effects to import or export an editable composition.',
+  'editor/layers/particles': 'Select a Particle Emitter layer and use Particle to set its preset, emission, lifetime and appearance.',
+  'releases/0.6.0': 'Review the v0.6.0 desktop, 2D editing, particle, physics, 3D and export workflows and their acceptance status.',
 }
-const catalog = Object.entries(documentationPages) as [DocumentationTopic, string][]
+const catalog = [
+  ...(Object.keys(documentationPages) as DocumentationTopic[]).map(guide => ({
+    id: guide, title: documentationPages[guide], quickStart: guides[guide], guide,
+  })),
+  ...release060PlanHelp.map(({ id, title, guide, quickStart }) => ({
+    id, title: `v0.6.0 ${id} · ${title}`, quickStart, guide,
+  })),
+]
 
 /** Search a bundled title/path index. Expanded topics show an offline quick
  * start when available and link to their canonical Chorono web guide. */
 export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose(): void }) {
   const [query, setQuery] = useState('')
-  const [topic, setTopic] = useState<DocumentationTopic>('editor/projects')
+  const [selectedId, setSelectedId] = useState('editor/projects')
+  const topic = catalog.find(item => item.id === selectedId) ?? catalog[0]
   const field = useRef<HTMLInputElement>(null)
   const windows = useDockPanelWindows('help', open)
   const detached = windows.openWindows.length > 0
@@ -49,8 +89,8 @@ export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose():
   }, [open])
   useEffect(() => { if (open && !detached) field.current?.focus() }, [open, detached])
   const keywords = query.trim().toLowerCase().split(/\s+/)
-  const matches = catalog.filter(([id, title]) => {
-    const searchable = `${title} ${id} ${guides[id] ?? ''}`.toLowerCase()
+  const matches = catalog.filter(({ id, title, guide, quickStart }) => {
+    const searchable = `${title} ${id} ${guide} ${quickStart ?? ''}`.toLowerCase()
     return keywords.every(term => searchable.includes(term))
   })
   const content = <div className="desktop-helper-content">
@@ -58,13 +98,13 @@ export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose():
     <input ref={field} id="helper-docs-search" type="search" value={query} onChange={event => setQuery(event.target.value)}
       placeholder="Search Helper Docs" className="desktop-helper-search" />
     <div className="desktop-helper-article">
-      <h3>{documentationPages[topic]}</h3>
-      {guides[topic] && <p>{guides[topic]}</p>}
-      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(topic)}>Read full guide on chorono.com ↗</a>
+      <h3>{topic.title}</h3>
+      {topic.quickStart && <p>{topic.quickStart}</p>}
+      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(topic.guide)}>Read full guide on chorono.com ↗</a>
     </div>
     {matches.length ? <ul aria-label="Help topics">
-      {matches.map(([id, title]) => <li key={id}>
-        <button type="button" aria-pressed={topic === id} onClick={() => setTopic(id)}>{title}</button>
+      {matches.map(({ id, title }) => <li key={id}>
+        <button type="button" aria-pressed={selectedId === id} onClick={() => setSelectedId(id)}>{title}</button>
       </li>)}
     </ul> : <p role="status" className="desktop-muted text-sm">No matching guides.</p>}
   </div>

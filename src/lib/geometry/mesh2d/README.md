@@ -190,8 +190,15 @@ face vertices; shared points move once and outer layer transforms stay fixed.
 The independently prepared browser acceptance is
 `node scripts/perf/mesh-face-edit.mjs /tmp/chorono-mesh-face-qa` (stop Next first).
 
-General half-edge/n-gon authoring, per-corner UV/seams, arbitrary topology remapping, targeted
-modifier scopes, skinning and XPBD are planned extensions. Their appearance in
+Smooth accepts a stable vertex subset captured against its input topology hash.
+Each iteration moves only those vertices while using the same neighborhood and
+local-pixel boundary policy as whole-mesh Smooth. A topology mismatch fails
+instead of broadening the target. A 100 × 60 local-pixel 2 × 2 grid's first corner
+moves from `(0, 0)` to `(6.25, 3.75)` after one scoped pass at strength `0.25`,
+using the mean of its two boundary neighbors. Subdivision remains mesh-wide.
+
+General half-edge/n-gon authoring, per-corner UV/seams, arbitrary topology remapping,
+additional modifier scopes, skinning and XPBD are planned extensions. Their appearance in
 the reference PDF is not evidence of a shipped implementation. Preserve source,
 output units, lifetime, rollback and failure contracts when adding them.
 

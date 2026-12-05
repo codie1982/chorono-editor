@@ -28,8 +28,8 @@ Dar pencerelerde Inspector düğmesi aynı dock'u açar.
 
 Texture Edit masaüstü kabuğunda açıldığında Chorono kimliği ve mod seçici
 uygulama başlığındadır. Altındaki Texture çubuğu, belge menülerini,
-Görsel/Sprite/Doku sekmelerini ve çıktı komutlarını bir araya getirir.
-**Belge** menüsü kaynak işlemleriyle Undo/Redo'yu içerir. **Kütüphaneye dön**
+**Image**, **Sprite** ve **Texture** sekmelerini ve çıktı komutlarını bir araya getirir.
+**Document** menüsü kaynak işlemleriyle Undo/Redo'yu içerir. **Back to library**
 aynı taslak korumasını kullanır.
 Tek başlık düzeni `800b3587` paketinde doğrulandı. Birleşik 5.152 test ve
 paketli Texture Home ile Base Color/UV/UDIM kontrolleri geçti.
@@ -331,7 +331,8 @@ tüketiciye aittir; editör açılırken seçili kullanım bağlamı ayrıca ta�
 v0.6.0’da 3D şeridindeki **UVW Map**, **UV Layout** (`⌘2`) ve
 **Texture Edit** (`⌘3`) görünümlerini açar. Her iki görünümün panel düzeni ve
 viewport tercihleri kendi profilinden yüklenir. Ana **Texture Edit** girişi
-bağımsız proje görsellerini açar.
+bağımsız proje görsellerini ve 3D sahneden açılan bağlı doku taslaklarını
+aynı modda barındırır.
 
 - **UV Layout → Textures → Edit** ve **UVW Map → Texture Edit → UV-linked textures**
   aynı katmanlı doku düzenleyicisini açar. Etkin atlas kanalı ve karo bağlantıyı
@@ -344,10 +345,11 @@ bağımsız proje görsellerini açar.
   paneli kayıtlı yerine getirir. **Dock as tab…** ile **Image viewport** veya
   **Inspector** grubuna eklenir. Kamera ve boyama taslağı panel yerleşiminden ayrıdır.
 - **Add texture… → Create Texture** etkin UV karosunun ölçülerinde bir taslak
-  açar ve 3D şeridindeki **Texture Edit** görünümüne geçer. **Asset Library…**
+  açar ve uygulamanın ana **Texture Edit** moduna geçer. **Asset Library…**
   projedeki görüntüyü karoya bağlar. **Import Image…** yerel görüntüler ekler.
   **Save & return** yeni doku ile atlas bağını tek sahne taslak adımında
-  yayınlar. Kaydetme ve iptal, işlemin başladığı görünüme döner.
+  yayınlar. Kaydetme ve iptal, seçili mesh ve UV bileşenleriyle işlemin başladığı
+  3D görünüme döner.
 - **Material → Base Color image → Asset Library…** seçili materyal yuvasına
   statik bir proje görüntüsü bağlar. **Import Image…**, yerel görüntüyü alıp
   aynı adımda yuvaya bağlar. Kütüphaneden 3D Viewport'a sürükleme,
@@ -376,6 +378,11 @@ düğmesine tekrar tıklamak seçimi temizler. Sync Selection açıkken 3D yüze
 seçimi UV karşılığını, atlas seçimi model karşılığını vurgular. Texture Edit
 3D önizlemesi atlas seçimini gösterir. Inspector tek yüzeyde Face ID, çoklu
 seçimde adet gösterir. Pin, Cut, Stitch ve Weld aynı mesh ve kanalı kullanır.
+Tek karolu atlas, UV'ler birim karonun dışına taşındığında ızgarayı ve
+etkin checker desenini komşu tekrar alanlarına uzatır. Seçili yüz kendi
+U/V koordinatında görünür. Sürükleme boyunca görünüm ölçeği sabit kalır.
+İşlem bitince atlas yeni sınırları çerçeveler. UDIM karo listesi yalnızca
+proje kaynağında tanımlı karoları gösterir.
 
 **Checker ve paketleme.** Checker background, sekiz hücreli deseni atlasın
 altında gösterir. Show on Model aynı deseni seçili modelin etkin UV kanalında

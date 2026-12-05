@@ -17,21 +17,24 @@ import type {
 import type {
   RigidBodyAuthoring,
   RigidBodyBakeRecipe,
+  RigidBodyCollisionFilter,
+  RigidBodyInitialActivation,
   RigidBodyMaterial,
+  RigidBodyMotionType,
   RigidFractureExplosion,
 } from '@/lib/types/physics'
 import { RigidBodySceneCompiler } from './RigidBodySceneCompiler'
+import { DEFAULT_RIGID_BODY_MATERIAL } from './RigidBodyLayerCompiler'
 
-export const DEFAULT_RIGID_BODY_MATERIAL: RigidBodyMaterial = Object.freeze({
-  densityKgPerSquareMeter: 1,
-  friction: 0.2,
-  restitution: 0.2,
-  airFriction: 0.01,
-})
+export { DEFAULT_RIGID_BODY_MATERIAL } from './RigidBodyLayerCompiler'
 
 export interface PhysicsBodyInput {
   readonly layerId: string
-  readonly motionType: 'dynamic' | 'static'
+  readonly motionType: RigidBodyMotionType
+  readonly collider?: 'rectangle' | 'circle'
+  readonly contactMaterial?: 'authored'
+  readonly initialActivation?: RigidBodyInitialActivation
+  readonly collisionFilter?: RigidBodyCollisionFilter
   readonly material?: Partial<RigidBodyMaterial>
   readonly initialVelocityPxPerSecond?: { readonly x?: number; readonly y?: number }
   readonly initialAngularVelocityDegPerSecond?: number
@@ -46,6 +49,7 @@ export interface RigidBakeRecipeInput {
   readonly pixelsPerMeter?: number
   readonly gravity?: { readonly x?: number; readonly y?: number }
   readonly bodies: readonly PhysicsBodyInput[]
+  readonly environmentHelperIds?: readonly string[]
 }
 
 export interface VoronoiBakeRecipeInput {
@@ -129,6 +133,7 @@ export class PhysicsBakeRecipeFactory {
       pixelsPerMeter: input.pixelsPerMeter,
       gravityMetersPerSecondSquared: resolveGravity(input.gravity),
       bodies: input.bodies.map(body => createRigidBodyAuthoring(body)),
+      environmentHelperIds: input.environmentHelperIds,
     })
   }
 
@@ -257,12 +262,15 @@ function defaultClusterGraphId(generationId: string, topologyHash: string): stri
 /** Convert concise product/MCP settings into complete persisted authoring. */
 export function createRigidBodyAuthoring(
   input: PhysicsBodyInput,
-  collider: RigidBodyAuthoring['collider'] = 'rectangle',
+  collider: RigidBodyAuthoring['collider'] = input.collider ?? 'rectangle',
 ): RigidBodyAuthoring {
   return {
     layerId: input.layerId,
     motionType: input.motionType,
     collider,
+    ...(input.contactMaterial !== undefined ? { contactMaterial: input.contactMaterial } : {}),
+    ...(input.initialActivation !== undefined && input.initialActivation !== 'immediately' ? { initialActivation: input.initialActivation } : {}),
+    ...(input.collisionFilter ? { collisionFilter: { ...input.collisionFilter } } : {}),
     material: resolveMaterial(input.material),
     initialVelocityPxPerSecond: {
       x: input.initialVelocityPxPerSecond?.x ?? 0,

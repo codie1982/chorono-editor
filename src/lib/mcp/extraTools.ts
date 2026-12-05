@@ -2,9 +2,11 @@ import { PARTICLE_TOOLS } from './particles/tools'
 import { MODEL_IK_TOOLS } from './model3d/modelRigTools'
 import { RIG_WRITES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { SPLINE_TOOLS } from './spline/tools'
+import { FRACTURE_TOOLS } from './fracture/tools'
 import { extra } from './tools/extraTool'
 import { LIMITS, type JsonObject, type ToolDefinition } from './protocol'
 import { MAX_MODEL_BYTES } from '../model3d/source/readModelDocument'
+import { simulationFamilyBakeProperties } from '../editor/physics/SimulationFamilySchema'
 
 const timeMs = { type: 'number', minimum: 0, description: 'Absolute timeline time in milliseconds. Omit to use the current editor playhead.' }
 const timelineIds = {
@@ -83,7 +85,7 @@ const voronoiBakeProperties = {
     description: 'Optional trigger policy. Omit or use kind=time with fractureTimeMs. Impact uses the first qualifying pre-solve contact and requires selected static colliders.',
     required: ['kind'],
     properties: {
-      kind: { type: 'string', enum: ['time', 'impact'] },
+      kind: { type: 'string', enum: ['time', 'impact'], description: 'Fracture on the scheduled tick or on a qualifying contact.' },
       minimumRelativeNormalSpeedPxPerSecond: { type: 'number', exclusiveMinimum: 0, description: 'Required for impact: minimum contact-point closing speed in composition pixels/s.' },
       colliderLayerIds: { type: 'array', minItems: 1, maxItems: 127, uniqueItems: true, items: { type: 'string' }, description: 'Impact-only subset of staticLayerIds. Omit to use every selected static collider.' },
     },
@@ -93,16 +95,16 @@ const voronoiBakeProperties = {
     description: 'Optional artistic external energy applied once at fracture; this is separate from physical impact energy.',
     required: ['centerLocalOffsetPx', 'radialVelocityPxPerSecond', 'directionDeg', 'directionalVelocityPxPerSecond', 'spinVelocityDegPerSecond', 'variation', 'seed'],
     properties: {
-      centerLocalOffsetPx: { type: 'object', additionalProperties: false, required: ['x', 'y'], properties: {
+      centerLocalOffsetPx: { type: 'object', description: 'Offset from the source centre of mass, in source-local pixels.', additionalProperties: false, required: ['x', 'y'], properties: {
         x: { type: 'number', description: 'Source-local horizontal offset from the source centre of mass.' },
         y: { type: 'number', description: 'Source-local vertical offset from the source centre of mass.' },
       } },
-      radialVelocityPxPerSecond: { type: 'number', minimum: 0 },
+      radialVelocityPxPerSecond: { type: 'number', minimum: 0, description: 'Outward velocity added at fracture in composition pixels per second.' },
       directionDeg: { type: 'number', description: 'Composition-space clockwise direction; 0 right, 90 down.' },
-      directionalVelocityPxPerSecond: { type: 'number', minimum: 0 },
-      spinVelocityDegPerSecond: { type: 'number', minimum: 0 },
+      directionalVelocityPxPerSecond: { type: 'number', minimum: 0, description: 'Additional velocity along directionDeg in composition pixels per second.' },
+      spinVelocityDegPerSecond: { type: 'number', minimum: 0, description: 'Magnitude of the additional spin in degrees per second.' },
       variation: { type: 'number', minimum: 0, maximum: 1, description: 'Seeded per-fragment multiplier range around one.' },
-      seed: { type: 'integer', minimum: 0, maximum: 4294967295 },
+      seed: { type: 'integer', minimum: 0, maximum: 4294967295, description: 'Unsigned seed for repeatable fragment variation.' },
     },
   },
   fragmentCount: { type: 'integer', minimum: 2, maximum: 100, description: 'Requested Voronoi cell count. Concave or holed intersections may realize additional disconnected fragment bodies; no filled region is silently dropped.' },
@@ -131,14 +133,14 @@ const voronoiBakeProperties = {
         items: {
           type: 'object', additionalProperties: false, required: ['fragmentAId', 'fragmentBId'],
           properties: {
-            fragmentAId: { type: 'string', minLength: 1, maxLength: 128 },
-            fragmentBId: { type: 'string', minLength: 1, maxLength: 128 },
-            mode: { type: 'string', enum: ['auto', 'disabled', 'manual'] },
-            impulseStrength: { type: 'number', exclusiveMinimum: 0 },
-            damageThreshold: { type: 'number', exclusiveMinimum: 0 },
-            damageDecayPerSecond: { type: 'number', minimum: 0 },
-            relativeNormalSpeedScale: { type: 'number', minimum: 0 },
-            unbreakable: { type: 'boolean' },
+            fragmentAId: { type: 'string', minLength: 1, maxLength: 128, description: 'First stable fragment ID of the unordered pair.' },
+            fragmentBId: { type: 'string', minLength: 1, maxLength: 128, description: 'Second stable fragment ID of the unordered pair.' },
+            mode: { type: 'string', enum: ['auto', 'disabled', 'manual'], description: 'Keep, disable or add the bond between this pair.' },
+            impulseStrength: { type: 'number', exclusiveMinimum: 0, description: 'Override the one-tick contact load threshold for this bond.' },
+            damageThreshold: { type: 'number', exclusiveMinimum: 0, description: 'Override the accumulated damage threshold for this bond.' },
+            damageDecayPerSecond: { type: 'number', minimum: 0, description: 'Override damage reduction per second for this bond.' },
+            relativeNormalSpeedScale: { type: 'number', minimum: 0, description: 'Override how relative normal contact speed contributes to bond load.' },
+            unbreakable: { type: 'boolean', description: 'Prevent contact damage from breaking this bond.' },
           },
         },
       },
@@ -148,9 +150,9 @@ const voronoiBakeProperties = {
         items: {
           type: 'object', additionalProperties: false, required: ['bondId', 'timeMs', 'source'],
           properties: {
-            bondId: { type: 'string', minLength: 1, maxLength: 160 },
+            bondId: { type: 'string', minLength: 1, maxLength: 160, description: 'Stable bond ID from the prepared generation.' },
             timeMs: { type: 'number', exclusiveMinimum: 0 },
-            source: { type: 'string', enum: ['timeline', 'user'] },
+            source: { type: 'string', enum: ['timeline', 'user'], description: 'Provenance for the authored break or damage reset.' },
           },
         },
       },
@@ -160,9 +162,9 @@ const voronoiBakeProperties = {
         items: {
           type: 'object', additionalProperties: false, required: ['timeMs', 'source'],
           properties: {
-            bondId: { type: 'string', minLength: 1, maxLength: 160 },
+            bondId: { type: 'string', minLength: 1, maxLength: 160, description: 'Stable bond ID from the prepared generation.' },
             timeMs: { type: 'number', exclusiveMinimum: 0 },
-            source: { type: 'string', enum: ['timeline', 'user'] },
+            source: { type: 'string', enum: ['timeline', 'user'], description: 'Provenance for the authored break or damage reset.' },
           },
         },
       },
@@ -236,7 +238,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Commit the exact scene prepared by run_script dryRun, preserving its generated ids without executing code again. Requires the same editor and unchanged scene revision; expired, consumed or foreign plans fail. Successful plans are consumed. Returns JSON text with revision, scene summaries, logs and commandCount; use run_script to prepare a new plan.', {
       planId: { type: 'string', description: 'Unconsumed planId returned by run_script dryRun in this editor session within the last five minutes.' },
     }, ['planId']),
-  ...SPLINE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_IK_TOOLS,
+  ...SPLINE_TOOLS, ...FRACTURE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_IK_TOOLS,
   extra('batch_actions',
     'Apply ordered native scene actions atomically as one undo step. Later actions see earlier changes; any failure discards the batch. Returns JSON text with revision, composition, layer/timeline summaries and addedLayerIds. Supports ActionRegistry mutations only, not scripts, reads, playback or file tools; use run_script for procedural authoring.', {
       actions: {
@@ -263,10 +265,10 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       timeMs: { type: 'number', minimum: 0, description: 'Composition time in milliseconds; defaults to the current playhead.' },
       name: exportName,
       settings: { type: 'object', description: 'Optional complete Chorono Render settings object. Omit to use this 3D layer’s saved Render panel settings or defaults.', additionalProperties: false, required: ['device', 'shader', 'antiAliasing', 'width', 'height', 'format', 'samples', 'threads', 'pbrProfile', 'pbrExposure', 'pbrAmbient', 'pbrDirectional', 'pbrEnvironment', 'toonProfile'], properties: {
-        device: { type: 'string', enum: ['cpu', 'gpu'] }, shader: { type: 'string', enum: ['pbr', 'toon'] }, antiAliasing: { type: 'string', enum: ['standard', 'high'] },
-        width: { type: 'integer', minimum: 32, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 }, format: { type: 'string', enum: ['png', 'jpeg', 'webp'] },
-        samples: { type: 'integer', minimum: 1, maximum: 256 }, threads: { type: 'integer', minimum: 0, maximum: 256 }, pbrProfile: { type: 'string', enum: ['balanced', 'legacy'] },
-        pbrExposure: { type: 'number', minimum: -6, maximum: 6 }, pbrAmbient: { type: 'number', minimum: 0, maximum: 4 }, pbrDirectional: { type: 'number', minimum: 0, maximum: 4 }, pbrEnvironment: { type: 'number', minimum: 0, maximum: 4 }, toonProfile: { type: 'string', enum: ['ramp', 'material', 'legacy'] },
+        device: { type: 'string', enum: ['cpu', 'gpu'], description: 'Device used by the renderer for this output.' }, shader: { type: 'string', enum: ['pbr', 'toon'], description: 'Physically based or toon shading.' }, antiAliasing: { type: 'string', enum: ['standard', 'high'], description: 'Standard or high anti-aliasing quality.' },
+        width: { type: 'integer', minimum: 32, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 }, format: { type: 'string', enum: ['png', 'jpeg', 'webp'], description: 'File encoding for the rendered image.' },
+        samples: { type: 'integer', minimum: 1, maximum: 256, description: 'Camera samples used by applicable output modes.' }, threads: { type: 'integer', minimum: 0, maximum: 256, description: 'CPU render thread limit, or zero for the renderer default.' }, pbrProfile: { type: 'string', enum: ['balanced', 'legacy'], description: 'Lighting profile for physically based output.' },
+        pbrExposure: { type: 'number', minimum: -6, maximum: 6, description: 'Physically based exposure adjustment in stops.' }, pbrAmbient: { type: 'number', minimum: 0, maximum: 4, description: 'Ambient light strength for physically based output.' }, pbrDirectional: { type: 'number', minimum: 0, maximum: 4, description: 'Directional light strength for physically based output.' }, pbrEnvironment: { type: 'number', minimum: 0, maximum: 4, description: 'Environment lighting strength for physically based output.' }, toonProfile: { type: 'string', enum: ['ramp', 'material', 'legacy'], description: 'Toon shading profile used for compatible output modes.' },
       } },
     }, ['layerId']),
   extra('get_model3d_render_job', 'Read the status of a Chorono Render job started by this MCP connection. A completed job returns its path, size, SHA-256 and warnings; failed jobs return an error. This does not modify the scene.', {
@@ -330,6 +332,16 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('bake_voronoi_fracture',
     'Generate deterministic Voronoi fracture for a supported closed shape/spline, fixed-topology Mesh2D or image rectangle; trigger the root by fixed time or qualifying impact; optionally use one-shot artistic explosion, a FRACTURE2 bonded compound cluster, or one FRACTURE3 precomputed convex child generation. Recursive input records stable lineage and enforces realized depth/generation/fragment/triangle/byte budgets before simulation. Cluster contact load breaks bonds and rebuilds connected components. Concave, holed or multi-ring roots publish connected Mesh2D fragments with compound colliders. Prefer prepare_voronoi_fracture_bake for review or cancellation.',
     voronoiBakeProperties, ['sourceLayerId', 'timelineId', 'durationMs', 'fragmentCount', 'seed', 'generationId']),
+  extra('prepare_dynamic_mesh_bake',
+    'Prepare a Dynamic Mesh contact atlas through the document job. Preview reports sampled grayscale coverage at composition time. Commit attaches the contact asset to the selected modifier; the authored layers remain editable.',
+    { layerId: { type: 'string', description: 'The receiving flat Mesh2D layer.' },
+      modifierId: { type: 'string', description: 'Stable ID of the enabled Dynamic Mesh modifier on the receiving layer.' } }, ['layerId', 'modifierId']),
+  extra('prepare_physics_simulation_bake',
+    'Prepare the saved Rope, Cloth, Liquid or Smoke source using the Physics panel job. Returns a jobId for status, bounded preview at simulation-local milliseconds and explicit commit; the Metaball and Flame look use the published Liquid or Smoke cache.',
+    simulationFamilyBakeProperties, ['family', 'id']),
+  extra('prepare_physics_world_bake',
+    'Start the saved Physics Scene with authored bodies, timing and environment helper membership. Requires a fresh source read. Returns a jobId for status, preview, cancel, discard and commit_bake_job.',
+    {}),
   extra('prepare_rigid_body_bake',
     'Start a persistent rigid-body Worker preview without changing scene JSON or undo history. Requires a fresh get_scene revision/readToken to bind the prepared source. Returns immediately with bakeJob.jobId; poll get_bake_job, inspect preview_bake_job, then commit_bake_job with a new source read, or cancel/discard it.',
     rigidBakeProperties, ['timelineId', 'durationMs', 'bodies']),
@@ -340,7 +352,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Read one persistent bake job status, monotonic progress, retained report and source-stale diagnostics. The job belongs to the MCP client/editor session that prepared it. This does not change scene source or playback.',
     { jobId: bakeJobId }, ['jobId'], true),
   extra('preview_bake_job',
-    'Sample one ready dense physics preview at local simulation time without changing scene source, playback or undo history. Returns body poses, visibility and collider geometry; use commit_bake_job only after reviewing it.', {
+    'Sample one ready physics preview at local simulation time without changing scene source, playback or undo. Returns the requested bake family’s poses, contact atlas coverage, mesh positions, Liquid mass or Smoke field summary.', {
       jobId: bakeJobId,
       timeMs: { type: 'number', minimum: 0, description: 'Simulation-local preview time in milliseconds; clamped to the prepared duration. Omit to use the fracture event or a representative early frame.' },
     }, ['jobId'], true),

@@ -9,22 +9,25 @@ import { toast } from '@/lib/toast/toast'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
 import { desktopProjects, type AssetFolderOperation, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ProjectOpenTarget, type ViewportPreviews } from './desktopProjects'
+import { useProjectAutomaticBackups } from './useProjectAutomaticBackups'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
 /** Owns the association between one live editor document and its folder.
  * All scene reads use the normal portable loader. Disk operations serialize
  * committed source and never change the saved revision on a stale result. */
-export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, getPreviews, onTrashActive, onProjectReady }: {
+export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, getCommittedHistory, sessionId, recoveredId, load, adopt, canSwitch, canBackup, getPreviews, onTrashActive, onProjectReady }: {
   scene: ChronoScene
   documentSignal: AbortSignal
   getRevision(): number
   getHistory(): HistoryState
+  getCommittedHistory(): HistoryState
   sessionId: string
   recoveredId?: string
   load: LoadProjectScene
   adopt(scene: ChronoScene, id?: string, target?: ProjectOpenTarget): void
   canSwitch(): boolean
+  canBackup?(): boolean
   getPreviews(): ViewportPreviews
   onTrashActive(): void
   onProjectReady(showGallery: boolean, target?: ProjectOpenTarget): void
@@ -41,6 +44,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   const [savedRevision, setSavedRevision] = useState<number | null>(null)
   const locked = useRef(false)
   const active = useRef<DesktopProject | null>(null)
+  const canSwitchNow = useRef(canSwitch)
+  canSwitchNow.current = canSwitch
   const [renameTarget, setRenameTarget] = useState<DesktopProject>()
 
   const refreshRecent = useCallback(async () => {
@@ -82,6 +87,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     if (current === active.current) setTree(files)
   }, [api])
 
+  const backups = useProjectAutomaticBackups({ api, projectKey: project?.key, sessionId, documentSignal, savedRevision, revision: getRevision(),
+    canCapture: () => active.current?.key === project?.key && !locked.current && canSwitchNow.current() && (canBackup?.() ?? true),
+    getRevision, getCommittedHistory, refreshTree })
+
   useEffect(() => {
     if (!api || !project) { setTree([]); return }
     const refresh = () => void refreshTree().catch(failure => setError((failure as Error).message))
@@ -117,10 +126,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     }
   }
 
-  const read = async (text: string, name: string, id?: string, target?: ProjectOpenTarget) => {
+  const read = async (text: string, name: string, id?: string, target?: ProjectOpenTarget, beforeAdopt?: () => void) => {
     let failure: Error | undefined
     const loaded = await load(new File([text], name, { type: 'application/json' }),
-      parsed => adopt(parsed, id, target), error => { failure = error })
+      parsed => { beforeAdopt?.(); adopt(parsed, id, target) }, error => { failure = error })
     if (failure) throw failure
     return loaded
   }
@@ -171,6 +180,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           await api.save(project.key, lease.value.text, checkpoint, previews)
           if (!context.isCurrent()) return
           setSavedRevision(revision)
+          backups.manualSaveSucceeded()
           editorAnalytics.project('saved', 'folder')
           await refreshTree()
           toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
@@ -178,14 +188,25 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     })
   }
 
+  /** Adopt a portable snapshot only if the workspace remains unchanged until
+   * validation finishes. Opening a snapshot keeps normal Save Project explicit. */
   const restore = (file: ProjectFile) => {
-    if (!api || !project || locked.current || !canSwitch() || !window.confirm('Replace the current workspace with this version? Its disk file will change only when you select Save Project.')) return
+    if (!api || !project || locked.current || !canSwitch()) return
+    const kind = file.path.startsWith('versions/automatic/') ? 'automatic backup' : 'version'
+    if (!window.confirm(`Replace the current workspace with this ${kind}? Its disk file will change only when you select Save Project.`)) return
+    const revision = getRevision()
+    const ensureCurrent = () => {
+      if (documentSignal.aborted || active.current?.key !== project.key || !canSwitchNow.current() || getRevision() !== revision) {
+        throw new Error('The workspace changed while opening the snapshot. Open it again from the project tree.')
+      }
+    }
     void run(async () => {
       const text = await api.readVersion(project.key, file.path)
-      if (!documentSignal.aborted && canSwitch() && await read(text, file.name, project.id)) {
+      ensureCurrent()
+      if (await read(text, file.name, project.id, undefined, ensureCurrent)) {
         setSavedRevision(null)
         onProjectReady(false)
-        toast.success('Project version opened')
+        toast.success(`Project ${kind} opened`)
       }
     })
   }
@@ -233,6 +254,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
 
   return {
     project, recent, defaultFolder, location, tree, error, busy, dirty: savedRevision !== getRevision(),
+    backupPreferences: backups.preferences, backupStatus: backups.status, setBackupPreferences: backups.updatePreferences,
     allowReplacement, create, save, restore, clear,
     renameTarget, rename, duplicate, trash,
     requestRename: (project: DesktopProject) => { if (!locked.current && canSwitch()) setRenameTarget(project) },

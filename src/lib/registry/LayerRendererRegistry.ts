@@ -35,6 +35,8 @@ export interface LayerPaintCapability {
 export interface EditorOverlayPreferences {
   /** Draw fixed-topology triangle edges for selected mesh layers. */
   readonly meshTriangles?: boolean
+  /** Render one selected mesh's temporary UV checker. */
+  readonly meshUVCheckerLayerId?: string
 }
 
 export interface LayerRendererPlugin<T extends Layer = Layer> {

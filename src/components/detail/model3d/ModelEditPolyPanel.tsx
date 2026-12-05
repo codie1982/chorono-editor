@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { ModelExtrudeControls } from './ModelExtrudeControls'
@@ -28,9 +28,10 @@ const OBJECT_SURFACE = '@surface'
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
 export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onSelectionStep, onExit, onFaceMaterial, onConvert, onXray, elements: elementAvailability,
-  onIgnoreBackfacing, onTool, onSelectAll, onClear, extrusion, polyTools, selectionQueries }: {
+  onIgnoreBackfacing, onTool, onSelectAll, onClear, extrusion, polyTools, selectionQueries, softSelectionControls }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   elements?: MeshElementAvailability
+  softSelectionControls?: ReactNode
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
   onSelectionStep(action: PolySelectionStepAction): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(action: FaceMaterialAction): void
@@ -127,6 +128,7 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
             {edgeSelectionActions.map(({ id, label, description }) => <button key={id} type="button" className={styles.button}
               disabled={!count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
           </div>}
+          {selection.mode === 'edge' && <p className={styles.muted}>Hold Shift and point to an edge to preview a Ring or Loop. Click to add it.</p>}
           <div className={styles.commandGrid}>
             <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
               onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
@@ -160,6 +162,7 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
             onChange={event => onIgnoreBackfacing(event.target.checked)} />Ignore Backfacing</label>
         </div>}
       </>}
+      {!active && softSelectionControls}
     </section>
     {selection.mode === 'polygon' && selection.ids.length > 0 && !active
       && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}

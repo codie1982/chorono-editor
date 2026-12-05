@@ -1,9 +1,10 @@
+import { inspectParticleWireAt } from '../../particles/adapters/ParticleWireInputs'
 import type { ChronoScene, ParameterWire } from '../../types'
 import { computeLocalTime, type ExternalTimelineTime, type OverrideMap } from '../../evaluator'
 import type { ParamValueMap } from '../../runtime/paramResolver'
 import { evaluateParameterWiresVerbose, type WireEvaluationResult } from '../../runtime/parameterWireEvaluator'
 import { paramRefKey } from '../../wiring/helpers'
-import { readWireSource } from '../../wiring/WireSource'
+import { readWireSource, wireSourceValue } from '../../wiring/WireSource'
 import { readPropertyExpressionSource } from './PropertyExpressionSources'
 import { evaluateWireExpression } from '../../wiring/WireExpression'
 import { expressionPrograms } from '../../core/expression/ExpressionProgramCache'
@@ -46,7 +47,7 @@ export class PropertyExpressionEvaluator {
     let plan = this.plans.get(scene)
     if (!plan) { plan = preparePropertyExpressionPlan(scene); this.plans.set(scene, plan) }
     if (!plan.expressions.size || plan.error) {
-      const wire = evaluateParameterWiresVerbose(scene.parameterWires, before, params, scene)
+      const wire = evaluateParameterWiresVerbose(scene.parameterWires, before, params, scene, { scene, timeMs: clock.globalTimeMs })
       return { ...wire, expressionErrors: new Map(plan.error ? [['scene', plan.error]] : []) }
     }
     const expressionErrors = new Map<string, string>(), errors = new Map<string, string>()
@@ -64,14 +65,18 @@ export class PropertyExpressionEvaluator {
     }
     for (const key of plan.order) {
       for (const wire of plan.wires.get(key) ?? []) {
+        try {
+          const particle = inspectParticleWireAt(scene, wire, clock.globalTimeMs)
+          if (particle) { put(key, particle.value); failed.delete(key); continue }
+        } catch (error) { failed.add(key); wireError(wire, message(error)); continue }
         const sourceKey = paramRefKey(wire.source), liveSource = Array.from(plan.expressions.keys()).some(key => propertyPathsOverlap(key, sourceKey))
         if (liveSource && Array.from(failed).some(key => propertyPathsOverlap(key, sourceKey))) { failed.add(key); wireError(wire, 'Source expression failed; keeping the pre-driver value.'); continue }
-        let source: number | null
+        let source: ExpressionValue | null
         try {
           const typed = liveSource ? readPropertyExpressionSource(wire.source, next, params, plan.resolvedIndex!) : null
-          source = liveSource ? typeof typed === 'number' ? typed : typeof typed === 'boolean' ? +typed : null : readWireSource(wire.source, before, params, plan.index!)
+          source = liveSource ? wireSourceValue(wire, typed) : readWireSource(wire, before, params, plan.index!)
         } catch { source = null }
-        if (source === null) { failed.add(key); wireError(wire, 'Source has no finite numeric value; keeping the pre-driver value.', true); continue }
+        if (source === null) { failed.add(key); wireError(wire, 'Source has no valid value for this Wire; keeping the pre-driver value.', true); continue }
         try { put(key, evaluateWireExpression(wire, source)); failed.delete(key) }
         catch (error) { failed.add(key); wireError(wire, message(error)) }
       }

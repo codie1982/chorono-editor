@@ -68,6 +68,8 @@
 .uvAtlasDisplay :is(input,button):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
 .uvAtlasTextures { display:grid; flex:none; gap:6px; padding:6px 10px; border-bottom:1px solid var(--desktop-line,#32445d); }
 .uvAtlasTextures select { max-width:100%; padding-inline-end:22px; }
+.uvAtlasLayout > .previewStage { overflow:hidden; }
+.uvAtlasLayout > .previewStage > svg { overflow:visible; }
 .uvTextureList { display:grid; gap:4px; max-height:110px; overflow:auto; padding:2px; }
 .uvTextureRow { display:flex; flex-wrap:wrap; gap:4px; }
 .uvTextureRow button:first-child { flex:1 1 90px; }

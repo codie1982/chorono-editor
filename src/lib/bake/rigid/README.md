@@ -40,9 +40,54 @@ that would duplicate expensive work and blur failure semantics.
 - `stepHz` defines deterministic integer solver ticks;
 - `sampleFps` selects editable output samples and does not change solver time.
 
+Physics on an already applied fracture also records actual post-step poses
+at off-grid fracture and bond-break ticks. Effects in the same tick share
+one pose row. The preview and editable tracks can therefore use the exact
+transition without interpolation across a topology change. Timed and
+solver-observed impact events use their realized tick. Legacy bake sampling
+and the portable regular sample count remain unchanged. The adapter reserves
+upper-bound rows for at most one occurrence per fracture event or bond. The
+worker transfers the bounded buffers and validates the used ordered sample
+schedule against the realized events before making the clip.
+
+For **Wait for trigger**, the clip retains the initial pose of its held
+fragments up to the exact release time and returns the post-step pose at that
+time. A contact correction at release therefore cannot leak back into
+fractional playback before impact. Unheld and unrelated bodies continue to
+interpolate normally.
+
+Simulation handbook v1.1 pp. 24–26 separates fixed topology and physical
+replacement, and pp. 40–42 require keeping breaks when sampling or reducing
+keys. At 100 Hz with a 20 fps regular output, a tick-2 fracture (20 ms) and a
+tick-7 break (70 ms) add exact poses to the ordinary 0/50/100 ms schedule.
+
 Cancellation is cooperative and checked at fixed ticks. Worker execution uses
 a finite deadline. The inline compatibility path yields to the host at a
 bounded tick interval and preserves the same recipe/result meaning.
+
+Kinematic bodies borrow a sparse copy of the selected Timeline's numeric
+`transform.x`, `transform.y` and `transform.rotationDeg` tracks. Their source
+origin and angle are evaluated before each step with the native Timeline
+sampler. Contact velocity uses the actual displacement and rotation delta
+for the step. Kinematic bodies keep infinite solver mass and their original
+tracks remain author-owned. Dynamic bodies can remain asleep until a contact
+wakes them. The first wake applies their configured starting velocity and
+per-step motion then comes from Matter. Closing speed uses the two contact
+velocities `v + ω × r`, projected on the native pair normal. Matter handles
+normal and friction impulses.
+
+Circle contact uses Matter's bounded polygon approximation. Dynamic mass
+uses the authored circle area so density and the inspector's mass agree.
+Explicit collision filters apply to regular contacts and Kinematic wake.
+Static bodies explicitly authored in a Physics Scene use their configured
+friction and restitution while keeping infinite mass. An omitted filter,
+activation, or static contact policy keeps the historical solver defaults.
+
+An explicitly linked Gravity helper replaces the baseline world gravity.
+Wind adds to the active acceleration. The fixed-step backend samples linked
+fields at the centre of each awake dynamic body and converts them once from
+m/s² to composition px/ms². Local fields outside their radius contribute
+zero. See the [simulation handbook](../../../../docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf), pp. 9, 33–34, 40–45.
 
 ## Minimal use
 

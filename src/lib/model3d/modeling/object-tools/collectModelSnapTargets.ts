@@ -4,19 +4,20 @@ import type { PolyProjection } from '../poly/editSelection'
 import { resolvePrimitiveReference } from '../poly/primitiveReference'
 import { objectMeshSnapshot } from '../poly/evaluatePolyObject'
 import { modelPlacementMatrix } from './modelPlacementMatrix'
-import type { ModelSnapTarget } from './modelAxisSnap'
+import { modelSceneOriginSnapTarget, type ModelSnapTarget } from './modelAxisSnap'
 
-export interface ModelSnapTargets { readonly origins: boolean; readonly vertices: boolean; readonly midpoints: boolean }
+export interface ModelSnapTargets { readonly origins: boolean; readonly vertices: boolean; readonly midpoints: boolean; readonly sceneOrigin?: boolean }
 
 /** Collect visible native targets in scene-local metres, excluding the moving
- * object. Geometry/projection adapters own evaluated pose, clipping, isolation
+ * object. Scene origin is a construction reference shared with the grid.
+ * Geometry/projection adapters own evaluated pose, clipping, isolation
  * and self/other-object occlusion. Frozen targets remain usable. At most 4096
  * projected targets and 2M self-visibility triangle tests are admitted; callers
  * diagnose an excessive profile before acquiring a gesture. No GPU handles
  * or source mutation. Render triangles never become midpoint targets. */
 export function collectModelSnapTargets(data: Model3DData, movingId: string, settings: ModelSnapTargets,
   project: (id: string) => PolyProjection | null, visible: (id: string, x: number, y: number) => boolean): readonly ModelSnapTarget[] {
-  const result: ModelSnapTarget[] = []
+  const result: ModelSnapTarget[] = settings.sceneOrigin ? [modelSceneOriginSnapTarget] : []
   if (!settings.origins && !settings.vertices && !settings.midpoints) return result
   let work = 0
   const objects = data.modeling?.objects ?? []

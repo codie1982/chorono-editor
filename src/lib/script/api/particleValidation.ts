@@ -1,5 +1,6 @@
 import { assertParticlePlaybackBinding } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertParticleSimulationDraft } from '@/lib/particles/simulation/ParticleProgramCompiler'
+import { assertParticleAppearanceFields } from '@/lib/particles/appearance/particleAppearanceValidation'
 import type { ParticleEmitterData } from '../../particles/types'
 import type { ChronoScene } from '../../types'
 import { layerRegistry } from '../../registry'
@@ -16,10 +17,12 @@ function record(value: unknown, keys: string[], field: string): asserts value is
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(field)
   for (const key of Object.keys(value as object)) if (!keys.includes(key)) throw new Error(`Unknown particle ${field}.${key}.`)
 }
-export function assertParticleJson(value: unknown): void {
+/** Validate bounded JSON. Only saved ParticleEmitterData may include its
+ * typed rendering.prototype field. Generic patches retain strict key checks. */
+export function assertParticleJson(value: unknown, savedSource = false): void {
   let nodes = 0
   const path = new Set<object>()
-  const visit = (input: unknown, depth: number) => {
+  const visit = (input: unknown, depth: number, parentKey = '') => {
     if (++nodes > 50000 || depth > 32) throw new Error('Particle data budget exceeded.')
     if (input == null || typeof input === 'string' || typeof input === 'boolean' || typeof input === 'undefined') return
     if (typeof input === 'number') { if (!Number.isFinite(input)) fail('non-finite number'); return }
@@ -28,8 +31,9 @@ export function assertParticleJson(value: unknown): void {
     if (!Array.isArray(input) && Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null) throw new Error('Particle configuration must use plain JSON objects.')
     path.add(input)
     for (const [key, item] of Object.entries(input)) {
-      if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`Unsafe particle property '${key}'.`)
-      visit(item, depth + 1)
+      const appearance = savedSource && depth === 1 && parentKey === 'rendering'
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype' && !appearance) throw new Error(`Unsafe particle property '${key}'.`)
+      visit(item, depth + 1, key)
     }
     path.delete(input)
   }
@@ -66,7 +70,7 @@ function gradient(value: unknown, kind: 'scale' | 'opacity' | 'color', field: st
   }
 }
 export function validateScriptParticleData(data: ParticleEmitterData, scene: ChronoScene, layerId: string): void {
-  assertParticleJson(data)
+  assertParticleJson(data, true)
   record(data, ['mode', 'emitter', 'particle', 'animation', 'random', 'rendering', 'burstMarkers', 'flow', 'simulation', 'playback'], 'config')
   if (data.simulation) assertParticleSimulationDraft(data.simulation)
   if (data.playback) assertParticlePlaybackBinding(data.playback)
@@ -136,7 +140,8 @@ export function validateScriptParticleData(data: ParticleEmitterData, scene: Chr
   finite(random.seed, 0, 0xffffffff, 'random.seed', true)
   for (const key of ['positionRandomness', 'sizeRandomness', 'rotationRandomness', 'delayRandomness', 'lifetimeRandomness', 'colorRandomness'] as const) finite(random[key], 0, 1, `random.${key}`)
   const r = data.rendering
-  record(r, ['blendMode', 'softEdges', 'glow', 'blur', 'quality'], 'rendering')
+  record(r, ['blendMode', 'softEdges', 'glow', 'blur', 'quality', 'prototype', 'displayLimits'], 'rendering')
+  assertParticleAppearanceFields(r)
   oneOf(r.blendMode, ['normal', 'screen', 'additive', 'multiply'], 'rendering.blendMode'); bool(r.softEdges, 'rendering.softEdges'); oneOf(r.quality, ['low', 'medium', 'high'], 'rendering.quality')
   if (r.glow !== undefined) { record(r.glow, ['enabled', 'radius', 'intensity'], 'rendering.glow'); bool(r.glow.enabled, 'rendering.glow.enabled'); finite(r.glow.radius, 0, 1000, 'rendering.glow.radius'); finite(r.glow.intensity, 0, 100, 'rendering.glow.intensity') }
   if (r.blur !== undefined) { record(r.blur, ['enabled', 'radius'], 'rendering.blur'); bool(r.blur.enabled, 'rendering.blur.enabled'); finite(r.blur.radius, 0, 1000, 'rendering.blur.radius') }

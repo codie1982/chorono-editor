@@ -7,6 +7,8 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { exerciseModelingInteractions } from './modeling-interactions-smoke.mjs'
+import { exerciseDesktopSettings } from './settings-smoke.mjs'
 import { exerciseViewportHelpers } from './viewport-helpers-smoke.mjs'
 import { armLoopGlb } from './fixtures/arm-loop-glb.mjs'
 import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureNormalBakeFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
@@ -48,6 +50,24 @@ export async function chooseCommand(page, name, command) {
     if (group) await menu.getByRole('menuitem', { name: group, exact: true }).click()
   }
   await item.click()
+}
+
+/** Open material editing for the active object through its viewport menu. */
+async function openModelMaterial(page) {
+  const canvas = page.locator('#model-detail-canvas')
+  await canvas.locator('..').press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Edit material', exact: true }).click()
+}
+
+/** Select a format in the single File → Export window at either window width. */
+export async function openExportFormat(page, format) {
+  await chooseCommand(page, 'File', 'Export…')
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true })
+  await dialog.waitFor()
+  const navigation = dialog.getByRole('navigation', { name: 'Output formats' })
+  if (await navigation.isVisible()) await navigation.getByRole('button', { name: format, exact: true }).click()
+  else await dialog.getByLabel('Output format', { exact: true }).selectOption({ label: format })
+  return dialog
 }
 
 /** Resize the real Electron window rather than emulating a browser viewport. */
@@ -171,8 +191,7 @@ async function dragMaterialGraphWire(graph, source, target) {
 /** Capture a Final High frame and finish a short real video in the packaged
  * app. The renderer drives the normal menu, preview and download paths. */
 async function exerciseIntegratedVideo(application, page, profile) {
-  await chooseCommand(page, 'File', 'Render…')
-  const dialog = page.getByRole('dialog', { name: 'Render Settings' })
+  const dialog = await openExportFormat(page, 'Render')
   await dialog.getByText(/Chorono Render · Integrated .*AVFoundation H\.264/).waitFor()
   await dialog.getByRole('combobox', { name: 'Render quality' }).selectOption('final-high')
   await dialog.getByRole('button', { name: 'Preview final' }).click()
@@ -209,9 +228,8 @@ async function exerciseLottie(application,page,profile){
   await page.getByRole('heading',{name:'Import editable-path.json',exact:true}).waitFor()
   await page.getByRole('button',{name:'Import',exact:true}).click()
   await page.getByText('Imported editable-path.json',{exact:true}).waitFor()
-  await chooseCommand(page,'File','Lottie JSON…')
-  const dialog=page.getByRole('dialog',{name:'Lottie JSON'})
-  assert.match(await dialog.getByRole('combobox').inputValue(),/^editable-path-/)
+  const dialog = await openExportFormat(page, 'Lottie JSON')
+  assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^editable-path-/)
   const output=join(profile,'lottie-smoke.json')
   await application.evaluate(({BrowserWindow},path)=>{
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_event,item)=>item.setSavePath(path))
@@ -275,8 +293,7 @@ async function exerciseDotLottie(application, page, profile, saveArtifacts) {
     await importDotLottie(page, join(root, 'examples/lottie', filename), filename, selection, initial)
     await assertLinkedImagePixels(page, color)
     if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, `dotlottie-v${version}-import.png`) })
-    await chooseCommand(page, 'File', 'dotLottie (.lottie)…')
-    const dialog = page.getByRole('dialog', { name: 'dotLottie v2' })
+    const dialog = await openExportFormat(page, 'dotLottie (.lottie)')
     assert.ok((await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue()).startsWith(`${selection}-`))
     const exportedName = `dotlottie-v${version}-reexport.lottie`
     const exportedPath = join(profile, exportedName)
@@ -328,8 +345,7 @@ async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
   const input = join(root, 'examples/after-effects', inputName)
   const source = JSON.parse(await readFile(input, 'utf8'))
   await importPackage(input, inputName)
-  await chooseCommand(page, 'File', 'After Effects Project…')
-  const dialog = page.getByRole('dialog', { name: 'After Effects Project' })
+  const dialog = await openExportFormat(page, 'After Effects Project')
   assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^bridge-example-/)
   const downloadBridge = dialog.getByRole('link', { name: 'Download Chorono Bridge for After Effects' })
   assert.equal(await downloadBridge.evaluate(async link => {
@@ -388,7 +404,7 @@ async function exerciseTextureHome(application, page, screenshot) {
   const appMenu = page.getByRole('navigation', { name: 'Application menu', exact: true })
   assert.equal(await appMenu.getByRole('button', { name: 'File', exact: true }).count(), 0)
   assert.equal(await appMenu.getByRole('button', { name: 'Help', exact: true }).isEnabled(), true)
-  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
+  await detail.getByRole('button', { name: 'Back to library', exact: true }).click()
   await page.getByRole('alertdialog', { name: 'Unsaved image draft' }).getByRole('button', { name: 'Keep editing' }).click()
   await exerciseTextureWorkspaceLayout(detail)
   await exerciseTextureInteractions(page, detail)
@@ -399,7 +415,7 @@ async function exerciseTextureHome(application, page, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-home-smoke.png') })
   await work.press('Enter')
   assert.equal(await name.inputValue(), 'Texture Home proof')
-  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
+  await detail.getByRole('button', { name: 'Back to library', exact: true }).click()
   await work.waitFor()
   await graphics.click()
   await chooseCommand(page, 'Window', 'Show Assets')
@@ -408,14 +424,14 @@ async function exerciseTextureHome(application, page, screenshot) {
   assert.equal(await texture.getAttribute('aria-pressed'), 'true')
   assert.equal(await name.inputValue(), 'Texture Home proof')
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-detail-smoke.png') })
-  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
+  await detail.getByRole('button', { name: 'Back to library', exact: true }).click()
   await graphics.click()
   await page.getByRole('treeitem', { name: 'Editable headline', exact: true }).waitFor()
 }
 
 /** Select an actual file through the Texture workspace command strip. */
 async function openTextureImport(page, workspace) {
-  await workspace.locator('summary').filter({ hasText: /^(Belge|Dosya)$/ }).click()
+  await workspace.locator('summary').filter({ hasText: /^(Document|File)$/ }).click()
   const [picker] = await Promise.all([page.waitForEvent('filechooser'),
     workspace.getByRole('button', { name: 'Import image', exact: true }).click()])
   return picker
@@ -424,35 +440,38 @@ async function openTextureImport(page, workspace) {
 /** Check the prototype's component order and verify that the palette,
  * tool-group keyboard controls and the native cel matrix belong to it. */
 async function exerciseTextureWorkspaceLayout(detail) {
-  const toolbar = detail.locator('header[aria-label="Texture çalışma çubuğu"]')
+  const toolbar = detail.locator('header[aria-label="Texture toolbar"]')
   assert.equal(await detail.getByText('Chorono', { exact: true }).count(), 0)
-  const menu = await toolbar.getByRole('navigation', { name: 'Image Editor menüsü' }).boundingBox()
+  const commandBar = toolbar.getByRole('navigation', { name: 'Image Editor menu' })
+  assert.deepEqual(await commandBar.locator('summary').allTextContents(),
+    ['Document', 'Image', 'Layer', 'Select', 'Filter', 'Animation', 'View'])
+  const menu = await commandBar.boundingBox()
   const view = await toolbar.getByRole('group', { name: 'Image editor views' }).boundingBox()
   assert.ok(menu.x + menu.width <= view.x && menu.y < view.y + view.height && view.y < menu.y + menu.height)
   const button = name => detail.getByRole('button', { name, exact: true })
   const tools = detail.getByRole('group', { name: 'Image tools', exact: true })
   const paint = detail.getByLabel('Image painting canvas', { exact: true })
-  const color = detail.getByRole('group', { name: 'Renk paneli görünümleri', exact: true })
+  const color = detail.getByRole('group', { name: 'Color views', exact: true })
   const properties = detail.getByRole('group', { name: 'Layer inspector views', exact: true })
-  const layers = detail.getByRole('group', { name: 'Katman paneli görünümleri', exact: true })
+  const layers = detail.getByRole('group', { name: 'Layer tabs', exact: true })
   const [rail, art, colorTabs, propertyTabs, layerTabs] = await Promise.all(
     [tools, paint, color, properties, layers].map(locator => locator.boundingBox()))
   assert.ok(rail.x + rail.width < art.x && art.x + art.width < colorTabs.x)
   assert.ok(colorTabs.y < propertyTabs.y && propertyTabs.y < layerTabs.y)
 
-  const hue = detail.getByRole('button', { name: /^Doygunluk / })
+  const hue = detail.getByRole('button', { name: /^Saturation / })
   assert.match(await hue.evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/)
   await tools.getByRole('button', { name: 'Select', exact: true }).press('ArrowDown')
-  await tools.getByRole('button', { name: 'Elips seçim', exact: true }).click()
+  await tools.getByRole('button', { name: 'Ellipse selection', exact: true }).click()
   assert.equal(await tools.getByRole('button', { name: 'Ellipse selection', exact: true }).getAttribute('aria-pressed'), 'true')
-  await button('Palet').click()
-  await button('Renk #A7C4C6').click()
-  assert.equal(await tools.getByLabel('Ön plan rengi', { exact: true }).inputValue(), '#a7c4c6')
+  await button('Palette').click()
+  await button('Color #A7C4C6').click()
+  assert.equal(await tools.getByLabel('Foreground color', { exact: true }).inputValue(), '#a7c4c6')
   await button('Sprite').click()
-  const matrix = detail.getByRole('region', { name: 'Sprite zaman çizelgesi', exact: true }).getByRole('table')
+  const matrix = detail.getByRole('region', { name: 'Sprite timeline', exact: true }).getByRole('table')
   assert.equal(await matrix.getByRole('button', { name: 'Frame 1', exact: true }).getAttribute('aria-pressed'), 'true')
-  await matrix.getByRole('button', { name: 'Paint layer · Kare 1 · Boş', exact: true }).click()
-  await button('Görsel').click()
+  await matrix.getByRole('button', { name: 'Paint layer · Frame 1 · Empty', exact: true }).click()
+  await button('Image').click()
   await tools.getByRole('button', { name: 'Brush', exact: true }).click()
   console.log('Prototype layout, color field, palette, keyboard tool groups and native Sprite cels verified.')
 }
@@ -461,23 +480,23 @@ async function exerciseTextureWorkspaceLayout(detail) {
  * the packaged Texture workspace. The temporary layer is removed afterward. */
 async function exerciseTextureInteractions(page, detail) {
   const canvas = detail.getByLabel('Image painting canvas', { exact: true })
-  const stack = detail.getByRole('group', { name: 'Katman sırası, alttan üste' })
+  const stack = detail.getByRole('group', { name: 'Layer stack, bottom to top' })
   const names = () => stack.locator('[data-layer-image]').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')))
-  const add = detail.getByRole('button', { name: 'Yeni katman', exact: true })
+  const add = detail.getByRole('button', { name: 'New layer', exact: true })
   assert.ok((await add.boundingBox()).height >= 44)
   await add.click()
   const layer = stack.getByRole('button', { name: 'Paint layer', exact: true }).last()
   await layer.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Yeniden adlandır' }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
   const name = detail.getByRole('textbox', { name: 'Layer name' })
   await name.fill('Interaction test layer')
   await name.press('Enter')
   const row = stack.getByRole('button', { name: 'Interaction test layer', exact: true })
   assert.deepEqual(await names(), ['Paint layer', 'Interaction test layer'])
   await row.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Arkaya al' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Send backward' }).press('Enter')
   assert.deepEqual(await names(), ['Interaction test layer', 'Paint layer'])
-  await detail.getByRole('button', { name: 'Öne al', exact: true }).click()
+  await detail.getByRole('button', { name: 'Bring forward', exact: true }).click()
   assert.deepEqual(await names(), ['Paint layer', 'Interaction test layer'])
 
   const check = async (x, y, expected) => {
@@ -495,8 +514,8 @@ async function exerciseTextureInteractions(page, detail) {
     } finally { await target.dispose() }
   }
   await row.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Maske ekle' }).click()
-  await detail.getByText('Maske · Interaction test layer', { exact: true }).waitFor()
+  await page.getByRole('menuitem', { name: 'Add mask' }).click()
+  await detail.getByText('Mask · Interaction test layer', { exact: true }).waitFor()
   assert.ok(await detail.getByRole('checkbox', { name: 'Show mask only' }).isChecked())
   const [maskRow, stackBounds] = await Promise.all([row.boundingBox(), stack.boundingBox()])
   assert.ok(maskRow.y >= stackBounds.y && maskRow.y + maskRow.height <= stackBounds.y + stackBounds.height)
@@ -519,21 +538,21 @@ async function exerciseTextureInteractions(page, detail) {
   await contour.locator('path').waitFor()
   assert.equal(await contour.locator('rect').count(), 0)
   await canvas.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Seçimi doldur' }).click()
+  await page.getByRole('menuitem', { name: 'Fill selection' }).click()
   await check(.4, .5, [167, 196, 198, 255])
   await check(.26, .26, [0, 0, 0, 0])
 
-  const opacity = detail.getByRole('spinbutton', { name: 'Opaklık', exact: true })
+  const opacity = detail.getByRole('spinbutton', { name: 'Opacity', exact: true })
   await opacity.fill('50')
   await check(.4, .5, [null, null, null, 128])
   await opacity.press('Escape')
   await check(.4, .5, [167, 196, 198, 255])
 
-  await tools.getByRole('button', { name: 'Dönüştür', exact: true }).click()
+  await tools.getByRole('button', { name: 'Transform', exact: true }).click()
   await canvas.press('Enter')
   const transform = detail.getByRole('group', { name: 'Transform selected pixels' })
   await transform.getByLabel('Pixel scale X').fill('50')
-  await detail.getByLabel('Ölçek tutamacı 1').waitFor()
+  await detail.getByLabel('Scale handle 1').waitFor()
   await transform.getByLabel('Pixel scale X').press('Escape')
   await transform.waitFor({ state: 'hidden' })
   await contour.waitFor()
@@ -548,7 +567,7 @@ async function exerciseTextureInteractions(page, detail) {
   await canvas.press('Meta+z')
   await check(.35, .5, [167, 196, 198, 255])
   await canvas.press('Shift+F10')
-  const viewMenu = page.getByRole('menu', { name: 'Tuval işlemleri' })
+  const viewMenu = page.getByRole('menu', { name: 'Canvas actions' })
   await viewMenu.waitFor()
   await page.keyboard.press('Escape')
   await viewMenu.waitFor({ state: 'hidden' })
@@ -556,7 +575,7 @@ async function exerciseTextureInteractions(page, detail) {
   await contour.waitFor()
   await canvas.press('Escape')
   await row.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Katmanı sil' }).click()
+  await page.getByRole('menuitem', { name: 'Delete layer' }).click()
   assert.deepEqual(await names(), ['Paint layer'])
   console.log('Texture interactions: bottom-to-top order, menus, grayscale mask pixels, ellipse coverage, opacity preview, separate transform, Undo and Escape verified.')
 }
@@ -573,7 +592,7 @@ async function exerciseTextureLevels(page, detail) {
   const picker = await openTextureImport(page, detail)
   await picker.setFiles(await textureImageFixture(page, 'levels-input.png', ['#202020', '#606060', '#a0a0a0', '#e0e0e0']))
   await button('levels-input.png').waitFor()
-  await button('Efektler').click()
+  await button('Effects').click()
   await button('Add effect').click()
   await button('Auto').click()
   await expectTone('Input black', 32 / 255)
@@ -596,7 +615,7 @@ async function exerciseTextureLevels(page, detail) {
     const pixel = element.getContext('2d').getImageData(element.width * .75, element.height * .125, 1, 1).data
     return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
   }, await paint.elementHandle())
-  await detail.locator('summary').filter({ hasText: /^Belge$/ }).click()
+  await detail.locator('summary').filter({ hasText: /^Document$/ }).click()
   await detail.getByRole('button', { name: /^Undo(?:\s|$)/ }).click()
   await expectTone('Gamma', 1)
   await expectTone('Input black', 32 / 255)
@@ -1498,7 +1517,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await capture('texture', 'Texture Preview', () => image.getByText('64 × 64 px', { exact: true }).waitFor())
 
   await go('Modeling')
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const slots = page.getByRole('region', { name: 'Material slots', exact: true })
   await slots.getByRole('button', { name: 'Material 0', exact: true }).click()
   const material = page.getByRole('region', { name: 'PBR material', exact: true })
@@ -1857,7 +1876,7 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await search.clear()
   const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
 
   const slots = page.getByRole('region', { name: 'Material slots', exact: true })
   const paint = slots.getByRole('button', { name: 'Terracotta paint', exact: true })
@@ -1872,9 +1891,19 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await graph.getByRole('button', { name: 'Material Output', exact: true }).click()
   const color = graph.getByRole('region', { name: 'PBR material', exact: true }).getByLabel('Base color', { exact: true })
   assert.equal(await color.inputValue(), '#b6402c')
+  const output = graph.getByRole('article', { name: 'Material Output', exact: true })
+  const inlineColor = output.getByLabel('Base Color on Material Output', { exact: true })
+  const inlineRoughness = output.getByRole('spinbutton', { name: 'Roughness on Material Output', exact: true })
+  const panelRoughness = graph.getByRole('region', { name: 'PBR material', exact: true }).getByLabel('Roughness', { exact: true })
+  const originalRoughness = await inlineRoughness.inputValue()
+  await enterNumber(inlineRoughness, .23)
+  assert.equal(await panelRoughness.inputValue(), '0.23')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  assert.equal(await inlineRoughness.inputValue(), originalRoughness)
   const canvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
   const before = await canvas.evaluate(element => element.toDataURL())
-  await color.fill('#c47532')
+  await inlineColor.fill('#c47532')
+  assert.equal(await color.inputValue(), '#c47532')
   await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
   await users.getByRole('button', { name: 'Door B', exact: true }).click()
   await slots.getByRole('heading', { name: 'Door B', exact: true }).waitFor()
@@ -1935,7 +1964,7 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await scene.click()
   await search.fill('Door B')
   await page.getByRole('treeitem', { name: 'Door B', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await unique.waitFor()
   await graph.getByRole('button', { name: 'Material Output', exact: true }).click()
   assert.equal(await color.inputValue(), '#347ac4')
@@ -1960,7 +1989,7 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
   const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const library = page.getByRole('region', { name: 'Material node library', exact: true })
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
   const settings = graph.getByRole('complementary', { name: 'Material node settings' })
@@ -1999,6 +2028,9 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
 
   await library.getByRole('button', { name: 'Add Color', exact: true }).click()
   await settings.getByLabel('Color value', { exact: true }).fill('#ff5c20')
+  await connect('Color on Color 1', 'Base Color on Material Output')
+  await graph.getByLabel('Base Color on Material Output: #ff5c20, connected to Color 1', { exact: true }).waitFor()
+  await port('Input Base Color on Material Output').press('Delete')
   await library.getByRole('button', { name: 'Add Mix Color', exact: true }).click()
   await connect('Color Texture on Bitmap 1', 'Texture 1 on Mix Color 1')
   await connect('Color on Color 1', 'Color 2 on Mix Color 1')
@@ -2035,7 +2067,7 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   await scene.click()
   await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await connections.getByRole('button', { name: 'Channel Extract 1', exact: true }).click()
   assert.equal(await settings.getByRole('combobox', { name: 'Image channel', exact: true }).inputValue(), 'b')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -2103,7 +2135,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const go = name => openModelWorkspace(workspace, name)
   const library = page.getByRole('region', { name: 'Material node library', exact: true })
@@ -2190,7 +2222,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   await scene.click()
   await search.fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   await node('Normal Decode 1')
   assert.equal(await settings.getByRole('combobox', { name: 'Normal convention', exact: true }).inputValue(), 'directx')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -2218,7 +2250,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await selectDoor()
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
-  const editMaterial = () => page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  const editMaterial = () => openModelMaterial(page)
   await editMaterial()
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const go = name => openModelWorkspace(workspace, name)
@@ -2399,7 +2431,7 @@ async function exerciseMaterialPresets(application, page, profile, screenshot) {
   const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
   await search.fill('Door A')
   await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
   const go = name => openModelWorkspace(page.getByRole('navigation', { name: '3D workspace · Beta' }), name)
@@ -2729,7 +2761,7 @@ async function prepareImportedUvDoors(page, profile, name) {
   await pickDoor('Door A')
   const imports = page.getByRole('alert').getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await openModelMaterial(page)
   const library = page.getByRole('region', { name: 'Material node library' })
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
   const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
@@ -4020,6 +4052,28 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await expectGesturePoint(.5, .625)
   await undo.press('Enter')
   await expectPoint('p2', [.375, .625])
+  const outlines = atlas.getByRole('img', { name: 'Source UV outlines', exact: true })
+  const initialView = await outlines.getAttribute('viewBox')
+  const belowUnitTile = await toScreen(.4375, .00125)
+  await drag(belowUnitTile, async () => {
+    await expectGesturePoint(.375, .095)
+    assert.equal(await outlines.getAttribute('viewBox'), initialView)
+  })
+  await page.waitForFunction(({ svg, view }) => svg.getAttribute('viewBox') !== view,
+    { svg: await outlines.elementHandle(), view: initialView })
+  const crossedFace = outlines.locator('[data-uv-face="f0"]')
+  const tileGrid = outlines.locator('[data-uv-atlas-grid]')
+  const faceBounds = await crossedFace.evaluate(path => {
+    const { y, height } = path.getBBox()
+    return { y, bottom: y + height }
+  })
+  const gridBottom = Number(await tileGrid.getAttribute('y')) + Number(await tileGrid.getAttribute('height'))
+  assert.ok(faceBounds.bottom > 300 && faceBounds.bottom <= gridBottom, 'The same face extends into the repeat below V=0.')
+  const [faceBox, atlasBox] = await Promise.all([crossedFace.boundingBox(), outlines.boundingBox()])
+  assert.ok(faceBox && atlasBox && faceBox.y + faceBox.height <= atlasBox.y + atlasBox.height + 1, 'The crossed face is visible after the gesture.')
+  assert.deepEqual(await selectedUvComponents(page), ['f0', 'f1'])
+  await undo.press('Enter')
+  await expectPoint('p2', [.375, .625])
   await toolbar.getByRole('button', { name: 'Rotate UVs', exact: true }).click()
   await drag(turned)
   await expectGesturePoint(.375, .375)
@@ -5217,6 +5271,21 @@ async function exerciseUvModifierAuthoring(application, page, profile, previousP
   await createNamedScene(page, nativeName)
   await chooseCommand(page, 'Create', 'Box')
   await finishNumericPrimitive(page)
+  // Keep the source at zero while a clip key moves the rendered box away
+  // from the origin. A modifier preview must draw the same evaluated pose.
+  await go('Animation')
+  const timeline = page.getByRole('region', { name: 'Content Timeline', exact: true })
+  await timeline.getByRole('button', { name: '+ Clip', exact: true }).click()
+  const properties = page.getByRole('region', { name: 'Primitive properties', exact: true })
+  await enterNumber(properties.getByRole('textbox', { name: /^position X / }), 125)
+  await go('Modeling')
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const canvas = viewport.locator('canvas[aria-label="3D model view"]')
+  const posedFrame = () => canvas.evaluate(async element => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return element.toDataURL()
+  })
   await tab.click()
   const native = page.getByRole('region', { name: 'Modifier stack', exact: true })
   await native.getByRole('combobox', { name: 'Add modifier', exact: true }).selectOption('uvwMap')
@@ -5226,11 +5295,20 @@ async function exerciseUvModifierAuthoring(application, page, profile, previousP
   assert.equal(await page.locator('[aria-label^="Selected object "]').count(), 0)
   const grip = await nativeMove.boundingBox()
   assert.ok(grip)
+  const beforeDrag = await posedFrame()
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()
-  await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2 + 12, { steps: 6 })
-  await page.mouse.up()
+  try {
+    await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2 + 12, { steps: 6 })
+    assert.equal((await posedFrame()) === beforeDrag, true, 'UV gizmo drag keeps the box at its evaluated position.')
+    const movedGrip = await nativeMove.boundingBox()
+    assert.ok(movedGrip && Math.abs(movedGrip.x - grip.x - 24) < 2 && Math.abs(movedGrip.y - grip.y - 12) < 2,
+      'The UV gizmo follows the pointer without jumping to the source origin.')
+  } finally {
+    await page.mouse.up()
+  }
   await native.getByRole('combobox', { name: 'Modifier submode', exact: true }).selectOption('Mapping')
+  assert.equal((await posedFrame()) === beforeDrag, true, 'Closing the gizmo preserves the evaluated position.')
   const mapping = native.getByRole('combobox', { name: 'UVW mapping', exact: true })
   assert.deepEqual(await mapping.locator('option').evaluateAll(nodes => nodes.map(node => node.value)),
     ['planar', 'cylinder', 'sphere', 'shrinkWrap', 'box', 'face', 'xyz'])
@@ -5240,20 +5318,25 @@ async function exerciseUvModifierAuthoring(application, page, profile, previousP
   assert.equal(await native.getByRole('button', { name: 'Commit modifier', exact: true }).isDisabled(), true)
   await mapping.selectOption('box')
   await native.getByRole('button', { name: 'Commit modifier', exact: true }).click()
+  assert.equal((await posedFrame()) === beforeDrag, true, 'Committing the modifier preserves the evaluated position.')
   await mapping.selectOption('xyz')
   await native.getByRole('button', { name: 'Commit modifier', exact: true }).click()
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const nativeProject = await saveProject(application, page, join(profile, 'uvw-native-modifier.chorono.json'))
-  const box = nativeProject.projectModelScenes.find(scene => scene.name === nativeName).model3d.modeling.objects[0]
+  const nativeSource = nativeProject.projectModelScenes.find(scene => scene.name === nativeName).model3d
+  const box = nativeSource.modeling.objects[0]
   assert.equal(box.modifierStack.modifiers[0].type, 'uvwMap')
   assert.equal(box.modifierStack.modifiers[0].settings.mapping.kind, 'xyz')
   assert.deepEqual(box.position, { x: 0, y: 0, z: 0 })
   assert.deepEqual(box.rotation, { x: 0, y: 0, z: 0 })
   assert.equal(box.scale, 1)
+  const positionTrack = nativeSource.animation.clips[0].tracks
+    .find(track => track.target.endsWith(`.model3d.modeling.objectsById.${box.id}.position.x`))
+  assert.ok(positionTrack?.keyframes.some(key => key.timeMs === 0 && key.value === 1.25))
   assert.ok(Math.hypot(...Object.values(box.modifierStack.modifiers[0].settings.frame.origin)) > 0)
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
-  console.log('Native and imported UVW Map modifier, gizmo mode and portable projection settings verified.')
+  console.log('Native and imported UVW Map modifiers, evaluated box pose during gizmo drag and portable settings verified.')
 }
 
 /** Encode a directional PNG for real native file-picker tests. */
@@ -5277,6 +5360,8 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   const name = 'UVW linked texture'
   const { mode, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture(), false)
   const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const editorMode = page.getByRole('navigation', { name: 'Editor mode', exact: true })
+  const activeMode = label => editorMode.getByRole('button', { name: label, exact: true, pressed: true })
   const views = nav.getByRole('tablist', { name: 'UVW Map views', exact: true })
   const activeView = label => views.getByRole('tab', { name: label, exact: true }).and(page.locator('[aria-selected="true"]'))
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
@@ -5363,8 +5448,10 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   }
   const paint = async (editButton, detach = false) => {
     await editButton.click()
-    await editor.getByText('UV tile 1002', { exact: true }).waitFor()
-    await activeView('Texture Edit').waitFor()
+    await activeMode('Texture Edit').waitFor()
+    await nav.waitFor({ state: 'hidden' })
+    assert.equal(await editor.count(), 1)
+    await editor.locator('footer').getByText('UV tile 1002', { exact: true }).waitFor()
     await editor.locator('svg[data-uv-selection="f0"]').waitFor()
     await expectPixel(original)
     assert.ok(await editor.getByRole('img', { name: 'UV layout overlay', exact: true }).locator('path').first().getAttribute('d'))
@@ -5413,9 +5500,11 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   await editor.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await editor.waitFor({ state: 'hidden' })
   await openAddTexture('Create Texture')
-  await editor.getByText('UV tile 1002', { exact: true }).waitFor()
+  await activeMode('Texture Edit').waitFor()
+  await editor.locator('footer').getByText('UV tile 1002', { exact: true }).waitFor()
   await close()
   await editor.waitFor({ state: 'hidden' })
+  await activeMode('3D Modeling').waitFor()
   await activeView('UV Layout').waitFor()
   assert.deepEqual(await selectedUvComponents(page), ['f0'])
   await openModelWorkspace(nav, 'Texture Edit')
@@ -5432,6 +5521,8 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'uvw-linked-texture.png'), animations: 'disabled' })
   await editor.getByRole('button', { name: 'Save & return', exact: true }).click()
   await editor.waitFor({ state: 'hidden' })
+  await activeMode('3D Modeling').waitFor()
+  await activeView('Texture Edit').waitFor()
   await openAddTexture('Create Texture', linkedTextures)
   const created = 'Created UV tile'
   const documentName = editor.getByRole('textbox', { name: 'Image document name', exact: true })
@@ -5464,8 +5555,10 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   await baseColor.getByRole('button', { name: `Choose image ${first}`, exact: true }).click()
   await baseColor.getByRole('button', { name: 'Edit Texture', exact: true }).click()
   await editor.getByLabel('Live Base Color model', { exact: true }).waitFor()
+  await activeMode('Texture Edit').waitFor()
   await close()
   await editor.waitFor({ state: 'hidden' })
+  await activeMode('3D Modeling').waitFor()
   assert.equal(await nav.getByRole('button', { name: 'Material', exact: true }).getAttribute('aria-current'), 'page')
   const output = await exportPatch('base-color-project-asset.glb')
   const baseMap = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
@@ -6863,11 +6956,12 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   assert.match(png[0], /^chorono-icon-.*[.]png$/)
   assert.deepEqual(await readFile(join(folder, 'assets/images', png[0])), await readFile(join(root, 'public/desktop/chorono-icon.png')))
 
-  await chooseCommand(page, 'File', 'Runtime JSON (lean)')
+  const runtimeExport = await openExportFormat(page, 'Runtime JSON')
+  await runtimeExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'runtime'), /^chorono-runtime-.*[.]json$/, data => JSON.parse(data.toString()))
 
-  await chooseCommand(page, 'File', 'Image (PNG / WEBP / JPEG)…')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const imageExport = await openExportFormat(page, 'Image (PNG / WebP / JPEG)')
+  await imageExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'output/render'), /[.]png$/, data => data.subarray(1, 4).toString() === 'PNG')
 
 
@@ -7399,7 +7493,7 @@ async function exerciseProjectHubTools(application, page, destination) {
   await page.mouse.down()
   await page.mouse.move(x + 64, y + 52, { steps: 6 })
   await page.mouse.up()
-  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
+  await page.getByRole('tab', { name: 'Edit & Modifiers', exact: true }).click()
   const edit = page.locator('[data-panel="geometry-edit"]')
   await edit.getByRole('heading', { name: 'Rectangle Spline', exact: true }).waitFor()
   const point = page.getByRole('button', { name: 'Spline point mode', exact: true })
@@ -7417,27 +7511,20 @@ async function exerciseProjectHubTools(application, page, destination) {
   await page.keyboard.press('Escape')
   assert.equal(await point.getAttribute('aria-pressed'), 'false')
 
-  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
   const canvas = viewport.locator('canvas').first()
   const original = await canvas.evaluate(element => element.toDataURL())
-  await page.getByRole('button', { name: 'Add Spline modifiers', exact: true }).click()
+  await edit.getByRole('button', { name: 'Add Spline modifiers', exact: true }).click()
   await page.getByRole('menuitem', { name: /Repeater/ }).click()
   await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, original)
   const committed = await canvas.evaluate(element => element.toDataURL())
-  const count = page.getByRole('spinbutton', { name: 'Repeater Count', exact: true })
+  const count = edit.getByRole('textbox', { name: 'Repeater Count', exact: true })
   await count.fill('2')
-  await page.getByText('Viewport preview · Execute to keep settings.', { exact: true }).waitFor()
+  await count.press('Enter')
   await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, committed)
-  const preview = await canvas.evaluate(element => element.toDataURL())
-  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'modifier-viewport-preview.png') })
-  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
-  await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === previous, committed)
-  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
-  assert.equal(await count.inputValue(), '3')
-  await count.fill('2')
-  await page.getByRole('button', { name: 'Execute stack', exact: true }).click()
-  await page.getByText('Stack executed.', { exact: true }).waitFor()
-  await page.waitForFunction(expected => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === expected, preview)
+  await edit.getByText('Modifier updated.', { exact: true }).waitFor()
+  assert.equal(await count.inputValue(), '2')
+  assert.equal(await edit.getByRole('button', { name: 'Execute stack', exact: true }).count(), 0)
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'modifier-live-settings.png') })
 
   await chooseCommand(page, 'File', 'Save Project')
   await page.getByText('Project saved', { exact: true }).waitFor()
@@ -7680,6 +7767,33 @@ async function smoke() {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
+    if (process.argv.includes('--modeling-interactions')) {
+      await exerciseModelingInteractions(page, {
+        resize: (width, height) => resizeWindow(application, page, width, height),
+        createModel: () => createNamedScene(page, 'Modeling interactions'),
+        addBox: async () => { await chooseCommand(page, 'Create', 'Box'); await finishNumericPrimitive(page) },
+        execute: (menu, command) => chooseCommand(page, menu, command),
+        openToolWindow: async action => {
+          const [child] = await Promise.all([application.waitForEvent('window'), action()])
+          return child
+        },
+        screenshot: process.argv.includes('--screenshot') ? (name, target = page) => target.screenshot({ path: join(desktopOutput, name) }) : undefined,
+      })
+      return
+    }
+    if (process.argv.includes('--settings')) {
+      await exerciseDesktopSettings(page, {
+        resize: (width, height) => resizeWindow(application, page, width, height),
+        open: () => chooseCommand(page, 'Window', 'Settings…'),
+        createModel: () => createNamedScene(page, 'Settings verification'),
+        openPanel: async button => {
+          const [child] = await Promise.all([application.waitForEvent('window'), button.click()])
+          return child
+        },
+        screenshot: process.argv.includes('--screenshot') ? name => page.screenshot({ path: join(desktopOutput, name) }) : undefined,
+      })
+      return
+    }
     if (process.argv.includes('--viewport-helpers')) {
       await exerciseViewportHelpers(application, page, profile, desktopOutput, process.argv.includes('--screenshot'))
       return

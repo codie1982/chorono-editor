@@ -1,4 +1,6 @@
 'use client'
+import ScrubInput from '@/components/inputs/ScrubInput'
+import { SelectControl } from '@/components/inputs/NativeFieldControls'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { BooleanOperation } from '@/lib/geometry/boolean'
 import type { BooleanPreviewController } from './useBooleanPreview'
@@ -18,13 +20,13 @@ export function BooleanPreviewControls({ controller: c }: { controller: BooleanP
       </div>
       <button type="button" className={input} disabled={c.disabled || c.targets.length > 8} onClick={c.active ? c.close : c.open}>{c.active ? 'Close preview' : c.selectedOperationId ? 'Edit Operation' : 'Preview Boolean'}</button></div>
     {!c.active ? <p className="text-gray-400">Select 2–8 closed shapes, splines or spline Objects. Source geometry stays editable.</p> : <>
-      <label className="flex items-center gap-2">Operation<select aria-label="Boolean operation" className={input + ' flex-1'} value={c.operation} onChange={event => c.setOperation(event.target.value as BooleanOperation)}>
+      <label className="flex items-center gap-2">Operation<SelectControl aria-label="Boolean operation" className={input + ' flex-1'} value={c.operation} onChange={event => c.setOperation(event.target.value as BooleanOperation)}>
         <option value="union">Union · A ∪ B</option><option value="subtract">Subtract</option><option value="intersect">Intersect · A ∩ B</option>
         <option value="xor">Exclude · XOR</option>
-      </select></label>
+      </SelectControl></label>
       <p className="break-words">A: {c.targets[0]?.label}<br />B: {c.targets.slice(1).map(target => target.label).join(' + ')}</p>
-      {c.operation === 'subtract' && <label className="flex items-center gap-2">Order<select aria-label="Boolean subtraction order" className={input + ' flex-1'} value={c.reverse ? 'ba' : 'ab'} onChange={event => c.setReverse(event.target.value === 'ba')}><option value="ab">A − B</option><option value="ba">B − A</option></select></label>}
-      <label className="flex items-center gap-2">Curve tolerance<input aria-label="Boolean curve tolerance" type="number" min="0.01" max="10" step="0.05" className={input + ' w-20'} value={c.tolerancePx} onChange={event => c.setTolerance(event.target.valueAsNumber)} /> px</label>
+      {c.operation === 'subtract' && <label className="flex items-center gap-2">Order<SelectControl aria-label="Boolean subtraction order" className={input + ' flex-1'} value={c.reverse ? 'ba' : 'ab'} onChange={event => c.setReverse(event.target.value === 'ba')}><option value="ab">A − B</option><option value="ba">B − A</option></SelectControl></label>}
+      <label className="flex items-center gap-2">Curve tolerance<ScrubInput fieldLabel="Boolean curve tolerance" min={0.01} max={10} step={0.05} className="w-20" value={c.tolerancePx} onChange={c.setTolerance} /> px</label>
       <div role="status" aria-live="polite">{c.pending ? 'Calculating preview…' : c.result ? c.result.polygons ? `${c.result.polygons} areas · ${c.result.holes} holes · ${c.result.outputVertices} vertices` : 'No area · valid empty result' : ''}</div>
       {c.error && <p role="alert" className="text-amber-300">{c.error}</p>}
       {c.applyReason && <p className="text-amber-300">{c.applyReason}</p>}

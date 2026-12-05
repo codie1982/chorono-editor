@@ -72,9 +72,10 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   const showOutput = !showBase && !image && !selected
 
   /** Update values without touching identity, type or the connected ports. */
-  const update = (changes: Partial<MaterialGraphNode>) => onChange({ graph: {
-    ...graph, nodes: graph.nodes.map(node => node.id === selected?.id ? { ...node, ...changes } as MaterialGraphNode : node),
+  const updateNode = (id: string, changes: Partial<MaterialGraphNode>) => onChange({ graph: {
+    ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, ...changes } as MaterialGraphNode : node),
   } })
+  const update = (changes: Partial<MaterialGraphNode>) => { if (selected) updateNode(selected.id, changes) }
   /** Remove a node, its incident links and its saved placement in one edit. */
   const remove = (id: string) => {
     const positions = { ...graph.positions }
@@ -87,9 +88,9 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   return <section aria-label="Material graph" className={styles.panel}>
     <header className={styles.bar} title={target.title}>{target.title}</header>
     <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} textures={textures}
-      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture} stack={stack}
+      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture} stack={stack} surface={target.surface}
       selected={selected?.id ?? (image ? `image:${image.input[0]}` : showBase ? 'base' : 'output')} disabled={disabled}
-      onSelect={select} onChange={next => onChange({ graph: next })} imageOptions={imageOptions} onAdd={onAdd} />
+      onSelect={select} onChange={next => onChange({ graph: next })} onSurfaceChange={onChange} onNodeChange={updateNode} imageOptions={imageOptions} onAdd={onAdd} />
     <aside aria-label="Material node settings" className={styles.settings}>
       <fieldset disabled={disabled}>
         {(showOutput || showBase) && <>

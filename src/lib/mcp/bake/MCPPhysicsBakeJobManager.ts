@@ -11,12 +11,15 @@ import {
 } from '@/lib/bake'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import type { ChronoScene } from '@/lib/types'
-import type { RigidBodySnapshot } from '@/lib/types/physics'
+import type { RigidBodySnapshot, RigidFractureEvent } from '@/lib/types/physics'
+import type { AppliedFractureBakeInput } from '@/lib/physics/AppliedFractureBakeCompiler'
 import type { RigidBakeConflictPolicy } from '@/lib/physics/RigidBakeSceneMutation'
 import { RigidBakeOwnershipInspector, type RigidBakeOwnershipInspection } from '@/lib/physics/RigidBakeOwnership'
 import { isRigidBodyVisibleAtTime } from '@/lib/physics/RigidPoseTrackCompiler'
 import {
+  compileMCPAppliedFractureBake,
   compileMCPRigidBake,
+  compileMCPPhysicsWorldBake,
   compileMCPVoronoiBake,
   type MCPPhysicsBakeDefinition,
   type MCPRigidBakeInput,
@@ -58,7 +61,7 @@ export interface MCPPhysicsBakePreviewFrame {
   readonly timeMs: number
   readonly absoluteTimeMs: number
   readonly durationMs: number
-  readonly event?: { readonly timeMs: number; readonly tick: number }
+  readonly event?: Pick<RigidFractureEvent, 'tick' | 'timeMs' | 'outcome' | 'realization'>
   readonly events?: readonly { readonly eventId: string; readonly timeMs: number; readonly tick: number }[]
   readonly bodies: readonly {
     readonly bodyId: string
@@ -133,9 +136,19 @@ export class MCPPhysicsBakeJobManager {
     return this.start(host, compileMCPRigidBake(host.getScene(), input))
   }
 
+  /** Queue the saved world through the same job owner as explicit rigid recipes. */
+  startWorld(host: EditorBakeHost): MCPPhysicsBakeJobSnapshot {
+    return this.start(host, compileMCPPhysicsWorldBake(host.getScene()))
+  }
+
   /** Start a Voronoi preview and return immediately with its persistent id. */
   startVoronoi(host: EditorBakeHost, input: MCPVoronoiBakeInput): MCPPhysicsBakeJobSnapshot {
     return this.start(host, compileMCPVoronoiBake(host.getScene(), input))
+  }
+
+  /** Queue an applied generation's Physics Scene without regenerating pieces. */
+  startAppliedFracture(host: EditorBakeHost, input: AppliedFractureBakeInput): MCPPhysicsBakeJobSnapshot {
+    return this.start(host, compileMCPAppliedFractureBake(host.getScene(), input))
   }
 
   /** Read current status, rechecking the prepared source before reporting it. */
@@ -172,7 +185,10 @@ export class MCPPhysicsBakeJobManager {
       timeMs,
       absoluteTimeMs: preview.recipe.startTimeMs + timeMs,
       durationMs: preview.recipe.durationMs,
-      ...(event ? { event: { timeMs: event.timeMs, tick: event.tick } } : {}),
+      ...(event ? { event: { timeMs: event.timeMs, tick: event.tick,
+        ...(event.outcome ? { outcome: event.outcome } : {}),
+        ...(event.realization ? { realization: event.realization } : {}),
+      } } : {}),
       ...(events.length ? { events: events.map(item => ({
         eventId: item.id, timeMs: item.timeMs, tick: item.tick,
       })) } : {}),

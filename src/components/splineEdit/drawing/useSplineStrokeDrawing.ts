@@ -4,6 +4,8 @@ import { translateSplineData } from '@/lib/spline'
 import { shouldAutoClose } from '@/lib/spline/creation/autoClose'
 import { useSplineBoxDrawing } from './useSplineBoxDrawing'
 import type { SplinePathData } from '@/lib/types/spline'
+import { C, L, M } from '@/lib/geometry/PathCommand'
+import type { SplineDrawPreview } from './SplineDrawPreview'
 type Point = { x: number; y: number }
 type DrawingKind = 'custom' | 'freehand'
 
@@ -16,7 +18,7 @@ export function useSplineStrokeDrawing(options: {
   point(sample: { clientX: number; clientY: number }): Point | null
   zoom(): number
   autoClose(): boolean
-  preview(value: { d: string; fill: boolean } | null): void
+  preview(value: SplineDrawPreview | null): void
   commit(data: SplinePathData, x: number, y: number, open: boolean, name: string): void
   cancelSession(): void
   warning(message: string): void
@@ -29,27 +31,24 @@ export function useSplineStrokeDrawing(options: {
     anchors.current = []
     options.preview(null)
   }
+  /** Render the placed stroke, a prospective segment and separate Pen controls. */
   const show = (hover?: Point) => {
     const points = anchors.current
     if (!points.length) return
-    let d = 'M ' + points[0].x + ' ' + points[0].y
+    const commands: SplineDrawPreview['path']['commands'] = [M(points[0].x, points[0].y)]
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1],
         b = points[i],
         c = a.out ?? a,
         e = b.in ?? b
-      d +=
-        a.out || b.in
-          ? ' C ' + c.x + ' ' + c.y + ' ' + e.x + ' ' + e.y + ' ' + b.x + ' ' + b.y
-          : ' L ' + b.x + ' ' + b.y
+      commands.push(a.out || b.in ? C(c.x, c.y, e.x, e.y, b.x, b.y) : L(b.x, b.y))
     }
     const end = points[points.length - 1]
     if (hover && kind.current === 'custom' && !press.current) {
       const out = end.out ?? end
-      d += ' C ' + out.x + ' ' + out.y + ' ' + hover.x + ' ' + hover.y + ' ' + hover.x + ' ' + hover.y
-    } else if (press.current && end.in && end.out)
-      d += ' M ' + end.in.x + ' ' + end.in.y + ' L ' + end.out.x + ' ' + end.out.y
-    options.preview({ d, fill: false })
+      commands.push(C(out.x, out.y, hover.x, hover.y, hover.x, hover.y))
+    }
+    options.preview({ path: { commands, closed: false }, points: kind.current === 'custom' ? points.slice() : undefined })
   }
   const finish = (closed: boolean) => {
     const points = anchors.current

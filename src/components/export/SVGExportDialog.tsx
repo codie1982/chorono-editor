@@ -45,6 +45,7 @@ export default function SVGExportDialog({ scene, timeMs, onClose, onExported, on
       title="Export SVG"
       helpTopic="export/svg"
       onClose={onClose}
+      embeddedBusy={busy}
       maxWidth="max-w-sm"
       footer={
         <>

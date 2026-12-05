@@ -1,10 +1,9 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
-import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
-import { decodeModelViewportPreferences, MODEL_VIEWPORT_LAYOUTS, viewportSplitRatio,
-  type ModelViewportLayoutId, type ModelViewportPanePreferences, type ModelViewportPreferences } from './modelViewportPreferences'
+import { MODEL_VIEWPORT_LAYOUTS, viewportSplitRatio, type ModelViewportLayoutId, type ModelViewportPanePreferences } from './modelViewportPreferences'
+import type { ModelViewportLayoutState } from './useModelViewportLayoutState'
 
 const minWidth = 186, minHeight = 148
 const paneAreas = ['a', 'b', 'c', 'd'] as const
@@ -16,29 +15,19 @@ export interface ModelViewportLayoutControls {
   onLayout(layout: ModelViewportLayoutId): void
 }
 
-/** Host fixed layouts of up to four viewports over the same scene. Only UI
- * preferences are persisted, by the caller's stable scene/workspace key.
- * The session's memory survives dock remounts before a debounced disk write.
- * Compact tabs retain mounted panes and suspend hidden pane rendering. */
-export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiveCamera, children }: {
-  storageKey: string; initialCamera: ModelViewCamera; memory: Map<string, ModelViewportPreferences>
-  onActiveCamera?(camera: ModelViewCamera): void
+/** Host up to four panes for the current layout state and suspend rendering
+ * in viewports hidden by compact navigation. */
+export function ModelViewportLayout({ state, children }: {
+  state: ModelViewportLayoutState
   children(pane: ModelViewportPanePreferences, onChange: (patch: Partial<ModelViewportPanePreferences>) => void, controls: ModelViewportLayoutControls, index: number): ReactNode
 }) {
-  const [preferences, setPreferences] = useState(() => {
-    try { return memory.get(storageKey) ?? decodeModelViewportPreferences(localStorage.getItem(storageKey), initialCamera) }
-    catch { return decodeModelViewportPreferences(null, initialCamera) }
-  })
-  const [active, setActive] = useState(0)
+  const { preferences, active: activePane } = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const host = useRef<HTMLDivElement>(null)
   const focusFirstPane = useRef(false)
   const gesture = useRef<PointerGestureSession | null>(null)
   const { layout, panes, ratios } = preferences
   const spec = MODEL_VIEWPORT_LAYOUTS[layout]
-  const activePane = Math.min(active, spec.count - 1)
-  const activeCamera = panes[activePane].camera
-  useLayoutEffect(() => { onActiveCamera?.(activeCamera) }, [activeCamera, onActiveCamera])
   const visible = size.width > 0 && size.height > 0
   const compact = (spec.columns === 2 && size.width < minWidth * 2) || (spec.rows === 2 && size.height < minHeight * 2)
   const savedRatio = ratios[layout] ?? { x: layout === 'three' ? .58 : .5, y: .5 }
@@ -54,35 +43,18 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiv
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    memory.set(storageKey, preferences)
     if (focusFirstPane.current) {
       focusFirstPane.current = false
       host.current?.querySelector<HTMLButtonElement>('[data-viewport-settings]')?.focus({ preventScroll: true })
     }
-  }, [memory, storageKey, preferences])
-  useEffect(() => {
-    const flush = () => { try { localStorage.setItem(storageKey, JSON.stringify(memory.get(storageKey))) } catch { /* Profiles may disable storage. */ } }
-    window.addEventListener('pagehide', flush)
-    return () => { window.removeEventListener('pagehide', flush); flush() }
-  }, [memory, storageKey])
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem(storageKey, JSON.stringify(preferences)) } catch { /* Layout still works in memory. */ }
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [storageKey, preferences])
+  }, [preferences])
   useEffect(() => () => { gesture.current?.dispose(); gesture.current = null }, [layout, compact, visible])
 
   const setLayout = (next: ModelViewportLayoutId) => {
     focusFirstPane.current = activePane >= MODEL_VIEWPORT_LAYOUTS[next].count
-    setActive(current => Math.min(current, MODEL_VIEWPORT_LAYOUTS[next].count - 1))
-    setPreferences(current => ({ ...current, layout: next }))
+    state.setLayout(next)
   }
-  const setRatio = (axis: Axis, value: number) => setPreferences(current => {
-    if (current.layout !== layout) return current
-    const next = clampRatio(axis, value), currentRatio = current.ratios[layout] ?? savedRatio
-    return currentRatio[axis] === next ? current : { ...current, ratios: { ...current.ratios, [layout]: { ...currentRatio, [axis]: next } } }
-  })
+  const setRatio = (axis: Axis, value: number) => state.resize(layout, axis, clampRatio(axis, value), savedRatio)
   /** One captured pointer owns the temporary resize. Cancel restores the
    * position at drag start and leaves model resources and history untouched. */
   const beginResize = (axis: Axis, event: React.PointerEvent<HTMLDivElement>) => {
@@ -93,8 +65,7 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiv
       ? (sample.clientX - bounds.left) / bounds.width : (sample.clientY - bounds.top) / bounds.height)
     gesture.current = new PointerGestureSession({ eventTarget: event.currentTarget.ownerDocument.defaultView ?? window, move, up: sample => { move(sample); gesture.current = null },
       cancel: () => {
-        setPreferences(current => current.layout === layout
-          ? { ...current, ratios: { ...current.ratios, [layout]: { ...(current.ratios[layout] ?? savedRatio), [axis]: start } } } : current)
+        state.resize(layout, axis, start, savedRatio)
         gesture.current = null
       }, diagnostics: { owner: 'model3d.viewport-divider' } }, event)
   }
@@ -111,7 +82,7 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiv
 
   return <div ref={host} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden" aria-label="3D viewport layout">
     {compact && <div role="group" aria-label="Switch viewport" className="flex shrink-0 gap-1 overflow-auto bg-slate-900 p-1">
-      {panes.slice(0, spec.count).map((_pane, index) => <button key={index} type="button" onClick={() => setActive(index)} aria-pressed={activePane === index}
+      {panes.slice(0, spec.count).map((_pane, index) => <button key={index} type="button" onClick={() => state.activate(index)} aria-pressed={activePane === index}
         className="rounded px-2 py-1 text-xs text-slate-200 focus-visible:outline focus-visible:outline-sky-400 aria-pressed:bg-sky-900">Viewport {index + 1}</button>)}
     </div>}
     <div className="relative grid min-h-0 min-w-0 flex-1" style={{
@@ -122,11 +93,8 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiv
       {panes.slice(0, spec.count).map((pane, index) => {
         const shown = !compact || activePane === index
         return <div key={index} className="min-h-0 min-w-0 overflow-hidden" style={{ gridArea: compact ? 'a' : paneAreas[index] }} hidden={!shown}
-          onFocusCapture={() => setActive(index)} onPointerDownCapture={() => setActive(index)}>
-          {children(pane, patch => setPreferences(current => {
-            if (Object.entries(patch).every(([key, value]) => current.panes[index][key as keyof ModelViewportPanePreferences] === value)) return current
-            return { ...current, panes: current.panes.map((item, i) => i === index ? { ...item, ...patch } : item) }
-          }), { active: activePane === index, visible: visible && shown, layout, onLayout: setLayout }, index)}
+          onFocusCapture={() => state.activate(index)} onPointerDownCapture={() => state.activate(index)}>
+          {children(pane, patch => state.patchPane(index, patch), { active: activePane === index, visible: visible && shown, layout, onLayout: setLayout }, index)}
         </div>
       })}
       {visible && !compact && spec.columns === 2 && divider('x', x, { left: `${x * 100}%` })}

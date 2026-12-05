@@ -21,7 +21,7 @@ describe('3D viewport shortcuts and projection presets', () => {
     expect(input).toEqual(before)
   })
   it('maps only focused viewport keys and tilts without changing yaw or source', () => {
-    expect(['F', 'T', 'L', 'R', 'B', 'P', 'U', 'Z', 'I'].map(modelViewPresetForKey)).toEqual(['front', 'top', 'left', 'right', 'bottom', 'perspective', 'orthographic', 'frame', 'isometric'])
+    expect(['F', 'T', 'L', 'R', 'B', 'P', 'U', 'Z', 'I'].map(modelViewPresetForKey)).toEqual(['front', 'top', 'left', undefined, 'bottom', 'perspective', 'orthographic', 'frame', 'isometric'])
     expect(modelViewPresetForKey('x')).toBeUndefined()
     expect([inspectionPointerMode(0, false, false), inspectionPointerMode(0, true, false), inspectionPointerMode(1, false, false),
       inspectionPointerMode(1, false, true), inspectionPointerMode(1, false, true, true),
@@ -41,9 +41,9 @@ describe('3D viewport shortcuts and projection presets', () => {
       { type: 'keyboard', key: 'backspace' },
       { type: 'keyboard', key: 'f10', shift: true },
     ])
-    expect(['V', 'G', 'E', 'S', 'H', 'O'].map(key => modelViewportToolForKey(key))).toEqual(['select', 'move', 'rotate', 'scale', 'pan', 'orbit'])
+    expect(['V', 'W', 'E', 'R', 'H', 'O'].map(key => modelViewportToolForKey(key))).toEqual(['select', 'move', 'rotate', 'scale', 'pan', 'orbit'])
     expect(modelViewportToolForKey('p')).toBeUndefined()
-    expect(modelViewportToolForKey('r')).toBeUndefined()
+    expect(modelViewportToolForKey('r')).toBe('scale')
     expect(modelViewportToolForKey('z')).toBeUndefined()
     expect(modelViewportToolForKey('Z', true)).toBe('dolly')
     const dolly = cameraGesture(sourceCamera(), 0, 20, 'dolly').camera

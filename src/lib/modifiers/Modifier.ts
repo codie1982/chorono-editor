@@ -9,6 +9,7 @@ export abstract class Modifier<TValue, TContext, TDescriptor extends ModifierDes
   abstract readonly descriptor: TDescriptor
   constructor(record: ModifierRecord) {
     if (!record || record.version !== 1 || typeof record.id !== 'string' || !/^[\w-]{1,128}$/.test(record.id)
+      || record.name !== undefined && (typeof record.name !== 'string' || !record.name.trim() || record.name.length > 120)
       || typeof record.type !== 'string' || !/^[\w-]{1,128}$/.test(record.type) || typeof record.enabled !== 'boolean' || !record.settings || typeof record.settings !== 'object' || Array.isArray(record.settings))
       throw new Error('Invalid modifier instance v1.')
     const settings = structuredClone(record.settings)

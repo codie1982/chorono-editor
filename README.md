@@ -414,6 +414,8 @@ player.setPlaybackRate(1.5)
 
 ### MCP Server (`chorono-mcp`)
 
+Run `npm run desktop:build` to package the macOS editor. Local build retention keeps the newest successful Electron app across worktrees. A failed build keeps the last successful app available. Project files, test profiles, and smoke reports stay in place, including files next to the app under `CHORONO_DESKTOP_OUTPUT_ROOT`.
+
 For an MCP-enabled Electron package, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
 
 The local MCP server is implemented in this repository. It connects Claude Desktop, Claude Code and Codex to the actual editor, with isolated QuickJS scripting, multi-timeline control, PNG previews, portable project persistence and the native ActionRegistry tools.

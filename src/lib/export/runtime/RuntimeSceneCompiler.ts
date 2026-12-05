@@ -64,6 +64,7 @@ function stripLayerEditorMetadata(layer: Layer): Layer {
     geometryConversion: _geometryConversion,
     modifierStack: _modifierStack,
     splinePaintOverrides: _splinePaintOverrides,
+    bone2d: _bone2d,
     ...runtimeLayer
   } = layer
   const model = runtimeLayer.model3d, objects = model?.sceneObjects

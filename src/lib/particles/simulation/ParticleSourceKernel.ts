@@ -1,4 +1,4 @@
-import { sampleParticleVolume } from './ParticleEmissionShape'
+import { sampleParticleGrid, sampleParticleVolume } from './ParticleEmissionShape'
 import { ParticleEmissionAccumulator } from '../runtime/ParticleEmissionAccumulator'
 import { ParticleRandom } from '../runtime/ParticleRandom'
 import { hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
@@ -24,12 +24,16 @@ export class ParticleSourceKernel {
   private readonly bursts = new Set<string>()
   private readonly ordinals = new Map<string, number>()
 
-  /** Emit once in fixed stage order; a failed tick invalidates this runtime rather than faking rollback. */
+  /** Emit in fixed stage order. Grid bursts enumerate exact cells in row-major
+   * order at the authored birth time. A failed tick invalidates this runtime. */
   run(node: ParticleGraphNode, context: ParticleTickContext): void {
-    const p = context.program.source.asset.parameters[node.id]
+    const p = context.parameters(node)
+    const grid = p.shape === 'grid'
     const inherited = context.input(node, 'particles')[0]
     if (inherited && inherited.kind !== 'particles') throw new Error('Invalid source set binding')
     let count = 0, firstOffset = 0, interval = 0
+    const recorded = p.shape === 'recordedParticle' && p.recordingEventId ? context.environment.recordedEvent?.(node.id) : undefined
+    if (p.shape === 'recordedParticle' && p.recordingEventId && !recorded) throw new Error(`${node.id}: recorded event is unavailable`)
     const scalar = (port: string, fallback: number) => {
       const value = context.input(node, port)[0]
       if (!value) return fallback
@@ -37,9 +41,11 @@ export class ParticleSourceKernel {
       return value.value
     }
     if (node.kind === 'source.emitBurst') {
-      const at = p.timeSeconds!
+      const at = p.timeSeconds! + (recorded?.timeSeconds ?? 0)
       if (!this.bursts.has(node.id) && at >= context.start && at <= context.end) {
-        count = scalar('count', p.count!); firstOffset = at - context.start; this.bursts.add(node.id)
+        count = grid ? p.gridColumns! * p.gridRows! : scalar('count', p.count!)
+        firstOffset = at - context.start
+        this.bursts.add(node.id)
       }
     } else {
       let accumulator = this.accumulators.get(node.id)
@@ -52,14 +58,23 @@ export class ParticleSourceKernel {
     for (let index = 0; index < count; index++) {
       // The integral already admits only this interval's births; endpoint arithmetic can overshoot by one ULP.
       const time = Math.min(context.end, Math.max(context.start, context.start + firstOffset + index * interval))
+      if (grid) {
+        const local = sampleParticleGrid(index, p.position!, p.gridColumns!, p.gridRows!, p.gridSpacingX!, p.gridSpacingY!)
+        context.spawn(node.id, context.environment.toWorld(local, time, true), time)
+        continue
+      }
       // Independent source sample ordinal: stable across physics/output FPS changes.
       const ordinal = (this.ordinals.get(node.id) ?? 0) + 1
       this.ordinals.set(node.id, ordinal)
       const serial = String(ordinal)
       const u = particleChannelRandom(context, serial, node.id, 'position-u'), v = particleChannelRandom(context, serial, node.id, 'position-v')
       const w = particleChannelRandom(context, serial, node.id, 'position-w')
-      const position = this.position(node, p, context, u, v, w, time)
-      context.spawn(node.id, position, time)
+      const attached = p.followSurface ? context.environment.bindLayerSurface?.(p.sourceLayerId!, p.boundary!, u, v, time) : undefined
+      if (p.followSurface && !attached) throw new Error(`${node.id}: Follow Surface is unavailable in this environment`)
+      const position = attached?.position ?? this.position(node, p, context, u, v, w, time)
+      if (!position) continue
+      const particle = context.spawn(node.id, position, time, undefined, recorded?.id)
+      if (attached) particle.surface = attached
     }
     const ids = new Set(inherited?.kind === 'particles' ? inherited.ids : [])
     context.particles.forEach(particle => { if (particle.sourceNodeId === node.id || particle.spawnDepth > 0) ids.add(particle.particleId) })
@@ -67,9 +82,19 @@ export class ParticleSourceKernel {
   }
 
   /** Sample a supported local primitive or an explicitly prepared 2D source adapter. */
-  private position(node: ParticleGraphNode, p: ParticleNodeParameters, context: ParticleTickContext, u: number, v: number, w: number, time: number): ParticleVector {
+  private position(node: ParticleGraphNode, p: ParticleNodeParameters, context: ParticleTickContext, u: number, v: number, w: number, time: number): ParticleVector | undefined {
     const bound = context.environment.emitterPlacement?.sample(node.id, u, v, w)
     if (bound) return spatialAdd(bound, p.position!)
+    if (p.shape === 'pointHelper') {
+      const helper = context.environment.samplePointHelper?.(p.pointHelperId!)
+      if (!helper) throw new Error(`${node.id}: Point Helper is unavailable`)
+      return spatialAdd(helper, context.environment.toWorld(p.position!, time, false))
+    }
+    if (p.shape === 'recordedParticle') {
+      if (!context.environment.recordedPosition) throw new Error(`${node.id}: recorded particle source is unavailable`)
+      const position = context.environment.recordedPosition(node.id, time)
+      return position && spatialAdd(position, context.environment.toWorld(p.position!, time, false))
+    }
     if (node.kind === 'source.emitMesh' || p.shape === 'path') return spatialAdd(context.environment.sampleLayer(p.sourceLayerId!, p.boundary!, u, v, time), context.environment.toWorld(p.position!, time, false))
     const dimensions = context.program.dimensions, extent = p.extent!, angle = u * 2 * Math.PI
     let offset: ParticleVector = dimensions === 2 ? [0, 0] : [0, 0, 0]

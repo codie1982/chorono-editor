@@ -11,6 +11,21 @@ export interface PivotLink2D {
   readonly bindRotationDeg: number
 }
 
+/** Editor guide for an ordinary animatable empty group. Segment length is
+ * authored once in local pixels along +X; target controls have no segment. */
+export type BoneGuide2D = { readonly schemaVersion: 1 } & (
+  { readonly kind: 'segment'; readonly length: number } | { readonly kind: 'target' }
+)
+
+/** Portable authoring recognition for a bone or target guide. */
+export function assertBoneGuide2D(layer: Layer): void {
+  const bone = layer.bone2d
+  if (bone === undefined) return
+  if (!bone || layer.type !== 'group' || layer.camera25d || bone.schemaVersion !== 1 ||
+    bone.kind !== 'target' && (bone.kind !== 'segment' || !Number.isFinite(bone.length) || bone.length <= 1e-8))
+    throw new Error('Invalid 2D bone guide.')
+}
+
 /** Inclusive local geometric angles in clockwise degrees. Bounds may cross 180°
  * or span several turns. A lock retains the authored range for unlocking. */
 export interface IKAngleLimit {

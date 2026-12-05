@@ -1,3 +1,4 @@
+import { DEFAULT_PRIMITIVE_RADIAL_SEGMENTS } from './primitiveSegments'
 import { meshConnectivity } from './meshConnectivity'
 import type { ModelVector } from '../../content/types'
 import type { PrimitiveGeometry } from './primitiveSource'
@@ -13,7 +14,7 @@ export interface MeshSnapshot { readonly vertices: readonly MeshVertex[]; readon
 /** v4 sources have an implicit v1 generator because their schema predates the
  * field. A future changed algorithm must use a new source/generator version. */
 export const PRIMITIVE_MESH_GENERATOR_VERSION = 1
-const radialSegments = 24
+
 const sphereRows = 16
 export interface PrimitiveMeshSnapshot extends MeshSnapshot {
   readonly generatorVersion: typeof PRIMITIVE_MESH_GENERATOR_VERSION
@@ -21,7 +22,7 @@ export interface PrimitiveMeshSnapshot extends MeshSnapshot {
 }
 
 /** Count stable logical faces without allocating a topology snapshot. */
-export function primitiveFaceCount(kind: PrimitiveGeometry['kind']): number {
+export function primitiveFaceCount(kind: PrimitiveGeometry['kind'], radialSegments = DEFAULT_PRIMITIVE_RADIAL_SEGMENTS): number {
   switch (kind) {
     case 'box': return 6
     case 'plane': return 1
@@ -32,9 +33,10 @@ export function primitiveFaceCount(kind: PrimitiveGeometry['kind']): number {
 }
 
 /** Build deterministic logical topology from a parametric primitive. Segment
- * counts are fixed at 24 around and 16 high for this first authoring slice.
- * IDs depend on topology indices, not dimensions, so resizing retains picks. */
+ * counts default to 24 around and 16 rows on a sphere. A stored radial count
+ * changes topology at creation. Resizing retains IDs within that topology. */
 export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMeshSnapshot {
+  const radialSegments = ('radialSegments' in geometry ? geometry.radialSegments : undefined) ?? DEFAULT_PRIMITIVE_RADIAL_SEGMENTS
   const positions: ModelVector[] = [], loops: number[][] = []
   const vertex = (x: number, y: number, z: number) => { positions.push({ x, y, z }); return positions.length - 1 }
   if (geometry.kind === 'box') {

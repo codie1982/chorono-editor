@@ -11,6 +11,7 @@ import type { RigidFractureEvent } from '@/lib/types/physics'
 export default function FractureEventSummary({ event }: { readonly event: RigidFractureEvent }) {
   const impact = event.trigger?.kind === 'impact'
   const realization = impact ? event.realization : undefined
+  const missed = event.outcome === 'not-triggered'
   return <section aria-label="Fracture trigger evidence"
     className="mt-3 space-y-2 rounded border border-gray-700 bg-gray-950/50 p-3 text-xs leading-5">
     <div className="flex items-center justify-between gap-2">
@@ -21,7 +22,9 @@ export default function FractureEventSummary({ event }: { readonly event: RigidF
     </div>
     <dl className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
       <dt className="text-gray-400">Event</dt>
-      <dd className="text-right font-mono text-gray-200">{format(event.timeMs, 3)} ms · tick {event.tick}</dd>
+      <dd className="text-right font-mono text-gray-200">
+        {missed ? 'No qualifying impact' : `${format(event.timeMs, 3)} ms · tick ${event.tick}`}
+      </dd>
       {impact && <>
         <dt className="text-gray-400">Minimum speed</dt>
         <dd className="text-right font-mono text-gray-200">
@@ -43,6 +46,10 @@ export default function FractureEventSummary({ event }: { readonly event: RigidF
         </dd>
       </>}
     </dl>
+    {event.radialImpulse && <p className="rounded border border-amber-800/70 bg-amber-950/25 p-2 text-amber-100">
+      Explosion · {format(event.radialImpulse.impulseNewtonSeconds, 3)} N·s · radius {format(event.radialImpulse.radiusPx, 1)} px ·
+      falloff {format(event.radialImpulse.falloff, 2)}
+    </p>}
     {event.explosion && <div role="status"
       className="rounded border border-amber-800/70 bg-amber-950/25 p-2 text-amber-100">
       <p className="font-medium">Artistic explosion · external energy</p>

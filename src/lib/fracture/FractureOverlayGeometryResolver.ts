@@ -23,6 +23,8 @@ export interface FractureOverlayFrame {
   readonly eventTimeMs: number
   readonly eventTick: number
   readonly atEvent: boolean
+  readonly missedImpact?: boolean
+  readonly appliedGeometry?: boolean
   readonly fragments: readonly FractureOverlayPolygon[]
   /** Current visible source/fragment boundaries, excluding static colliders. */
   readonly renderPolygons: readonly FractureOverlayPolygon[]
@@ -55,11 +57,12 @@ export class FractureOverlayGeometryResolver {
   ): FractureOverlayFrame | null {
     const record = resolveRecord(scene, recordId)
     const event = record?.recipe.fractureEvents?.[0]
-    const generationId = record?.fractureGeneration?.generationId
+    const binding = record?.recipe.appliedFracture
+    const generationId = binding?.generationId ?? record?.fractureGeneration?.generationId
     if (!record || !event || !generationId) return null
     const generation = scene.physics?.fractureGenerations?.find(item => item.generationId === generationId)
     const sourceLayer = scene.layers.find(layer => layer.id === generation?.source.ownerId)
-    if (!generation || !sourceLayer) return null
+    if (!generation || !sourceLayer || (binding && binding.topologyHash !== generation.topologyHash)) return null
     if (record.recipe.fractureHierarchy) {
       return resolveRecursiveFrame(scene, record, sourceLayer, timeMs, overrides)
     }
@@ -231,18 +234,21 @@ function resolveRegionFrame(
   overrides?: OverrideMap,
 ): FractureOverlayFrame | null {
   const eventTimeMs = record.recipe.startTimeMs + event.timeMs
-  const phase = timeMs < eventTimeMs ? 'source' : 'fragments'
+  const applied = !!record.recipe.appliedFracture
+  const missedImpact = event.outcome === 'not-triggered'
+  const phase = missedImpact || timeMs < eventTimeMs ? 'source' : 'fragments'
+  const showSource = !applied && phase === 'source'
   const layerById = new Map(scene.layers.map(layer => [layer.id, layer]))
   const bodyById = new Map(record.recipe.bodies.map(body => [body.bodyId, body]))
   const resolveMatrix = createLayerWorldMatrixResolver(scene, timeMs, overrides)
   const fragments = generation.fragments.flatMap(fragment => {
-    const layer = phase === 'source' ? sourceLayer : layerById.get(fragment.id)
+    const layer = showSource ? sourceLayer : layerById.get(fragment.id)
     if (!layer) return []
     return polygonsFromRings(fragment.id, fragment.boundaryRings, layer, resolveMatrix)
   })
   if (!fragments.length) return null
 
-  const renderPolygons = phase === 'source'
+  const renderPolygons = showSource
     ? polygonsFromRings(sourceLayer.id, generation.source.rings, sourceLayer, resolveMatrix)
     : generation.fragments.flatMap(fragment => {
       const layer = layerById.get(fragment.id)
@@ -250,7 +256,7 @@ function resolveRegionFrame(
       const rings = meshBoundaryRings(layer.mesh2d.geometry)
       return rings ? polygonsFromRings(fragment.id, rings, layer, resolveMatrix) : []
     })
-  const activeBodies = phase === 'source'
+  const activeBodies = showSource
     ? [bodyById.get(event.sourceBodyId)].filter((body): body is RigidBodySnapshot => !!body)
     : event.fragmentBodyIds.map(id => bodyById.get(id)).filter((body): body is RigidBodySnapshot => !!body)
   const dynamicColliderPolygons = activeBodies.flatMap(body => {
@@ -269,7 +275,8 @@ function resolveRegionFrame(
     phase,
     eventTimeMs,
     eventTick: event.tick,
-    atEvent: Math.abs(timeMs - eventTimeMs) <= 1e-6,
+    atEvent: !missedImpact && Math.abs(timeMs - eventTimeMs) <= 1e-6,
+    ...(applied ? { appliedGeometry: true, ...(missedImpact ? { missedImpact: true } : {}) } : {}),
     fragments,
     renderPolygons,
     dynamicColliderPolygons,
@@ -300,8 +307,10 @@ function polygonsFromRings(
 function resolveRecord(scene: ChronoScene, recordId: string | null): RigidBakeRecord | undefined {
   const records = scene.physics?.rigidBakes ?? []
   const requested = recordId ? records.find(record => record.id === recordId) : undefined
-  if (requested?.recipe.fractureEvents?.length && requested.fractureGeneration) return requested
-  return [...records].reverse().find(record => record.recipe.fractureEvents?.length && record.fractureGeneration)
+  const canInspect = (record: RigidBakeRecord) => record.recipe.fractureEvents?.length
+    && (record.recipe.appliedFracture || record.fractureGeneration)
+  if (requested && canInspect(requested)) return requested
+  return [...records].reverse().find(canInspect)
 }
 
 /** Build a stable 0,i,i+1 fan for one validated convex polygon. */

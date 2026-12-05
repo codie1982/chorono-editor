@@ -158,6 +158,60 @@ export interface FractureFragmentAdjacency {
   readonly sharedLengthPx: number
 }
 
+/** A scene Point influences seed density in composition-pixel space. */
+export interface FracturePointGuide {
+  readonly helperId: string
+  readonly radiusPx: number
+  readonly strength: number
+  /** Radial falloff exponent. The version 1 default is 2. */
+  readonly falloff?: number
+}
+
+/** Inverse-square target-site density, measured in source-local pixels. */
+export interface FractureVariableDistribution {
+  readonly schemaVersion: 1
+  readonly kind: 'variable'
+  readonly sizing: 'count' | 'targetSize'
+  readonly minSizePx: number
+  readonly maxSizePx: number
+  readonly guides: readonly FracturePointGuide[]
+}
+
+/** Open authored Spline contour used for seed density or region cutting. */
+export interface FractureSplineGuide {
+  readonly schemaVersion: 1
+  readonly layerId: string
+  readonly contourId: string
+  readonly mode: 'density' | 'cut'
+  /** Equivalent square side targets in source-local pixels. */
+  readonly startSizePx: number
+  readonly endSizePx: number
+  /** Distance from the curve in composition pixels. */
+  readonly influenceWidthPx: number
+  readonly reverse: boolean
+  /** Normal displacement in composition pixels, with frequency per 100 px. */
+  readonly noise?: { readonly amplitudePx: number; readonly frequency: number; readonly seed: number }
+}
+
+/** Authored convex-cell fracture profiles. Omission selects Voronoi. */
+export type FracturePattern = { readonly schemaVersion: 1; readonly angleDeg: number } & (
+  | { readonly kind: 'grid' | 'brick'; readonly rows: number; readonly columns: number }
+  | { readonly kind: 'angled'; readonly bands: number }
+  | { readonly kind: 'wood'; readonly count: number; readonly stretch: number }
+  | { readonly kind: 'glass'; readonly spokes: number; readonly center?: { readonly helperId: string } }
+)
+
+/** Static crack raster mapped over the source-local bounds using UV placement. */
+export interface FractureMaskMap {
+  readonly schemaVersion: 1
+  readonly assetId: string
+  /** Alpha-weighted sRGB luma threshold, in (0, 1]. */
+  readonly threshold: number
+  /** Maximum unresolved gap in raster pixels. */
+  readonly gapTolerancePx: number
+  readonly transform: import('./mesh2d').Mesh2DTextureTransform
+}
+
 /**
  * Portable FRACTURE1 generation for concave, holed or disconnected sources.
  *
@@ -168,16 +222,40 @@ export interface FractureFragmentAdjacency {
 export interface FractureRegionGeneration {
   readonly schemaVersion: 2
   readonly generationId: string
-  readonly generationIndex: 0
+  /** Zero for a root. An authored child is one level beyond its parent. */
+  readonly generationIndex: number
   readonly parentId: string
   readonly rootSeed: number
+  /** Present for independently applied geometry. Old rigid-bake generations omit it. */
+  readonly geometryAuthoring?: {
+    readonly schemaVersion: 1
+    readonly sourceFingerprint: string
+    readonly minimumAreaRatio: number
+    readonly distribution?: FractureVariableDistribution
+    readonly splineGuide?: FractureSplineGuide
+    readonly pattern?: FracturePattern
+    readonly maskMap?: FractureMaskMap & { readonly assetRevision: string }
+    readonly lineage?: { readonly parentGenerationId: string; readonly parentFragmentId: string }
+  }
   readonly generationAttempt: number
-  /** Requested Voronoi cell count; realized fragments may be greater. */
+  /** Requested cells, or realized connected components for a direct cut. */
   readonly requestedFragmentCount: number
   readonly source: FractureRegionSourceGeometry
   readonly algorithm: {
     readonly id: 'd3-delaunay-region'
     readonly version: '6.0.4'
+    readonly compilerVersion: 1
+  } | {
+    readonly id: 'spline-cut-region'
+    readonly version: '1'
+    readonly compilerVersion: 1
+  } | {
+    readonly id: 'pattern-region'
+    readonly version: '1'
+    readonly compilerVersion: 1
+  } | {
+    readonly id: 'mask-map-region'
+    readonly version: '1'
     readonly compilerVersion: 1
   }
   readonly seeds: readonly FractureSeedPoint[]

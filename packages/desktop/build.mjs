@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, Platform } from 'electron-builder'
+import { retainLatestDesktopBuild } from './desktopBuildRetention.mjs'
 import { buildIntegratedRender } from './render/buildRender.mjs'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
 
@@ -14,11 +15,16 @@ const require = createRequire(import.meta.url)
  * The traced server, public assets, and Next static chunks are read-only bundle
  * resources. Packaging uses workspace-pinned tools and excludes dotenv files.
  */
-async function buildMacApp() {
+function buildMacApp() {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') {
     throw new Error('This desktop prototype targets macOS on Apple silicon.')
   }
 
+  return runDesktopBuild(buildRenderer)
+}
+
+/** Build the standalone renderer before packaging under the desktop build lock. */
+function buildRenderer() {
   const next = spawnSync('npm', ['run', 'build'], {
     cwd: root,
     env: {
@@ -30,12 +36,21 @@ async function buildMacApp() {
   })
   if (next.error) throw next.error
   if (next.status !== 0) throw new Error(`Desktop renderer build failed (${next.status ?? next.signal}).`)
-
-  await packageMacApp()
 }
 
 /** Package a completed standalone build, including its traced dependencies. */
-export async function packageMacApp() {
+export function packageMacApp() {
+  return runDesktopBuild()
+}
+
+/** Route both desktop entry points through the same retention policy. */
+function runDesktopBuild(prepare) {
+  const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop'))
+  return retainLatestDesktopBuild(root, output, packageInto, prepare)
+}
+
+/** Assemble the app in the private staging directory. */
+async function packageInto(output) {
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const render = await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
@@ -49,7 +64,7 @@ export async function packageMacApp() {
       productName: 'Chorono Editor',
       electronVersion: require('electron/package.json').version,
       electronDist: join(require('electron'), '../../../..'),
-      directories: { output: resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')) },
+      directories: { output },
       files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [

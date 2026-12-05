@@ -1,3 +1,4 @@
+import { hasDynamicMeshPlayback } from '../mesh2d/surfaceMask/dynamicMask'
 import { hasSpatial25D } from '../depth25d/SpatialFrame'
 import { SpatialCardRenderer } from './depth25d/SpatialCardRenderer'
 import { compositeSurfaceInk } from './surfaceInk2d/SurfaceInkRenderer'
@@ -64,7 +65,7 @@ export interface CanvasRenderOptions {
   paramValues?: ParamValueMap
   /** Editor-only grid in composition pixels. inFront defaults to true for
    * existing callers; false draws after the background and before layers. */
-  grid?:        { size: number; inFront?: boolean }
+  grid?:        { size: number; inFront?: boolean; color?: string }
   /** Multi-selection set — when present, EVERY id gets a selection outline. */
   selectedLayerIds?: Set<string>
   /** False when the editor's DOM overlay owns the selection frame. Plugins
@@ -167,13 +168,13 @@ export class CanvasRenderer {
     const paint = new PaintFrame(layers.length, layerIndex, l => rendererRegistry.find(l),
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
-    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.surfaceMask2d?.enabled||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
+    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.surfaceMask2d?.enabled||hasDynamicMeshPlayback(l)||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
       new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
     try {
     drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true, options.backing)
-    if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size, options.grid.color)
 
     const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
     assets.media?.request({ frame: prepared, context: ctx, area: options.visibleArea,
@@ -206,7 +207,7 @@ export class CanvasRenderer {
     }
 
     // ── Optional grid overlay (editor only) ───────────────────────────────
-    if (editorChrome && options.grid && options.grid.inFront !== false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid && options.grid.inFront !== false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size, options.grid.color)
     completed = this._renderedLayerCount <= 100000
     } finally { this.paintStatistics = paint.snapshot(completed) }
   }
@@ -393,7 +394,7 @@ export class CanvasRenderer {
             if (rot   !== 0)                   ctx.rotate((rot * Math.PI) / 180)
             if (scaleX !== 1 || scaleY !== 1)  ctx.scale(scaleX, scaleY)
             ctx.translate(-anchorX, -anchorY)
-            if (isSelected && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContextFor(ctx), layer, editorOverlays)
+            if ((isSelected || editorOverlays.meshUVCheckerLayerId === layer.id) && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContextFor(ctx), layer, editorOverlays)
             if (isSelected && selectionOutline) this.drawSelection(ctx, layer, scene, timeMs, overrides, boundsForFrame, layerIndex)
           } finally { ctx.restore() }
           return
@@ -402,7 +403,7 @@ export class CanvasRenderer {
         if (!lod?.draw(layer, ctx, target => plugin.render(renderContextFor(target, false, false), layer), 100000 - this._renderedLayerCount)) {
           plugin.render(renderContext, layer)
         }
-        if (isSelected && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContext, layer, editorOverlays)
+        if ((isSelected || editorOverlays.meshUVCheckerLayerId === layer.id) && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContext, layer, editorOverlays)
       }
 
       // ── Selection outline ─────────────────────────────────────────────────

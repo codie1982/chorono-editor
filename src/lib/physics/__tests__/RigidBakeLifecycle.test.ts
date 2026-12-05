@@ -6,6 +6,7 @@ import {
   makeReplaceRigidBodyBakeCmd,
 } from '@/lib/editor/commands-rigid-body-bake'
 import { makeClearRigidBakeCmd } from '@/lib/editor/commands-rigid-bake-lifecycle'
+import { makeEditPhysicsWorldCmd } from '@/lib/editor/physics/worldCommands'
 import { ResourceBudget } from '@/lib/resources/budget'
 import type { ChronoScene, Track } from '@/lib/types'
 import { RigidBakeOwnershipInspector } from '../RigidBakeOwnership'
@@ -34,6 +35,22 @@ describe('rigid bake lifecycle ownership', () => {
     expect(cleared.timelines[0].layerIds).toEqual(['floor'])
     expect(clear.undo(cleared)).toBe(baked)
     preview.release()
+  })
+
+  it('preserves explicit body authoring when the last rigid bake is cleared', async () => {
+    const fixture = rigidBakeFixture()
+    const empty = makeEditPhysicsWorldCmd({ kind: 'create' }).execute(fixture.scene)
+    const scene = makeEditPhysicsWorldCmd({ kind: 'add', layerId: fixture.box.id, motionType: 'dynamic' }).execute(empty)
+    const preview = await prepare(fixture.recipe)
+    try {
+      const baked = makeApplyRigidBodyBakeCmd({ recipe: fixture.recipe, tracks: preview.tracks,
+        sampleCount: preview.report.sampleCount, recordId: 'world-clear' }).execute(scene)
+      const clear = makeClearRigidBakeCmd({ recordId: 'world-clear' })
+      const cleared = clear.execute(baked)
+      expect(cleared.physics).toEqual(scene.physics)
+      expect(cleared.physics?.world).toBe(scene.physics?.world)
+      expect(clear.undo(cleared)).toBe(baked)
+    } finally { preview.release() }
   })
 
   it('refuses edited and ambiguous output unless one explicit replace is safe', async () => {

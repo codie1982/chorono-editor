@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
-import { balancedPbrLighting, defaultModelRealtimeStatus, defaultModelRenderSettings, legacyPbrLighting, type ModelRealtimeEngine, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
+import { balancedPbrLighting, defaultModelRealtimeStatus, defaultModelRenderSettings, legacyPbrLighting, modelRenderIntegerLimits, type ModelRealtimeEngine, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { canProbeModelClustered } from '@/lib/model3d/render/ModelClusteredPreview'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { ModelNumber } from './ModelNumber'
@@ -53,6 +53,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
     return () => { window.removeEventListener('focus', checkConnection); abort.current?.abort(); if (resultUrl.current) URL.revokeObjectURL(resultUrl.current) }
   }, [checkConnection, integrated])
   useEffect(() => { setCanTryWebGpu(canProbeModelClustered()) }, [])
+  useEffect(() => { if (production?.startRequest) setView('image') }, [production?.startRequest])
 
   /** Submit the current pose to the browser's local render service. */
   const render = async () => {
@@ -99,8 +100,8 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
           </select>
         </label>
         <div className={styles.pair}>
-          <ModelNumber layout="column" label="Width (px)" value={value.width} min={32} max={2048} step={1} onChange={width => set({ width })} />
-          <ModelNumber layout="column" label="Height (px)" value={value.height} min={32} max={2048} step={1} onChange={height => set({ height })} />
+          <ModelNumber layout="column" label="Width (px)" value={value.width} {...modelRenderIntegerLimits.resolution} onChange={width => set({ width })} />
+          <ModelNumber layout="column" label="Height (px)" value={value.height} {...modelRenderIntegerLimits.resolution} onChange={height => set({ height })} />
         </div>
         {!integrated && choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
       </div>
@@ -118,8 +119,8 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <div className={styles.fields}>
         {choice('Anti-aliasing', 'antiAliasing', [['standard', 'Standard'], ['high', 'High']], value.antiAliasing)}
         {value.device === 'cpu' && <>
-          <ModelNumber label="Samples per pixel" value={value.samples} min={1} max={256} step={1} onChange={samples => set({ samples })} />
-          <ModelNumber label="CPU threads · 0 = auto" value={value.threads} min={0} max={256} step={1} onChange={threads => set({ threads })} />
+          <ModelNumber label="Samples per pixel" value={value.samples} {...modelRenderIntegerLimits.samples} onChange={samples => set({ samples })} />
+          <ModelNumber label="CPU threads · 0 = auto" value={value.threads} {...modelRenderIntegerLimits.threads} onChange={threads => set({ threads })} />
         </>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
           [['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}

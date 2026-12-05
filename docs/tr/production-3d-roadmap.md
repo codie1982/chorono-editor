@@ -240,6 +240,14 @@ odağı alana iade etti. Paketli 3D Modeling, sekiz nesne türünün oluşturma
 ve genel masaüstü regresyonları aynı macOS paketiyle geçti.
 [Toolbox ve ortak kopyalama](../../src/lib/model3d/modeling/object-tools/README.md#object-mode-ve-ortak-kopyalama-sözleşmesi).
 
+**4 Aralık 2026 · v0.6.0 Modeling etkileşimleri.** 3D primitive taban
+çizimi Cmd ve Shift ile oran/merkez kontrolü, radial primitive paneli de
+segment ve tel rengi ayarı kazandı. Halka menüsü nesne, kamera ve materyal
+seçeneklerini viewport içinde sunuyor. Mesh ve sahne kontrolleri uygun
+seçime göre açılıyor. Eksen boyunca bağımsız ve bağlı kopyalar mevcut
+Copy komutuyla çalışıyor. Array, Line Clone ve Mirror formu dock ile
+pencere arasında taşınabiliyor. [Etkileşim ve kaynak sözleşmesi](../../src/lib/model3d/modeling/creation/README.md#v060-modeling-etkileşimleri) · [Paketli kabul sonuçları](../acceptance/editor-v060-3d-modeling-interactions-2026-12-04.json).
+
 ### 3.1. 3D4 — onaylanan geliştirme programı
 
 Durum: **plan kaydı; uygulama/kabul bekliyor**. Ayrıntılı sözleşmenin sahibi
@@ -488,3 +496,98 @@ Q2 xatlas ve Q4 analitik IK kendi dar teslimleriyle ilerler. Kapalı yol
 Path Deform ve ek deformasyon türleri ileri kapsamdadır. [İleri işlerin sınırları](plans/3d-technical-handbook-index.md#ileri-işler-ve-kapsam-kararları) ·
 [El kitabı §18, s. 73–75](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=73) ·
 [§22.6, s. 86–87](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=86)
+
+## v0.6.0 · 3D modelleme etkileşimleri
+
+1. **Dönüşüm eksenleri.** Viewport'ta Local nesneyi, Scene sahneyi, View kamera düzlemini izler. Seyrek mesh konum düzeltmeleri mevcut Edit Poly komutundan geçer.
+2. **Toolbars.** Modeling çalışma alanının mevcut araç çubuğuna Material Settings, Render Settings ve Start Render eklenir. Settings → Toolbars → 3D Modeling Toolbar, bu satırdaki komutları ekler, kaldırır, sıralar ve varsayılanlarına döndürür. Özel araç çubukları panel dock alanının dışındaki dört ekran kenarına yerleştirilir. Her iki çubuk mevcut çalışma alanı ve çıktı komutlarını kullanır.
+3. **İmleçler.** Eylem, yakalanan hedef ve düzenleme evresi imleci belirler. Viewport ayarlarında hedef vurgusu, snap işaretleri, imleç boyutu ve nişangâh düzenlenir.
+4. **Quick Appearance.** Edit Mesh kontrolü seçimin yanında görünür. Settings → Mesh Quick Appearance sekmesinde bileşen türü başına komutlar ve sıraları kaydedilir. Etkin araç sayısal önizleme denetimlerini aynı kaynaktan gösterir.
+5. **Ring / Loop.** Edge modunda Shift ile ikinci kenara gidilir. Quad'ın karşı kenarı Ring, aynı döngüdeki kenar Loop yolunu önizler. Tıklama önizlenen yolu seçer.
+6. **Soft Selection.** 2D ile ortak Falloff, Pinch, Bubble ve eğri kontrolleri kullanılır. 3D uzaklığı nesne uzayında ölçülür ve sahne biriminde gösterilir. Seçime bağlı köşelere ağırlıklı Move, Rotate ve Scale uygulanır.
+7. **Bileşen dönüşümü.** Face → Edge → Vertex geçişinde bağlı bileşenler kararlı kimliklerle seçilir. Mod düğmeleri ve 1–5 aynı geçişi kullanır.
+8. **Chamfer / Fillet.** Select aracındayken seçili uygun kenar üzerine başlanır. ⌘ + sürükleme Chamfer, Shift + sürükleme Fillet önizlemesini açar.
+9. **Connect Edges.** Edge modunda Shift+C uygun kenar seçimi için aracı açar.
+10. **Kenar araçlarının değerleri.** Connect bağlantı adedi, Chamfer genişliği ve Fillet yarıçapı/segmenti sayısal olarak ayarlanır. Etkin kenar önizlemesinde tekerlek veya yukarı/aşağı okları ilgili değeri günceller.
+11. **Selection Shortcuts.** Settings → Shortcuts içindeki liste tuşları ve komutun sahip olduğu bileşen bağlamını gösterir. Pointer hareketleri ve klavye komutları etkin araç ve seçimle çözümlenir.
+12. **Face Extrude / Bevel.** Shift + sürükleme normal yönündeki mesafeyi, ⌘ + sürükleme Bevel yüksekliğini belirler. Bevel'in ikinci fare hareketi yeni üst yüzü ölçekler, tıklama uygular. Quick Appearance ve Inspector aynı önizleme değerlerini düzenler.
+13. **Inspector başlığı.** Edit Mesh ve Edit material nesnenin sağ tık menüsünden açılır.
+14. **Sayısal sınırlar.** Subdivision Levels ve Render Levels 0–4 tam sayı, crease 0–10 aralığını kullanır. Render Levels alt sınırı viewport seviyesidir. Mirror, XForm ve render sayıları kaynak doğrulama sınırlarını takip eder. Alan, oklar, scrub ve sağ tık slider'ı aynı aralığı kullanır.
+15. **Uyarılar.** Modelleme uyarı bandı 5 saniyede veya × ile kapanır. Kaynak ve işlem durumu kendi kontrollerinden yönetilir.
+
+3D Teknik El Kitabı v1 §4 (s. 11–15), §7 (s. 24–29) ve §22–23 (s. 84–89)
+ile 3D Model Edit ve Modifier Teknik El Kitabı v1 §3–9 (s. 5–11), E01,
+E03, P01, P02 ve M16 kartları kullanıldı. Kaynak konumları metre, dönüş
+açıları mevcut derece sözleşmesiyle çalışır. Connect için kenar üzerinde
+eşit aralık, Bevel için normal boyunca yükseklik ve yeni yüzün merkezine
+göre ölçek uygulanır. Araç ve önizleme kabulü
+[Modeling Inspector teknik ekinde](../../src/lib/model3d/modeling/inspector/README.md) izlenir.
+
+Viewport tercihleri, araç çubuğu ve kısayol kapsamları yerel editör
+durumudur. Mesh düzenlemeleri özel taslakta Undo/Redo ve Apply/Cancel
+akışına bağlıdır. Var olan Edit Poly işlemlerinin kaynak doğrulaması güncel
+değerleri portable yeniden açma ve preview/export sırasında uygular.
+Timeline, Wire Parameters ve State Machine için seçime bağlı viewport
+kontrolleri kaynak kanalı oluşturmaz. QuickJS SceneAPI ve MCP, kendi
+mevcut modelleme komutlarının doğrulamasını kullanır.
+
+Ring ve Loop düzenli quad bağlantısında tekil bir yol gerektirir. Soft
+Selection aynı bağlı parça içinde nesne-yerel Öklid uzaklığını ölçer. Sahneye
+uygulanan konumlar kaydedilir. Connect dışbükey düzlemsel quad'larda 1–8
+eşit aralıklı kesim üretir. Chamfer ve Fillet kapalı dışbükey ağdaki keskin,
+köşe paylaşmayan iç kenarları işler. Fillet 2–8 segment kullanır. İki
+aşamalı Bevel tek bir düzlemsel dışbükey yüzü işler. İçe aktarılan bir
+modelde Local ile hizalanmayan tek eksenli Scale, kaynak TRS biçimine
+uygun olarak orantılı ölçek uygular.
+
+4 Aralık 2026 kabulü, `codex/editor-v0.6.0` çalışma kopyasında
+`efa230c2` tabanı üzerinden yapıldı. Vitest'te 5.618, masaüstü proje
+deposunda 8 test geçti. MCP derlemesi ve Next üretim derlemesini içeren
+macOS arm64 paketlemesi tamamlandı. 1440×900 paketli masaüstü testinde
+eksen seçici, araç çubuğu düzenleme ve dock, imleç boyutu tercihi, Quick
+Appearance, Face → Edge → Vertex, gizmo üzerinden iki aşamalı Bevel,
+Selection Shortcuts ve Subdivision giriş/slider sınırları doğrulandı.
+Paketli modelleme regresyonunda Shift ile karşı kenarın Ring önizlemesi,
+Shift+C ile Connect, iki bağlantının 16 köşe / 28 kenar / 14 yüz sonucu ve
+ok tuşuyla tek bağlantıya dönüş doğrulandı. Ayrıca Cancel, Undo/Redo, iki
+UV kanalını koruyan GLB çıktısı ve 3D bileşik görüntü kontrolleri geçti.
+Ayarlar penceresi 1440×900, 1280×800 ve 820×560 boyutlarında, 2D Graphics,
+3D Modeling, UV, Texture Edit ve Render bağlamlarında doğrulandı.
+
+Yerleşik Modeling araç çubuğu güncellemesinde 5.619 Vitest testi, MCP
+derlemesi ve arm64 paketleme geçti. Paketli uygulamada varsayılan düğmeler,
+komut ekleme, kaldırma, sıralama ve sıfırlama, Material ve Render ayar
+panelleri, tamamlanan render işi, özel çubuğun dock edilmesi ve 820×560
+boyutunda araç çubuğunun taşmadan çalışması doğrulandı.
+
+Mıknatıs düğmesi ve Tools → 3D Snap Settings, etkin viewport'un Snap
+ayarlarını ilk kullanımda ayrı masaüstü penceresinde açar. Object Array,
+Line Clone ve Object Mirror aynı pencere davranışını kullanır. Dock panel
+komutu Snap ayarlarını veya açık nesne aracı önizlemesini taşır. Sonraki
+açılışlar kayıtlı dock konumunu kullanır. Snap paneli ve Settings → Snap &
+Grid, viewport sekmesi kapalıyken de aynı sahneye ve bölmeye ait yerel
+tercihleri günceller.
+
+Nesne aracı formları dock veya pencere belgesinde doğrudan render edilir.
+Geçici değerler ve önizleme sahne çalışma alanındaki araç oturumuna aittir.
+4 Aralık 2026 masaüstü kabulünde Snap penceresi, klavyeyle dock, Snap
+sekmesini viewport yaprağına fareyle taşıma, viewport gövdesi kapalıyken
+ayar düzenleme, native Array metin girişi ve dock sonrası değer kontrolü
+geçti. Mesh Quick Appearance ayrı sekmede klavyeyle açıldı. 5.620 Vitest
+testi, 8 proje deposu testi, MCP ve arm64 paket derlemeleri tamamlandı.
+Geniş masaüstü modelleme testi, native Mirror ve Line Clone akışlarını,
+Array sınırlarını, Undo/Redo ve GLB çıktısını da doğruladı.
+
+3D Snap paneli ve Settings → Snap & Grid, Move, Rotate, Scale ve Options
+sekmelerini paylaşır. Move; sahne orijini, görünür native geometri ve
+çalışma düzlemi grid hedeflerini açıp kapatır. Rotate ve Scale mevcut
+gizmo çözümleyicileri için hazır adımları ve sayısal değerleri sunar.
+Options'ta viewport grid görünürlüğü bölmeye, snap işaretleri 3D görünüm
+profiline aittir. Snap grid adımı bölmeye özeldir. Görsel gridin temel
+aralığı ve bölüntüleri mevcut sahne taslağı üzerinden uygulanır.
+
+4 Aralık 2026 Snap kabulünde ayrı pencerenin dört sekmesi, klavye odağı,
+sahne orijini tercihi, Move hedeflerinin temizlenmesi, dönüşüm hazır
+adımları, grid görünürlüğü ve Snap & Grid ayarlarına yönlendirme doğrulandı.
+37 cm snap adımı görünür grid aralığını değiştirmedi. 5.624 Vitest testi,
+8 proje deposu testi, MCP ve macOS arm64 derlemeleri geçti.

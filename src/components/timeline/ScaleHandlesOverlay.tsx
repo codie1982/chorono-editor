@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useRef, useState, useCallback, useEffect, type PointerEvent } from 'react'
 
 type Edge = 'start' | 'end'
 type Gesture = { pointerId: number; edge: Edge; pivot: number; original: number; pointerStart: number; handle: HTMLButtonElement; onBlur(): void }
@@ -14,6 +14,7 @@ interface Props {
   /** Group labels also distinguish the lane control from the selection above the ruler. */
   group?: string
   groupWidth?: number
+  onMoveSelection?(event: PointerEvent<HTMLButtonElement>): void
   onBegin(): boolean
   onCancel(): void
   onPreview(pivotMs: number, factor: number): void
@@ -25,7 +26,7 @@ interface Props {
  * The caller owns the source transaction. Escape, blur, lost capture and
  * unmount roll back the preview. Arrow keys move the edge by 1% of the span. */
 export default function ScaleHandlesOverlay({
-  minMs, maxMs, msToScreenPx, clientXToMs, durationMs, group, groupWidth, onBegin, onCancel, onPreview, onApply,
+  minMs, maxMs, msToScreenPx, clientXToMs, durationMs, group, groupWidth, onMoveSelection, onBegin, onCancel, onPreview, onApply,
 }: Props) {
   const drag = useRef<Gesture | null>(null)
   const [preview, setPreview] = useState<{ edge: Edge; ms: number; factor: number } | null>(null)
@@ -46,7 +47,7 @@ export default function ScaleHandlesOverlay({
   const span = maxMs - minMs
   const minX = msToScreenPx(preview?.edge === 'start' ? preview.ms : minMs)
   const maxX = msToScreenPx(preview?.edge === 'end' ? preview.ms : maxMs)
-  const top = group ? 1 : 20
+  const top = group ? 1 : 10
 
   /** Keep the moving edge in the timeline without passing the fixed edge. */
   const boundEdge = (edge: Edge, pivot: number, time: number) => {
@@ -113,8 +114,10 @@ export default function ScaleHandlesOverlay({
     </button>
   }
   return <>
-    {!group && <div className="pointer-events-none absolute top-6 z-20 h-1.5 border-y border-amber-400/40 bg-amber-500/30"
-      style={{ left: minX, width: Math.max(0, maxX - minX) }} />}
+    {!group && onMoveSelection && <button type="button" aria-label="Move selected key range"
+      title="Drag to move selected keys"
+      className="absolute bottom-0 z-20 h-2 cursor-grab touch-none border-y border-amber-400/60 bg-amber-500/40 hover:bg-amber-500/70"
+      onPointerDown={onMoveSelection} style={{ left: minX, width: Math.max(0, maxX - minX) }} />}
     {grip('start', minX)}
     {grip('end', maxX)}
     {preview && <output className="pointer-events-none absolute z-30 whitespace-nowrap rounded border border-slate-500 bg-slate-900 px-1 font-mono text-[9px] text-slate-100"

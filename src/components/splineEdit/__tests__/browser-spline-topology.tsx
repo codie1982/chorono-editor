@@ -6,12 +6,12 @@ import { parseSceneJson } from '@/lib/format/scene/SceneJsonConverter'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import { newSplineLayerFromData } from '@/lib/defaults'
 import type { ChronoScene } from '@/lib/types'
-import { Subject, fixture, current, frames, layer, tap, click, key, reset, raster, assert, equal } from './splineHarness'
+import { Subject, fixture, current, frames, layer, canvas, client, pointer, world, tap, click, key, reset, raster, assert, equal } from './splineHarness'
 
-/** Open production Properties' collapsed advanced section, not a hidden action. */
+/** Verify mode operations are directly accessible in the inspector. */
 async function openTopology() {
-  const details = document.querySelector<HTMLDetailsElement>('[aria-label="Spline edit properties"] details')!
-  if (!details.open) { flushSync(() => details.querySelector('summary')!.click()); await frames() }
+  const tools = document.querySelector(`[aria-label="${current().controller.mode} topology"]`)
+  assert(tools && !tools.closest('details'), 'Topology tools are not directly visible')
 }
 /** Numeric input follows the browser's native controlled-input event path. */
 async function number(label: string, value: number) {
@@ -26,12 +26,22 @@ async function toggleObject(name: string) {
   flushSync(() => button.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))); await frames()
 }
 /** Local open contours under the same animated transformed parent as regression. */
-function endpoints() {
+function endpoints(secondStartX = -48) {
   const scene = fixture(), first = createPolylineSpline([{ x: -130, y: -20 }, { x: -50, y: -20 }], false)
-  const second = createPolylineSpline([{ x: -48, y: -20 }, { x: 40, y: 30 }], false)
+  const second = createPolylineSpline([{ x: secondStartX, y: -20 }, { x: 40, y: 30 }], false)
   scene.layers[1].spline = mergeSplineData(first, second)
   return scene
 }
+/** Two editable contours and one independent cutting boundary. */
+function boundaryScene(extend: boolean) {
+  const scene = fixture()
+  const paths = [-35, 35].map(y => createPolylineSpline([{ x: -100, y }, { x: extend ? -20 : 100, y }], false))
+  const boundary = createPolylineSpline([{ x: 0, y: -60 }, { x: 0, y: 60 }], false)
+  scene.layers[1].spline = mergeSplineData(mergeSplineData(paths[0], paths[1]), boundary)
+  return scene
+}
+/** Drive the actual viewport hover handler with no pressed button. */
+async function hover(x: number, y: number) { pointer(canvas(), 'pointermove', client(world({ x, y })), { buttons: 0 }); await frames() }
 async function run() {
   const status = document.getElementById('status')!, report = document.getElementById('report')!, run = document.getElementById('run') as HTMLButtonElement, checks: string[] = []
   run.disabled = true; status.textContent = 'Running'
@@ -96,8 +106,9 @@ async function run() {
     source.id = 'attach-source'; source.parentId = 'parent'; source.style = original.style; source.transform.rotationDeg = -10
     attachScene.layers.push(source); await load(attachScene); await click('Spline object mode'); await click('Select spline object Rectangle A'); await openTopology()
     const beforeAttach = structuredClone(current().editor.getScene())
+    await click('Attach layer')
     const select = document.querySelector<HTMLSelectElement>('[aria-label="Attach spline source"]')!
-    flushSync(() => { select.value = source.id; select.dispatchEvent(new Event('change', { bubbles: true })) }); await frames(); await click('Attach layer')
+    flushSync(() => { select.value = source.id; select.dispatchEvent(new Event('change', { bubbles: true })) }); await frames(); await click('Apply Attach')
     assert(current().editor.getScene().layers.length === 2 && Object.keys(layer().spline!.subShapes).length === 3, 'Attach did not consume only its source layer')
     assert(current().controller.ids.length === 1 && !beforeAttach.layers[1].spline!.subShapes[current().controller.ids[0]], 'Attach did not remap/focus imported ID collisions')
     assertSplineTopology(layer().spline!); equal(layer().style, original.style, 'Attach replaced target paint')
@@ -111,12 +122,81 @@ async function run() {
     assert(Object.keys(layer().spline!.subShapes).length === 1 && Object.keys(layer().spline!.segments).length === 3, 'Connect did not bridge selected endpoints')
     assertSplineTopology(layer().spline!); equal(current().editor.getScene().timelines, beforeConnect.timelines, 'Connect changed animation')
     await click('Undo'); equal(current().editor.getScene(), beforeConnect, 'Connect Undo lost source')
-    await tap({ x: -50, y: -20 }); await tap({ x: -48, y: -20 }, { shiftKey: true }); await number('Weld tolerance (composition px)', 1); await click('Weld endpoints')
-    equal(current().editor.getScene(), beforeConnect, 'Rejected Weld changed source'); assert(document.querySelector('[role="alert"]')?.textContent?.includes('tolerance'), 'Weld rejection had no explanation')
-    await number('Weld tolerance (composition px)', 5); await click('Weld endpoints')
-    assert(Object.keys(layer().spline!.points).length === 3 && layer().spline!.points[first].x === -50, 'Weld did not preserve first endpoint ID/position')
+    await tap({ x: -50, y: -20 }); await tap({ x: -48, y: -20 }, { shiftKey: true }); await number('Weld radius (composition px)', 1); await click('Weld points')
+    equal(current().editor.getScene(), beforeConnect, 'Rejected Weld changed source'); assert(document.querySelector('[role="alert"]')?.textContent?.includes('radius'), 'Weld rejection had no explanation')
+    await number('Weld radius (composition px)', 5)
+    assert(document.querySelectorAll('[data-guide="weld-radius"]').length === 2, 'Weld radius circles were not drawn for the selection')
+    await click('Weld points')
+    assert(Object.keys(layer().spline!.points).length === 3 && layer().spline!.points[first].x === -49, 'Weld did not keep the first endpoint ID or use the centroid')
     assertSplineTopology(layer().spline!); await click('Undo'); equal(current().editor.getScene(), beforeConnect, 'Weld Undo lost geometry')
-    checks.push('Connect adds a bridge; Weld rejects beyond composition-pixel tolerance, then merges while keeping the first point and exact Undo')
+    checks.push('Connect adds a bridge; Weld shows composition-pixel radius guides, keeps the first ID at the centroid and supports exact Undo')
+
+    await load(endpoints()); await click('Spline point mode'); await click('Target Weld')
+    const targetBefore = structuredClone(current().editor.getScene())
+    const targetFirst = Object.values(layer().spline!.points).find(p => p.x === -50)!.id
+    const targetSecond = Object.values(layer().spline!.points).find(p => p.x === -48)!.id
+    await tap({ x: -50, y: -20 }); await hover(-48, -20)
+    assert(document.querySelector('[data-guide="target-weld"]')?.getAttribute('stroke-dasharray'), 'Target Weld did not show a dashed pick guide')
+    const reverse = document.querySelector<HTMLInputElement>('[aria-label="point topology"] input[type="checkbox"]')!
+    assert(reverse && !reverse.checked, 'Target Weld reverse input missing')
+    flushSync(() => reverse.click()); await frames(); await tap({ x: -48, y: -20 })
+    assert(layer().spline!.points[targetSecond]?.x === -48 && !layer().spline!.points[targetFirst], 'Target Weld ignored the reverse direction')
+    assert(current().controller.pointTool === 'targetWeld', 'Target Weld stopped after the first joint')
+    key('Escape'); await frames(); assert(!current().controller.pointTool, 'Escape did not stop Target Weld')
+    await click('Undo'); equal(current().editor.getScene(), targetBefore, 'Target Weld was not one exact Undo')
+    checks.push('Target Weld draws a dashed guide, honors the reversed destination, remains active and commits one Undo')
+
+    await load(endpoints(-50)); await click('Spline point mode'); await click('Target Weld')
+    const coincident = structuredClone(current().editor.getScene())
+    const coincidentIds = Object.values(layer().spline!.points).filter(point => point.x === -50).map(point => point.id)
+    await tap({ x: -50, y: -20 }); await tap({ x: -50, y: -20 })
+    assert(coincidentIds.filter(id => !!layer().spline!.points[id]).length === 1, 'Target Weld could not pick the second coincident anchor')
+    assert(Object.keys(layer().spline!.subShapes).length === 1, 'Coincident Target Weld left two contours')
+    key('Escape'); await frames()
+    await click('Undo'); equal(current().editor.getScene(), coincident, 'Coincident Target Weld was not one Undo')
+
+    const branch = endpoints()
+    branch.layers[1].spline = mergeSplineData(branch.layers[1].spline!, createPolylineSpline([{ x: -51, y: -23 }, { x: 0, y: -75 }], false))
+    await load(branch); await click('Spline point mode')
+    await tap({ x: -50, y: -20 }); await tap({ x: -48, y: -20 }, { shiftKey: true }); await tap({ x: -51, y: -23 }, { shiftKey: true })
+    assert(current().controller.ids.length === 3, 'Branch fixture did not select three distinct endpoints')
+    await number('Weld radius (composition px)', 20); await click('Weld points')
+    equal(current().editor.getScene(), branch, 'An unsupported branch left a partial source edit')
+    assert(Array.from(document.querySelectorAll('[role="alert"]')).some(alert => alert.textContent?.includes('would create a branch')),
+      'Unsupported Weld branch did not explain its rejection')
+    assert(!current().editor.canUndo, 'An unsupported branch wrote a history entry')
+    checks.push('Target Weld resolves two exactly coincident picks; a three-way branch rejects atomically with a visible reason')
+
+    for (const mode of ['Trim', 'Extend'] as const) {
+      const extend = mode === 'Extend', before = boundaryScene(extend)
+      await load(before); await click('Spline edge mode'); await click(mode)
+      assert(canvas().style.cursor.includes('url('), `${mode} square cursor missing`)
+      for (const y of [-35, 35]) {
+        const previous = structuredClone(current().editor.getScene())
+        await tap({ x: extend ? -26 : -40, y }); await hover(0, y + 12)
+        const original = document.querySelector('[data-guide="original"]'), result = document.querySelector('[data-guide="result"]')
+        assert(original?.getAttribute('stroke-dasharray') && result?.getAttribute('stroke') !== original.getAttribute('stroke'), `${mode} source/result guides missing`)
+        equal(current().editor.getScene(), previous, `${mode} hover changed source`)
+        await tap({ x: 0, y: y + 12 })
+        assert(current().controller.edgeTool === (extend ? 'extend' : 'trim'), `${mode} did not stay active`)
+        assert(Object.values(layer().spline!.points).some(p => Math.abs(p.x) < 1e-7 && Math.abs(p.y - y) < 1e-7), `${mode} missed its selected intersection`)
+      }
+      key('Escape'); await frames(); assert(!current().controller.edgeTool, `Escape did not stop ${mode}`)
+      await click('Undo'); await click('Undo'); equal(current().editor.getScene(), before, `${mode} history did not restore both independent edits`)
+      checks.push(`${mode} square cursor and two-stage hover preview work across successive commits until Escape, with one Undo per edit`)
+    }
+
+    const connectScene = boundaryScene(false)
+    await load(connectScene); await click('Spline edge mode')
+    await tap({ x: -50, y: -35 }); await tap({ x: -50, y: 35 }, { shiftKey: true })
+    await click('Increase Edge connections'); await click('Increase Edge connections')
+    await click('Connect edges')
+    const connected = layer().spline!
+    const bridges = Object.values(connected.segments).filter(segment => !connectScene.layers[1].spline!.segments[segment.id])
+    equal(bridges.map(segment => connected.points[segment.fromPointId].x), [-50, 0, 50], 'Connect Edges ignored the count or spacing')
+    assert(Object.keys(connected.segments).length === 6 && current().controller.ids.length === 3, 'Connect Edges did not create and focus three bridges')
+    assertSplineTopology(layer().spline!); await click('Undo'); equal(current().editor.getScene(), connectScene, 'Connect Edges was not one exact Undo')
+    checks.push('Edge Connect uses the inspector count, spaces three like-oriented links, and restores the original contours with one Undo')
 
     await reset(); await click('Spline object mode'); await click('Select spline object Rectangle A'); await toggleObject('Donut B'); key('Delete'); await frames()
     assert(current().editor.getScene().layers.length === 2 && Object.keys(layer().spline!.subShapes).length === 0, 'Object Delete removed the root instead of all selected objects')
@@ -125,7 +205,9 @@ async function run() {
     checks.push('Batch Object Delete clears every selected Object/contour/handle, retains the empty layer and prunes transient selections')
 
     await reset(true); await click('Spline edge mode'); await tap({ x: -110, y: -40 }); await openTopology(); const guarded = structuredClone(current().editor.getScene())
-    await click('Divide edges'); equal(current().editor.getScene(), guarded, 'Driven topology was overwritten'); assert(document.querySelector('[role="alert"]'), 'Driven topology had no diagnostic')
+    await click('Divide edges'); equal(current().editor.getScene(), guarded, 'Driven topology was overwritten')
+    const blocked = document.querySelector<HTMLButtonElement>('[aria-label="edge topology"] button[aria-label="Divide edges"]')
+    assert(blocked?.disabled && blocked.getAttribute('aria-description')?.match(/keyed|timeline/i), 'Driven topology had no diagnostic')
     checks.push('Coordinate-driven geometry remains selectable and refuses topology changes with a visible explanation')
     await reset(); await click('Spline object mode'); await click('Select spline object Donut B'); await openTopology()
     status.textContent = `PASS · ${checks.length} groups`; report.textContent = JSON.stringify({ passed: true, checks }, null, 2)

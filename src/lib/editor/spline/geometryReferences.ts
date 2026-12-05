@@ -16,13 +16,15 @@ export function assertSplineGeometryReferences(scene: ChronoScene, layerId: stri
   const payload = { ...scene, authoring: undefined, layers: scene.layers.map(({ spline: _spline, splinePaintOverrides: _paint, ...layer }) => {
     if (!layer.modifierStack) return layer
     // Stack source/conversion overrides are owned geometry, not semantic ID
-    // readers. Live Object scope follows surviving IDs and tolerates deletion.
-    // Other modifier targets and all external wires/expressions remain checked.
+    // readers. Live Outline handles Object scope in its evaluator, and exact
+    // Edge recipes validate current targets and provide a reselect diagnostic.
+    // Other modifier targets and external wires/expressions remain checked.
     return { ...layer, modifierStack: { ...layer.modifierStack, source: undefined,
       modifiers: layer.modifierStack.modifiers.map(record => ({ ...record, settings: {
         ...record.settings,
         ...(record.type === 'convertSpline' ? { edited: undefined } : {}),
         ...(layer.id === layerId && record.type === LIVE_OUTLINE_TYPE ? { objectIds: undefined } : {}),
+        ...(layer.id === layerId && record.settings.edgeTopology !== undefined ? { segmentIds: undefined } : {}),
       } })),
     } }
   }) }

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { Layer } from '@/lib/types'
-import { canPlaceShape } from '@/lib/editor/placement'
+import { canPlaceLayer } from '@/lib/editor/placement'
 import { ShapePlacementSession } from './ShapePlacementSession'
 import type { SnapResult, Vec2 } from '@/lib/snap/SnapCandidate'
 
@@ -20,7 +20,7 @@ export interface ShapePlacementOptions {
 }
 
 /**
- * Owns the transient UI lifetime of an armed native-shape placement tool.
+ * Owns the transient UI lifetime of an armed native layer placement tool.
  * A primary pointer begins one ShapePlacementSession on the persistent canvas.
  * Geometry preview starts only beyond three CSS pixels; pressing alone never
  * flashes the factory-sized object. Final Add is one undo entry.
@@ -65,7 +65,7 @@ export function useShapePlacement(options: ShapePlacementOptions) {
   const begin = useCallback((event: PointerEvent<Element>): boolean => {
     const current = latest.current
     const canvas = current.canvasRef.current
-    if (!current.active || !current.template || !canPlaceShape(current.template) || !canvas
+    if (!current.active || !current.template || !canPlaceLayer(current.template) || !canvas
         || event.button !== 0 || event.isPrimary === false || session.current
         || current.editor.isTransactionActive()) return false
     event.preventDefault()

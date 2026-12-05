@@ -1,3 +1,5 @@
+import { particleParameterChannels } from '../../particles/simulation/ParticleParameterChannels'
+import { modifierParameterChannels } from '../../modifiers/parameterAnimation'
 import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
 import type { AnimatableValue, ChronoScene, Layer, Track } from '../../types'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '../../types'
@@ -38,7 +40,22 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
   }
   const paths = new Set<string>(Array.from(metadata.values()).filter(schema => schema.animatable
     || context.kind === 'content' && isLayerTimelineProperty(layer, schema.path, context)).map(schema => schema.path))
-  if(mode==='selected')for(const target of Array.from(selectedTargets))if(target.startsWith(prefix)&&meshDepthConstraints(layer,target.slice(prefix.length)))paths.add(target.slice(prefix.length))
+  const modifiers = new Map(context.kind === 'scene' ? modifierParameterChannels(layer).map(channel => [channel.path, channel.value]) : [])
+  modifiers.forEach((_value, path) => paths.add(path))
+  const particles = new Map(context.kind === 'scene' ? particleParameterChannels(layer).map(channel => [channel.path, channel]) : [])
+  particles.forEach(channel => {
+    // Initialize exposes the range. Preserve the legacy scalar lane for
+    // already-keyed projects until explicit endpoints take ownership.
+    if (channel.active && (channel.field !== 'lifetimeSeconds'
+      || layer.particleEmitter?.simulation?.asset.topology.nodes.some(node => node.id === channel.nodeId && node.kind === 'state.setLifetime')
+      || tracks.some(track => track.target === prefix + channel.path))) paths.add(channel.path)
+  })
+
+  if (mode === 'selected') for (const target of Array.from(selectedTargets)) {
+    if (!target.startsWith(prefix)) continue
+    const path = target.slice(prefix.length), address = splineCoordinateAddress(path)
+    if (meshDepthConstraints(layer, path) || address && layer.spline && Object.hasOwn(layer.spline[address.family], address.id)) paths.add(path)
+  }
   if (layer.depth25d) for (const key of Object.keys(layer.depth25d)) paths.add('depth25d.' + key)
   if (context.kind === 'content') for (const path of definition?.getContentTimelinePaths?.(layer) ?? definition?.contentTimelinePaths ?? []) paths.add(path)
   for (const property of ANIMATABLE_PROPERTIES) if (isPropertyAnimatableOn(property, layer.type) && !metadata.has(property.path)) paths.add(property.path)
@@ -47,13 +64,21 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
   const result: KeyableChannel[] = []
   for (const path of Array.from(paths)) {
     const track = byPath.get(path), schema = metadata.get(path)
-    if (!isLayerTimelineProperty(layer, path, context) || structural.test(path) || mode === 'transform' && !path.startsWith('transform.') && path !== 'opacity'
+    if (particles.get(path)?.active === false) continue
+
+    if (!isLayerTimelineProperty(layer, path, context) || !modifiers.has(path) && structural.test(path) || mode === 'transform' && !path.startsWith('transform.') && path !== 'opacity'
       || mode === 'animated' && !track || mode === 'selected' && !selectedTargets.has(prefix + path)) continue
-    const value = context.kind === 'content' && definition?.readContentTimelineValue
-      ? definition.readContentTimelineValue(layer, path) : readPropertyPath(layer, path)
+    const value = modifiers.get(path) ?? particles.get(path)?.value ?? (context.kind === 'content' && definition?.readContentTimelineValue
+      ? definition.readContentTimelineValue(layer, path) : readPropertyPath(layer, path))
     let sample = value === undefined ? track?.keyframes[0]?.value : value
     const coordinate = splineCoordinateAddress(path)
-    if (coordinate && !coordinate.component && isVec2(sample)) sample = {x:sample.x,y:sample.y}
+    if (coordinate) {
+      const record = layer.spline?.[coordinate.family][coordinate.id]
+      if (!record || record.locked) continue
+      const handle = coordinate.family === 'handles' ? layer.spline?.handles[coordinate.id] : undefined
+      if (handle && layer.spline?.points[handle.pointId]?.locked) continue
+      if (!coordinate.component && isVec2(sample)) sample = { x: sample.x, y: sample.y }
+    }
     if (!supported(sample) && !(context.kind === 'content' && isJointQuaternionTarget(path) && isUnitQuaternion(sample))) continue
     const family = schema?.animationValueType ?? schema?.valueType
     if (family === 'color' && !parseAnimatableColor(sample) || family === 'vec2' && !isVec2(sample)

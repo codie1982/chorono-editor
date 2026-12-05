@@ -12,13 +12,15 @@ import {
   splineContinuation, transformSplineData,
 } from '@/lib/spline'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
+import { computePathBounds } from '@/lib/geometry/computePathBounds'
 import { splineDrawingCommand, type SplineDrawResult } from '@/components/splineEdit/drawing/drawingCommand'
 import { useSplineBoxDrawing } from '@/components/splineEdit/drawing/useSplineBoxDrawing'
 import { useSplineStrokeDrawing } from '@/components/splineEdit/drawing/useSplineStrokeDrawing'
 import { SplineLineDraft } from '@/components/splineEdit/drawing/SplineLineDraft'
+import type { SplineDrawPreview } from '@/components/splineEdit/drawing/SplineDrawPreview'
 import type { PointerGestureSample } from '../interactions/PointerGestureSession'
 import { defaultViewportCalibration, formatViewportLength } from '@/lib/geometry/guides/ViewportMeasurement'
-import { pathToSvgString } from '@/lib/geometry'
+import { L, M, Z } from '@/lib/geometry/PathCommand'
 import type { SnapResult } from '@/lib/snap/SnapCandidate'
 
 
@@ -37,6 +39,10 @@ export interface UseSplineDrawingOptions {
   timeMs?: number
   overrides?: OverrideMap
   autoClose?: boolean
+  /** Draw a new, initially hidden open Spline for Destruction while keeping
+   * the existing layer selection. A finish token requests the same Enter path. */
+  fractureGuideDrawing?: boolean
+  finishFractureGuideToken?: number
   /** Prepared shared pointer snap; anchor identity is meaningful only in the append target. */
   resolveSnap?: (point: { x: number; y: number }) => SnapResult
   onSplineDrawCommit?: (result?: SplineDrawResult) => void
@@ -46,7 +52,7 @@ export interface UseSplineDrawingOptions {
 
 export interface UseSplineDrawingReturn {
   /** Live preview path (composition coords, scaled by zoom at render). */
-  splinePreview: { d: string; fill: boolean } | null
+  splinePreview: SplineDrawPreview | null
   snappedPoint: { x: number; y: number } | null
   onSplineDrawHover: (event: { clientX: number; clientY: number } | null) => void
   /** Begin / continue a spline draw at a composition-space point. */
@@ -69,6 +75,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     canvasRef, compositionRef, sceneRef, editorRef,
     toolMode, splineDrawKind, splineAppendTargetId, onSplineDrawCommit, timeMs = 0, overrides,
     onSelectLayer, setDragHud, continuationPointId, onWarning, autoClose = true, resolveSnap,
+    fractureGuideDrawing = false, finishFractureGuideToken,
   } = opts
 
   // In-progress draw lives in refs (mutated without re-render); the live
@@ -81,10 +88,9 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
   const targetRef = useRef(splineAppendTargetId); targetRef.current = splineAppendTargetId
   const beginSession = useCallback(() => {
     const editor = editorRef.current!
-    warningRef.current?.('')
     sessionRef.current = { revision: editor.getRevision(), document: editor.getDocumentSignal(), targetId: targetRef.current ?? null, timeMs: frameRef.current.timeMs }
   }, [editorRef])
-  const [splinePreview, setSplinePreview] = useState<{ d: string; fill: boolean } | null>(null)
+  const [splinePreview, setSplinePreview] = useState<SplineDrawPreview | null>(null)
   const [snappedPoint, setSnappedPoint] = useState<{ x: number; y: number } | null>(null)
 
   // Mirror props into refs so window-listener closures read fresh values.
@@ -94,8 +100,8 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
   useEffect(() => { onSplineDrawCommitRef.current = onSplineDrawCommit }, [onSplineDrawCommit])
   const onSelectLayerRef = useRef(onSelectLayer)
   useEffect(() => { onSelectLayerRef.current = onSelectLayer }, [onSelectLayer])
-  const frameRef = useRef({ timeMs, overrides, autoClose, resolveSnap })
-  frameRef.current = { timeMs, overrides, autoClose, resolveSnap }
+  const frameRef = useRef({ timeMs, overrides, autoClose, resolveSnap, fractureGuideDrawing })
+  frameRef.current = { timeMs, overrides, autoClose, resolveSnap, fractureGuideDrawing }
 
   // Composition-pixel coords from a pointer event.
   const clientToComp = useCallback((e: { clientX: number; clientY: number }) => {
@@ -121,21 +127,25 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     joinEndpointId?: string,
   ) => {
     const session = sessionRef.current, editor = editorRef.current!
-    if (!session || session.document.aborted || editor.getRevision() !== session.revision || editor.isTransactionActive() || frameRef.current.timeMs !== session.timeMs) {
-      warningRef.current?.('Spline source or time changed. Start drawing again.'); onSplineDrawCommitRef.current?.(); return
+    if (!session) return
+    sessionRef.current = null
+    if (session.document.aborted || editor.getRevision() !== session.revision || editor.isTransactionActive() || frameRef.current.timeMs !== session.timeMs) {
+      warningRef.current?.('Spline source or time changed. Start drawing again.')
+      onSplineDrawCommitRef.current?.()
+      return
     }
     try {
+      const intent = frameRef.current.fractureGuideDrawing ? 'fractureGuide' : undefined
       const prepared = splineDrawingCommand(editor.getScene(), session.targetId, data, { x: centerX, y: centerY }, openPath, name,
-        session.timeMs, frameRef.current.overrides, endpointId, closed, joinEndpointId)
+        session.timeMs, frameRef.current.overrides, endpointId, closed, joinEndpointId, intent)
       if (prepared.command) editor.dispatchCommand(prepared.command)
-      sessionRef.current = null
-      if (!session.targetId) onSelectLayerRef.current(prepared.result.layerId)
+      if (!session.targetId && !intent) onSelectLayerRef.current(prepared.result.layerId)
       onSplineDrawCommitRef.current?.(prepared.result)
     } catch (error) {
       warningRef.current?.(error instanceof Error ? error.message : String(error))
-      sessionRef.current = null; onSplineDrawCommitRef.current?.()
+      onSplineDrawCommitRef.current?.()
     }
-  }, [sceneRef, editorRef])
+  }, [editorRef])
 
   const commitDrawnSpline = useCallback((
     kind: SplinePrimitiveKind, params: SplineGeneratorParams, centerX: number, centerY: number,
@@ -157,11 +167,13 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const gen = createSplinePrimitive({ kind, params: spec.params })
     if (!gen) return
     const placed = translateSplineData(gen, spec.centerX, spec.centerY)
-    const d = pathToSvgString(splineToPathDefinition(placed))
-    setSplinePreview({ d, fill: kind !== 'arc' && kind !== 'spiral' })
+    const path = splineToPathDefinition(placed)
+    setSplinePreview({ path })
     const calibration = sceneRef.current?.editorGuides?.calibration ?? defaultViewportCalibration
     const format = (pixels: number) => formatViewportLength(pixels, calibration)
-    const width = Math.abs(p.x - box.startX), height = Math.abs(p.y - box.startY)
+    // Primitives such as an arc or a star occupy only part of their drag box.
+    // Measure the exact composition-space path passed to the preview renderer.
+    const { width, height } = computePathBounds(path)
     setDragHud({
       x: e.clientX, y: e.clientY,
       label: kind === 'circle' ? 'R ' + format(Math.min(width, height) / 2) : `${format(width)} × ${format(height)}`,
@@ -187,7 +199,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const spec = splineParamsFromBox(kind, { x1, y1, x2, y2 })
     if (!spec) { onSplineDrawCommitRef.current?.(); return }
     commitDrawnSpline(kind, spec.params, spec.centerX, spec.centerY)
-  }, [clientToComp, commitDrawnSpline, handleSplineBoxMove, setDragHud])
+  }, [clientToComp, commitDrawnSpline, setDragHud])
 
   /** Acquire exact world anchors through the shared engine. This is positional
    * only; topology changes require an open endpoint in the explicit edit target. */
@@ -215,14 +227,10 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const close = frameRef.current.autoClose && line.closesAt(raw, zoom)
     const { point: p } = close ? { point: line.closePoint } : acquirePoint(raw)
     if (close) setSnappedPoint(line.closePoint)
-    const pts = [...line.points, p]
-    const d = 'M ' + pts.map(pt => `${pt.x} ${pt.y}`).join(' L ') + (close && !line.endpointId ? ' Z' : '')
-    setSplinePreview({ d, fill: close && !line.endpointId })
+    setSplinePreview(previewLine(line, p, close && !line.endpointId))
   }, [clientToComp, acquirePoint])
 
-/** Commit placed anchors only. Right-click may request closure independently
-   * of cursor distance; fewer than three anchors stay open. Enter explicitly
-   * requests an open line. Existing Continue routes preserve original IDs. */
+  /** Commit placed points; explicit continuation keeps original endpoint IDs. */
   const finishSplineLine = useCallback((closed: boolean, joinEndpointId?: string) => {
     const line = splineLineRef.current
     window.removeEventListener('pointermove', handleSplineLineMove)
@@ -240,6 +248,14 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const spline = createPolylineSpline(local, line.endpointId ? false : closed)
     commitDrawnData(spline, cx, cy, !closed, 'Line Spline', line.endpointId, closed, joinEndpointId)
   }, [handleSplineLineMove, commitDrawnData, setDragHud])
+
+  const consumedGuideFinish = useRef(finishFractureGuideToken)
+  useEffect(() => {
+    if (finishFractureGuideToken === consumedGuideFinish.current) return
+    consumedGuideFinish.current = finishFractureGuideToken
+    if (fractureGuideDrawing && toolMode === 'spline-draw' && splineLineRef.current?.canFinish(false)) finishSplineLine(false)
+    else if (fractureGuideDrawing && toolMode === 'spline-draw') warningRef.current?.('Place at least two distinct guide points.')
+  }, [finishFractureGuideToken, fractureGuideDrawing, toolMode, finishSplineLine])
 
   const strokes = useSplineStrokeDrawing({enabled:toolMode==='spline-draw',element:()=>canvasRef.current,point:clientToComp,
     zoom:()=>canvasRef.current!.getBoundingClientRect().width/compositionRef.current!.width,autoClose:()=>frameRef.current.autoClose,
@@ -277,11 +293,14 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
       const target = e.target as Element | null
       if (target?.closest?.('input,textarea,select,[contenteditable=true],[role=menu],[data-editor-input-scope]') && !target.matches('input[aria-label="Spline Auto Close"]')) return
       if (['Escape', 'Enter', 'Backspace'].includes(e.key)) e.stopPropagation()
+      if (e.key === 'Escape' && frameRef.current.fractureGuideDrawing) {
+        e.preventDefault(); cancelSplineDraw(); onSplineDrawCommitRef.current?.(); return
+      }
       if (['Enter','Escape'].includes(e.key) && strokesRef.current.finish(false)) { e.preventDefault();return }
       if (e.key === 'Backspace' && strokesRef.current.backspace()) {e.preventDefault();return}
       if (e.key === 'Escape') {
         e.preventDefault()
-        if (splineLineRef.current) finishSplineLine(false)
+        if (splineLineRef.current) finishSplineLine(splineLineRef.current.closesOnFinish(frameRef.current.autoClose))
         else { cancelSplineDraw(); onSplineDrawCommitRef.current?.() }
       } else if (e.key === 'Enter') {
         if (splineLineRef.current) { e.preventDefault(); finishSplineLine(false) }
@@ -290,7 +309,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
         if (line && line.points.length > 0) {
           e.preventDefault()
           if (line.backspace() === 0) { cancelSplineDraw(); onSplineDrawCommitRef.current?.() }
-          else setSplinePreview({ d: 'M ' + line.points.map(p => `${p.x} ${p.y}`).join(' L '), fill: false })
+          else setSplinePreview(previewLine(line))
         }
       }
     }
@@ -328,6 +347,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
         splineLineRef.current = new SplineLineDraft({ x: cx, y: cy }, { targetId: targetRef.current, endpointId: continuation?.pointId,
           closePoint: opposite && target ? resolveLayerWorldMatrix(target, scene, frameRef.current.timeMs, frameRef.current.overrides).applyToPoint(opposite) : undefined,
           existingCount: contour ? contour.pointIds.length - 1 : undefined })
+        setSplinePreview(previewLine(splineLineRef.current))
         window.addEventListener('pointermove', handleSplineLineMove)
       } else {
         if (frameRef.current.autoClose && endpoint && line.endpointId) {
@@ -336,7 +356,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
         }
         if (!line.add({ x: cx, y: cy }, !frameRef.current.autoClose)) return
         if (frameRef.current.autoClose && line.finishesAt(vertex)) finishSplineLine(false)
-        else setSplinePreview({ d: 'M ' + line.points.map(point => `${point.x} ${point.y}`).join(' L '), fill: false })
+        else setSplinePreview(previewLine(line))
       }
       return
     }
@@ -350,7 +370,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
 
   // A different tool/target intent owns a fresh draft; never reinterpret an
   // in-progress box or line using the newly selected primitive or endpoint.
-  useEffect(() => { cancelSplineDraw() }, [splineDrawKind, splineAppendTargetId, continuationPointId])
+  useEffect(() => { cancelSplineDraw() }, [splineDrawKind, splineAppendTargetId, continuationPointId, fractureGuideDrawing])
 
   useEffect(() => {
     if (toolMode !== 'spline-draw' || splineDrawKind !== 'line' || !splineAppendTargetId || !continuationPointId) return
@@ -365,7 +385,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const closePoint = world.points[endpoint.prepend ? contour.pointIds.at(-1)! : contour.pointIds[0]]
     beginSession()
     splineLineRef.current = new SplineLineDraft(point, { targetId: splineAppendTargetId, endpointId: endpoint.pointId, closePoint, existingCount: contour.pointIds.length - 1 })
-    setSplinePreview({ d: `M ${point.x} ${point.y}`, fill: false })
+    setSplinePreview(previewLine(splineLineRef.current))
     window.addEventListener('pointermove', handleSplineLineMove)
     // The gesture owns its captured source/time until commit or cancellation.
     // Frame/selection changes must not reseed an in-progress line.
@@ -380,4 +400,12 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     return true
   }
   return { splinePreview, snappedPoint, onSplineDrawHover, onSplineDrawPointerDown, onSplineDrawContextMenu }
+}
+
+/** Draft geometry in composition px; a prospective segment is paint only. */
+function previewLine(line: SplineLineDraft, pointer?: Readonly<{ x: number; y: number }>, closed = false): SplineDrawPreview {
+  const commands: SplineDrawPreview['path']['commands'] = line.points.map((point, i) => i === 0 ? M(point.x, point.y) : L(point.x, point.y))
+  if (closed) commands.push(Z())
+  else if (pointer) commands.push(L(pointer.x, pointer.y))
+  return { path: { commands, closed }, points: line.points.slice() }
 }

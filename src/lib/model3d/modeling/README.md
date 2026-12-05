@@ -17,6 +17,16 @@ geçmez; güncel kanıt [oluşturma sözleşmesinde](creation/README.md) izlenir
 
 ## Başucu kitapları ve çalışma kartı
 
+### Edit Mesh sürükleme ve sayısal komutları
+
+`codex/editor-v0.6.0` başlangıç revizyonu `efa230c2`. 3D Teknik El Kitabı §7.2, §7.4 ve §7.7 (s.24–28) ile Edit ve Modifier kitabı E01, E03, P01 ve P02 (s.8–9) bu akışı tanımlar.
+
+- Select aracında seçili Edge üzerinde `⌘` ile Chamfer, `Shift` ile Fillet sürüklenir. Chamfer mevcut düz yüzey setback'ini kullanır. Fillet, yerel metreyle yarıçap ve 2–8 profil dilimi alır. İki incident normal arasındaki `α` açıya göre kiriş düzlemleri kapalı dışbükey mesh'i keser. Yarıçap komşu köşeye ulaştığında işlem reddedilir. 1 m küpün tek kenarında 0.1 m yarıçaplı üç dilim 14 vertex, 21 edge, 9 polygon üretir. Sekiz yeni nokta, analitik çember üzerinde 1e-9 m toleransla doğrulandı.
+- Edge modunda `Shift+C` Connect önizlemesini açar. Karşılıklı quad kenarlarının paylaşılan vertex'leri `i/(k+1)` oranına yerleşir. Birim küpte `count=2` seçili halka doğrultusunda −1/6 ve +1/6 m noktalarını üretir. Yeni aralık 1–8 ve ilk kayıtların varsayılanı bir orta noktadır. Materyal, UV chart ayrımı ve şerit yüzlerinin ebeveynliği korunur. Etkin Edge önizlemesinde `↑`, `↓` ve tekerlek Connect adedini, Chamfer genişliğini veya Fillet dilim sayısını ayarlar.
+- Seçili Face üzerinde `Shift` sürükleme Extrude yüksekliğini belirler. `⌘` sürükleme Bevel yüksekliğini belirler. Tuş/buton bırakıldıktan sonra viewport içinde yatay hareket kapak ölçeğini değiştirir. Tıklama veya Enter önizlemeyi uygular. Her iki aşama da aynı komut ve tek Undo kullanır. Cap scale 0.01–10 aralığında boyutsuzdur ve kapak vertex'lerinin ortalaması etrafında uygulanır. 1 m Plane, 0.5 m yükseklik ve 0.75 ölçek ile 0.75 m genişliğinde bir kapak üretir. Sayısal Inspector ve Quick Appearance aynı preview değerlerini kullanır.
+
+Kısa Shift tıklaması seçimi kullanır. Uygun bir seçili bileşen bulunmadığında gezinme kısayolları çalışır. MCP `edit_model3d_poly` aynı doğrulamayı, geri almayı ve portable yeniden oynatmayı kullanır. Gesture ve seçimin ekran durumu sahneye kaydedilmez. QuickJS SceneAPI için özel bir mesh düzenleme girişi bulunmuyor. [Komut ve sayısal doğrulamalar](poly/surfaceToolsCommands.test.ts)
+
 | Konu | 3D Teknik El Kitabı v1 | 3D Model Edit ve Modifier Teknik El Kitabı v1 |
 | --- | --- | --- |
 | Model ve ölçü birimleri, mesh bağlantısı, seçim | [§§2–3, s. 6–10](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=6) · [§§5–6, s. 16–23](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=16) | [§§2–3, s. 4–5](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=4) |
@@ -788,10 +798,12 @@ Cylindrical ayrı fiziksel tekrar boyutları kabul eder. U/V Tile ve Offset
 oluşan UV değerlerine uygulanır. UDIM karo adresi, Texture Edit ve atlas
 kaynağının seçimidir.
 
-**Gizmo** alt modunda 3D araç çubuğundan veya kısayollardan seçilen Move,
-Rotate ve Scale araçları projeksiyon çerçevesini düzenler. Geçersiz Planar önizlemede
+**Gizmo** alt modunda 3D araç çubuğu ve W/E/R, taşıma, döndürme ve
+ölçeklemeyi projeksiyon çerçevesine uygular. Geçersiz Planar önizlemede
 Inspector denenen yöntemi ve ekseni gösterir. Box her yüz için baskın
 normal eksenini kullanır. Alt mod geçişleri aynı Commit/Cancel önizlemesine bağlıdır.
+Önizleme, taslak modifier ayarlarını playhead'deki model karesine uygular.
+Animasyonla örneklenen nesne ve sahne dönüşümleri sürükleme boyunca korunur.
 
 Bir 40 × 30 × 20 cm kutuya 10 cm desen ölçeği verildiğinde ön, yan ve üst
 yüzlerin tekrar sayıları 4 × 2, 3 × 2 ve 4 × 3'tür. Cylindrical'da yeni Cap

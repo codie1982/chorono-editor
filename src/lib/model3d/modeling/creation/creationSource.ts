@@ -1,3 +1,4 @@
+import { DEFAULT_PRIMITIVE_RADIAL_SEGMENTS } from '../poly/primitiveSegments'
 import { Vector3 } from 'three'
 import type { Model3DData } from '../../types'
 import type { ModelVector, ModelInventory } from '../../content/types'
@@ -6,7 +7,7 @@ import { addNativeShape, type NativeShapeKind } from './nativeShapeSource'
 import { constructionFrame, constructionRotation, type ConstructionPlane } from './constructionGeometry'
 export type ModelCreationKind = PrimitiveKind | NativeShapeKind
 export type CreationStage = 'base' | 'secondary'
-export interface CreationDraft { id: string; kind: ModelCreationKind; plane: ConstructionPlane; start: ModelVector; end: ModelVector; height: number; secondRadius: number }
+export interface CreationDraft { id: string; kind: ModelCreationKind; plane: ConstructionPlane; start: ModelVector; end: ModelVector; height: number; secondRadius: number; radialSegments?: number }
 /** Measure base dimensions without changing source, preserving every drag quadrant. */
 export function creationDimensions(draft: CreationDraft) {
   const f = constructionFrame(draft.plane), delta = new Vector3(draft.end.x - draft.start.x, draft.end.y - draft.start.y, draft.end.z - draft.start.z)
@@ -55,9 +56,18 @@ export function commitCreation(data: Model3DData, inventory: ModelInventory, dra
   const kind = draft.kind as PrimitiveKind, object = newPrimitive(kind, draft.id)
   object.geometry = kind === 'box' ? { kind, width, depth, height } : kind === 'plane' ? { kind, width, depth }
     : kind === 'sphere' ? { kind, radius } : { kind, radius, height }
+  if ('radius' in object.geometry && draft.radialSegments !== undefined && draft.radialSegments !== DEFAULT_PRIMITIVE_RADIAL_SEGMENTS) {
+    object.geometry.radialSegments = draft.radialSegments
+  }
   const center = kind === 'box' || kind === 'plane' ? new Vector3().addVectors(new Vector3(draft.start.x, draft.start.y, draft.start.z), new Vector3(draft.end.x, draft.end.y, draft.end.z)).multiplyScalar(.5) : new Vector3(draft.start.x, draft.start.y, draft.start.z)
   if (kind !== 'plane' && kind !== 'sphere') center.addScaledVector(n, draft.height / 2)
   object.position = { x: center.x, y: center.y, z: center.z }; object.rotation = constructionRotation(draft.plane, ['box', 'cylinder', 'cone'].includes(kind) && draft.height < 0)
   const result = updatePrimitive(addPrimitive(data, inventory, kind, draft.id), draft.id, () => object)
-  assertModelingSource(result.modeling!); return result
+  // Alternate topology uses the existing v5/v6 modeling profile so old
+  // Player targets reject it through the same compatibility check as Edit Mesh.
+  const segmentProfile: Model3DData = 'radialSegments' in object.geometry
+    ? { ...result, version: result.version < 5 ? 5 : result.version, modeling: { ...result.modeling!, version: 2 } }
+    : result
+  assertModelingSource(segmentProfile.modeling!)
+  return segmentProfile
 }

@@ -1,6 +1,16 @@
+import ScrubInput from '../inputs/ScrubInput'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { ComponentLayout } from '@/lib/geometry/componentLayout'
+import { EditIconButton } from './EditIconButton'
+import { GeometryEditGlyph } from './GeometryEditGlyph'
+
+const layoutActions = [
+  { id: 'alignX', label: 'Align X', minimum: 2 },
+  { id: 'alignY', label: 'Align Y', minimum: 2 },
+  { id: 'distributeX', label: 'Distribute X', minimum: 3 },
+  { id: 'distributeY', label: 'Distribute Y', minimum: 3 },
+] as const
 
 export interface EditPivotProps {
   pivot?: Vec2 | null
@@ -29,16 +39,9 @@ export function ComponentLayoutControls({
     <fieldset disabled={disabled || Math.abs(frame.determinant()) < 1e-9} className="space-y-2 rounded border border-gray-700 p-2">
       <legend>Align and distribute</legend>
       <div className="flex flex-wrap gap-1">
-        {(['alignX', 'alignY', 'distributeX', 'distributeY'] as const).map((action) => (
-          <button
-            type="button"
-            className="rounded border border-gray-600 px-2 py-1 disabled:opacity-40"
-            key={action}
-            disabled={count < (action.startsWith('align') ? 2 : 3)}
-            onClick={() => apply(action)}
-          >
-            {action.replace('align', 'Align ').replace('distribute', 'Distribute ')}
-          </button>
+        {layoutActions.map(({ id, label, minimum }) => (
+          <EditIconButton key={id} label={label} hint={count < minimum ? `Select at least ${minimum} components.` : undefined}
+            disabled={count < minimum} icon={<GeometryEditGlyph name={id} />} onClick={() => apply(id)} />
         ))}
       </div>
       {setPivot && (
@@ -47,22 +50,13 @@ export function ComponentLayoutControls({
           {(['x', 'y'] as const).map((axis) => (
             <label key={axis}>
               {axis.toUpperCase()}{' '}
-              <input
-                aria-label={'Edit pivot ' + axis}
-                type="number"
-                step="any"
-                className="w-20 rounded bg-gray-800 p-1"
-                value={+point[axis].toFixed(5)}
-                onChange={(e) => {
-                  if (Number.isFinite(e.target.valueAsNumber))
-                    setPivot(frame.invert().applyToPoint({ ...point, [axis]: e.target.valueAsNumber }))
-                }}
-              />
+              <ScrubInput fieldLabel={'Edit pivot ' + axis} value={+point[axis].toFixed(5)}
+                disabled={disabled || Math.abs(frame.determinant()) < 1e-9}
+                onChange={value => setPivot(frame.invert().applyToPoint({ ...point, [axis]: value }))} />
             </label>
           ))}
-          <button type="button" disabled={!pivot} onClick={() => setPivot(null)}>
-            Reset pivot
-          </button>
+          <EditIconButton label="Reset pivot" icon={<GeometryEditGlyph name="resetPivot" />}
+            disabled={!pivot} onClick={() => setPivot(null)} />
         </div>
       )}
     </fieldset>

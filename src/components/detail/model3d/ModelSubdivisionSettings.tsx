@@ -32,10 +32,10 @@ export function ModelSubdivisionSettings({ object, id, settings, selection, tool
   return <>
     {part !== 'creases' && <>
     <p>Catmull–Clark · separate render refinement requires the enabled stack tail.</p>
-    <ModelNumber label="Levels" value={value.levels} {...subdivisionFieldLimits.levels}
+    <ModelNumber label="Levels" value={value.levels} {...subdivisionFieldLimits.levels} resetValue={defaultSubdivisionSettings.levels}
       onChange={levels => patch(value.renderLevels !== undefined && value.renderLevels < levels ? { levels, renderLevels: levels } : { levels })} />
     <label className="flex gap-2"><input type="checkbox" checked={value.renderLevels !== undefined} onChange={event => patch({ renderLevels: event.target.checked ? value.levels : undefined })} />Separate render Levels</label>
-    {value.renderLevels !== undefined && <ModelNumber label="Render Levels" value={value.renderLevels} {...subdivisionFieldLimits.levels} min={value.levels} onChange={renderLevels => patch({ renderLevels })} />}
+    {value.renderLevels !== undefined && <ModelNumber label="Render Levels" value={value.renderLevels} {...subdivisionFieldLimits.levels} min={value.levels} resetValue={value.levels} onChange={renderLevels => patch({ renderLevels })} />}
     <label className="flex items-center justify-between gap-2">Surface
       <select aria-label="Subdivision surface" className={`${button} bg-slate-800`} value={value.surface ?? 'cage'} onChange={event => patch({ surface: event.target.value })}>
         <option value="cage">Refined cage</option><option value="limit">Limit vertices</option>
@@ -50,7 +50,7 @@ export function ModelSubdivisionSettings({ object, id, settings, selection, tool
     <p>UV interpolation: linear, seams preserved</p>
     </>}
     {part !== 'levels' && <>
-    <ModelNumber label="Crease sharpness (0–10)" value={value.crease} {...subdivisionFieldLimits.crease} onChange={crease => patch({ crease })} />
+    <ModelNumber label="Crease sharpness (0–10)" value={value.crease} {...subdivisionFieldLimits.crease} resetValue={defaultSubdivisionSettings.crease} onChange={crease => patch({ crease })} />
     <p>{value.edgeIds.length} input edges · sharpness decays by 1 per level; 10 stays sharp.</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={button} disabled={tool.active || !selection?.ids.length || !['edge', 'border'].includes(selection.mode)} onClick={() => capture(false)}>Capture crease edges</button>

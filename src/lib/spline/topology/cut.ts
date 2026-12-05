@@ -14,6 +14,14 @@ export function splineBreakReason(data: SplinePathData, ids: readonly string[]):
   }
 }
 
+/** Return anchors that can be split, in selection order. Open endpoints
+ * already represent a break and can remain selected during the operation. */
+export function breakableSplinePoints(data: SplinePathData, ids: readonly string[]): string[] {
+  const endpoints = new Set(Object.values(data.contours).filter(contour => !contour.closed)
+    .flatMap(contour => [contour.pointIds[0], contour.pointIds.at(-1)]))
+  return Array.from(new Set(ids)).filter(id => !!data.points[id] && !endpoints.has(id))
+}
+
 /** Cut at existing anchors without moving or approximating any curve. Original
  * IDs own incoming endpoints; fresh duplicates own outgoing endpoints. A closed
  * loop opens, an open contour becomes two contours in the same Object. Outgoing

@@ -16,11 +16,13 @@ function handleMap(data: SplinePathData): Map<string, SplineHandle> {
   return m
 }
 
-/** Nearest on-curve point within tolerance, else null. */
-export function hitTestSplinePoint(data: SplinePathData, x: number, y: number, tol: number): string | null {
+/** Nearest on-curve point within tolerance. Excluding the first Target Weld
+ * pick lets two coincident anchors remain individually pickable. */
+export function hitTestSplinePoint(data: SplinePathData, x: number, y: number, tol: number, excludeId?: string): string | null {
   let best: string | null = null
   let bestD = tol * tol
   for (const p of Object.values(data.points)) {
+    if (p.id === excludeId) continue
     const dx = p.x - x, dy = p.y - y
     const d = dx * dx + dy * dy
     if (d <= bestD) { bestD = d; best = p.id }

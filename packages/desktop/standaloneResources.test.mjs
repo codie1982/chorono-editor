@@ -6,17 +6,23 @@ import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
 
-test('packages external worktree dependencies without credentials or checkout symlinks', async () => {
+test('packages the Next bootstrap and untraced App Route runtime without relying on the checkout', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'chorono-standalone-test-')), root = join(directory, 'worktree'), modules = join(directory, 'node_modules')
   try {
     await mkdir(join(root, '.next/standalone/.chorono'), { recursive: true }); await mkdir(join(root, '.next/server'), { recursive: true })
-    await mkdir(join(modules, 'next'), { recursive: true }); await symlink(modules, join(root, 'node_modules'))
+    const nextServer = join(modules, 'next/dist/compiled/next-server')
+    await mkdir(nextServer, { recursive: true }); await symlink(modules, join(root, 'node_modules'))
     await writeFile(join(modules, 'next/package.json'), JSON.stringify({ name: 'next', main: 'index.js' }))
     await mkdir(join(modules, '@scope/style'), { recursive: true })
     await writeFile(join(modules, '@scope/style/package.json'), JSON.stringify({ name: '@scope/style', main: 'entry.js' }))
     await writeFile(join(modules, '@scope/style/entry.js'), 'module.exports = "fixture-style"')
     await writeFile(join(modules, 'next/index.js'), 'module.exports = require("@scope/style")')
+    await writeFile(join(nextServer, 'app-route.runtime.prod.js'), 'module.exports = require("./fixture-route")')
+    await writeFile(join(nextServer, 'fixture-route.js'), 'module.exports = "fixture-route"')
     await writeFile(join(root, '.next/standalone/server.js'), 'require("next")')
+    const route = '.next/server/app/api/mcp/route.js'
+    await mkdir(join(root, '.next/standalone/.next/server/app/api/mcp'), { recursive: true })
+    await writeFile(join(root, '.next/standalone', route), 'module.exports = require("next/dist/compiled/next-server/app-route.runtime.prod.js")')
     await writeFile(join(root, '.next/standalone/.chorono/mcp-token'), 'test-only-secret')
     await writeFile(join(root, '.next/standalone/.env.local'), 'test-only-environment')
     const files = [join(modules, 'next/index.js'), join(modules, '@scope/style/entry.js')].map(path => relative(join(root, '.next'), path))
@@ -26,5 +32,6 @@ test('packages external worktree dependencies without credentials or checkout sy
     await assert.rejects(access(join(output, '.chorono'))); await assert.rejects(access(join(output, '.env.local')))
     await rm(modules, { recursive: true })
     assert.equal(createRequire(join(output, 'server.js'))('next'), 'fixture-style')
+    assert.equal(createRequire(join(output, 'server.js'))(`./${route}`), 'fixture-route')
   } finally { await rm(directory, { recursive: true, force: true }) }
 })

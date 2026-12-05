@@ -13,7 +13,7 @@ import {
   type Rect, type SnapTarget,
 } from './AlignmentGuides'
 import type { SnapResult, SnapRect, SplineVertexTarget } from './SnapCandidate'
-import type { guideHelperTargets } from '../geometry/guides/ViewportMeasurement'
+import type { guideHelperTargets, HelperCurveTarget } from '../geometry/guides/ViewportMeasurement'
 import type { SceneGuide } from '../geometry/guides/SceneGuide'
 
 export interface CanvasSnapContext {
@@ -25,6 +25,7 @@ export interface CanvasSnapContext {
    * locked guides remain snap targets. Values use composition pixels. */
   customGuides?: readonly SceneGuide[]
   helperTargets?: ReturnType<typeof guideHelperTargets>
+  helperCurves?: readonly HelperCurveTarget[]
   /** Engine-supplied policy; defaults preserve existing direct callers. */
   includeObjects?: boolean
   includePoints?: boolean

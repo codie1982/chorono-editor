@@ -19,7 +19,7 @@ export function realizeRigidFractureRecipe(
   const markers = new Map(solverEvents
     .filter(event => event.kind === 'fracture' && event.fracture)
     .map(event => [event.fracture!.eventId, event]))
-  const fractureEvents = recipe.fractureEvents.map(event => realizeEvent(event, markers.get(event.id)))
+  const fractureEvents = recipe.fractureEvents.map(event => realizeEvent(event, markers.get(event.id), !!recipe.appliedFracture))
   const fractureBondBreakEvents = solverEvents.filter(event => event.kind === 'bond-break' && event.bondBreak)
     .map(event => Object.freeze({
       tick: event.tick,
@@ -42,7 +42,14 @@ export function realizeRigidFractureRecipe(
   return realized
 }
 
-function realizeEvent(event: RigidFractureEvent, marker: RigidBodySolverEvent | undefined): RigidFractureEvent {
+/** A missed applied impact is a reproducible intact simulation. Legacy
+ * combined bakes still require a realized event to publish new geometry. */
+function realizeEvent(event: RigidFractureEvent, marker: RigidBodySolverEvent | undefined, applied: boolean): RigidFractureEvent {
+  const { outcome: _priorOutcome, ...request } = event
+  if (!marker?.fracture && applied && event.trigger?.kind === 'impact') {
+    const { realization: _priorEvidence, ...unrealized } = request
+    return Object.freeze({ ...unrealized, tick: 0, timeMs: 0, outcome: 'not-triggered' })
+  }
   if (!marker?.fracture) throw new Error(`Fracture trigger did not occur during simulation: ${event.id}`)
   if (event.trigger?.kind !== 'impact') {
     if (marker.tick !== event.tick || Math.abs(marker.timeMs - event.timeMs) > 1e-7) {
@@ -57,7 +64,7 @@ function realizeEvent(event: RigidFractureEvent, marker: RigidBodySolverEvent | 
     throw new Error(`Impact fracture marker is incomplete: ${event.id}`)
   }
   return Object.freeze({
-    ...event,
+    ...request,
     timeMs: marker.timeMs,
     tick: marker.tick,
     realization: Object.freeze({

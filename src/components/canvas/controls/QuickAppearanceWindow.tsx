@@ -27,17 +27,17 @@ function fitPanel(point: Point, area: Bounds, width: number, height: number): Po
 
 /** Window chrome for the selected layer's appearance editor. It follows the
  * selection until placed by the user. Position and dismissal are workspace UI
- * state shared across selections and never enter scene or Undo data. A primary
- * release under 5 CSS px closes the panel. A drag is latched at the threshold
- * until release, and cancellation restores the previous placement. Closing
- * returns to the automatic anchor shared by the panel and the reopen button. */
+ * state shared across selections and never enter scene or Undo data. Dragging
+ * the header starts after 5 CSS px; cancellation restores its previous
+ * placement. The close button and reset gesture use the automatic anchor
+ * shared by the panel and the reopen button. */
 export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, canvas, closed, onClosedChange, children }: {
   title: string; wide?: boolean; bounds?: Bounds | null; zoom: number
   viewport: RefObject<HTMLDivElement>; canvas: RefObject<HTMLCanvasElement>
   closed: boolean; onClosedChange(closed: boolean): void; children: ReactNode
 }) {
   const panel = useRef<HTMLElement>(null)
-  const grip = useRef<HTMLButtonElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const reopen = useRef<HTMLButtonElement>(null)
   const previousClosed = useRef(closed)
   const session = useRef<PointerGestureSession | null>(null)
@@ -65,7 +65,7 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
   useLayoutEffect(() => {
     if (closed === previousClosed.current) return
     previousClosed.current = closed
-    const target = closed ? reopen.current : grip.current
+    const target = closed ? reopen.current : closeButton.current
     target?.focus({ preventScroll: true })
   }, [closed, available])
 
@@ -99,9 +99,9 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
 
   const placement = position ? fitPanel(position, screen, width, measuredHeight) : automaticPlacement
 
-  /** Borrow the shared native pointer owner. Track the drag in window pixels
-   * so crossing an editor dock or leaving the button still delivers release. */
-  function start(event: PointerEvent<HTMLButtonElement>) {
+  /** Track the header drag in client pixels across docks; the close button
+   * handles its own events. A click on the header leaves placement alone. */
+  function start(event: PointerEvent<HTMLElement>) {
     const startBox = panel.current?.getBoundingClientRect(), window = document.defaultView
     if (!startBox || !window || session.current || event.button !== 0 || event.ctrlKey) return
     const { clientX, clientY } = event
@@ -116,7 +116,7 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
     }
     session.current = new PointerGestureSession({
       eventTarget: window, move,
-      up: sample => { move(sample); session.current = null; if (!dragged) close() },
+      up: sample => { move(sample); session.current = null },
       cancel: () => { session.current = null; if (dragged) setPosition(initial) },
     }, { currentTarget: event.currentTarget, pointerId: event.pointerId, pointerType: event.pointerType })
   }
@@ -125,12 +125,12 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
     style={{ width, left: placement.x, top: placement.y, maxHeight }}
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
     onContextMenu={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-    <header className="quick-appearance-header">
+    <header className="quick-appearance-header" onPointerDown={start}>
       <h3>{title}</h3>
-      <button ref={grip} type="button" className="quick-appearance-grip" aria-label="Move or close appearance panel"
-        title="Drag to move · Click to close · Right-click or Home to reset · Arrow keys to move"
-        onPointerDown={start}
-        onClick={event => { if (event.detail === 0) close() }}
+      <button ref={closeButton} type="button" className="quick-appearance-close" aria-label="Close appearance panel"
+        title="Close · Right-click or Home to reset position · Arrow keys to move"
+        onPointerDown={event => event.stopPropagation()}
+        onClick={close}
         onContextMenu={event => {
           event.preventDefault(); event.stopPropagation()
           session.current?.dispose(); session.current = null
@@ -146,8 +146,8 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
             x: placement.x + direction.x * step, y: placement.y + direction.y * step,
           }, screen, width, measuredHeight) : null)
         }}>
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-          <path d="M3 4h2v2H3zm3 0h2v2H6zm3 0h2v2H9zM3 8h2v2H3zm3 0h2v2H6zm3 0h2v2H9z"/>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
+          <path d="m4 4 6 6m0-6-6 6"/>
         </svg>
       </button>
     </header>

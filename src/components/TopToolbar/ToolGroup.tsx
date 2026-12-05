@@ -17,6 +17,8 @@ export type ToolMode =
   | 'spline-draw'
   /** Persistent native shape placement selected through Layer → Add. */
   | 'shape-draw'
+  /** Click successive joints to prepare a native 2D bone chain. */
+  | 'bone-draw'
 
 /** True for any of the four canvas-shape selection tools. */
 export function isSelectionTool(m: ToolMode): boolean {

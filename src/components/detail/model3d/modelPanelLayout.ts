@@ -2,7 +2,9 @@ import type { DockNode, DockSplit } from '@/components/dock/types'
 import { dropPanel, findLeafOfPanel, setSplitRatio } from '@/components/dock/layoutOps'
 import type { ModelWorkspace } from './modelWorkspaces'
 
+export const MODELING_OBJECT_TOOL_PANEL = 'modeling-object-tool'
 export const MODELING_TOOLBOX_PANEL = 'modeling-toolbox'
+export const MODELING_SNAP_PANEL = 'modeling-snap'
 export const MODELING_TOOLBOX_EDGES = ['left', 'right', 'bottom'] as const
 export type ModelingToolboxEdge = typeof MODELING_TOOLBOX_EDGES[number]
 
@@ -30,7 +32,7 @@ export function modelPanelOrder(workspace: ModelDockLayout): string[] {
   if (task) dock.push(task)
   dock.push('explorer', 'properties')
   if (workspace === 'animation') dock.push('timeline')
-  if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL)
+  if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL)
   return dock
 }
 

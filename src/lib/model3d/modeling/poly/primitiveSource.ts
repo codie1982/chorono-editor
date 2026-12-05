@@ -1,7 +1,9 @@
+import { MIN_PRIMITIVE_RADIAL_SEGMENTS, MAX_PRIMITIVE_RADIAL_SEGMENTS } from './primitiveSegments'
 import { primitiveReferenceRemovalReason, resolvePrimitiveReference } from './primitiveReference'
 import { evaluatePolyObject } from './evaluatePolyObject'
 import type { EditPolySource } from './editPolySource'
 import type { PolyModifierStackSource } from '../stack/polyStackSource'
+import { primitiveMeshSnapshot } from './meshSnapshot'
 import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
 import { assertNativeSkinStack } from '../organic/nativeSkinStack'
 import { assertPrimitiveUvSource, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
@@ -17,8 +19,8 @@ export type PrimitiveKind = 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane'
 export type PrimitiveGeometry =
   | { kind: 'box'; width: number; height: number; depth: number }
   | { kind: 'plane'; width: number; depth: number }
-  | { kind: 'sphere'; radius: number }
-  | { kind: 'cylinder' | 'cone'; radius: number; height: number }
+  | { kind: 'sphere'; radius: number; radialSegments?: number }
+  | { kind: 'cylinder' | 'cone'; radius: number; height: number; radialSegments?: number }
 
 /** Portable polygon primitive owned by one 3D scene. Geometry parameters and
  * placement use metres; rotation uses degrees in Y-up XYZ space.
@@ -102,11 +104,17 @@ export function assertModelingSource(source: ModelModelingSource): void {
     if (!geometry || !['box', 'sphere', 'cylinder', 'cone', 'plane'].includes(geometry.kind)) throw new Error('Unknown 3D primitive geometry.')
     if (geometry.kind === 'box' ? !only(geometry, ['kind', 'width', 'height', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.height, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
-      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
-      : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius', 'radialSegments']) || !finite(geometry.radius, .001, 500)
+      : !only(geometry, ['kind', 'radius', 'height', 'radialSegments']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
     if ((object.editableMesh !== undefined || object.editPoly !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
+    if ('radialSegments' in geometry) {
+      if (source.version !== 2) throw new Error('Custom radial segments require modeling source version 2.')
+      if (!Number.isInteger(geometry.radialSegments)
+        || !finite(geometry.radialSegments, MIN_PRIMITIVE_RADIAL_SEGMENTS, MAX_PRIMITIVE_RADIAL_SEGMENTS))
+        throw new Error('Invalid 3D primitive radial segment count.')
+    }
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
-    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
+    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || (('radialSegments' in geometry) ? primitiveMeshSnapshot(geometry) : geometry.kind))
     if (source.version === 1 && object.modifierStack !== undefined) assertNativeSkinStack(object.modifierStack)
     assertPrimitiveSlots(object, source.materials)
     if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }

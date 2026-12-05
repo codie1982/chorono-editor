@@ -13,8 +13,9 @@ let quitting = false
 function handleWindowOpen({ url, frameName }, allowPanels) {
   const target = new URL(url)
   if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
+    const snapPanel = frameName.endsWith('-modeling-snap')
     return { action: 'allow', overrideBrowserWindowOptions: {
-      width: 500, height: 640, minWidth: 320, minHeight: 280, useContentSize: true,
+      width: snapPanel ? 440 : 500, height: snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
       backgroundColor: '#0b1220', title: 'Chorono Panel', autoHideMenuBar: true,
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }

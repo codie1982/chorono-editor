@@ -5,10 +5,11 @@ import type { MeshElementAvailability } from './modelMeshTools'
 import styles from './ModelMeshInspector.module.css'
 import { ModelEditPreviewActions } from './ModelEditPreviewActions'
 import { ModelNumber } from './ModelNumber'
+import { MAX_EDGE_CONNECTIONS, MAX_EDGE_FILLET_SEGMENTS, MAX_FACE_CAP_SCALE, MIN_FACE_CAP_SCALE } from '@/lib/model3d/modeling/poly/editPolySource'
 
 const previewNames = {
   'inset-face': 'Inset', 'target-weld': 'Target Weld', 'dissolve-edge': 'Dissolve', 'connect-edges': 'Connect',
-  'chamfer-edges': 'Chamfer', 'extrude-boundary': 'Extrude', 'cap-border': 'Cap Border', 'bevel-face': 'Bevel',
+  'chamfer-edges': 'Chamfer', 'fillet-edges': 'Fillet', 'extrude-boundary': 'Extrude', 'cap-border': 'Cap Border', 'bevel-face': 'Bevel',
   bridge: 'Bridge', 'attach-object': 'Attach Mesh', 'detach-element': 'Detach Elements',
 }
 const directions = [
@@ -40,8 +41,14 @@ export function ModelPolyToolControls({ data, tool, attachSources = [] }: {
       {request.kind === 'bevel-face' && <ModelNumber label="Height" unit={measure.unit}
         value={from(request.parameters.distance)}
         onChange={distance => tool.updateRequest({ ...request, parameters: { ...request.parameters, distance: to(distance) } })} />}
-      {request.kind === 'bevel-face' && <ModelNumber label="Inset" unit={measure.unit}
-        value={from(request.parameters.inset)} onChange={inset => tool.updateRequest({ ...request, parameters: { ...request.parameters, inset: to(inset) } })} />}
+      {request.kind === 'bevel-face' && <ModelNumber label="Cap scale" min={MIN_FACE_CAP_SCALE} max={MAX_FACE_CAP_SCALE} step={.01} resetValue={1}
+        value={request.parameters.capScale ?? 1} onChange={capScale => tool.updateRequest({ ...request, parameters: { ...request.parameters, capScale } })} />}
+      {request.kind === 'connect-edges' && <ModelNumber label="Connections" min={1} max={MAX_EDGE_CONNECTIONS} step={1} integer
+        value={request.parameters.count ?? 1} onChange={count => tool.updateRequest({ ...request, parameters: { count } })} />}
+      {request.kind === 'fillet-edges' && <ModelNumber label="Radius" unit={measure.unit} min={0}
+        value={from(request.parameters.radius)} onChange={radius => tool.updateRequest({ ...request, parameters: { ...request.parameters, radius: to(radius) } })} />}
+      {request.kind === 'fillet-edges' && <ModelNumber label="Segments" min={2} max={MAX_EDGE_FILLET_SEGMENTS} step={1} integer
+        value={request.parameters.segments} onChange={segments => tool.updateRequest({ ...request, parameters: { ...request.parameters, segments } })} />}
       {request.kind === 'extrude-boundary' && <label className={styles.row}>Direction
         <select className={styles.select} value={request.parameters.direction} onChange={event => {
           const direction = directions.find(option => option.id === event.target.value)?.id

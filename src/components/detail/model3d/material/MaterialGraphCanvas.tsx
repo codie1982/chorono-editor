@@ -5,7 +5,7 @@ import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import { isMaterialTextureSample, type evaluateMaterialTextureGraph, type MaterialTextureInput, type MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
-import { MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, SURFACE_PORTS, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import { drawTextureStackAtlas } from '@/lib/model3d/texture/drawTextureStackAtlas'
 import { textureStackAtlasLayout } from '@/lib/model3d/texture/textureStackAtlas'
 import type { ModelTextureStackBinding } from '@/lib/model3d/texture/modelTextureStackBinding'
@@ -17,6 +17,7 @@ import { MATERIAL_NODE_CATALOG, MATERIAL_NODE_TRANSFER, readMaterialNodeRequest,
 import { useMaterialGraphGeometry } from './useMaterialGraphGeometry'
 import { useMaterialGraphNavigation, type MaterialGraphCamera } from './useMaterialGraphNavigation'
 import { materialCablePath, materialSocketKey as socketKey, useMaterialWireGesture } from './useMaterialWireGesture'
+import { MaterialInlineValue, type MaterialInlineValues } from './MaterialInlineValue'
 import styles from './ModelMaterialNodes.module.css'
 
 export interface MaterialImageNode { input: ModelTextureInputSpec; name: string; index: number }
@@ -36,10 +37,12 @@ export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly Mater
 
 /** Display the saved graph layout and actual port links. Camera and in-flight
  * drag state stay local. Releasing a node commits one position patch to the material. */
-export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, images, imageOptions, drawTexture, stack, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
+export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, images, imageOptions, drawTexture, stack, surface, selected, disabled, onSelect, onChange, onSurfaceChange, onNodeChange, onAdd, cameraMemory, materialKey }: {
   graph: MaterialGraph; sample: MaterialSample; images: readonly MaterialImageNode[]; drawTexture?: Model3DResource['drawTexturePreview']
   textures: ReturnType<typeof evaluateMaterialTextureGraph>; hasBitmaps: boolean; stack?: ModelTextureStackBinding
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
+  surface: MaterialInlineValues; onSurfaceChange(patch: Partial<MaterialInlineValues>): void
+  onNodeChange(id: string, patch: Partial<MaterialInlineValues>): void
   cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string; imageOptions: readonly MaterialImageNode[]; onAdd: AddMaterialNode
 }) {
   const [message, setMessage] = useState('')
@@ -151,14 +154,14 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
     ...images.map(({ input: [slot] }) => ({ from: `image:out:${slot}`, to: `image:in:${slot}`, color: 'image' })),
   ]
   /** A socket button can pick a cable end, complete a pending link or select an input for removal. */
-  const socket = (id: string, title: string, port: MaterialPort, direction: 'in' | 'out') => {
+  const socket = (id: string, title: string, port: MaterialPort, direction: 'in' | 'out', values?: MaterialInlineValues) => {
     const ref = { node: id, port: port.id }
     const isOutput = direction === 'out'
     const link = graph.links.find(link => sameMaterialPort(isOutput ? link.from : link.to, ref))
     const endpoint = { ref, direction, type: port.type }
     const picked = wire.picked?.direction === direction && sameMaterialPort(wire.picked.ref, ref)
     const target = wire.preview?.target
-    return <button type="button" key={port.id} className={styles.socket} data-direction={direction} data-type={port.type}
+    const button = <button type="button" key={port.id} className={styles.socket} data-direction={direction} data-type={port.type}
       data-port-node={id} data-port-id={port.id} data-wire-target={!!target && target.direction === direction && sameMaterialPort(target.ref, ref)}
       data-linked={!!link} aria-label={`${isOutput ? 'Output' : 'Input'} ${port.label} on ${title}`}
       aria-pressed={!!picked} title={link ? `${port.label} · connected` : port.label} disabled={disabled}
@@ -170,11 +173,27 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
       } : undefined}>
       <i data-socket={socketKey(direction, ref)} aria-hidden="true" /><span>{port.label}</span>
     </button>
+    const property = values && SURFACE_PORTS.find(item => item.id === port.id)?.id
+    if (!property || !values) return button
+    const incoming = isOutput ? undefined : link?.from
+    const upstream = incoming && graph.nodes.find(node => node.id === incoming.node)
+    const source = upstream ? materialNodeTitle(upstream, graph.nodes) : incoming ? 'Base Material' : undefined
+    const value = (incoming ? sample.output : values)[property] ?? 1
+    return <div key={port.id} className={styles.socketWithValue} data-direction={direction}>
+      {button}
+      <MaterialInlineValue label={`${port.label} on ${title}`} value={value} source={source} disabled={disabled}
+        onChange={next => {
+          const patch = { [property]: next }
+          if (id === 'base' || id === 'output') onSurfaceChange(patch)
+          else onNodeChange(id, patch)
+        }} />
+    </div>
   }
   /** Render one node with its real evaluated swatch and independent input/output rows. */
   const card = (id: string, title: string, kind: MaterialGraphKind, node?: MaterialGraphNode) => {
     const preview = id === 'output' ? sample.output.color : sample.value({ node: id, port: kind === 'number' ? 'value' : 'color' })
     const texture = textures.preview(id)
+    const values = node?.kind === 'material' ? node : kind === 'base' || kind === 'output' ? surface : undefined
     return renderCard(id, title, kind, <>
       {texture ? <TexturePreview texture={texture} draw={drawTexture} stack={stack} />
         : <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
@@ -183,8 +202,8 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
           : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
       </div>}
       <div className={styles.sockets}>
-        {materialGraphPorts(kind, 'input', graph.version).map(port => socket(id, title, port, 'in'))}
-        {materialGraphPorts(kind, 'output', graph.version).map(port => socket(id, title, port, 'out'))}
+        {materialGraphPorts(kind, 'input', graph.version).map(port => socket(id, title, port, 'in', values))}
+        {materialGraphPorts(kind, 'output', graph.version).map(port => socket(id, title, port, 'out', values))}
         {kind === 'output' && images.map(({ input: [field, label] }) =>
           <button key={field} type="button" className={styles.socket} data-direction="in" data-type="image" data-linked="true"
             onClick={() => onSelect(`image:${field}`)}><i data-socket={`image:in:${field}`} aria-hidden="true" /><span>{label} Texture</span></button>)}

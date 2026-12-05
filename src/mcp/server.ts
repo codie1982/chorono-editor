@@ -7,6 +7,7 @@ import { MCP_VERSION } from '../lib/mcp/protocol'
 import { parseToolCatalogProfile } from '../lib/mcp/tools/ToolCatalogPolicy'
 import { EditorConnection } from './EditorConnection'
 import { SourceAccessError } from '../lib/mcp/source/SourceAccessError'
+import { PREPARE_FRACTURE } from '../lib/mcp/fracture/tools'
 
 process.chdir(process.env.CHORONO_PROJECT_ROOT ?? path.resolve(__dirname, '../..'))
 const origin = new URL(process.env.CHORONO_EDITOR_URL ?? 'http://127.0.0.1:2000')
@@ -27,7 +28,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await get
 server.setRequestHandler(CallToolRequestSchema, async request => {
   try {
     const result = await call(request.params.name, request.params.arguments ?? {})
-    if (request.params.name === 'prepare_spline_edit' && result.data) {
+    const tool = request.params.name
+    const fracturePlan = tool === PREPARE_FRACTURE
+      || (['run_script', 'apply_script_plan'].includes(tool) && result.planId && result.result?.generationId)
+    if ((tool === 'prepare_spline_edit' || fracturePlan) && result.data) {
       const { data, mimeType, ...metadata } = result
       return { content: [{ type: 'image' as const, data, mimeType }, { type: 'text' as const, text: JSON.stringify(metadata) }] }
     }

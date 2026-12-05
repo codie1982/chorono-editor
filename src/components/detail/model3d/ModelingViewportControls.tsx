@@ -32,11 +32,11 @@ export function ModelingViewportControls({ context, selection, viewName, childre
 }) {
   return <div className={styles.modelingContext} role="group" aria-label="Modeling context">
     <div className={styles.modelingModeGroup}>
-      <select aria-label="Modeling mode" title={context.unavailable ?? 'Modeling mode'} className={styles.modelingMode}
+      {(selection || !context.unavailable) && <select aria-label="Modeling mode" title={context.unavailable ?? 'Modeling mode'} className={styles.modelingMode}
         disabled={context.editingLocked} value={selection ? 'mesh' : 'object'} onChange={event => context.onEdit(event.target.value === 'mesh')}>
         <option value="object">Object Mode</option>
         <option value="mesh" disabled={!!context.unavailable}>Edit Mesh</option>
-      </select>
+      </select>}
       <span className={styles.modelingViewName} aria-label="Current viewport view" title={viewName}>{viewName}</span>
     </div>
     {selection && <ModelMeshModeButtons mode={selection.mode} onMode={context.onSelectComponent} disabled={context.editingLocked}

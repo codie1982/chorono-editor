@@ -21,9 +21,9 @@ export function ImageFrames({ document, frame, selected, onFrame, onLayer, disab
           <span>{document.name}</span><span>1–{document.frames.length} · {document.fps} FPS</span>
         </th></tr>
         <tr><th scope="col"><div className={styles.frameOrder}>
-          <button type="button" aria-label="Move frame earlier" title="Kareyi sola taşı" disabled={disabled || at === 0}
+          <button type="button" aria-label="Move frame earlier" title="Move frame earlier" disabled={disabled || at === 0}
             onClick={() => run({ kind: 'moveFrame', id: frame, direction: -1 })}>←</button>
-          <button type="button" aria-label="Move frame later" title="Kareyi sağa taşı" disabled={disabled || at === document.frames.length - 1}
+          <button type="button" aria-label="Move frame later" title="Move frame later" disabled={disabled || at === document.frames.length - 1}
             onClick={() => run({ kind: 'moveFrame', id: frame, direction: 1 })}>→</button>
         </div></th>
         {document.frames.map((id, index) => <th key={id} scope="col">
@@ -38,7 +38,7 @@ export function ImageFrames({ document, frame, selected, onFrame, onLayer, disab
           {document.frames.map((id, index) => {
             const populated = !!layer.cels[id]?.operations.length
             return <td key={id}><button type="button" disabled={disabled} aria-pressed={selected === layer.id && frame === id}
-              aria-label={`${layer.name} · Kare ${index + 1} · ${populated ? 'Piksel var' : 'Boş'}`}
+              aria-label={`${layer.name} · Frame ${index + 1} · ${populated ? 'Has pixels' : 'Empty'}`}
               onClick={() => { onLayer(layer.id); onFrame(id) }}>{populated ? '●' : '—'}</button></td>
           })}
         </tr>)}

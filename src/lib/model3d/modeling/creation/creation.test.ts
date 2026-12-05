@@ -8,7 +8,7 @@ import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
 import { copyModelObjects } from '../object-tools/copyModelObjects'
 import { modelPlacementMatrix } from '../object-tools/modelPlacementMatrix'
-import { constructionFrame, constructionPoint, constructionRay, constructionHeight, type ConstructionView } from './constructionGeometry'
+import { constructionFrame, constructionPoint, constructionRay, constructionHeight, rectangularCreationBase, type ConstructionView } from './constructionGeometry'
 import { commitCreation, creationDimensionGuides, type CreationDraft, type ModelCreationKind } from './creationSource'
 import { nativeShapeProfileSnapshot } from './nativeShapeSnapshot'
 import { nativeShapeCurve, SHAPE_SELECTION_INSTANCE } from './nativeShapeSource'
@@ -19,6 +19,8 @@ import { nativeShapeGlbBlockers } from '../../render/modelGlbReport'
 import { NativeShapeScene } from './NativeShapeScene'
 import { convertPrimitiveToEditable } from '../poly/convertEditableMesh'
 import { editPolyModifierStack } from '../stack/polyStackActions'
+import { primitiveUvSource } from '../../uv/primitiveUvChannels'
+import { validPrimitiveFaceId } from '../poly/primitiveMaterialSlots'
 import { meshBorderEdges } from '../poly/meshSnapshot'
 import { topologyFingerprint } from '../stack/contracts'
 import { objectMeshSnapshot } from '../poly/evaluatePolyObject'
@@ -51,6 +53,36 @@ describe('native mouse creation source', () => {
       expect(curve.segments.map(s => s.id)).toEqual(['s0', 's1', 's2', 's3'])
       expect(new Curve3DSampler(curve).length).toBeGreaterThan(1)
       expect(shape.kind).toBe(kind)
+    }
+  })
+  it('locks the larger signed extent and doubles both axes around the press point', () => {
+    const anchor = { x: 2, y: 0, z: -1 }, cursor = { x: -1, y: 0, z: 0 }
+    const result = rectangularCreationBase('xz', anchor, cursor, true, true)
+    expect(result).toEqual({ start: { x: 5, y: 0, z: -4 }, end: { x: -1, y: 0, z: 2 } })
+    const [box] = commitCreation(base, inventory, { ...draft('box', 'xz'), ...result }).modeling!.objects
+    expect(box.geometry).toEqual({ kind: 'box', width: 6, depth: 6, height: 3 })
+    expect(box.position).toEqual({ x: 2, y: 1.5, z: -1 })
+    expect(rectangularCreationBase('xz', anchor, cursor, false, false)).toEqual({ start: anchor, end: cursor })
+  })
+
+  it('saves radial segments with their logical topology and exact UV ownership', () => {
+    const fixture = { ...draft('cylinder', 'xz'), radialSegments: 8 }
+    const source = commitCreation(base, inventory, fixture)
+    const [object] = source.modeling!.objects
+    expect(source.version).toBe(5)
+    expect(source.modeling!.version).toBe(2)
+    expect(() => validateModel({ ...source, version: 4, modeling: { ...source.modeling!, version: 1 } })).toThrow('modeling source version 2')
+    const mesh = objectMeshSnapshot(object)
+    expect([mesh.vertices.length, mesh.edges.length, mesh.faces.length]).toEqual([16, 24, 10])
+    expect(meshBorderEdges(mesh)).toHaveLength(0)
+    expect(validPrimitiveFaceId(object, 'f9')).toBe(true)
+    expect(validPrimitiveFaceId(object, 'f10')).toBe(false)
+    const model3d = { ...source, modeling: { ...source.modeling!, objects: [{ ...object, uv: primitiveUvSource(object, mesh) }] } }
+    const scene = { ...emptyScene(), layers: [{ ...newModelLayer('model'), model3d }] }
+    expect(JSON.stringify(parseSceneJson(JSON.stringify(scene), true).layers[0].model3d)).toBe(JSON.stringify(model3d))
+    expect(() => assertPlaybackCompatibility({ playbackRequirements: webPlaybackRequirements(scene) })).toThrow('editable-poly-3d')
+    for (const radialSegments of [2, 65, 8.5]) {
+      expect(() => commitCreation(base, inventory, { ...fixture, radialSegments })).toThrow('radial segment')
     }
   })
   it('uses signed construction segments and the active stage for live viewport measurements', () => {

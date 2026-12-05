@@ -3,6 +3,7 @@ import type { Layer, ShapeStyle } from '../../types'
 import type { SplineSubShape } from '../../types/spline'
 import { retainSplineContours } from '../topology/records'
 import { strokeType } from '../../paint/paintSource'
+import { projectModifierLayer } from '../../modifiers/scene'
 
 /** Geometry-band paint is separate from the source line. By default the
  * owning layer's stroke becomes a fill (including gradient/image/alpha), with
@@ -45,21 +46,29 @@ export function splineObjectStyles(layer: Layer): ShapeStyle[] {
  * the Layer outside the geometry recipe, so disabling an operation cannot
  * discard it. Native/baked Objects keep ordinary versioned Object paint. */
 export function withSplineObjectPaint(layer: Layer, objectId: string, style: ShapeStyle | null): Layer {
-  const object = layer.spline?.subShapes[objectId]
-  if (!object || !object.paint && !liveOutlineObjectIds(layer).includes(objectId)) throw new Error('Select an Outline Object paint target.')
+  const object = splinePaintTargets(layer).find(target => target.id === objectId)
+  if (!object) throw new Error('Select an Outline Object paint target.')
   if (layer.modifierStack) {
     const objects = { ...layer.splinePaintOverrides?.objects }
     objects[objectId] = style
     return { ...layer, splinePaintOverrides: { version: 1, objects } }
   }
   return { ...layer, spline: { ...layer.spline!, subShapes: { ...layer.spline!.subShapes,
-    [objectId]: { ...object, paint: style ? { version: 1, source: 'custom', style } : { version: 1, source: 'stroke' } } } } }
+    [objectId]: { ...layer.spline!.subShapes[objectId], paint: style ? { version: 1, source: 'custom', style } : { version: 1, source: 'stroke' } } } } }
 }
 
-/** Paint targets for authored source Objects and their live evaluated bands.
- * A virtual paint marker is UI-only; source geometry/metadata is untouched. */
-export function splinePaintTargets(layer: Layer): SplineSubShape[] {
+/**
+ * Borrow painted outputs from the evaluated recipe, retaining the virtual
+ * target for a disabled live Outline that owns a stable authored Object ID.
+ * Contour closure describes the selected output, including generated IDs.
+ * Target metadata is transient; paint commands write to the authored layer.
+ */
+export function splinePaintTargets(layer: Layer): (SplineSubShape & { closed: boolean })[] {
+  const data = projectModifierLayer(layer).spline
+  if (!data) return []
   const live = new Set(liveOutlineObjectIds(layer))
-  return Object.values(layer.spline?.subShapes ?? {}).flatMap(object => object.paint ? [object]
-    : live.has(object.id) ? [{ ...object, paint: { version: 1 as const, source: 'stroke' as const } }] : [])
+  return Object.values(data.subShapes).flatMap(object => {
+    const paint = object.paint ?? (live.has(object.id) ? { version: 1 as const, source: 'stroke' as const } : undefined)
+    return paint ? [{ ...object, paint, closed: object.contourIds.every(id => data.contours[id]?.closed) }] : []
+  })
 }

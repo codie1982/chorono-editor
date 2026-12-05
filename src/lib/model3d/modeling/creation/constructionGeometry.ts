@@ -58,3 +58,21 @@ export function constructionRotation(plane: ConstructionPlane, negative = false,
   const z = u.clone().cross(y), e = new Euler().setFromRotationMatrix(new Matrix4().makeBasis(u, y, z), 'XYZ')
   return { x: e.x * 180 / Math.PI || 0, y: e.y * 180 / Math.PI || 0, z: e.z * 180 / Math.PI || 0 }
 }
+
+/** Build the signed rectangular base in the frozen construction plane, in
+ * scene-local metres. Cmd fits a square to the larger projected extent.
+ * Shift mirrors the endpoint about the original press, including negative
+ * quadrants. Radial tools already use their press as the centre. */
+export function rectangularCreationBase(plane: ConstructionPlane, anchor: ModelVector, point: ModelVector, square: boolean, centered: boolean) {
+  const { u, v } = constructionFrame(plane)
+  const delta = new Vector3(point.x - anchor.x, point.y - anchor.y, point.z - anchor.z)
+  const du = delta.dot(u), dv = delta.dot(v)
+  if (square) {
+    const side = Math.max(Math.abs(du), Math.abs(dv))
+    delta.copy(u).multiplyScalar(du < 0 ? -side : side).addScaledVector(v, dv < 0 ? -side : side)
+  }
+  return {
+    start: centered ? { x: anchor.x - delta.x, y: anchor.y - delta.y, z: anchor.z - delta.z } : anchor,
+    end: { x: anchor.x + delta.x, y: anchor.y + delta.y, z: anchor.z + delta.z },
+  }
+}

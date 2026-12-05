@@ -2,6 +2,8 @@
 import { useFaceExtrude } from './model3d/useFaceExtrude'
 import { meshTransferReason } from '@/lib/model3d/modeling/object-tools/transferMeshElements'
 import { usePolyEditTools } from './model3d/usePolyEditTools'
+import { MeshSoftSelectionControls } from '@/components/editorGeometry/MeshSoftSelectionControls'
+import { defaultPolySoftSelection } from '@/lib/model3d/modeling/poly/polySoftSelection'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
 import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { makeModelObjectMirrorCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectMirrorCommand'
@@ -70,7 +72,9 @@ import { planTexturePolygonFill, type TexturePolygonFillMode } from '@/lib/model
 import { usesTextureFaceIds, type TextureFaceHit, type TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
 import { ModelViewport, type ModelDuplicationRequest } from './model3d/ModelViewport'
 import { ModelViewportLayout } from './model3d/ModelViewportLayout'
-import type { ModelViewportPreferences } from './model3d/modelViewportPreferences'
+import { useModelViewportLayoutState } from './model3d/useModelViewportLayoutState'
+import { ModelSnapPanel } from './model3d/ModelSnapControls'
+import { resolveModelViewportDefaults, type ModelViewportPreferences } from './model3d/modelViewportPreferences'
 import { ModelSceneExplorer } from './model3d/ModelSceneExplorer'
 import { ModelNodeInspector } from './model3d/ModelNodeInspector'
 import { ModelSceneControls } from './model3d/ModelSceneControls'
@@ -91,8 +95,19 @@ import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/pri
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { buildModelMeshContextMenu, modelMeshCommandSections } from './model3d/modelMeshContextMenu'
-import type { MeshSelectionCommand, MeshTool } from './model3d/modelMeshTools'
-import { modelMeasurement, updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
+import { meshToolsForSelection, type MeshSelectionCommand, type MeshTool } from './model3d/modelMeshTools'
+import type { ModelMeshInteraction } from './model3d/useModelMeshGesture'
+import { fromModelMeters, modelMeasurement, updateModelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
+import { ModelMeasurementControls } from './model3d/ModelMeasurementControls'
+import { ModelDesktopSettings, ModelDetailDesktopSettings } from './model3d/ModelDesktopSettings'
+import { ModelToolbarDock } from './model3d/toolbars/ModelToolbarDock'
+import { ModelToolbarSettings, useModelToolbars } from './model3d/toolbars/ModelToolbarSettings'
+import { ModelToolbarBindings, type ModelToolbarActions } from './model3d/toolbars/modelToolbars'
+import { ModelQuickAppearanceSettings, useModelQuickAppearancePreferences } from './model3d/quickAppearance/ModelQuickAppearanceSettings'
+import type { ModelQuickAppearanceContent } from './model3d/quickAppearance/ModelQuickAppearance'
+import { ModelExtrudeControls } from './model3d/ModelExtrudeControls'
+import { ModelPolyToolControls } from './model3d/ModelPolyToolControls'
+import { useModelViewportDefaults } from './model3d/useModelViewportDefaults'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
 import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspector'
 import { ModelCameraInspector } from './model3d/ModelCameraInspector'
@@ -119,14 +134,17 @@ import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
-import { MODELING_TOOLBOX_PANEL } from './model3d/modelPanelLayout'
+import { useModelObjectTools, modelObjectToolLabels } from './model3d/ModelObjectToolsPanel'
+import { ModelObjectArrayTool } from './model3d/ModelObjectArrayTool'
+import { ModelObjectMirrorTool } from './model3d/ModelObjectMirrorTool'
+import { MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL, MODELING_TOOLBOX_PANEL } from './model3d/modelPanelLayout'
 import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
 import { modelingToolSections, type FaceMaterialAction } from './model3d/modelingToolSections'
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
-import { expandPolySelectionIds, polyComponentIds, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
+import { convertPolySelection, expandPolySelectionIds, polyComponentIds, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
   type PolyEditSelection, type PolySelectionMode, type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { componentsByVertex, facesByAngle, invertPolySelection, type PolyVertexSelectionMatch } from '@/lib/model3d/modeling/poly/polySelectionQueries'
@@ -170,6 +188,7 @@ import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPre
 import { defaultTextureLayerValue, type TextureBrush, type TexturePaintMark, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
 import { assertTextureSetInventory, explicitModelBaseColorImage, modelTextureAssetIds, modelTextureInputImage, modelTextureSet, modelTextureTileSizes, retainModelTextureSets, textureAssignmentKey, withModelBaseColorImage, writeModelTextureSet,
   type ModelTextureAssignment, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
+import type { ComponentProps } from 'react'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
 import { createMaterialNode, type AddMaterialNode } from './model3d/material/materialNodeCreation'
@@ -194,8 +213,9 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied }: {
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange }: {
   session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
+  onLinkedTextureChange?(editor?: React.ReactElement): void
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
@@ -203,6 +223,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [workspaceShortcut, setWorkspaceShortcut] = useState<{ key: string }>()
   const uvwPanelId = useId()
   const uvwActive = isModelUVWWorkspace(workspace)
+  const toolbarProfile = useModelToolbars()
+  const quickAppearanceProfile = useModelQuickAppearancePreferences()
+  const [toolbarBindings] = useState(() => new ModelToolbarBindings())
+  const [toolbarRenderRequest, setToolbarRenderRequest] = useState<{ consume(): void }>()
+  const [scenePlacementSelected, setScenePlacementSelected] = useState(false)
   const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
   const renderOutputs = useRenderOutputs(renderScope, workspace === 'render' || workspace === 'export')
   const [renderViewport, setRenderViewport] = useState<'scene' | 'result'>('scene')
@@ -238,6 +263,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const contextMenu = menu?.kind === 'scene' ? menu : null
   const [renameRequest, setRenameRequest] = useState<{ id: string; name: string } | null>(null)
   const [editSelection, setEditSelection] = useState<PolyEditSelection | null>(null)
+  const [softSelection, setSoftSelection] = useState(defaultPolySoftSelection)
   const [vertexMatch, setVertexMatch] = useState<PolyVertexSelectionMatch>('any')
   const [faceSelectionAngle, setFaceSelectionAngle] = useState(30)
   const [propertiesTab, setPropertiesTab] = useState<ModelMeshInspectorTab>('object')
@@ -252,9 +278,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const isolated = useMemo(() => isolatedKeys?.map(modelSelectionFromKey), [isolatedKeys])
   const isolatedKeySet = useMemo(() => isolatedKeys && new Set(isolatedKeys), [isolatedKeys])
   const select = (next?: ModelSelection, mode: SelectionMode = 'replace') => {
+    setScenePlacementSelected(false)
     setSelected(current => combineLayerSelection(current, next ? [modelSelectionKey(next)] : [], mode))
   }
   const selectMany = (next: readonly ModelSelection[], mode: SelectionMode) => {
+    setScenePlacementSelected(false)
     setSelected(current => combineLayerSelection(current, next.map(modelSelectionKey), mode))
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
@@ -270,10 +298,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [uvViewTile, setUvViewTile] = useState(BASE_UV_TILE)
   const [uvPick, setUvPick] = useState(true)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
-  const [textureEditor, setTextureEditor] = useState<React.ComponentProps<typeof ModelTextureDocumentEditor>['options']>()
-  const [uvTextureEditor, setUvTextureEditor] = useState<Omit<React.ComponentProps<typeof ModelLinkedTextureEditor>, 'onClose'>>()
+  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
   const textureReturnWorkspace = useRef<ModelWorkspace>()
-  const paintingTexture = !!(textureEditor || uvTextureEditor)
+  const paintingTexture = !!linkedTextureEditor
   const [textureIndex, setTextureIndex] = useState(0)
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
@@ -302,9 +329,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
-  const activeTextureViewportCamera = useRef<ModelViewCamera>()
-  const rememberActiveTextureViewport = useCallback((camera: ModelViewCamera) => { activeTextureViewportCamera.current = camera }, [])
+  const { defaults: viewportDefaults, update: updateViewportDefaults } = useModelViewportDefaults()
   const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
+  const viewportLayout = useModelViewportLayoutState(viewportStorageKey, initialCamera, viewportMemory.current)
   const extrusion = useFaceExtrude(draft, model, editSelection, workspace === 'modeling'
     && main.getRevision() === session.revision && !session.document.aborted, setEditSelection)
   const polyTools = usePolyEditTools(draft, model, editSelection, workspace === 'modeling'
@@ -322,6 +349,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     },
   } : null
   const stale = main.getRevision() !== session.revision || session.document.aborted
+  const duplicationData = draft.getCommittedScene().layers[0].model3d!
+  const objectToolsSession = useModelObjectTools(duplicationData,
+    JSON.stringify([workspace, selected.primaryId, Array.from(selected.selectedIds), editSelection?.objectId, stale]))
+  const { tool: activeObjectTool, close: closeObjectTools } = objectToolsSession
+  useEffect(() => {
+    if (workspace !== 'modeling' || editSelection || stale) closeObjectTools()
+  }, [workspace, editSelection, stale, closeObjectTools])
+
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
   const assets = useAssetCache(demanded)
   const simulation = useModelSimulation(model, simulationAvailable, workspace === 'simulation')
@@ -830,20 +865,26 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   /** Start linked texture previews from the current viewport without editing its camera. */
   const texturePreviewCamera = (): ModelViewCamera => {
-    return activeTextureViewportCamera.current ?? initialCamera
+    const { active, preferences } = viewportLayout.getSnapshot()
+    const pane = preferences.panes[active]
+    return pane ? { ...pane.camera, projection: resolveModelViewportDefaults(pane, viewportDefaults, initialCamera.projection).projection }
+      : initialCamera
   }
-  /** Keep the originating workspace and atlas selection while one linked draft owns Texture Edit. */
-  const enterLinkedTextureView = () => {
+  /** Hand the painter to the desktop Texture Edit shell. The 3D source and
+   * original workspace stay in this mounted owner until the painter returns. */
+  const enterLinkedTextureView = (editor: React.ReactElement) => {
     textureReturnWorkspace.current = workspace
     model.playback.handlePause()
+    setLinkedTextureEditor(editor)
+    if (onLinkedTextureChange) { onLinkedTextureChange(editor); return }
     setPanelRequest(undefined)
     setWorkspace('texture')
   }
   const closeLinkedTextureView = () => {
     const origin = textureReturnWorkspace.current ?? 'texture'
     textureReturnWorkspace.current = undefined
-    setUvTextureEditor(undefined)
-    setTextureEditor(undefined)
+    setLinkedTextureEditor(undefined)
+    onLinkedTextureChange?.()
     setWorkspace(origin)
     const item = modelWorkspaces.find(view => view.id === origin)
     if (item && 'shortcut' in item) setWorkspaceShortcut({ key: item.shortcut })
@@ -870,7 +911,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
         if (draft.getCommittedScene() !== basis || draft.isTransactionActive()) throw new Error('The Texture Set changed while painting. Reopen the current slot.')
       }
-      setTextureEditor({
+      const options: React.ComponentProps<typeof ModelTextureDocumentEditor>['options'] = {
         name, set: textureSet, data: inspectorData, camera: texturePreviewCamera(), lookup, resource: primary,
         assets: basis.assets, seed, uvGuide: textureDocumentUvGuide(domain), partialGuide: domain.partial, selection: linkedTextureSelection(),
         assertCurrent: assertTextureTarget,
@@ -892,8 +933,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           model.setError(null)
           setTextureDisplay('set')
         },
-      })
-      enterLinkedTextureView()
+      }
+      enterLinkedTextureView(<ModelTextureDocumentEditor options={options} onClose={closeLinkedTextureView} />)
       return true
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)); return false }
   }
@@ -1162,17 +1203,22 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       return 'Exit isolation or include this primitive before editing.'
   }
   /** Open a component-selection session against the primitive's current topology, without editing the source. */
-  const enterMeshEdit = (target: PrimitiveObject | undefined, count: number) => {
+  const enterMeshEdit = (target: PrimitiveObject | undefined, count: number, mode: PolySelectionMode = 'vertex') => {
     if (!target || meshEditReason(target, count) || draft.isTransactionActive()) return
     select({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: target.id })
-    setEditSelection({ objectId: target.id, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(target)), mode: 'vertex', ids: [] })
+    setEditSelection({ objectId: target.id, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(target)), mode, ids: [] })
     setPropertiesTab('object')
     setWorkspace('modeling')
   }
-  /** Keep the current selection when its component mode is reselected. */
+  /** Enter a component mode directly or switch it within the active session. */
   const changeEditMode = (mode: PolySelectionMode) => {
-    if (draft.isTransactionActive()) return
-    setEditSelection(current => current && current.mode !== mode ? { ...current, mode, ids: [] } : current)
+    if (stale || draft.isTransactionActive()) return
+    if (!editSelection) { enterMeshEdit(selectedPrimitive, selections.length, mode); return }
+    setEditSelection(current => {
+      if (!current || current.mode === mode) return current
+      const object = data.modeling?.objects.find(candidate => candidate.id === current.objectId)
+      return { ...current, mode, ids: object ? convertPolySelection(objectMeshSnapshot(object), current, mode) : [] }
+    })
   }
   /** Expand clicked components using the source topology. A context click on an
    * already-selected component keeps the IDs and their order for Target Weld. */
@@ -1202,6 +1248,32 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (tool === 'extrude-face') extrusion.start()
       else polyTools.start(tool)
     }
+  }
+  const canStartComponentDrag = (tool: MeshTool) => !!editSelection && !!editObject && !stale && !draft.isTransactionActive()
+    && meshToolsForSelection(editSelection, objectMeshSnapshot(editObject)).some(item => item.tool === tool && !item.disabled)
+  const meshInteraction: ModelMeshInteraction = {
+    active: extrusion.active ? 'extrude-face' : polyTools.value?.request.kind,
+    canStart: canStartComponentDrag,
+    start: kind => kind === 'extrude-face' ? extrusion.start() : polyTools.start(kind),
+    sample: (kind, { distance, scale }) => {
+      if (kind === 'extrude-face') { if (distance !== undefined) extrusion.update(distance); return }
+      polyTools.changeRequest(request => {
+        if (request.kind !== kind) return request
+        if (request.kind === 'bevel-face') return { ...request, parameters: { ...request.parameters,
+          distance: distance ?? request.parameters.distance, capScale: scale ?? request.parameters.capScale } }
+        if (distance !== undefined && request.kind === 'chamfer-edges') return { ...request, parameters: { width: distance } }
+        if (distance !== undefined && request.kind === 'fillet-edges') return { ...request, parameters: { ...request.parameters, radius: distance } }
+        return request
+      })
+    },
+    commit: kind => kind === 'extrude-face' ? extrusion.commit() : polyTools.commit(),
+    cancel: kind => kind === 'extrude-face' ? extrusion.cancel() : polyTools.cancel(),
+    connect: () => {
+      if (!canStartComponentDrag('connect-edges')) return false
+      startMeshTool('connect-edges')
+      return true
+    },
+    adjustEdge: polyTools.adjustEdge,
   }
   /** Select an edge pattern without touching model source or its history. */
   const selectEdgePattern = (action: EdgeSelectionAction) => {
@@ -1378,7 +1450,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const guide = uvTextureTileGuide(topology, tile)
       const details = `${activeObject ?? session.layer.name} · ${uvChannel.name} · ${tile}`
       const { id: uvChannelId } = uvChannel
-      setUvTextureEditor({ initial, preview: {
+      const editor: Omit<React.ComponentProps<typeof ModelLinkedTextureEditor>, 'onClose'> = { initial, preview: {
         label: 'Live UV texture model', details, camera: texturePreviewCamera(), selection: linkedTextureSelection(),
         draw(context, width, height, camera, frame) {
           primary.draw(context, inspectorData, width, height, lookup, {
@@ -1398,8 +1470,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
               : [...uvTextureLinks, { tile, assetId: copy.assetId }])))
           selectTexture(copy.assetId)
         },
-      } })
-      enterLinkedTextureView()
+      } }
+      enterLinkedTextureView(<ModelLinkedTextureEditor {...editor} onClose={closeLinkedTextureView} />)
       return true
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)); return false }
   }
@@ -1584,10 +1656,26 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </>,
   }
   const menuBlocked = paintingTexture || stale || creationOwner !== undefined || draft.isTransactionActive()
+  const softSelectionMeasurement = modelMeasurement(data)
+  const softSelectionScale = fromModelMeters(1, softSelectionMeasurement)
+  const softSelectionControls = editSelection && editSelection.mode !== 'object' && <MeshSoftSelectionControls settings={softSelection}
+    onChange={setSoftSelection} disabled={menuBlocked || extrusion.active || polyTools.active || modifierTool.active}
+    units={{ label: softSelectionMeasurement.unit, scale: softSelectionScale, defaultFalloff: defaultPolySoftSelection.falloff * softSelectionScale,
+      min: .0001 * softSelectionScale, step: .01 * softSelectionScale }} />
+  const selectedWorldMeasurement = selection && worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection)
+    ? worldMeasurement.value : null
+  const viewportSourceDisabled = stale || !!projection.data || extrusion.active || polyTools.active
+    || modifierTool.active || nativeRigPreview.active || importedSkin.preview.active || !!loopTool.draft
+  const measurementBlocked = viewportSourceDisabled || !primary?.inventory
+  /** Write settings through the same validated detail draft regardless of the
+   * entry point. Active source gestures retain their transaction. */
+  const changeMeasurement = (patch: Partial<ModelMeasurementSettings>) => {
+    if (!measurementBlocked && !draft.isTransactionActive() && primary?.inventory) change(updateModelMeasurement(data, primary.inventory, patch))
+  }
   /** Reveal a menu destination in the existing workspace and dock, preserving
    * selection. The current transaction retains ownership until it finishes. */
   const openPanel = (next: ModelWorkspace, panel: string, animationView?: ModelAnimationView) => {
-    if (paintingTexture || stale || creationOwner !== undefined || draft.isTransactionActive()) return
+    if (stale || creationOwner !== undefined || draft.isTransactionActive()) return
     if (next !== 'modeling') setEditSelection(null)
     setFocused(false)
     if (next !== 'animation') model.endCrossfade()
@@ -1596,7 +1684,19 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (next === 'animation') setAnimationTask(animationView ? 'motion' : 'skeleton')
     setPanelRequest({ workspace: next, panel, animationView })
   }
+  /** Open editing panels in their saved dock, or in a separate desktop
+   * window on first use. Their state stays with the workspace. */
+  const openModelingPanel = (panel: string) => {
+    setFocused(false)
+    setPanelRequest({ workspace: 'modeling', panel, native: !!desktop, float: !!desktop })
+  }
+  const openObjectTool = (kind: ModelDuplicationRequest['kind']) => {
+    objectToolsSession.open(kind, selections.length)
+    openModelingPanel(MODELING_OBJECT_TOOL_PANEL)
+  }
   const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
+  const openSelectedMaterial = activeMaterial && selections.length === 1 && !extrusion.active && !polyTools.active && !modifierTool.active
+    ? () => openPanel('material', 'material-graph') : undefined
   const inspectModifiers = () => { openPanel('modeling', 'properties'); setPropertiesTab('modifiers') }
   /** Reveal the existing viewport tool on the dock that owns the current
    * selection. A deferred request cannot act on a replacement selection. */
@@ -1687,6 +1787,38 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const clone = editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections))
   const array = editorMenuAction('Array…', () => requestDuplication('array'), menuBlocked || !!editSelection || !!arrayReason(selections))
   const mirror = editorMenuAction('Mirror…', () => requestDuplication('mirror'), menuBlocked || !!editSelection || !!mirrorReason(selections))
+  /** Start the existing render producer after its destination is mounted. */
+  const startToolbarRender = () => {
+    if (!renderScope || measurementBlocked || menuBlocked) return
+    openPanel('render', 'properties')
+    const request = { consume: () => setToolbarRenderRequest(current => current === request ? undefined : current) }
+    setToolbarRenderRequest(request)
+  }
+  const releaseRender = renderScope && activeSceneCamera(data) && primary?.exportGlb && !measurementBlocked && !menuBlocked
+  const toolbarActions: ModelToolbarActions = {
+    selectAll: selectEverything, clear: clearSelection, clone, array, mirror,
+    undo: { onSelect: draft.undo, disabled: menuBlocked || !draft.canUndo },
+    redo: { onSelect: draft.redo, disabled: menuBlocked || !draft.canRedo },
+    isolate: { onSelect: () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds)),
+      disabled: menuBlocked || (!selections.length && !isolatedKeys), current: !!isolatedKeys },
+    editMesh: { onSelect: () => {
+      if (editSelection) setEditSelection(null)
+      else { openPanel('modeling', 'viewport'); enterMeshEdit(selectedPrimitive, selections.length) }
+    }, disabled: measurementBlocked || (!editSelection && !!meshEditReason(selectedPrimitive, selections.length)), current: !!editSelection },
+    material: { onSelect: () => openPanel('material', 'material-graph'), disabled: menuBlocked },
+    renderSettings: { onSelect: () => openPanel('render', 'properties'), disabled: menuBlocked },
+    render: { onSelect: startToolbarRender, disabled: !releaseRender,
+      disabledReason: !releaseRender ? 'Choose an output camera and finish the current edit.' : undefined },
+    renderQueue: { onSelect: () => { openPanel('render', 'viewport'); setRenderViewport('result') },
+      disabled: menuBlocked || !renderScope },
+  }
+  const quickAppearance: ModelQuickAppearanceContent | undefined = editSelection && editSelection.mode !== 'object' &&
+    editSelection.ids.length > 0 && quickAppearanceProfile.preferences.enabled ? {
+      commands: quickAppearanceProfile.preferences.commands[editSelection.mode],
+      actions: meshSections.flatMap(section => section.items), softSelectionControls,
+      activeControls: extrusion.active ? <ModelExtrudeControls data={data} tool={extrusion} />
+        : polyTools.active ? <ModelPolyToolControls data={data} tool={polyTools} attachSources={elementAvailability?.attachSources} /> : undefined,
+    } : undefined
   const meshSelectionCommands = meshSections.find(section => section.label === 'Selection')?.items
     .filter(item => item.id !== 'select-all' && item.id !== 'clear-selection') ?? []
   const editSections = [{ label: 'Selection', items: [
@@ -1699,9 +1831,47 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     clone, editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!referenceCloneReason(selections)),
     editorMenuAction('Line Clone…', () => requestDuplication('line'), menuBlocked || !!arrayReason(selections)), array, mirror,
   ] }] : [])]
-  const viewportSourceDisabled = stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active
-    || nativeRigPreview.active || importedSkin.preview.active || !!loopTool.draft || !!importedUvMapPreview
+  const materialAssignment: ComponentProps<typeof ModelMaterialSlots>['assignment'] = selectedPrimitive && activeSlot && selections.length === 1 ? {
+    name: activeSlot.name, disabled: menuBlocked || selectedPrimitive.frozen,
+    choices: [
+      ...(activeSlot.id === 'base' && selectedPrimitive.materialSlots?.base ? [{ id: 'base', name: 'Object surface' }] : []),
+      ...Object.entries(modelingMaterials ?? {}).filter(([id]) => id !== selectedPrimitive.materialSlots?.[activeSlot.id])
+        .map(([id, asset]) => ({ id, name: asset.name })),
+    ],
+    assign: id => assignPrimitiveMaterial({ slotId: activeSlot.id }, id === 'base' ? 'surface' : 'assign', id),
+    create: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'new'),
+    makeUnique: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'unique'),
+  } : instance && materialInventory && selectedNode && activeSlot && selections.length === 1
+    && materialInventory.materialSlots?.[selectedNode.id]?.some(slot => slot.id === activeSlot.id) ? {
+      name: activeSlot.name, disabled: menuBlocked || instance.frozen || instance.nodes[selectedNode.id]?.frozen,
+      choices: [...Object.keys(materialInventory.materials), ...Object.keys(instance.materialAssets ?? {})]
+        .filter(id => id !== activeMaterial).map(id => ({ id, name: modelMaterialName(materialInventory, id, instance) })),
+      assign: id => assignImportedMaterial('assign', id),
+      create: () => assignImportedMaterial('new'),
+      makeUnique: () => assignImportedMaterial('unique'),
+    } : undefined
+  const snapPanel = {
+    state: viewportLayout, measurement: modelMeasurement(data), defaults: viewportDefaults,
+    onDefaultsChange: updateViewportDefaults, onMeasurementChange: changeMeasurement,
+    disabled: viewportSourceDisabled, sceneGridDisabled: measurementBlocked || menuBlocked, creationOwner,
+  }
+  const objectToolPanel = activeObjectTool && (activeObjectTool === 'mirror'
+    ? <ModelObjectMirrorTool data={duplicationData} objectIds={modelingContext?.arrayObjectIds ?? []}
+        settings={objectToolsSession.mirrorSettings} setSettings={objectToolsSession.setMirrorSettings}
+        onClose={closeObjectTools} onApply={mirrorObjects} onPreview={objectToolsSession.setMirrorPreview} />
+    : <ModelObjectArrayTool key={activeObjectTool} data={duplicationData} objectIds={modelingContext?.arrayObjectIds ?? []}
+        disabled={menuBlocked ? 'Finish the current edit first.' : modelingContext?.arrayReason}
+        settings={objectToolsSession.arraySettings} setSettings={objectToolsSession.setArraySettings}
+        plane={objectToolsSession.linePlane} setPlane={objectToolsSession.setLinePlane}
+        tool={activeObjectTool} onClose={closeObjectTools} onApply={arrayObjects} onPreview={objectToolsSession.setArrayPreview}
+        line={{ ...objectToolsSession.line, arm: (plane, onSpan) => {
+          openPanel('modeling', 'viewport')
+          objectToolsSession.line.arm(plane, onSpan)
+        } }} />)
   const registry = makeRegistry([
+    { id: MODELING_OBJECT_TOOL_PANEL, title: activeObjectTool ? modelObjectToolLabels[activeObjectTool] : 'Object Tools',
+      render: () => <div className="min-h-0 flex-1 overflow-auto">{objectToolPanel}</div> },
+    { id: MODELING_SNAP_PANEL, title: '3D Snap Settings', render: () => <ModelSnapPanel {...snapPanel} docked /> },
     { id: MODELING_TOOLBOX_PANEL, title: 'Modeling Toolbox', render: () => <ModelToolbox sections={editSections} /> },
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection} actions={uvAtlasActions}
@@ -1738,23 +1908,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
         uv={materialUvFields.length && selectedNode && selections.length === 1 ? { fields: materialUvFields, channels: materialUvChannels,
           disabled: stale || instance?.frozen || instance?.nodes[selectedNode.id]?.frozen, bind: updateMaterialUv } : undefined}
-        assignment={selectedPrimitive && activeSlot && selections.length === 1 ? {
-          name: activeSlot.name, disabled: stale || selectedPrimitive.frozen,
-          choices: [
-            ...(activeSlot.id === 'base' && selectedPrimitive.materialSlots?.base ? [{ id: 'base', name: 'Object surface' }] : []),
-            ...Object.entries(modelingMaterials ?? {}).filter(([id]) => id !== selectedPrimitive.materialSlots?.[activeSlot.id])
-              .map(([id, asset]) => ({ id, name: asset.name })),
-          ],
-          assign: id => assignPrimitiveMaterial({ slotId: activeSlot.id }, id === 'base' ? 'surface' : 'assign', id),
-          create: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'new'),
-          makeUnique: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'unique'),
-        } : instance && materialInventory && selectedNode && activeSlot && selections.length === 1
-          && materialInventory.materialSlots?.[selectedNode.id]?.some(slot => slot.id === activeSlot.id) ? {
-            name: activeSlot.name, disabled: stale || instance.frozen || instance.nodes[selectedNode.id]?.frozen,
-            choices: [...Object.keys(materialInventory.materials), ...Object.keys(instance.materialAssets ?? {})]
-              .filter(id => id !== activeMaterial).map(id => ({ id, name: modelMaterialName(materialInventory, id, instance) })),
-            assign: id => assignImportedMaterial('assign', id), create: () => assignImportedMaterial('new'), makeUnique: () => assignImportedMaterial('unique'),
-          } : undefined}
+        assignment={materialAssignment}
         onSelect={setMaterialId} onPickUser={nodeId => {
           setMaterialId(materialUsers?.find(user => user.id === nodeId)?.slotId)
           select({ instanceId, nodeId })
@@ -1763,7 +1917,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget} stack={materialStack}
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       baseColorImageName={projectTextures.find(asset => asset.id === explicitModelBaseColorImage(textureSet))?.name}
-      onEditTexture={textureSet && !textureDisabled ? openTextureEditor : undefined}
+      onEditTexture={textureSet && !textureDisabled ? () => { if (openTextureEditor()) switchWorkspace('texture') } : undefined}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
     { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
@@ -1780,6 +1934,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </div> },
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
+        sceneSelected={workspace === 'modeling' && scenePlacementSelected} onSelectScene={workspace === 'modeling' ? () => {
+          if (draft.isTransactionActive()) return
+          setEditSelection(null); select(undefined); setScenePlacementSelected(true)
+        } : undefined}
         selectedKeys={selected.selectedIds} isolatedKeys={isolatedKeySet} isolationActive={isolatedKeys !== undefined}
         onSelect={select} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         onOpenContextMenu={(item, x, y, anchor) => openContextMenu(item.selection, item.visibility, x, y, item, anchor)}
@@ -1809,8 +1967,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       </div>
     </section> : <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
-      storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current} onActiveCamera={rememberActiveTextureViewport}>
+      state={viewportLayout}>
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+        defaults={viewportDefaults} onDefaultsChange={updateViewportDefaults} initialProjection={initialCamera.projection}
+        toolbarBindings={toolbarBindings} quickAppearance={quickAppearance}
         desktopSceneTools={{ label: 'Scene', items: [
           editorMenuAction('Scene Explorer', () => openPanel(workspace, 'explorer'), menuBlocked),
           editorMenuAction('Object Properties', () => { openPanel('modeling', 'properties'); setPropertiesTab('object') }, menuBlocked || !selection),
@@ -1818,11 +1978,24 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         ] }}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={loopTool.editSelection ?? editSelection ?? undefined}
+        meshInteraction={meshInteraction}
+        softSelection={loopTool.draft ? undefined : softSelection}
         onEditPick={loopTool.draft ? loopTool.pick : selectPoly}
         onExitEditMode={loopTool.draft ? loopTool.cancel : () => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
-        modelingContext={modelingContext} modelingMenu={modelingMenu} duplicationRequest={activeDuplicationRequest}
-        onMaterial={() => openPanel('material', 'materials')} onRender={() => openPanel('render', 'properties')}
+        modelingContext={modelingContext} modelingMenu={modelingMenu} duplicationRequest={activeDuplicationRequest} objectToolsSession={objectToolsSession} onOpenObjectTool={openObjectTool}
+        onOpenSnap={() => openModelingPanel(MODELING_SNAP_PANEL)}
+        materialMenu={materialSlots.length ? close => <div className="space-y-3 p-3">
+          <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id}
+            onSelect={setMaterialId}
+            assignment={materialAssignment && {
+              ...materialAssignment,
+              assign: id => { materialAssignment.assign(id); close() },
+              create: () => { materialAssignment.create(); close() },
+              makeUnique: () => { materialAssignment.makeUnique(); close() },
+            }} />
+          <button type="button" className={styles.workspaceTab} onClick={() => { close(); openPanel('material', 'materials') }}>Open Material Editor…</button>
+        </div> : undefined} onRender={() => openPanel('render', 'properties')}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || viewportSourceDisabled} uvPreview={modifierTool.data ?? importedUvMapPreview ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         emitterEditor={workspace === 'simulation' ? simulation : undefined} uvChecker={uvChecker}
@@ -1884,7 +2057,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           select(resource.inventory.nodes[0] ? { instanceId: id, nodeId: resource.inventory.nodes[0].id } : undefined); setWorkspace('modeling')
         }}
         outputAspect={outputWidth / outputHeight}
-        onMeasurementChange={patch => { if (primary?.inventory) change(updateModelMeasurement(data, primary.inventory, patch)) }} onUseView={selectedView => {
+        onMeasurementChange={changeMeasurement} onUseView={selectedView => {
           const active = data.sceneObjects?.activeCameraId
           if (active) change(updateSceneObject(data, active, object => object.kind === 'camera'
             ? { ...object, ...cameraFromView(object.id, selectedView, object.name) } : object))
@@ -1910,7 +2083,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           production={renderScope ? {
             scope: renderScope, revision: draft.getRevision(), timeMs: model.playback.currentTimeMs,
             durationMs: model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
-            onReview: reviewOutput,
+            onReview: reviewOutput, startRequest: toolbarRenderRequest,
             async capture(timeMs, width, height) {
               session.document.throwIfAborted()
               const sampled = evaluateModelDetailFrame(model.previewScene, content.owner.id, timeMs).layer.model3d!
@@ -1932,12 +2105,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const controls = <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
           {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
             <ModelModifierStackPanel key={selectedPrimitive.id} data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool}
-              onUvGizmoChange={setNativeUvGizmo} onMeshMode={mode => {
-                if (editSelection) changeEditMode(mode)
-                else if (selectedPrimitive && !draft.isTransactionActive()) setEditSelection({
-                  objectId: selectedPrimitive.id, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(selectedPrimitive)), mode, ids: [],
-                })
-              }}
+              onUvGizmoChange={setNativeUvGizmo} onMeshMode={changeEditMode}
               objectArray={objectArray} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
           </> : importedUvAvailable && selectedNode && instance && selectedResource?.inventory && propertiesTab === 'modifiers'
             ? <ModelImportedUvMapPanel key={JSON.stringify([instanceId, selectedNode.id, instance.revision])}
@@ -1946,6 +2114,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
               onPreview={setImportedUvMapPreview} onGizmoChange={setImportedUvGizmo} onApply={applyImportedUvMaps} />
             : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
             <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools} elements={elementAvailability}
+              softSelectionControls={softSelectionControls}
               onConvert={() => {
                 try {
                   const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
@@ -1961,35 +2130,25 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           </> : <>
           {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
             disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
-          {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
+          {(workspace === 'animation' || workspace === 'modeling' && scenePlacementSelected) && <ModelScenePlacementInspector data={data} onChange={change} />}
           {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
           {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
           {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
           {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedNativeMesh && (workspace === 'modeling' || workspace === 'animation')
             ? <ModelPrimitiveInspector data={data} object={selectedNativeMesh} onChange={change} />
-            : !selectedSceneObject && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
+            : !selectedSceneObject && !(workspace === 'modeling' && scenePlacementSelected) && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
           {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
-            measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
+            measurement={selectedWorldMeasurement}
             inventory={primary?.inventory} onChange={change} />}
           {workspace !== 'material' && !selectedSceneObject && <ModelSceneControls data={data} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} />}
-          {workspace === 'modeling' && <details className={styles.modelInspectorSection}>
-            <summary>Scene placement</summary>
-            <ModelScenePlacementInspector data={data} onChange={change} />
-          </details>}
           </>}
       </fieldset></ModelAnimationKeyProvider>
       return <div className={styles.modelPanelScroll}>
         {renderTaskInspector ? renderTaskInspector() : <>
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
-            <h2>{activeObject ?? 'No object selected'}</h2>
+            <h2>{scenePlacementSelected ? session.layer.name : activeObject ?? 'No object selected'}</h2>
             {selections.length > 1 && <p>{selections.length} objects selected</p>}
             {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
-            <div className="flex flex-wrap gap-2">
-              {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
-                disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}
-              {selections.length === 1 && activeMaterial && <button type="button" className={styles.workspaceTab} disabled={previewActive}
-                onClick={() => setWorkspace('material')}>Edit material</button>}
-            </div>
           </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
           {meshInspector ? <ModelMeshInspectorTabs value={propertiesTab} onChange={setPropertiesTab} editing={!!editSelection}
             locked={previewActive}>{controls}</ModelMeshInspectorTabs> : controls}
@@ -2012,8 +2171,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setWorkspace(next)
     return true
   }
+  const dismissModelError = useCallback(() => model.setError(null), [model.setError])
+  if (paintingTexture && onLinkedTextureChange) return null
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error}
-    clipMode nestedEditor={paintingTexture} onApplied={onApplied ? () => {
+    onDismissDraftError={dismissModelError} clipMode nestedEditor={paintingTexture} onApplied={onApplied ? () => {
       const applied = content.model(draft.getCommittedScene())
       onApplied(captureModelViewport(applied, lookup(applied.assetId), lookup))
     } : undefined}
@@ -2035,6 +2196,19 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (switchWorkspace(next.id)) setWorkspaceShortcut({ key: next.shortcut })
     }}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
+    {desktop && <ModelDesktopSettings workspace={workspace} sections={[
+      { id: 'toolbars', content: <ModelToolbarSettings profile={toolbarProfile} /> },
+      { id: 'meshQuickAppearance', content: <ModelQuickAppearanceSettings profile={quickAppearanceProfile} /> },
+      ...(workspace === 'modeling' ? [{ id: 'snap' as const, content: <ModelSnapPanel {...snapPanel} /> }] : []),
+    ]} />}
+    {desktop && <ModelDetailDesktopSettings workspace={workspace} blocked={menuBlocked} onOpen={openPanel}
+      rigAvailable={selections.length === 1 && (!!selectedPrimitive || !!selectedNode && !!instance)} units={<>
+        <ModelMeasurementControls settings={modelMeasurement(data)} onChange={changeMeasurement} disabled={measurementBlocked || menuBlocked} />
+        {selection && selectedWorldMeasurement?.instance && <fieldset disabled={measurementBlocked || menuBlocked}>
+          <ModelWorldDimensions key={modelSelectionKey(selection)} data={data} selection={selection} measurement={selectedWorldMeasurement}
+            inventory={primary?.inventory} onChange={next => { if (!measurementBlocked && !draft.isTransactionActive()) change(next) }} />
+        </fieldset>}
+      </>} />}
     {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
@@ -2045,7 +2219,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={switchWorkspace} locked={paintingTexture}
       uvwPanelId={uvwPanelId} shortcutRequest={workspaceShortcut} />
     {workspace === 'modeling' && <ModelEditingToolbar onToolsHost={setToolsHost}
-      selection={[selectEverything, clearSelection]} duplication={editSelection ? undefined : [clone, array, mirror]}
+      commands={toolbarProfile.mainToolbar.commands} actions={toolbarActions} bindings={toolbarBindings}
       components={editSelection ? editSections.filter(section => section.items.length > 0) : undefined}
       onDock={dockEdge => {
         setFocused(false)
@@ -2057,17 +2231,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     }} />}
     <div className={styles.modelWorkspaceSurface} role={uvwActive ? 'tabpanel' : undefined}
       id={uvwActive ? uvwPanelId : undefined} aria-labelledby={uvwActive ? `${uvwPanelId}-${workspace}` : undefined}>
-      {uvTextureEditor ? <ModelLinkedTextureEditor {...uvTextureEditor} onClose={closeLinkedTextureView} />
-        : textureEditor ? <ModelTextureDocumentEditor options={textureEditor} onClose={closeLinkedTextureView} />
-        : <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} desktop={desktop} panelRequest={activePanelRequest}
-        revealViewport={workspace === 'render' ? revealRenderViewport : undefined} />}
+      {linkedTextureEditor ?? <ModelToolbarDock profile={toolbarProfile} bindings={toolbarBindings} actions={toolbarActions}>
+        <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} workspace={workspace} desktop={desktop} panelRequest={activePanelRequest} objectToolOpen={!!activeObjectTool}
+          onPanelClosed={id => { if (id === MODELING_OBJECT_TOOL_PANEL) closeObjectTools() }}
+          revealViewport={workspace === 'render' ? revealRenderViewport : undefined} />
+      </ModelToolbarDock>}
     </div>
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>
     {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && meshCommandOptions && !stale && <ContextMenu
       x={menu.x} y={menu.y} autoFocus onClose={closeMenu}
       items={buildModelMeshContextMenu(editSelection, {
         ...meshCommandOptions, view: menu.actions?.view,
-        onMode: changeEditMode, onExit: () => setEditSelection(null),
+        onMode: changeEditMode, onExit: () => setEditSelection(null), onEditMaterial: openSelectedMaterial,
       })} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} autoFocus={!!contextMenu.anchor} onClose={closeMenu}
       items={buildModelSceneContextMenu({
@@ -2087,6 +2262,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           if (editSelection && editSelection.objectId === editTarget?.id) { setEditSelection(null); return }
           enterMeshEdit(editTarget, meshMenuTargetCount)
         },
+        onEditMaterial: contextSelections.length === 1 ? openSelectedMaterial : undefined,
         onRename: contextMenu.rename ? () => setRenameRequest({ id: contextMenu.rename!.id, name: contextMenu.rename!.name }) : undefined,
         onSelectAll: selectAll, onClearSelection: () => setSelected(createLayerSelection([])), onToggleIsolation: () => setIsolatedKeys(current => current ? undefined : contextMenu.keys),
         onDelete: () => deleteTargets(contextTargets), onToggleFlag: (flag, value) => {

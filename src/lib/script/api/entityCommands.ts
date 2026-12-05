@@ -1,4 +1,5 @@
-import type { ChronoScene, StateMachineDefinition } from '../../types'
+import { assertWireDefinition } from '../../wiring/WireAdmission'
+import type { ChronoScene, ParameterWire, StateMachineDefinition } from '../../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
 import { assertSafeScriptData, copyScriptData } from './scriptData'
 
@@ -40,6 +41,9 @@ export function makeScriptEntityEditCmd(collection: ScriptEntityCollection, oper
     if (operation === 'add' ? !!existing : !existing) throw new Error('Entity must exist for update/remove, and be unique for add.')
     const next = operation === 'remove' ? undefined : { ...existing, ...patch, id }
     if (collection === 'stateMachines' && next) validateScriptMachine(scene, next as StateMachineDefinition)
+    if (collection === 'parameterWires' && next && (operation === 'add' || patch && !(Object.keys(patch).length === 1 && patch.enabled === false))) {
+      assertWireDefinition(scene, next as ParameterWire)
+    }
     before = scene
     const list = operation === 'remove' ? items.filter(item => item.id !== id) : operation === 'add' ? [...items, next] : items.map(item => item.id === id ? next : item)
     return { ...scene, [collection]: list }

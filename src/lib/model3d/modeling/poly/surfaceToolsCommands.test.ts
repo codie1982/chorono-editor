@@ -60,6 +60,32 @@ it('Chamfer cuts one sharp unit box edge at the two analytic inset planes', () =
   expect(() => appendPolyEdit(input, 'target', { ...request, selectionIds: [edge.id, touchingEdge.id] }, 'touching')).toThrow('disjoint')
 })
 
+it('Fillet preserves a closed box and places its three-segment profile on the requested circle', () => {
+  const input = fixture('box'), initial = stage(input).mesh
+  const edge = initial.edges.find(edge => edge.vertices.every(id => position(initial, id).x === .5 && position(initial, id).z === .5))!
+  const request = { kind: 'fillet-edges', mode: 'edge', selectionIds: [edge.id], parameters: { radius: .1, segments: 3 } } as const
+  const result = stage(edited(input, request)).mesh
+  expect(stats(result)).toEqual([14, 21, 9, 0])
+  const inserted = result.vertices.filter(vertex => !initial.vertices.some(old => old.id === vertex.id))
+  expect(inserted).toHaveLength(8)
+  inserted.forEach(({ position: p }) => expect(Math.hypot(p.x - .4, p.z - .4)).toBeCloseTo(.1, 9))
+  expect(() => appendPolyEdit(input, 'target', { ...request, parameters: { radius: 2, segments: 3 } }, 'too_wide')).toThrow('neighbouring')
+})
+
+it('Connect creates two evenly spaced cuts on every face of a closed unit-box edge ring', () => {
+  let input = fixture('box')
+  input = updatePrimitive(input, 'target', item => editPrimitiveUv(item, evaluatePolyObject(item).uv,
+    { kind: 'duplicate', channelId: 'uv_default', id: 'uv_second' }).object)
+  const mesh = stage(input).mesh
+  const ring = mesh.edges.filter(edge => Math.abs(position(mesh, edge.vertices[0]).x - position(mesh, edge.vertices[1]).x) === 1)
+  const result = stage(edited(input, { kind: 'connect-edges', mode: 'edge', selectionIds: ring.map(edge => edge.id), parameters: { count: 2 } }))
+  expect(stats(result.mesh)).toEqual([16, 28, 14, 0])
+  expect(result.uv.channels).toHaveLength(2)
+  const added = result.mesh.vertices.filter(vertex => !mesh.vertices.some(old => old.id === vertex.id))
+  expect(added).toHaveLength(8)
+  added.forEach(({ position: p }) => expect(Math.abs(p.x)).toBeCloseTo(1 / 6, 10))
+})
+
 it('extrudes one edge or a full border and caps the resulting open tube', () => {
   const input = fixture('plane'), edges = boundaryIds(stage(input).mesh)
   const edge = { kind: 'extrude-boundary', mode: 'edge', selectionIds: edges.slice(0, 1), parameters: { distance: .5, direction: 'y' } } as const
@@ -88,6 +114,10 @@ it('Face Bevel raises its retained cap by 0.5 m and reduces its width to 0.8 m',
   const points = result.mesh.faces.find(face => face.id === id)!.corners.map(corner => position(result.mesh, corner.vertexId))
   expect(points.every(point => Math.abs(point.y - .5) < 1e-10)).toBe(true)
   expect(Math.max(...points.map(point => point.x)) - Math.min(...points.map(point => point.x))).toBeCloseTo(.8, 10)
+  const scaled = stage(edited(input, { ...request, parameters: { distance: .5, inset: 0, capScale: .75 } }, 'scaled'))
+  const cap = scaled.mesh.faces.find(face => face.id === id)!.corners.map(corner => position(scaled.mesh, corner.vertexId))
+  expect(cap.every(point => Math.abs(point.y - .5) < 1e-10)).toBe(true)
+  expect(Math.max(...cap.map(point => point.x)) - Math.min(...cap.map(point => point.x))).toBeCloseTo(.75, 10)
   expect(() => appendPolyEdit(input, 'target', { ...request, parameters: { distance: .5, inset: 1 } }, 'too_far')).toThrow()
 })
 
@@ -170,6 +200,12 @@ it('publishes component and transfer actions through the scene-read gate', async
   await expect(validateToolCall('edit_model3d_poly', { ...access, layerId: 'model', objectId: 'target',
     edit: { kind: 'bridge', mode: 'edge', selectionIds: ['e0', 'e1'], parameters: { twist: 1 } },
   })).rejects.toThrow('Invalid arguments')
+  for (const edit of [
+    { kind: 'connect-edges', mode: 'edge', selectionIds: ['e0', 'e1'], parameters: { count: 2 } },
+    { kind: 'fillet-edges', mode: 'edge', selectionIds: ['e0'], parameters: { radius: .1, segments: 3 } },
+    { kind: 'bevel-face', mode: 'polygon', selectionIds: ['f0'], parameters: { distance: .5, inset: 0, capScale: .75 } },
+  ]) await expect(validateToolCall('edit_model3d_poly', { ...access, layerId: 'model', objectId: 'target', edit }))
+    .resolves.toMatchObject({ name: 'edit_model3d_poly' })
   const input = scene(pair('plane', item => ({ ...item, position: { ...item.position, x: 3 } })))
   expect(actionRegistry.get('transfer_model3d_mesh')!.toCommand!(args, input)!.execute(input).layers[0].model3d!.modeling!.objects).toHaveLength(1)
 })

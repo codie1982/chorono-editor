@@ -1,77 +1,28 @@
 'use client'
-import { DEFAULT_SNAP_RADIUS_PX } from '@/lib/snap/SnapEngine'
 import { useState, useMemo, useEffect } from 'react'
-import { validGridSpacing } from '@/lib/snap/gridSettings'
-import { readViewportGrid, writeViewportGrid, VIEWPORT_GRID_STORAGE_KEY } from '@/lib/snap/ViewportGridPreferences'
+import { validGridColor, validGridSpacing } from '@/lib/snap/gridSettings'
+import { DEFAULT_VIEWPORT_GRID, readViewportGrid, writeViewportGrid, VIEWPORT_GRID_STORAGE_KEY, type ViewportGridPreferences } from '@/lib/snap/ViewportGridPreferences'
+import { DEFAULT_SNAP_PREFERENCES, SNAP_LIMITS, readSnapPreferences, validSnapValue, writeSnapPreferences, type SnapPreferences } from '@/lib/snap/SnapPreferences'
 
 /**
- * Snap settings — shared between SceneCanvas (consumer) and SnapPanel (editor).
- * Held at the page level so both views see the same state and a dockable
- * panel can edit settings independently of where the canvas lives.
+ * Shared precision settings for an editor viewport and its quick controls
+ * and Settings section. Each workspace controls its own persistence scope.
  *
  * Reserved segment/subdivision fields remain for compatible callers.
  * Current precision uses spline drawing vertices, bounds,
  * object points, parent bounds, guides, grid, pixels and independent TRS steps.
  */
-export interface SnapSettings {
-  /** Move/point snapping switch. Rotation and scale have independent switches. */
-  enabled: boolean
-
-  /** Hit radius in screen px — how close the source must be to a target. */
-  radiusPx: number
-
-  /** Per-target toggles (canvas snap). */
-  targets: {
-    grid:    boolean
-    objects: boolean
-    parent: boolean
-    points:  boolean
-    guides:  boolean
-    pixel:   boolean
-    /** Exact spline anchors for pointer drawing; independent of bounds centers. */
-    vertex:  boolean
-    /** Spline / pen — closest-point-on-segment snap. */
-    segment: boolean
-  }
-
+export interface SnapSettings extends SnapPreferences {
   /** Grid spacing in composition px. */
-  grid: {
-    sizePx: number
-    visible: boolean
-    inFront: boolean
+  grid: ViewportGridPreferences & {
     /** Subdivisions between major lines. UI-only for now (BL-26). */
     subdivisions: number
-  }
-
-  /** Angle snap for the Rotate gizmo (Shift = temporary enable). BL-28. */
-  angle: {
-    enabled: boolean
-    stepDeg: number
-  }
-
-  /** Percent step for the Scale gizmo. BL-29. */
-  scale: {
-    enabled: boolean
-    stepPercent: number
   }
 }
 
 const DEFAULTS: SnapSettings = {
-  enabled:  true,
-  radiusPx: DEFAULT_SNAP_RADIUS_PX,
-  targets: {
-    grid:    false,
-    objects: true,
-    parent: false,
-    points:  true,
-    guides:  true,
-    pixel:   false,
-    vertex:  true,
-    segment: true,
-  },
-  grid:  { sizePx: 20, subdivisions: 4, visible: false, inFront: false },
-  angle: { enabled: false, stepDeg: 15 },
-  scale: { enabled: false, stepPercent: 5 },
+  ...DEFAULT_SNAP_PREFERENCES,
+  grid:  { ...DEFAULT_VIEWPORT_GRID, subdivisions: 4 },
 }
 
 export interface SnapSettingsHook {
@@ -83,54 +34,73 @@ export interface SnapSettingsHook {
   setGridSize:       (v: number)  => void
   setGridVisible:    (v: boolean) => void
   setGridInFront:    (v: boolean) => void
+  setGridColor:      (v: string)  => void
   setGridSubdivs:    (v: number)  => void
   setAngleEnabled:   (v: boolean) => void
   setAngleStep:      (v: number)  => void
   setScaleEnabled:   (v: boolean) => void
   setScaleStep:      (v: number)  => void
+  resetSnap:         () => void
+  resetGrid:         () => void
   resetDefaults:     () => void
 }
 
-/** One editor's mutable precision settings. Grid preferences hydrate after
- * mount and persist locally; geometry/history are never touched. Private QA
- * hosts disable persistence so tests cannot overwrite real browser preferences. */
-export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STORAGE_KEY, persistEnabled = false }: { persist?: boolean; storageKey?: string; persistEnabled?: boolean } = {}): SnapSettingsHook {
+/** One editor's mutable precision settings. Grid and opted-in snap preferences
+ * hydrate locally after mount. Private QA hosts can disable storage. */
+export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STORAGE_KEY, legacyGridKey, persistEnabled = false, persistSnap = false }: {
+  persist?: boolean; storageKey?: string; legacyGridKey?: string; persistEnabled?: boolean; persistSnap?: boolean
+} = {}): SnapSettingsHook {
   const [settings, setSettings] = useState<SnapSettings>(DEFAULTS)
-  const [hydrated, setHydrated] = useState(false)
+  const owner = persist ? JSON.stringify([storageKey, legacyGridKey, persistSnap, persistEnabled]) : undefined
+  const [hydrated, setHydrated] = useState<string>()
   useEffect(() => {
-    if (persist) {
+    if (owner) {
       try {
-        const grid = readViewportGrid(window.localStorage, storageKey)
-        const savedEnabled = persistEnabled ? window.localStorage.getItem(storageKey + ':enabled') : null
-        setSettings(value => ({ ...value, enabled: savedEnabled === null ? value.enabled : savedEnabled === 'true',
+        const storage = window.localStorage
+        const gridKey = legacyGridKey && storage.getItem(storageKey) === null ? legacyGridKey : storageKey
+        const grid = readViewportGrid(storage, gridKey)
+        const snap = persistSnap ? readSnapPreferences(storage, storageKey) : undefined
+        const savedEnabled = persistEnabled && !snap ? storage.getItem(storageKey + ':enabled') : null
+        setSettings(value => ({ ...value, ...snap, ...(savedEnabled === 'true' || savedEnabled === 'false' ? { enabled: savedEnabled === 'true' } : {}),
           grid: { ...value.grid, ...grid } }))
       } catch { /* Storage access may be denied. */ }
     }
-    setHydrated(true)
-  }, [persist, storageKey, persistEnabled])
+    setHydrated(owner)
+  }, [owner, storageKey, legacyGridKey, persistEnabled, persistSnap])
   useEffect(() => {
-    if (!persist || !hydrated) return
+    if (!owner || hydrated !== owner) return
     try {
       writeViewportGrid(window.localStorage, settings.grid, storageKey)
-      if (persistEnabled) window.localStorage.setItem(storageKey + ':enabled', String(settings.enabled))
     } catch { /* Keep session preferences in memory. */ }
-  }, [persist, storageKey, hydrated, settings.grid, settings.enabled, persistEnabled])
+  }, [owner, storageKey, hydrated, settings.grid])
+  const { enabled, radiusPx, targets, angle, scale } = settings
+  useEffect(() => {
+    if (!owner || hydrated !== owner) return
+    try {
+      const storage = window.localStorage
+      if (persistSnap) writeSnapPreferences(storage, storageKey, { enabled, radiusPx, targets, angle, scale })
+      if (persistEnabled) storage.setItem(storageKey + ':enabled', String(enabled))
+    } catch { /* Keep session preferences in memory. */ }
+  }, [owner, storageKey, hydrated, persistSnap, persistEnabled, enabled, radiusPx, targets, angle, scale])
 
   // One settings contract serves the viewport, quick menu and docked panel.
   return useMemo<SnapSettingsHook>(() => ({
     settings,
     setEnabled:      (v) => setSettings((s) => ({ ...s, enabled: v })),
-    setRadiusPx:     (v) => { if (Number.isFinite(v) && v >= 1 && v <= 30) setSettings((s) => ({ ...s, radiusPx: v })) },
+    setRadiusPx:     (v) => { if (validSnapValue(v, SNAP_LIMITS.radiusPx)) setSettings((s) => ({ ...s, radiusPx: v })) },
     setTarget:       (k, v) => setSettings((s) => ({ ...s, targets: { ...s.targets, [k]: v } })),
     clearTargets:    () => setSettings(s => ({ ...s, targets: { grid: false, objects: false, parent: false, points: false, guides: false, pixel: false, vertex: false, segment: false } })),
     setGridSize:     (v) => { if (validGridSpacing(v)) setSettings((s) => ({ ...s, grid: { ...s.grid, sizePx: v } })) },
     setGridVisible:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, visible: v } })),
     setGridInFront:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, inFront: v } })),
+    setGridColor:    (v) => { if (validGridColor(v)) setSettings(s => ({ ...s, grid: { ...s.grid, color: v } })) },
     setGridSubdivs:  (v) => setSettings((s) => ({ ...s, grid: { ...s.grid, subdivisions: v } })),
     setAngleEnabled: (v) => setSettings((s) => ({ ...s, angle: { ...s.angle, enabled: v } })),
-    setAngleStep:    (v) => { if (Number.isFinite(v) && v >= 1 && v <= 180) setSettings((s) => ({ ...s, angle: { ...s.angle, stepDeg: v } })) },
+    setAngleStep:    (v) => { if (validSnapValue(v, SNAP_LIMITS.stepDeg)) setSettings((s) => ({ ...s, angle: { ...s.angle, stepDeg: v } })) },
     setScaleEnabled: (v) => setSettings((s) => ({ ...s, scale: { ...s.scale, enabled: v } })),
-    setScaleStep:    (v) => { if (Number.isFinite(v) && v >= 1 && v <= 100) setSettings((s) => ({ ...s, scale: { ...s.scale, stepPercent: v } })) },
+    setScaleStep:    (v) => { if (validSnapValue(v, SNAP_LIMITS.stepPercent)) setSettings((s) => ({ ...s, scale: { ...s.scale, stepPercent: v } })) },
+    resetSnap:       () => setSettings(s => ({ ...s, ...DEFAULT_SNAP_PREFERENCES })),
+    resetGrid:       () => setSettings(s => ({ ...s, grid: DEFAULTS.grid })),
     resetDefaults:   () => setSettings(DEFAULTS),
   }), [settings])
 }

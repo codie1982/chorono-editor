@@ -1,10 +1,15 @@
 import { SimulationClock } from '@/lib/simulation/SimulationClock'
-import type { PhysicsSceneData, RigidBakeRecord, RigidBodyBakeRecipe } from '@/lib/types/physics'
+import { assertRigidBakeEnvironment } from './RigidWorldEnvironment'
+import { assertPhysicsWorld } from './worldAuthoring'
+import type { PhysicsSceneData, RigidBakeRecord, RigidBodyAuthoring, RigidBodyBakeRecipe } from '@/lib/types/physics'
+import { assertRigidBodyPolicies } from './RigidBodyLayerCompiler'
+import { assertRigidKinematicSource } from './RigidKinematicMotion'
 import { hashRigidBodyBakeRecipe, hashRigidBodySource } from './RigidBodySceneCompiler'
-import { rigidBakeTrackTargets } from './RigidPoseTrackCompiler'
+import { rigidBakeDynamicPoseBodies, rigidBakeTrackTargets } from './RigidPoseTrackCompiler'
 import { assertRigidFractureEvents } from './RigidFractureValidation'
 import { FractureManifestValidator } from '@/lib/fracture/FractureManifestValidator'
 import { FractureRegionManifestValidator } from '@/lib/fracture/FractureRegionManifestValidator'
+import { assertFractureAuthoredFamilies } from '@/lib/fracture/FractureAuthoredLineage'
 import { FractureGenerationHierarchyCompiler } from '@/lib/fracture/FractureGenerationHierarchyCompiler'
 
 const HASH = /^[0-9a-f]{16}$/
@@ -22,6 +27,7 @@ export function assertPhysicsSceneData(value: PhysicsSceneData | undefined): voi
     || (value.fractureGenerations !== undefined && (!Array.isArray(value.fractureGenerations) || value.fractureGenerations.length > 128))) {
     throw new Error('Invalid physics scene envelope')
   }
+  if (value.world !== undefined) assertPhysicsWorld(value.world)
   const fractureIds = new Set<string>()
   value.fractureGenerations?.forEach(generation => {
     if (fractureIds.has(generation.generationId)) throw new Error('Duplicate fracture generation id')
@@ -29,6 +35,7 @@ export function assertPhysicsSceneData(value: PhysicsSceneData | undefined): voi
     else new FractureRegionManifestValidator().validate(generation)
     fractureIds.add(generation.generationId)
   })
+  assertFractureAuthoredFamilies(value.fractureGenerations ?? [])
   const recordIds = new Set<string>()
   value.rigidBakes.forEach(record => {
     if (!isRecord(record) || record.schemaVersion !== 1 || !boundedText(record.id) || recordIds.has(record.id)
@@ -68,6 +75,21 @@ function assertExtendedOwnership(
   const generatedLayers = record.generatedLayers
   const generation = record.fractureGeneration
   const generationOwnerships = record.fractureGenerations ?? (generation ? [generation] : [])
+  const binding = recipe.appliedFracture
+  if (binding) {
+    if (generatedLayers !== undefined || generation !== undefined || generationOwnerships.length) {
+      throw new Error('Applied fracture bake cannot own the borrowed geometry.')
+    }
+    const topology = physics.fractureGenerations?.find(item => item.generationId === binding.generationId)
+    const event = recipe.fractureEvents![0]
+    const source = recipe.bodies.find(body => body.bodyId === event.sourceBodyId)
+    if (topology?.schemaVersion !== 2 || !topology.geometryAuthoring || topology.topologyHash !== binding.topologyHash
+      || source?.layerId !== topology.source.ownerId
+      || topology.fragments.length !== event.fragmentBodyIds.length
+      || topology.fragments.some((fragment, i) => event.fragmentBodyIds[i] !== `rigid:${fragment.id}`)) {
+      throw new Error('Applied fracture bake does not match its portable geometry.')
+    }
+  }
   if ((generatedLayers === undefined) !== (generation === undefined)) {
     throw new Error('Rigid bake generated ownership is incomplete')
   }
@@ -123,7 +145,7 @@ function assertExtendedOwnership(
   const added = record.timelineLayerIdsAdded
   if (added !== undefined) {
     if (!Array.isArray(added) || added.length > 513) throw new Error('Invalid rigid bake timeline membership ownership')
-    const relevant = new Set(recipe.bodies.filter(body => body.motionType === 'dynamic').map(body => body.layerId))
+    const relevant = new Set(rigidBakeDynamicPoseBodies(recipe).map(body => body.layerId))
     const ids = new Set<string>()
     added.forEach(id => {
       if (!boundedText(id) || ids.has(id) || !relevant.has(id)) throw new Error('Invalid rigid bake timeline membership ownership')
@@ -150,12 +172,17 @@ function assertRecipe(value: unknown): void {
   let dynamic = 0
   value.bodies.forEach(body => {
     if (!isRecord(body) || !boundedText(body.bodyId) || !boundedText(body.layerId) || bodyIds.has(body.bodyId) || layerIds.has(body.layerId)
-      || !['dynamic', 'static'].includes(String(body.motionType))
-      || !['rectangle', 'convexPolygon', 'compoundPolygon'].includes(String(body.collider))
+      || !['dynamic', 'static', 'kinematic'].includes(String(body.motionType))
+      || !['rectangle', 'circle', 'convexPolygon', 'compoundPolygon'].includes(String(body.collider))
       || !isRecord(body.centerPx) || !isRecord(body.visual) || !isRecord(body.material) || !isRecord(body.initialVelocityPxPerSecond)) {
       throw new Error('Invalid rigid body snapshot')
     }
     bodyIds.add(String(body.bodyId)); layerIds.add(String(body.layerId)); if (body.motionType === 'dynamic') dynamic++
+    assertRigidBodyPolicies(body as unknown as RigidBodyAuthoring)
+    if (body.motionType === 'kinematic') {
+      if (body.collider !== 'rectangle' && body.collider !== 'circle') throw new Error('Invalid Kinematic collider')
+      assertRigidKinematicSource(body.kinematic, body.layerId)
+    } else if (body.kinematic !== undefined) throw new Error('Only Kinematic bodies carry Timeline trajectories')
     for (const number of [body.centerPx.x, body.centerPx.y, body.angleDeg, body.widthPx, body.heightPx,
       body.visual.widthPx, body.visual.heightPx, body.visual.anchorX, body.visual.anchorY, body.visual.uniformScale,
       body.material.densityKgPerSquareMeter, body.material.friction, body.material.restitution, body.material.airFriction,
@@ -187,9 +214,15 @@ function assertRecipe(value: unknown): void {
         })
       })
       if (vertexCount > 4096) throw new Error('Compound rigid collider vertex budget exceeded')
-      assertFragmentActivation(body)
+      // The borrowed whole-source proxy participates from tick zero. Only its
+      // replacement fragments carry delayed-activation descriptors.
+      const event = Array.isArray(value.fractureEvents) ? value.fractureEvents[0] : undefined
+      const appliedProxy = value.appliedFracture && isRecord(event) && event.sourceBodyId === body.bodyId
+      if (body.activation !== undefined || !appliedProxy) assertFragmentActivation(body)
     } else if (body.colliderVerticesPx !== undefined || body.colliderPartsPx !== undefined || body.activation !== undefined) {
-      throw new Error('Rectangle rigid body cannot carry fragment collider data')
+      throw new Error('Primitive rigid body cannot carry fragment collider data')
+    } else if (body.collider === 'circle' && Math.abs((body.widthPx as number) - (body.heightPx as number)) > 1e-9) {
+      throw new Error('Circle rigid collider must have equal dimensions')
     }
     if ((body.widthPx as number) <= 0 || (body.heightPx as number) <= 0
       || (body.visual.widthPx as number) <= 0 || (body.visual.heightPx as number) <= 0
@@ -203,6 +236,14 @@ function assertRecipe(value: unknown): void {
     }
   })
   if (!dynamic) throw new Error('Rigid bake recipe requires a dynamic body')
+  if (value.environment !== undefined) {
+    assertRigidBakeEnvironment(value.environment)
+    for (const id of value.environment.colliderLayerIds) {
+      if (!value.bodies.some(body => body.layerId === id && body.motionType === 'static')) {
+        throw new Error('Rigid bake helper collider does not own a Static body.')
+      }
+    }
+  }
   new SimulationClock(value as unknown as RigidBodyBakeRecipe)
   assertRigidFractureEvents(value as unknown as RigidBodyBakeRecipe, { requireRealized: true })
   assertFractureAppearance(value as unknown as RigidBodyBakeRecipe)

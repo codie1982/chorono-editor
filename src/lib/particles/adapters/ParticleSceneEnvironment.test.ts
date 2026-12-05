@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newParticleEmitterLayer } from '@/lib/defaults'
-import type { Layer } from '@/lib/types'
+import type { ChronoScene, Layer } from '@/lib/types'
 import { StructuredGridMesh2DGenerator } from '@/lib/geometry/mesh2d/StructuredGridMesh2DGenerator'
 import { bindMeshSkin } from '@/lib/mesh2d/skin2d'
 import { materializeRenderScene } from '@/lib/render/materializeOverrides'
@@ -8,6 +8,10 @@ import { ResourceBudget } from '@/lib/resources/budget/ResourceBudget'
 import { createParticleSimulation } from '../simulation/createParticleSimulation'
 import { ParticleSceneEnvironment } from './ParticleSceneEnvironment'
 import { particleSceneDependencyHash } from './ParticleSceneDependencies'
+import { defaultParticleParameters } from '../simulation/ParticleParameterSchema'
+import { ParticleProgramCompiler } from '../simulation/ParticleProgramCompiler'
+import { ParticleSimulationRuntime } from '../simulation/ParticleSimulationRuntime'
+import type { ParticleSimulationSource } from '../simulation/ParticleSimulationSource'
 
 /** Real editor source fixture with a hidden, translated shape and independent emitter basis. */
 function fixture() {
@@ -80,8 +84,64 @@ describe('scene-to-particle world adapters', () => {
     const withoutCollider = { ...source, colliders: [] }
     expect(particleSceneDependencyHash(rigged, withoutCollider, emitter.id)).toBe(particleSceneDependencyHash(scene, withoutCollider, emitter.id))
     const emission = { ...withoutCollider, asset: { ...source.asset, parameters: {
-      ...source.asset.parameters, emit: { ...source.asset.parameters.emit, sourceLayerId: instance.id },
+      ...source.asset.parameters, emit: { ...source.asset.parameters.emit, shape: 'path' as const, sourceLayerId: instance.id },
     } } }
     expect(() => particleSceneDependencyHash(rigged, emission, emitter.id)).toThrow(/Particle input wall-instance: live Mesh2D Skin/)
+  })
+
+  it('uses the same portable Ground, Gravity and Wind through actual 2D particle steps', async () => {
+    const base = createParticleSimulation('helpers')
+    const { topology } = base.asset
+    const link = (from: string, out: string, to: string, port: string) => ({ from: { node: from, port: out }, to: { node: to, port } })
+    const source: ParticleSimulationSource = { ...base, settings: { ...base.settings, stepHz: 10, durationSeconds: 1, maxParticles: 12 },
+      colliders: [{ id: 'floor', objectId: 'ground', sourceKind: 'helper', enabled: true, profile: 'solid2d', thicknessMeters: 0 },
+        { id: 'hiddenLayer', objectId: 'linked', sourceKind: 'helper', enabled: true, profile: 'solid2d', thicknessMeters: 0 }],
+      asset: { ...base.asset, topology: { ...topology,
+        nodes: [...topology.nodes.map(node => node.id === 'emit' ? { ...node, kind: 'source.emitBurst' } : node),
+          { id: 'wind', kind: 'field.wind' }, { id: 'query', kind: 'solve.queryCollision' }, { id: 'resolve', kind: 'solve.resolveCollision' }],
+        links: [...topology.links.filter(item => item.to.node !== 'lifetime'), link('wind', 'acceleration', 'integrate', 'acceleration'),
+          link('integrate', 'particles', 'query', 'particles'), link('integrate', 'particles', 'resolve', 'particles'),
+          link('query', 'events', 'resolve', 'events'), link('resolve', 'particles', 'lifetime', 'particles')],
+      }, parameters: { ...base.asset.parameters, emit: { ...defaultParticleParameters('source.emitBurst', 2), count: 1 },
+        initialize: { velocity: [0, 0], lifetimeSeconds: 1, radiusMeters: .05 }, gravity: { helperId: 'gravity' }, wind: { helperId: 'wind' },
+      } },
+    }
+    const [from, wall] = fixture().scene.layers
+    const emitter = { ...from, transform: { ...from.transform, x: 0, y: 0, scaleX: 1 } }
+    const scene: ChronoScene = { ...emptyScene(), layers: [emitter, wall], editorGuides: { version: 1, guides: [], helpers: [
+      { id: 'ground', kind: 'ground', points: [{ x: -300, y: 140 }, { x: 300, y: 160 }] },
+      { id: 'linked', kind: 'collider', points: [{ x: 20, y: 35 }, { x: 40, y: 55 }], physics: { layerId: wall.id } },
+      { id: 'gravity', kind: 'gravity', points: [{ x: 0, y: 0 }, { x: 0, y: 20 }], physics: { magnitude: 6 } },
+      { id: 'wind', kind: 'wind', points: [{ x: 0, y: 0 }, { x: 25, y: 0 }], physics: { magnitude: 2, radiusPx: 100 } },
+    ] } }
+    const budget = new ResourceBudget({ maxBytes: 64 * 1024 ** 2 })
+    const program = new ParticleProgramCompiler().compile(source)
+    const run = async (input: ChronoScene) => {
+      const environment = new ParticleSceneEnvironment(input, 'emitter', program.source, budget)
+      await environment.prepare()
+      const runtime = new ParticleSimulationRuntime(program, environment, budget)
+      try {
+        const early = runtime.advanceToTick(3).particles[0]
+        return { position: early.position, velocity: early.velocity, hit: runtime.advanceToTick(7).hits[0], motions: environment.colliders(.6, .7) }
+      } finally { runtime.dispose(); environment.dispose() }
+    }
+    const forward = await run(scene)
+    expect(forward.velocity[0]).toBeCloseTo(.6, 12)
+    expect(forward.velocity[1]).toBeCloseTo(1.8, 12)
+    expect(forward.position[0]).toBeCloseTo(.12, 12)
+    expect(forward.position[1]).toBeCloseTo(.36, 12)
+    expect(forward.hit.targetObjectId).toBe('ground')
+    expect(forward.hit.timeSeconds).toBeCloseTo(.6 + .09 / 4.2, 8)
+    expect(forward.hit.normal[0]).toBeCloseTo(0, 13)
+    expect(forward.hit.normal[1]).toBeCloseTo(-1, 13)
+    expect(forward.motions[1].objectId).toBe(wall.id)
+    const guide = scene.editorGuides!
+    const backward = { ...scene, editorGuides: { ...guide, helpers: guide.helpers!.map(helper => helper.kind === 'wind'
+      ? { ...helper, points: [helper.points[0], { x: -25, y: 0 }] } : helper) } }
+    expect((await run(backward)).position[0]).toBeCloseTo(-.12, 12)
+    expect(particleSceneDependencyHash(backward, source, 'emitter')).not.toBe(particleSceneDependencyHash(scene, source, 'emitter'))
+    const removed = { ...scene, editorGuides: { ...guide, helpers: guide.helpers!.filter(helper => helper.id !== 'wind') } }
+    expect(() => new ParticleSceneEnvironment(removed, 'emitter', program.source, budget)).toThrow(/missing: wind/)
+    expect(budget.getSnapshot().chargedBytes).toBe(0)
   })
 })

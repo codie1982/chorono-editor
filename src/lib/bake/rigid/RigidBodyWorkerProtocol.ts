@@ -8,7 +8,14 @@ export type RigidBodyWorkerRequest =
 export type RigidBodyWorkerReply =
   | { readonly kind: 'ready'; readonly supported: boolean }
   | { readonly kind: 'progress'; readonly tick: number; readonly totalTicks: number }
-  | { readonly kind: 'result'; readonly sampleTimesBuffer: ArrayBuffer; readonly posesBuffer: ArrayBuffer; readonly events: readonly RigidBodySolverEvent[] }
+  | {
+    readonly kind: 'result'
+    readonly sampleTimesBuffer: ArrayBuffer
+    readonly posesBuffer: ArrayBuffer
+    /** Omitted on the legacy regular grid. Limits the transferred capacity to used rows. */
+    readonly sampleCount?: number
+    readonly events: readonly RigidBodySolverEvent[]
+  }
   | { readonly kind: 'error'; readonly name: string; readonly message: string }
 
 /** Narrow platform handle used by real Worker and deterministic unit tests. */

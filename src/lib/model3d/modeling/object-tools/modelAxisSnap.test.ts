@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
-import { modelAxisSnap, type ModelSnapTarget } from './modelAxisSnap'
+import { modelAxisSnap, modelSceneOriginSnapTarget, type ModelSnapTarget } from './modelAxisSnap'
 import { collectModelSnapTargets } from './collectModelSnapTargets'
 import { modelPlacementMatrix } from './modelPlacementMatrix'
 import { snapIncrement } from '../../../snap/snapIncrement'
@@ -77,5 +77,20 @@ describe('native 3D axis-constrained Snap and shared 2D increments', () => {
     data = editPolyModifierStack(data, 'target', { kind: 'add', type: 'subdivision', id: 'subd' })
     data = editPolyModifierStack(data, 'target', { kind: 'update', id: 'subd', settings: { levels: 4 } })
     expect(() => collectModelSnapTargets(data, 'moving', settings, () => { throw Error('should not query') }, () => true)).toThrow('budget')
+  })
+
+  it('offers the scene reference without mesh queries and preserves the constrained coordinates', () => {
+    const data = newModelLayer('model', 'asset').model3d!
+    const targets = collectModelSnapTargets(data, 'moving', { sceneOrigin: true, origins: false, vertices: false, midpoints: false },
+      () => { throw new Error('unused mesh projection') }, () => { throw new Error('unused occlusion test') })
+    expect(targets).toEqual([modelSceneOriginSnapTarget])
+    const start = { x: .4, y: .03, z: -.02 }
+    const project = ({ x, y }: typeof origin) => ({ x: x * 100, y: y * 100 })
+    const hit = modelAxisSnap(start, 'x', -.35, targets, project, 10)
+    expect(hit.target).toBe(modelSceneOriginSnapTarget)
+    expect(hit.delta).toBe(-.4)
+    expect(hit.point).toEqual({ x: 0, y: .03, z: -.02 })
+    expect(modelAxisSnap(start, 'x', -.2, targets, project, 10).target).toBeUndefined()
+    expect(modelAxisSnap({ ...start, y: 0 }, 'x', -.36, targets, project, 10, .1).target).toBe(modelSceneOriginSnapTarget)
   })
 })

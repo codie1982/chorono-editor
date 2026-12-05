@@ -397,6 +397,87 @@ describe('MCP rigid/fracture bake workflows', () => {
     }
   })
 
+  it.each(['MCP', 'SceneAPI'] as const)('authors a Physics Scene, its bodies and helpers with %s', async surface => {
+    const editor = fakeEditor()
+    editor.replaceDocument(fixture())
+    try {
+      expect(JSON.parse((await editor.call('get_physics_world')).content)).toBeNull()
+      const helper = { kind: 'add', helper: { id: 'wind', kind: 'wind',
+        points: [{ x: 0, y: 0 }, { x: 80, y: 0 }], physics: { magnitude: 2, radiusPx: 500 } } }
+      const operations = [
+        { kind: 'create', timelineId: 'main' },
+        { kind: 'add', layerId: 'box', motionType: 'dynamic' },
+        { kind: 'add', layerId: 'floor', motionType: 'static' },
+        { kind: 'helper', helperId: 'wind', enabled: true },
+        { kind: 'settings', settings: { timelineId: 'main', startTimeMs: 0, durationMs: 200,
+          stepHz: 60, sampleFps: 30, pixelsPerMeter: 100, gravityX: 0, gravityY: 9.81 } },
+      ]
+      if (surface === 'MCP') {
+        await editor.call('edit_viewport_helpers', { operation: helper })
+        for (const operation of operations) await editor.call('edit_physics_world', { operation })
+        const world = JSON.parse((await editor.call('get_physics_world')).content)
+        await editor.call('edit_physics_world', { operation: { kind: 'update', body: {
+          ...world.bodies[0], massKg: 6.4, collisionFilter: { category: 2, mask: 65535 },
+        } } })
+      } else {
+        const result = await editor.call('run_script', { code: [
+          'scene.editViewportHelpers(' + JSON.stringify(helper) + ')',
+          ...operations.map(operation => 'scene.editPhysicsWorld(' + JSON.stringify(operation) + ')'),
+          'const body = scene.physicsWorld().bodies[0]',
+          "scene.editPhysicsWorld({ kind: 'update', body: { ...body, massKg: 6.4, collisionFilter: { category: 2, mask: 65535 } } })",
+        ].join('; ') })
+        expect(result.commandCount).toBe(7)
+      }
+      expect(editor.host.editor.getScene().physics?.world).toMatchObject({ helperIds: ['wind'],
+        bodies: [{ layerId: 'box', massKg: 6.4, collisionFilter: { category: 2 } }, { layerId: 'floor', motionType: 'static' }] })
+
+      const started = surface === 'MCP' ? await editor.call('prepare_physics_world_bake')
+        : await editor.call('run_script', { code: 'scene.preparePhysicsWorldBake()' })
+      const jobId = started.bakeJob.jobId
+      try {
+        let status = started.bakeJob
+        for (let attempt = 0; attempt < 100 && status.status !== 'preview-ready'; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          status = (await editor.call('get_bake_job', { jobId })).bakeJob
+        }
+        expect(status).toMatchObject({ status: 'preview-ready', report: { sampleCount: 7, bodyCount: 2 } })
+        const preview = (await editor.call('preview_bake_job', { jobId, timeMs: 200 })).preview
+        expect(preview.bodies.find((body: { layerId: string }) => body.layerId === 'box').centerY).toBeGreaterThan(40)
+        expect(editor.host.editor.getScene().timelines[0].tracks).toHaveLength(0)
+        await editor.call('commit_bake_job', { jobId })
+        const scene = editor.host.editor.getScene()
+        expect(scene.timelines[0].tracks).toHaveLength(3)
+        const box = scene.physics?.rigidBakes[0].recipe.bodies.find(body => body.layerId === 'box')
+        expect(box?.material.densityKgPerSquareMeter).toBeCloseTo(10)
+        await editor.call('undo')
+        expect(editor.host.editor.getScene().timelines[0].tracks).toHaveLength(0)
+      } finally {
+        await editor.call('discard_bake_job', { jobId })
+      }
+    } finally {
+      await editor.close()
+    }
+  })
+
+  it('starts one Physics Scene job only when a QuickJS dry-run plan is applied', async () => {
+    const editor = fakeEditor()
+    editor.replaceDocument(fixture())
+    try {
+      await expect(editor.call('run_script', { code:
+        "scene.editPhysicsWorld({ kind: 'create' }); scene.preparePhysicsWorldBake()" })).rejects.toThrow(/separate script/)
+      expect(editor.host.editor.getScene().physics).toBeUndefined()
+      await editor.call('run_script', { code:
+        "scene.editPhysicsWorld({ kind: 'create', timelineId: 'main' }); scene.editPhysicsWorld({ kind: 'add', layerId: 'box', motionType: 'dynamic' })" })
+      const plan = await editor.call('run_script', { code: 'scene.preparePhysicsWorldBake()', dryRun: true })
+      expect(plan).toMatchObject({ commandCount: 0, pendingBake: 'prepare_physics_world_bake' })
+      expect(plan.bakeJob).toBeUndefined()
+      const started = await editor.call('apply_script_plan', { planId: plan.planId, expectedRevision: plan.revision, readToken: plan.readToken })
+      await editor.call('discard_bake_job', { jobId: started.bakeJob.jobId })
+    } finally {
+      await editor.close()
+    }
+  })
+
   it('runs a persistent preview/status/sample/commit lifecycle through the real broker bridge', async () => {
     const editor = fakeEditor('Persistent bake client')
     editor.replaceDocument(fixture())

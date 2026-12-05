@@ -27,8 +27,10 @@ context.onmessage = async (event: MessageEvent<RigidBodyWorkerRequest>) => {
     })
     const sampleTimesBuffer = result.sampleTimesMs.buffer as ArrayBuffer
     const posesBuffer = result.poses.buffer as ArrayBuffer
-    context.postMessage({ kind: 'result', sampleTimesBuffer, posesBuffer, events: result.events } satisfies RigidBodyWorkerReply,
-      [sampleTimesBuffer, posesBuffer])
+    context.postMessage({
+      kind: 'result', sampleTimesBuffer, posesBuffer, events: result.events,
+      ...(request.recipe.appliedFracture ? { sampleCount: result.sampleTimesMs.length } : {}),
+    } satisfies RigidBodyWorkerReply, [sampleTimesBuffer, posesBuffer])
   } catch (error) {
     context.postMessage({
       kind: 'error',

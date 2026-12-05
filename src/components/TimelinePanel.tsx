@@ -1,4 +1,6 @@
 'use client'
+import { wireTargetChannel } from '@/lib/wiring/WireAdmission'
+import { timelineFrameSeek, visibleTimelineLineLeft } from '@/lib/timeline/viewport'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
@@ -46,7 +48,7 @@ import {
   makeSetTrackControllerCmd,
 } from '@/lib/editor/commands-track'
 import { defaultParametersFor } from '@/lib/types'
-import type { CurveModifier, CurveModifierType, TrackController } from '@/lib/types'
+import type { CurveModifier, CurveModifierType, Track, TrackController } from '@/lib/types'
 import { DEFAULT_WAVEFORM_PARAMS, DEFAULT_NOISE_PARAMS } from '@/lib/types'
 import { cloneLayerForDuplicate } from '@/lib/defaults'
 import { updateKfTimeMs, updateKfEasing } from '@/lib/timeline/keyframeOps'
@@ -73,6 +75,7 @@ import KeyframeSpreadsheet, { type KeyframeSheetRow } from './timeline/KeyframeS
 import MarkerOverlay              from './timeline/MarkerOverlay'
 import WorkAreaOverlay            from './timeline/WorkAreaOverlay'
 import type { TimelineEvent } from '@/lib/types'
+import { modifierParameterChannels } from '@/lib/modifiers/parameterAnimation'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
 import { nextEventId } from '@/lib/defaults'
 import { makeAddAnimationCmd } from '@/lib/timeline/addAnimationCommand'
@@ -207,7 +210,8 @@ export default function TimelinePanel({
   const duration = timeline?.durationMs ?? scene.composition.durationMs
 
   // ── Viewport (panel height managed by parent dock splitter) ─────────────
-  const vp = useTimelineViewport(duration)
+  const lassoContainerRef = useRef<HTMLDivElement | null>(null)
+  const vp = useTimelineViewport(duration, lassoContainerRef)
 
   // ── Resizable layer-label column ─────────────────────────────────────────
   // Width of the left column (layer names / track headers). Dragged via the
@@ -581,6 +585,33 @@ export default function TimelinePanel({
       drag.beginDrag(e as React.PointerEvent<HTMLElement>, fixedLeader, group)
     }, [selectedTimelineId, selectedKfIds, scene, onSelectKeyframes, drag])
 
+  /** A range click selects its property keys. A range drag moves those same
+   * keys through the normal timeline transaction, regardless of selection. */
+  const selectKeyRange = (track: Track, extend: boolean) => {
+    const ids = new Set<string>(extend ? selectedKfIds : [])
+    track.keyframes.forEach(key => ids.add(key.id))
+    onSelectKeyframes(ids)
+  }
+  const beginKeyRangeMove = (track: Track, event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !selectedTimelineId || isPlaying || editor.isTransactionActive()) return
+    const group = track.keyframes.map(key => ({
+      kfId: key.id, trackTarget: track.target, timelineId: selectedTimelineId, originalMs: key.timeMs,
+    }))
+    if (group.length < 2) return
+    const leader = group.reduce((first, key) => key.originalMs < first.originalMs ? key : first)
+    drag.beginDrag(event, leader, group, { select: extend => selectKeyRange(track, extend) })
+  }
+  /** Move the selected active-Timeline keys across tracks as one time range. */
+  const moveSelectedKeyRange = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!selectedTimelineId || isPlaying || editor.isTransactionActive()) return
+    const group = editorTracks.flatMap(track => track.keyframes.filter(key => selectedKfIds.has(key.id)).map(key => ({
+      kfId: key.id, trackTarget: track.target, timelineId: selectedTimelineId, originalMs: key.timeMs,
+    })))
+    if (group.length < 2) return
+    const leader = group.reduce((first, key) => key.originalMs < first.originalMs ? key : first)
+    drag.beginDrag(event, leader, group, { select: () => {} })
+  }
+
   // ── Keyframe a chosen subset of properties on the selected layer(s) ──────
 
   // ── TrackToolBar handlers ────────────────────────────────────────────────
@@ -656,13 +687,14 @@ export default function TimelinePanel({
     for (const track of timeline.tracks) {
       for (const kf of track.keyframes) {
         if (!selectedKfIds.has(kf.id)) continue
-        if (kf.timeMs < lo) lo = kf.timeMs
-        if (kf.timeMs > hi) hi = kf.timeMs
+        const timeMs = drag.previewMs[kf.id] ?? kf.timeMs
+        if (timeMs < lo) lo = timeMs
+        if (timeMs > hi) hi = timeMs
         count++
       }
     }
     return count >= 2 && hi > lo ? { minMs: lo, maxMs: hi } : null
-  }, [timeline, selectedKfIds])
+  }, [timeline, selectedKfIds, drag.previewMs])
 
   const scale = useTimelineKeyScale({ editor, timelineId: selectedTimelineId, selection: selectedKfIds, playing: isPlaying,
     command: (items, pivot, factor) => makeScaleKeysCmd(items, pivot, factor, { collisionPolicy: authoring.collisionPolicy }),
@@ -872,7 +904,6 @@ export default function TimelinePanel({
   }, [ctxMenu])
 
   // Shared row-model hit testing retains virtualization, graph and audio geometry.
-  const lassoContainerRef = useRef<HTMLDivElement | null>(null)
   const marquee = useTimelineMarquee({ container: lassoContainerRef, labelWidth: labelColWidth,
     selectedIds: selectedKfIds, onSelect: onSelectKeyframes, context: selectedTimelineId, scope: layerScope,
     hitTest: box => {
@@ -938,6 +969,7 @@ export default function TimelinePanel({
     () => drag.snapIndicatorMs == null ? null : vp.msToScreenPx(drag.snapIndicatorMs),
     [drag.snapIndicatorMs, vp],
   )
+  const playheadX = visibleTimelineLineLeft(vp.msToScreenPx(currentTimeMs), vp.trackWidth)
 
   // Helper: tracks belonging to a layer
   const tracksForLayer = useMemo(() => new Map(hierarchy.rows.map(row => {
@@ -1089,12 +1121,13 @@ export default function TimelinePanel({
         <div
           ref={vp.trackAreaRef}
           className="flex-1 relative overflow-hidden"
-          onWheel={vp.onWheel}
         >
           <TimelineRuler
             durationMs={duration}
             currentTimeMs={currentTimeMs}
             totalContentPx={vp.totalContentPx}
+            trackWidth={vp.trackWidth}
+            frameRate={scene.composition.frameRate}
             scrollLeftPx={vp.scrollLeftPx}
             msToScreenPx={vp.msToScreenPx}
             clientXToMs={vp.clientXToMs}
@@ -1109,6 +1142,7 @@ export default function TimelinePanel({
               inMs={timeline.workAreaInMs}
               outMs={timeline.workAreaOutMs}
               durationMs={duration}
+              trackWidth={vp.trackWidth}
               msToScreenPx={vp.msToScreenPx}
               clientXToMs={vp.clientXToMs}
               onChange={setWorkAreaRange}
@@ -1139,6 +1173,8 @@ export default function TimelinePanel({
               msToScreenPx={vp.msToScreenPx}
               clientXToMs={vp.clientXToMs}
               durationMs={duration}
+              groupWidth={vp.trackWidth}
+              onMoveSelection={moveSelectedKeyRange}
               onApply={scale.controls.apply} onPreview={scale.controls.preview}
             />
           )}
@@ -1296,7 +1332,8 @@ export default function TimelinePanel({
             visibleEndMs={vp.visibleEndMs}
             selectedKfIds={selectedKfIds}
             previewMs={keyPreviewMs}
-            keyGroupScale={compact ? { gestures: scale.controls, durationMs: duration, clientXToMs: vp.clientXToMs } : undefined}
+            keyGroupScale={compact ? { gestures: scale.controls, durationMs: duration, clientXToMs: vp.clientXToMs,
+              beginMove: beginKeyRangeMove, select: selectKeyRange } : undefined}
             durationMs={duration}
             currentTimeMs={currentTimeMs}
             frameRate={scene.composition.frameRate}
@@ -1350,7 +1387,7 @@ export default function TimelinePanel({
         </div>
 
         {/* Snap indicator (single global) */}
-        {snapIndicatorX != null && (
+        {snapIndicatorX != null && snapIndicatorX >= 0 && snapIndicatorX < vp.trackWidth && (
           <div
             className="absolute top-0 bottom-0 w-px bg-yellow-400 pointer-events-none z-30"
             style={{ left: `${labelColWidth + 4 +snapIndicatorX}px` }}
@@ -1358,10 +1395,11 @@ export default function TimelinePanel({
         )}
 
         {/* Playhead across all layer rows */}
-        <div
+        {playheadX !== null && <div
+          data-timeline-playhead=""
           className="absolute top-0 bottom-0 w-0.5 bg-red-500/40 pointer-events-none z-20"
-          style={{ left: `${labelColWidth + 4 +vp.msToScreenPx(currentTimeMs)}px` }}
-        />
+          style={{ left: `${labelColWidth + 4 + playheadX}px` }}
+        />}
 
         {/* Selection rectangle (plain empty-space drag; modifiers add) */}
         {lassoRect && (
@@ -1549,6 +1587,9 @@ export default function TimelinePanel({
           if (animatedOnLayer.has(p.path)) return false
           return isPropertyAnimatableOn(p, layer.type)
         })
+        for (const { path, label } of modifierParameterChannels(layer)) {
+          if (!animatedOnLayer.has(path)) addableProps.push({ path, label, group: 'Modifiers' })
+        }
         // Group by category for a nice submenu structure.
         const propsByGroup = new Map<string, typeof addableProps>()
         for (const p of addableProps) {
@@ -1870,19 +1911,19 @@ export default function TimelinePanel({
             onSelect: () => setBakeTarget(track.target),
           })
         }
-        if (layerIdOnTrack && propertyPath && (onEditWire || onWireRequest)) {
+        const wireTargetLayer = layerIdOnTrack ? scene.layers.find(layer => layer.id === layerIdOnTrack) : undefined
+        const wireTarget = wireTargetLayer && propertyPath && onWireRequest ? wireTargetChannel(wireTargetLayer, propertyPath) : undefined
+        if (wireOnProp && onEditWire || wireTarget) {
           items.push({ kind: 'separator' })
           if (wireOnProp) {
             items.push({
               kind: 'action', label: 'Edit Wire…', shortcut: undefined, disabled: !onEditWire,
               onSelect: () => { onEditWire?.(wireOnProp) },
             })
-          } else if (onWireRequest) {
+          } else if (wireTarget && onWireRequest) {
             items.push({
-              kind: 'action', label: 'Wire This Parameter…', shortcut: undefined, disabled: false,
-              onSelect: () => onWireRequest({
-                layerId: layerIdOnTrack, propertyPath, valueType: 'number',
-              }),
+              kind: 'action', label: 'Wire This Parameter…',
+              onSelect: () => onWireRequest(wireTarget),
             })
           }
         }
@@ -1942,7 +1983,9 @@ export default function TimelinePanel({
         totalContentPx={vp.totalContentPx}
         trackWidth={vp.trackWidth}
         setScrollLeftPx={vp.setScrollLeftPx}
-        onSeek={onTimeChange}
+        setVisibleRange={vp.setVisibleRange}
+        labelColWidth={labelColWidth + 4}
+        onSeek={time => onTimeChange(timelineFrameSeek(time, duration, scene.composition.frameRate))}
       />
 
       {/* ── BL-07: Keyframe Spreadsheet drawer (toggled by ⊞ Sheet) ─────── */}

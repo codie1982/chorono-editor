@@ -11,6 +11,7 @@ interface Props {
   name: string; data: Model3DData; primary?: Model3DResource; lookup: ModelResourceLookup
   selectedKeys: ReadonlySet<string>; isolatedKeys?: ReadonlySet<string>; isolationActive: boolean
   disabled?: boolean
+  sceneSelected?: boolean; onSelectScene?(): void
   onSelect(selection?: ModelSelection, mode?: SelectionMode): void
   onSelectAll(): void; onDeleteSelected(): void
   onOpenContextMenu(item: ModelSceneTreeItem, x: number, y: number, anchor: HTMLElement): void
@@ -23,7 +24,7 @@ interface Props {
  * view-local; source controls use validated commands through the host. Every
  * object row uses the same selection key as viewport picking. */
 export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, isolatedKeys, isolationActive,
-  disabled = false, onSelect, onSelectAll, onDeleteSelected, onOpenContextMenu, renameRequest, onRename, onCancelRename,
+  disabled = false, sceneSelected, onSelectScene, onSelect, onSelectAll, onDeleteSelected, onOpenContextMenu, renameRequest, onRename, onCancelRename,
   onMaterial, onToggleIsolation, onChange, onRemove }: Props) {
   const [query, setQuery] = useState('')
   const [editingValue, setEditingValue] = useState('')
@@ -45,7 +46,9 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     setOpened(current => { const next = new Set(current); isOpen ? next.delete(id) : next.add(id); return next })
   }
   const choose = (item: ModelSceneTreeItem, event: MouseEvent, frozen: boolean) => {
-    if (!item.selection || frozen) return
+    if (frozen) return
+    if (item.id === 'collection' || item.kind === 'scene') { onSelectScene?.(); return }
+    if (!item.selection) return
     onSelect(item.selection, selectionModeForModifiers(event))
     if (item.inspect === 'material') onMaterial()
   }
@@ -56,7 +59,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     const frozen = parentFrozen || item.visibility?.frozen === true
     const selected = (item.kind === 'node' || item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'camera' || item.kind === 'light')
       && !!item.selection && selectedKeys.has(modelSelectionKey(item.selection))
-    const active = selected
+    const active = selected || (item.id === 'collection' && !!sceneSelected)
     const editing = renameRequest?.id === item.id && !!item.visibility
     const commitRename = () => {
       if (!item.visibility) return

@@ -7,7 +7,7 @@ import { chamferSelectionMatches } from '@/lib/model3d/modeling/poly/chamferEdge
 import { detachedElementFaces } from '@/lib/model3d/modeling/object-tools/transferMeshElements'
 
 export type MeshTool = 'extrude-face' | 'inset-face' | 'dissolve-edge' | 'connect-edges' | 'target-weld' | 'select-linked'
-  | 'chamfer-edges' | 'extrude-boundary' | 'cap-border' | 'bevel-face' | 'bridge' | 'detach-element' | 'attach-object'
+  | 'chamfer-edges' | 'fillet-edges' | 'extrude-boundary' | 'cap-border' | 'bevel-face' | 'bridge' | 'detach-element' | 'attach-object'
 
 export interface MeshElementAvailability {
   readonly attachSources: readonly { id: string; name: string }[]
@@ -39,11 +39,13 @@ interface MeshToolDefinition {
   selectionOnly?: boolean
 }
 
-const tools: Record<PolySelectionMode, readonly MeshToolDefinition[]> = {
+/** Available geometry commands grouped by Edit Mesh component mode. */
+export const modelMeshToolCatalog: Record<PolySelectionMode, readonly MeshToolDefinition[]> = {
   vertex: [{ tool: 'target-weld', label: 'Target Weld', count: 2, hint: 'Select two vertices. The last selected vertex is the target.' }],
   edge: [
     { tool: 'connect-edges', label: 'Connect edges', hint: 'Select opposite edges on planar quads or use Edge Ring.' },
     { tool: 'chamfer-edges', label: 'Chamfer edges', hint: 'Select one or more sharp edges with no shared vertices on a closed convex mesh.' },
+    { tool: 'fillet-edges', label: 'Fillet edges', hint: 'Select sharp edges without shared vertices on a closed convex mesh.' },
     { tool: 'extrude-boundary', label: 'Extrude edges', hint: 'Select one edge or a continuous chain of open edges.' },
     { tool: 'bridge', label: 'Bridge edges', count: 2, hint: 'Select two open edges with no shared vertices.' },
     { tool: 'dissolve-edge', label: 'Dissolve edge', count: 1, hint: 'Select one interior edge between two coplanar faces.' },
@@ -76,7 +78,7 @@ export const meshSelectAllLabels = {
  * Geometry validators still check the selected topology when preview begins. */
 export function meshToolsForSelection(selection: PolyEditSelection, mesh: MeshSnapshot, elements?: MeshElementAvailability) {
   const { mode, ids } = selection
-  return tools[mode].map(item => {
+  return modelMeshToolCatalog[mode].map(item => {
     const transferReason = item.tool === 'attach-object' || item.tool === 'detach-element' ? elements?.transferReason : undefined
     const countMatches = item.tool === 'attach-object' || (item.count === undefined ? ids.length > 0 : ids.length === item.count)
     return { ...item, hint: transferReason ?? item.hint, disabled: !!transferReason || !countMatches || !matchesTarget(item.tool, selection, mesh, elements) }
@@ -87,7 +89,8 @@ export function meshToolsForSelection(selection: PolyEditSelection, mesh: MeshSn
 function matchesTarget(tool: MeshTool, { mode, ids }: PolyEditSelection, mesh: MeshSnapshot, elements?: MeshElementAvailability) {
   switch (tool) {
     case 'connect-edges': return !!edgeConnectTargets(mesh, ids)
-    case 'chamfer-edges': return chamferSelectionMatches(mesh, ids)
+    case 'chamfer-edges':
+    case 'fillet-edges': return chamferSelectionMatches(mesh, ids)
     case 'cap-border': return selectedBoundaryLoops(mesh, ids)?.length === 1
     case 'extrude-boundary': return mode === 'edge' ? !!selectedOpenChain(mesh, ids) : selectedBoundaryLoops(mesh, ids)?.length === 1
     case 'bridge': return (mode === 'edge' || mode === 'border' || mode === 'polygon') && bridgeSelectionMatches(mesh, mode, ids)

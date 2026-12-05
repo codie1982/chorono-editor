@@ -78,8 +78,8 @@ export function applySparseTexturePages(material: MeshStandardMaterial): void {
     materials.set(material, state)
     const shaderState = state
     const previousCompile = material.onBeforeCompile
-    const previousKey = material.customProgramCacheKey()
-    material.customProgramCacheKey = () => `${previousKey}/udim:${shaderState.key}`
+    const previousKey = material.customProgramCacheKey
+    material.customProgramCacheKey = () => `${previousKey.call(material)}/udim:${shaderState.key}`
     material.onBeforeCompile = (shader, renderer) => {
       previousCompile.call(material, shader, renderer)
       // Three can reuse the previous variant's uniform dictionary.

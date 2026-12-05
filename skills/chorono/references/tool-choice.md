@@ -19,6 +19,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 | Change an ordinary exposed layer field | `update_layer` | Uses flat named fields such as `fillColor`; preserve other data. It is not a generic recursive object patch. |
 | Edit a boxed 3D model | `update_model3d` | Deep-merges static pose/camera/light fields and optional 2D box size on an imported source model. Import bytes through `import_asset`. |
 | Add or update typed keys | `upsert_keyframes` | Takes explicit `timelineId`, `layerId`, `property` and `keyframes`; legacy name is `set_keyframes`. It does not replace the entire track. |
+| Discover Wire sources and targets | `list_wire_parameters` | Returns typed stable addresses. QuickJS: `scene.wireParameters(layerId)`. |
 | Verify evaluated values | `evaluate_frame` | Includes bindings, parameter wires and runtime inputs. Legacy `evaluate_at_time` / `evaluate_timeline_values` is timeline-only. |
 | Verify pixels | `render_preview` | Produces actual PNG content; evaluated values alone do not prove appearance. |
 | Start a deliberately empty editable scene | `clear_scene` | Clears layers and timelines together with dependent physics, runtime and authoring records in one undo step. It preserves composition settings, assets, asset collections and editor guides. |
@@ -162,8 +163,8 @@ After a fresh scene read, pass exactly one version1 request:
 `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
 `{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
 Connect accepts two or more distinct logical edges in a compatible planar convex
-quad strip or ring. It splits each selected edge once at its midpoint and creates
-one segment per matched quad. Incident faces share the new vertex and interpolate
+quad strip or ring. Optional `parameters.count` selects 1–8 uniformly spaced cuts per quad.
+Omitting it preserves the midpoint cut. Incident faces share split vertices and interpolate
 corner UVs independently. Crossing or unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
@@ -171,10 +172,12 @@ faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
 
-Component Edit Poly also offers single-strip `chamfer-edges` on disjoint sharp
-edges in a closed convex mesh, `extrude-boundary` in Edge/Border mode with
+Component Edit Poly offers single-strip `chamfer-edges` and segmented `fillet-edges` on disjoint sharp
+edges in a closed convex mesh. Fillet accepts local-metre `radius` and 2–8 `segments`.
+`extrude-boundary` in Edge/Border mode accepts
 signed local-metre distance and normal or local-axis direction,
-single-face `bevel-face` with signed height (`distance`) and planar `inset`,
+and single-face `bevel-face` accepts signed height (`distance`), planar `inset`, and optional `capScale` (0.01–10).
+Other operations include
 `cap-border` on one complete planar loop and `bridge` for two open edges,
 two equal-arity interior faces or two complete matching boundary loops.
 Bridge uses integer `twist` steps for face and border loops. Get current logical

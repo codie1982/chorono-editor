@@ -32,12 +32,19 @@ export function useModelCommandPreview<T>(draft: EditorStateReturn, model: Previ
     } catch (error) { publish({ ...entry, value, error: error instanceof Error ? error.message : String(error) }) }
   }
   const start = (value: T) => {
-    if (!enabled || draft.isTransactionActive()) return
+    if (!enabled || draft.isTransactionActive()) return false
     model.playback.handlePause(); draft.beginTransaction()
     const basis = draft.getCommittedScene()
     sample({ basis, scope, value, command: null, result: basis }, value)
+    return true
   }
   const update = (value: T) => { const entry = current.current; entry ? sample(entry, value) : start(value) }
+  /** Change a currently armed preview using the live value, including samples
+   * delivered before React has rendered the previous pointer event. */
+  const updateActive = (change: (value: T) => T) => {
+    const entry = current.current
+    if (entry) sample(entry, change(entry.value))
+  }
   const commit = () => {
     const active = current.current
     if (!active || active.error) return
@@ -66,5 +73,5 @@ export function useModelCommandPreview<T>(draft: EditorStateReturn, model: Previ
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   })
-  return { active: !!preview, value: preview?.value, data: preview?.result.layers[0].model3d, error: preview?.error, hasChange: !!preview?.command && !preview.error, start, update, commit, cancel }
+  return { active: !!preview, value: preview?.value, data: preview?.result.layers[0].model3d, error: preview?.error, hasChange: !!preview?.command && !preview.error, start, update, updateActive, commit, cancel }
 }

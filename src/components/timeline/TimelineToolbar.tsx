@@ -244,8 +244,8 @@ export default function TimelineToolbar(props: Props) {
         </button>
       )}
 
-      {/* Zoom slider (replaces cursor-anchored wheel zoom — see useTimelineViewport).
-          Logarithmic mapping so 1× sits near the middle of the track. */}
+      {/* The slider and modifier wheel share the viewport zoom. The slider
+          uses a logarithmic mapping so 1× sits near the middle of the track. */}
       <div className="flex items-center gap-1.5 shrink-0">
         <span className="text-[10px] text-gray-600 select-none">Zoom</span>
         <CalculationRangeInput aria-label="zoom To Slider zoom Factor"

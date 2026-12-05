@@ -1,12 +1,11 @@
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvDragAxis } from '@/lib/model3d/uv/transform/uvAffine'
-import { atlasX, atlasY } from './uvAtlasCoordinates'
+import { atlasX, atlasY, uvAtlasRect, type UvAtlasBounds } from './uvAtlasCoordinates'
 import type { UvAtlasTool } from './ModelUvAtlasToolbar'
 import styles from './ModelUvAtlasToolbar.module.css'
 
 const framePadding = 10
-const clamp = (value: number) => Math.max(8, Math.min(312, value))
 const directions: Readonly<Record<string, UvPoint>> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1],
 }
@@ -14,9 +13,10 @@ const directions: Readonly<Record<string, UvPoint>> = {
 /** Draw a selected component's bounds and U/V axes in the atlas viewBox.
  * Point and collinear selections get minimum display bounds independently of
  * their unchanged source pivot. Pointer and key edits share the same owner. */
-export function ModelUvAtlasTransformGizmo({ points, origin: [originU, originV], tool, enabled, onBegin, onNudge }: {
+export function ModelUvAtlasTransformGizmo({ points, origin: [originU, originV], bounds, tool, enabled, onBegin, onNudge }: {
   points: readonly UvPoint[]
   origin: UvPoint
+  bounds: UvAtlasBounds
   tool: UvAtlasTool
   enabled: boolean
   onBegin(event: PointerEvent<SVGGElement>, axis: UvDragAxis): void
@@ -30,15 +30,20 @@ export function ModelUvAtlasTransformGizmo({ points, origin: [originU, originV],
     minV = Math.min(minV, v)
     maxV = Math.max(maxV, v)
   }
-  if (maxU < originU || minU > originU + 1 || maxV < originV || minV > originV + 1) return null
+  const [startU, startV, endU, endV] = bounds
+  if (maxU < originU + startU || minU > originU + endU || maxV < originV + startV || minV > originV + endV) return null
+  const rect = uvAtlasRect(bounds, 12)
+  const clampX = (value: number) => Math.max(rect.x, Math.min(rect.x + rect.width, value))
+  const clampY = (value: number) => Math.max(rect.y, Math.min(rect.y + rect.height, value))
+  const rightEdge = rect.x + rect.width, topEdge = rect.y
   const x = atlasX((minU + maxU) / 2 - originU), y = atlasY((minV + maxV) / 2 - originV)
-  const left = clamp(Math.min(atlasX(minU - originU), x - framePadding))
-  const right = clamp(Math.max(atlasX(maxU - originU), x + framePadding))
-  const top = clamp(Math.min(atlasY(maxV - originV), y - framePadding))
-  const bottom = clamp(Math.max(atlasY(minV - originV), y + framePadding))
-  const axisX = clamp(x + (x > 279 ? -25 : 25)), axisY = clamp(y + (y < 41 ? 25 : -25))
-  const rotateX = clamp(x + (x > 279 ? -23 : 23))
-  const scaleX = x > 288 ? left : right, scaleY = y < 32 ? bottom : top
+  const left = clampX(Math.min(atlasX(minU - originU), x - framePadding))
+  const right = clampX(Math.max(atlasX(maxU - originU), x + framePadding))
+  const top = clampY(Math.min(atlasY(maxV - originV), y - framePadding))
+  const bottom = clampY(Math.max(atlasY(minV - originV), y + framePadding))
+  const axisX = clampX(x + (x > rightEdge - 33 ? -25 : 25)), axisY = clampY(y + (y < topEdge + 33 ? 25 : -25))
+  const rotateX = clampX(x + (x > rightEdge - 33 ? -23 : 23))
+  const scaleX = x > rightEdge - 24 ? left : right, scaleY = y < topEdge + 24 ? bottom : top
   const label = tool[0].toUpperCase() + tool.slice(1)
   const handle = (axis: UvDragAxis, cx: number, cy: number, square = false) => {
     const suffix = axis === 'both' ? 'UV selection' : `UV selection along ${axis.toUpperCase()}`
@@ -64,8 +69,8 @@ export function ModelUvAtlasTransformGizmo({ points, origin: [originU, originV],
     <g aria-hidden="true" fontSize={9} fontWeight={600}>
       <line x1={x} y1={y} x2={axisX} y2={y} className={styles.transformU} vectorEffect="non-scaling-stroke" />
       <line x1={x} y1={y} x2={x} y2={axisY} className={styles.transformV} vectorEffect="non-scaling-stroke" />
-      <text x={clamp(axisX + (axisX < x ? -9 : 7))} y={y + 3} textAnchor={axisX < x ? 'end' : 'start'} className={styles.transformULabel}>U</text>
-      <text x={x} y={clamp(axisY + (axisY < y ? -7 : 13))} textAnchor="middle" className={styles.transformVLabel}>V</text>
+      <text x={clampX(axisX + (axisX < x ? -9 : 7))} y={y + 3} textAnchor={axisX < x ? 'end' : 'start'} className={styles.transformULabel}>U</text>
+      <text x={x} y={clampY(axisY + (axisY < y ? -7 : 13))} textAnchor="middle" className={styles.transformVLabel}>V</text>
       <circle cx={x} cy={y} r={2.5} className={styles.transformPivot} />
     </g>
     {tool === 'move' && <>{handle('both', x, y)}{handle('u', axisX, y)}{handle('v', x, axisY)}</>}

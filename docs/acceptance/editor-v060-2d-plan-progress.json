@@ -1,0 +1,492 @@
+{
+  "branch": "codex/editor-v0.6.0",
+  "plan": "docs/tr/plans/v0.6.0-2d-development-plan.md",
+  "baseCommit": "efa230c2a260a1b5da2b043e7a503cb3589821c2",
+  "source": "Working tree including uncommitted changes",
+  "items": {
+    "A1": {
+      "status": "source-verified",
+      "implementation": "Restore copyable text in Inspect Scene JSON without making editor chrome selectable.",
+      "focusedTestsPassed": 27,
+      "browserChecks": "Current-source Chromium verified the helper dock at 1440/1280/820 px, moving the helper tab and persisted layout, Toolbox left/top, label/input/JSON selection, Timeline Add Layer and the actual Runtime JSON download.",
+      "nativePackage": "Final Electron passed dock/layout sizing, toolbox, text selection behavior and Add Layer. See editorShell."
+    },
+    "A2": {
+      "status": "source-verified",
+      "implementation": "Drag the Quick Appearance header and use X to close, right click or Home to reset.",
+      "focusedTestsPassed": 74,
+      "browserChecks": "Current-source Chromium verified header click/drag, X/focus/reopen, positioning and keyboard reset, viewport submenu outside click and Escape, and the English MCP alert.",
+      "nativePackage": "Final Electron passed Quick Appearance dragging, X close/reset, submenu dismissal and the English MCP warning."
+    },
+    "A3": {
+      "status": "focused-tests-passed",
+      "implementation": "Mount the Mesh vertex depth controls only for Perspective.",
+      "focusedTestsPassed": 44,
+      "checks": "Flat/Perspective/Flat visibility without a scene command; existing camera, Z bounds and spatial frame tests.",
+      "nativePackage": "Final Electron passed independent Flat/Perspective viewport settings. The Mesh inspector visibility check is recorded at source level."
+    },
+    "A4": {
+      "status": "focused-tests-passed",
+      "implementation": "Reuse the typed multiline and native field controls in Quick Appearance.",
+      "focusedTestsPassed": 87,
+      "checks": "Single multiline commit recalculates bounds, and existing text sizing, viewport drag and expression field access tests pass.",
+      "nativePackage": "Final Electron exercised shared controls and Shape/Spline/Mesh Appearance. Text-size and string Fx cases have the source checks recorded above."
+    },
+    "A5": {
+      "status": "source-verified",
+      "implementation": "Translate a work area or selected keys as one group, keep right-edge playheads inside, and leave the minimap body usable at narrow zoom spans.",
+      "focusedTestsPassed": 201,
+      "browserChecks": "Current-source Chromium on the real TimelinePanel verified multi-key IDs and Undo, a 600 ms work area span with Escape/Undo, both minimap resize edges and the frame ruler.",
+      "nativePackage": "Final Electron exercised both minimap resize handles, body pan, frame snap error of 0 px and the 1 px playhead at the terminal boundary. See packaged-timeline-result.json."
+    },
+    "A6": {
+      "status": "source-verified",
+      "implementation": "Toggle the exact modifier key, and navigate or delete through the channel menu scoped to the active Timeline.",
+      "focusedTestsPassed": 69,
+      "browserChecks": "Chromium exercised right click and Shift+F10 with authored times 100.125, 300 and 300.25 ms, exact toggle changes, the Delete menu action and an unchanged second Timeline.",
+      "nativePackage": "Final Electron passed Manual, Set Key, Auto and REC in the editor quality fixture. The E4 two-Timeline particle fixture proves the exact key toggle and Undo. The modifier channel context-menu detail is recorded at source level."
+    },
+    "A7": {
+      "status": "source-verified",
+      "implementation": "Add viewport measurements through the shared Helpers menu and dock, including Circle and Guide Line with live snapped placement and persisted overlay settings.",
+      "focusedTestsPassed": 26,
+      "browserChecks": "Real EditorPage verified Timeline Add → Helpers → Point, live 50 px Circle radius, an 80 × 40 px Guide Line through Desktop Create, color/lock/visibility, exact Undo/Redo, Esc, portable reopening, and equal RGBA pixels on actual exported PNGs.",
+      "nativePackage": "Final Electron passed 100 px Distance, the Timeline Add Point, a 50 px Circle, the 80 × 40 px Guide Line, native dock/float/keyboard, Undo/Redo and portable reopening."
+    },
+    "B1": {
+      "status": "source-verified",
+      "implementation": "Measure the actual rendered spline path for the drawing HUD, keeping new splines selected at Object Edit as before.",
+      "focusedTestsPassed": 15,
+      "browserChecks": "Drawing and 26-group Spline Edit fixtures passed: independently calculated 120 × 60 px arc, normal-selection measurement overlay, real canvas stroke pixels, contrast, Pen anchors and Bézier handles, Auto Close, Continue/Undo and stale-draft toast.",
+      "nativePackage": "Final Electron drew a Spline Rectangle and opened its source-edit mode. Stroke, dimensions, and Bézier pen specifics have the source checks recorded above."
+    },
+    "B2": {
+      "status": "source-verified",
+      "implementation": "Group Segment Type and length under Edge Operations; share Split, Refine and Divide parameters across inspector and viewport tools while retaining exact click coordinates.",
+      "focusedTestsPassed": 36,
+      "browserChecks": "Eight groups passed, including panel/Quick agreement for Divide, configured versus explicit-hit Refine, mode controls, active-only Interpolation settings, raster and Undo.",
+      "nativePackage": "Final Electron exercised Point mode entry and all three exits. Edge/Quick settings and raster parity have the source checks recorded above."
+    },
+    "B3": {
+      "status": "source-verified",
+      "implementation": "Verify native spline topology tools, including coincident Target Weld picks, unsupported branch rejection and explicit Edge Connect count.",
+      "focusedTestsPassed": 63,
+      "browserChecks": "Three source-browser fixtures passed 25 checks covering Corner-only Fillet/Chamfer, transient dashed preview, exact Undo, radius and Target Weld (including reverse and coincident picks), Break/Fuse, three-way branch rejection without history, repeated Trim/Extend and three equidistant Edge Connect links.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "B4": {
+      "status": "source-verified",
+      "implementation": "Author Bézier In/Out handles through the shared pose, timeline and native drag transactions, with stable point IDs and coupled handle updates.",
+      "focusedTestsPassed": 94,
+      "browserChecks": "Current-source Chrome passed seven groups, including numeric Manual staging, explicit Set Key, viewport Manual/Auto/REC, fractional interpolation, mirrored handles, Corner pruning, Undo and portable reopening.",
+      "checks": "TypeScript and diff checks passed. Existing modifier geometry recipes retain their source-edit ownership.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "B5": {
+      "status": "source-verified",
+      "implementation": "Show selected settings directly under the Source, modifier or effect row. Share Result and show explicit Quick controls during source sub-object editing.",
+      "focusedTestsPassed": 22,
+      "browserChecks": "Current-source Chrome verified only the active settings row, Source Edge selection preserved on Blur add, Radius 19 dock-to-Quick and 24 Quick-to-dock, accessible action tooltip, narrow layout and Result exit without source mutation.",
+      "nativePackage": "Final Electron passed focused Point Escape, shared Source edit mode and automatic stack settings. See revised-2d-scenes.log."
+    },
+    "B6": {
+      "status": "source-verified",
+      "implementation": "Live modifier updates, connected scope filtering, explicit procedural Source rebuild, and one Collapse command that evaluates keyed parameters at the active playhead.",
+      "focusedTestsPassed": 99,
+      "focusedFilesPassed": 14,
+      "checks": "TypeScript and diff checks passed. Animated scoped Collapse matches the expected 6 px at 400 ms and Undo restores source and modifier tracks.",
+      "browserChecks": "26 production-control Chrome groups passed for Mesh mode filtering, Zig Zag and Noise Seed, custom names, scoped Spline Edge, live stack settings/reorder, playhead Collapse PNG parity, Undo and portable reload.",
+      "nativePackage": "Final Electron committed and updated a live Repeater without Execute Stack and saved the project. Other modifier profiles have the source checks recorded above."
+    },
+    "C1": {
+      "status": "source-verified",
+      "implementation": "Use the registry template and shared placement transaction to draw a structured-grid mesh with a real sized preview, keeping click defaults, stable IDs, UVs and one Undo.",
+      "focusedTestsPassed": 87,
+      "focusedFilesPassed": 9,
+      "checks": "Mesh topology reference v1.0 pp.4–8, 16–17, 28–33. The 4×3 grid has 20 vertices, 31 logical edges, 12 quad faces, 24 renderer triangles and Euler characteristic 1. Focused tests also cover conversion holes and white wireframe isolation.",
+      "browserChecks": "45 placement/regression checks passed with zero page errors. Native Add palette and source browser preview rendered mesh fill inside its reverse drag bounds, committed 200 × 120 px on release, and verified Shift, click defaults, Esc, one Undo/Redo and portable geometry. Empty-canvas context Add passes the original clicked composition coordinates.",
+      "nativePackage": "Final Electron verified Shape → Mesh2D. Pointer sizing and reverse-drag are recorded in the source placement fixtures. The saved 3 × 2 grid has 12 vertices and 12 triangles."
+    },
+    "C2": {
+      "status": "source-verified",
+      "implementation": "Expose boundary-valid Vertex tools, retain selection on an unavailable range, freeze Soft Selection falloff during drag, share Split values, fill a fully surrounded single Face hole, and scope Smooth by stable vertex union.",
+      "testSuites": [
+        {
+          "scope": "vertex topology and commands",
+          "passed": 21
+        },
+        {
+          "scope": "selection and Soft Selection",
+          "passed": 14
+        },
+        {
+          "scope": "Face/Edge/Border and scoped Smooth",
+          "passed": 39
+        }
+      ],
+      "checks": "Mesh topology reference v1.0 pp.4–13, 14–16, 28. TypeScript and diff checks passed. Tests exercise normalized UV preservation, seam rejection, stable topology, missing or ambiguous adjacent holes and exact Undo.",
+      "browserChecks": "Four source Chrome groups passed: source spline hole conversion, native grouped Weld/Target Weld/Extrude/Chamfer, exact Shift Ring/Loop/Face and weighted drag, Flip and Face/Edge/Border Fill with actual PNG and portable roundtrip. Scoped Smooth affected only the selected stable vertex union and matched expected corner (7.5, 20/3).",
+      "nativePackage": "Final Electron entered and exited Mesh2D Vertex mode. Topology cases and sparse selections have the source checks recorded above."
+    },
+    "C3": {
+      "status": "source-verified",
+      "implementation": "Yellow move, independent-axis/uniform scale and rotate controls use evaluated UV Map values and native pointer history. Manual stores an uncommitted pose for Set Key, Auto authors keys, and Tile repeats the image or checker through the shared UV mapping.",
+      "checks": "Mesh topology reference v1.0 pp.18–24, 27. 36 renderer/definition checks, eight gizmo checks and four GPU converter checks passed. TypeScript and diff checks passed in the C3 implementation runs.",
+      "browserChecks": "Real EditorPage checked Quick/dock agreement, final pointer-up, angle wrap, Manual staging and Auto keys. Separate WebGL2/WebGL1 tests passed 11 groups for repeat, negative UV, nearest/linear parity and NPOT Canvas fallback. Spatial preview verified known RGBA samples in Flat and Perspective and legacy clipping.",
+      "nativePackage": "Final Electron verified native UV Map Flip U swapped both Canvas texture colors with the mesh topology unchanged."
+    },
+    "C4": {
+      "status": "source-verified",
+      "implementation": "Draw a Bone chain and choose its acting IK pair, explicit tip and target. Preview initial weights and bind atomically. Existing weight paint, pose match, joint limits and pins stay available, and valid pins hold rest positions.",
+      "focusedTestsPassed": 41,
+      "checks": "Mesh topology reference v1.0 pp.18–24 and simulation handbook v1.1 pp.34–36. TypeScript and diff checks passed. Analytic 50% influence moved unpinned x from 20 to 25 while the current stable pin stayed at (0,0).",
+      "browserChecks": "Actual EditorPage used native pointer drawing, automatic bind/normalization, exact Undo/Redo, target drag and Set Key, IK/FK match, limit and flip, brush Undo and stable pins. Separate textured fixtures rendered 175 vertices, exact 0 px root drift and byte-identical portable reopen at peak pose.",
+      "nativePackage": "Final Electron bound 12 unit-weight vertices, then sampled 0→800→0 ms. The textured mesh moved exactly 40 px and returned."
+    },
+    "C5": {
+      "status": "source-verified",
+      "implementation": "Combine existing 60 Hz object samples with exact applied particle ticks, sharing the playback tick conversion while keeping one bounded bake owner and source UV atlas.",
+      "focusedTestsPassed": 12,
+      "checks": "Simulation handbook v1.1 pp.9,26,40–45 and Mesh v1.0 pp.4–7. Exact intermediate-only 120 and 240 Hz contacts, held tick agreement and legacy 60 Hz object cadence.",
+      "browserChecks": "Three source Chrome groups passed for transformed receiver, decoded stamp with texels 127/255, intermediate-only 240 Hz particle contact at 9.166666666666668 ms, rewind to 255, real A/B PNG and portable asset, stale/canceled rebake and exact Apply Undo.",
+      "nativePackage": "Final Electron prepared and applied a 19-frame Dynamic Mesh map. Contact/no-contact coverage was 0/255, native save/reopen kept exact bytes, and Timeline output showed blue contact and red untouched texels."
+    },
+    "C6": {
+      "status": "source-verified-deferred-texture-ui",
+      "implementation": "Preserve 2D scene compositing and document Texture Edit's existing separate image-layer Blend control for its future UI work.",
+      "browserChecks": "Source Chrome preserved the Multiply setting across portable output and returned the independently expected [128, 32, 64, 255] in Canvas and the encoded PNG. The placement fixture passed 46 checks including this composite.",
+      "nativePackage": "Final Electron passed Texture Edit Multiply/mask rendering and pixels in the cross-workspace smoke. The requested Blend Mode UI placement remains in the Texture Edit plan."
+    },
+    "D1": {
+      "status": "source-verified",
+      "implementation": "Create a Physics Scene explicitly, then add and edit stable body memberships using the existing command history. Preserve world authoring when clearing an applied bake.",
+      "checks": "Simulation handbook v1.1 pp.9–10, 33–34 and 40–41. Initial empty world, source role/membership, invalid settings, missing-source portable reload, exact Undo and bake ownership exercised. Three source browser checks passed with no page errors.",
+      "browserChecks": "Creating a scene leaves the body list empty. Explicit Ground/Dynamic assignments enable Preview without writing artwork or Timeline tracks. Role change, remove, Undo/Redo and portable reload use the same source rows.",
+      "nativePackage": "Final Electron created the physics world and authored the F8 rigid-body/fragment interaction."
+    },
+    "D2": {
+      "status": "source-verified",
+      "implementation": "Authored per-body materials, collider geometry, Kinematic Timeline poses, impact activation and collision filtering use existing rigid-bake owners.",
+      "focusedTestsPassed": 45,
+      "checks": "Combined D2–D3 run. Simulation handbook v1.1 pp. 33–34. Circle and moving Kinematic fixture activates the dormant Dynamic at tick 73. Authored static friction 0.65 and restitution 0.8 survive initialization. Legacy fixture matched recipe hash dd869a703eed49fc, 91 samples and 2 events.",
+      "browserChecks": "Current-source Chromium exercised material, activation, mask, real Worker preview and portable playback. Reopened body Y was 300.025 px.",
+      "nativePackage": "Final Electron verified the 300 px/s contact, both impact thresholds, and the authored 540 ms contact time."
+    },
+    "D3": {
+      "status": "source-verified",
+      "implementation": "Ground, Collider, Gravity and Wind helper IDs and common units feed the existing Rigid and 2D Particle systems.",
+      "focusedTestsPassed": 21,
+      "checks": "Wind ±2 m/s² produces X ±0.12 m at 0.3 s and Gravity 6 m/s² produces Y 0.36 m. Particle–Ground contact at 0.621428571 s has normal (0, −1). Covers linked collider, missing references, legacy and portable behavior.",
+      "browserChecks": "Four current-source Chromium checks exercised native Add/Helpers, overlays, stable links, deletion and exact Undo, and unchanged exported RGBA. The Physics fixture confirmed Ground and Gravity reach the Worker recipe.",
+      "nativePackage": "Final Electron reopened Rope/Cloth environment examples. Detailed shared helper association checks have the source checks recorded above."
+    },
+    "D4": {
+      "status": "source-verified",
+      "implementation": "Persist selected Timeline, range, solver cadence and bake sampling under the Physics World owner. Preview, Cancel, Apply and Inspect use the existing BakeService.",
+      "browserChecks": "Six current-source Chromium checks of D1–D4 passed with the actual Worker and no page errors. Authored 2800 ms range survives the rigid recipe and portable reopen. Working-source changes invalidate Preview. Cancel and Discard preserve source and the prior applied bake.",
+      "followUp": "Rope adapter and family entry point are G1. Integrated desktop candidate is H.",
+      "nativePackage": "Final Electron verified preview, explicit bake Apply, Undo/Redo, reopen and solver-free Timeline playback for the F8 case."
+    },
+    "E1": {
+      "status": "source-verified",
+      "implementation": "Add the native reversible Particle Graph entry, Point Helper and recorded ID/event sources, and Free/Follow Surface with stable spline segment parameters or Mesh2D barycentric coordinates.",
+      "focusedTestsPassed": 53,
+      "checks": "11 focused files. Simulation handbook v1.1 pp.19,25,27. Tested Bézier handle animation across tessellation changes, stable identity, 2× world arc weighting, applied binary Mesh2D deformation, and previous-complete-tick recorded position and exact event sampling.",
+      "browserChecks": "Five isolated Chrome acceptance groups. Graph creation/reopen preserves the preset. Point Helper emits at (0.70,0.35) m. Follow moves 0.40 m in 0.5 s. Missing source and Undo are exact. Recorded ID holds x=0.849 m, dead source produces no birth, and portable replay preserves the 50 ms delayed contact-point event.",
+      "limitations": "Live Skin emission requires an applied deformation clip. Source-following particles are kinematic. Older clips without an exact event position can be re-baked for event sources.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "E2": {
+      "status": "source-verified",
+      "implementation": "2D Particle Graph accepts primitive, eligible vector layer, or portable image prototypes. Deterministic viewport/final display caps preserve physics IDs, events and bake source hash.",
+      "focusedTestsPassed": 43,
+      "checks": "Display selection, hash, clone, portable ownership and existing bake/asset regressions. Legacy render golden: all 40 Canvas2D images equal.",
+      "browserChecks": "Three Chrome acceptance groups. Hidden vector rendered 3 viewport samples and 8 PNG samples with identical 8 physical records. Missing prototype blocks PNG and Undo restores the source. Asymmetric image colors preserved; the two decoded PNGs, including portable reopen, match pixel for pixel. Raw Canvas-to-decoded PNG differed by up to one RGB value at antialiased pixels, with identical alpha.",
+      "limitations": "Prototype and draw-limit controls apply to the 2D Particle Graph. Supported scene-layer prototypes use intrinsic vector paint from supported fills or strokes.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "E3": {
+      "status": "source-verified",
+      "implementation": "Inspect exact IDs/death in their published recording and composition origin. A bounded 2D geometry probe provides center distance, clearance and instantaneous intersection independently of immutable Hit events.",
+      "focusedTestsPassed": 29,
+      "checks": "7 focused files plus full TypeScript. Simulation handbook v1.1 pp.19,27–28,52. Geometry signed distance is minus radius and half collider thickness. Live query-only objects do not alter graph or collision binding source. Out-of-range playback no longer shows a prior frame.",
+      "browserChecks": "Three live/captured Chrome groups. ID 501 at composition 600 ms, solver 0.5 s held x=0.849 m, vx=-1 m/s, center distance 0.151 m, clearance 0.051 m, no intersection; recorded hit at 0.45 s, normal (-1,0). Query-only targets measured both intersecting and separated. Ended tick 10 survives forward seeking, disappears when rewound, stale captured geometry is withheld and Undo restores it. No page errors.",
+      "dynamicMeshRetest": "At both 120 and 240 Hz, same accepted ID 1 frame and (73,60) px position yielded the correct texture mask at 13.333333333333334 ms / 9.166666666666668 ms respectively. White on rewind, black at contact, PNG parity and exact asset cancellation/re-bake Undo.",
+      "limitations": "Historical geometry measurement requires a matching recorded collider binding. Query-only unbound shapes use the live frame. Recorded position, Hit and terminal samples remain readable with stale geometry.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "E4": {
+      "status": "source-verified",
+      "implementation": "Keyable 2D Particle fields share the editor's Timeline commands and Manual, Auto, and playing REC policy. Solver-owned inputs use shared fixed-step sampling and invalidate changed physical bake dependencies. Appearance is evaluated at render time.",
+      "focusedTestsPassed": 236,
+      "checks": "33 focused files and TypeScript noEmit. Simulation handbook v1.1 pp.23, 27–28, 44–49 and 52. Checked semi-implicit Euler velocity and displacement independently at fixed steps. All 40 frozen legacy Canvas2D checks matched.",
+      "browserChecks": "5 isolated Chrome EditorPage checks with no page errors. Second Timeline key at 600 ms restored its ID with one Undo. Manual wrote its draft through Set Key at 500 ms. Paused Auto and playing REC wrote one key and preserved source; paused REC wrote none. At 10 Hz with composition origin 100 ms, observed 5/15 births at .5/1 s, x=1.9 m from x0=.5 m and vx=3 m/s, and PNG alpha 147 at 775 ms. The actual Prepare/Apply workflow and portable reread preserved particles and events; rate edits made the clip stale and opacity edits preserved it.",
+      "limitations": "REC numeric edits use the selected Timeline's local time at field commit. Supported fields and output formats follow the Particle Graph channel and capability registries.",
+      "nativePackage": "Final Electron verified the second Timeline exact key deletion and Undo, Manual Set Key and 49,966 byte-exact portable playback bytes."
+    },
+    "F1": {
+      "status": "source-verified",
+      "implementation": "Dedicated Destruction dock prepares immutable worker geometry and applies the exact portable manifest as editable grouped Mesh2D children. Timeline and rigid bake records stay unchanged. Existing combined fracture bakes are inspectable and replaceable under Destruction.",
+      "checks": "Initial integrated fracture suite passed 79 tests in 21 files. The final recovery change passed 17 tests in 3 focused files, TypeScript noEmit and git diff --check. Handbook v1.1 pp.24–26 and 40–41. Independent 21,600 px² area total, nonuniform/reflected nested placement, shared UV, hole, stable IDs, budget and stale Apply checks.",
+      "browserChecks": "6 isolated Chrome EditorPage checks with no page errors. Eight exact preview IDs and paths repeated. Stale seed and Cancel prevented Apply. Apply grouped eight editable parts and preserved an unrelated Timeline key. Undo/Redo and real downloaded JSON reopen kept the expected source or topology. Four viewport RGBA samples stayed exact. Existing bake survived a tab switch during Re-bake; Discard, Replace, Clear and Undo passed.",
+      "browserArtifact": "build/destruction-geometry-acceptance/acceptance-result.json",
+      "limitations": "Flat 2D, paused, static source with supported fills or textures. Active source geometry drivers, outlines and unsupported appearances produce diagnostics. Persistent inspection colors are F2.",
+      "nativePackage": "Final Electron verified same-seed geometry, invalidation, Cancel, geometry-only Apply, Undo/Redo and portable reopen."
+    },
+    "F2": {
+      "status": "source-verified",
+      "implementation": "Editor-only Fragment Colors and independent Fragment Topology. Applied colors follow generation and fragment identities. Direct viewport inspection and Scene Explorer use the same selection. Legacy diagnostic colors and bonds use the selected physical record.",
+      "checks": "28 scoped UI and related checks; final domain bundle 21 checks including exact live triangle and nested affine coordinates, holes and UV, 8 and 100 distinct swatches, edit/Undo, deformation, explicit record and bond component transition at 1200 ms. Focused counts overlap. TypeScript noEmit passed. Handbook v1.1 pp.24–26, 40–41 and 52.",
+      "browserChecks": "4 isolated Chrome EditorPage checks with no page errors and 2 trusted clicks. 14 applied color swatches, bidirectional exact fragment IDs, independent Topology and 6,565-byte equality of actual 640×360 export with inspection off/on. Native JSON save/reopen preserved two palettes, material/UV records and four RGBA samples.",
+      "browserArtifact": "build/destruction-inspection-acceptance/acceptance-result.json",
+      "limitations": "Inspection works in a paused Flat 2D viewport and is opt-in. Collider and bond checks require a matching legacy physical bake until F8.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F3": {
+      "status": "source-verified",
+      "implementation": "Variable Voronoi profiles with optional Point helpers, composition-pixel radius and local-pixel target size. Manual count and area-derived count, stable seeded density, actual size statistics, native placement and center/radius handles. Point moves use the shared helper history command and alter only bound previews.",
+      "checks": "125 focused tests in 26 files and TypeScript noEmit passed. Exact Uniform seed regression, weighted area sampling, independently computed radial strength and affine units, conservative rejection envelope, size-derived count, artifact identity, stale source, Undo, export-free overlays and pointer lifecycle. Handbook v1.1 pp.24–26, 40–41 and 47.",
+      "browserChecks": "4 isolated Chrome EditorPage checks with no page errors and five trusted pointer interactions. Both 100 px rings, real Snap to comp Y=240, one center Undo/Redo, radius Esc and stale scope. 100 parts covered 100,800 px². Median areas left/right/outside were 337.4/518.0/1213.5 px². Moved/old neighborhood was 537.1/686.6 px². Target Size 40–100 px generated 12 parts. Full PNG matched all 6,326 bytes, and native JSON reopened with Point IDs, profile, topology and Timeline.",
+      "browserArtifact": "build/destruction-distribution-acceptance/acceptance-result.json",
+      "limitations": "Sizes are distribution targets measured as equivalent square side. The panel reports actual values and capacity limits. Point-guided generation uses static source and ancestor transforms.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F4": {
+      "status": "source-verified",
+      "implementation": "Bound or separately drawn open Spline can drive density by arc progress or form a geometry-only zero-width cut. Noise uses the shared seeded spline modifier while preserving endpoints. Cut triangulates a constraint arrangement with original source-face UVs and publishes a standard editable region manifest.",
+      "checks": "176 focused tests in 43 files and TypeScript noEmit passed. Verified exact area and UV under nonuniform source placement, hole and UV seam behavior, fractional oblique cut, open/tangent/overlap diagnostics, canonical source and settings, one command, Undo and portable format. Handbook v1.1 pp.24–26, 40–41, 47 and 52. Independent radial fade yields 42.5 px at a midpoint 25 px from a guide with width 50 px.",
+      "browserChecks": "6 isolated Chrome EditorPage checks, no page errors, 3 trusted canvas clicks. Density left/right medians changed from 485.9/1366.3 to 2414.8/474.8 px² on reverse. Cut inside-only was source-pure and diagnosed. Hidden open Draw Guide stayed bound. Seed 31 repeats the Noise path, and cut vertices remain unchanged by density direction. Actual PNG matched 6,432 bytes. Two 4,800 px² pieces, affine UVs and four RGBA samples survived Undo/Redo and Save Scene JSON reopen. Inactive Density controls are hidden in Cut.",
+      "browserArtifact": "build/destruction-spline-acceptance/acceptance-result.json",
+      "limitations": "One static open Spline contour per profile. Cut accepts separating constraints up to 1,024 sampled points. Boundary overlap, interior endings and nonseparating cases report diagnostics.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F5": {
+      "status": "source-verified",
+      "implementation": "Grid, Brick, Angled, Wood and Glass produce disjoint convex source-local cells and reuse the standard clipped region/UV, adjacency, worker, Preview/Apply and history route. Wood uses seeded anisotropic bisectors. Glass supports a bound composition Point resolved in source-local coordinates. Selecting a pattern preserves inactive draft controls and the prior Voronoi profile.",
+      "checks": "136 focused tests in 33 files, successful MCP and Next production builds. Actual bundled worker contains the final Wood bisector code. Handbook v1.1 pp.24–26, 47 and 52. Numeric separation, rotated cuts, Texture UV/area, 3-spoke radial radius and count-two Wood convexity checks.",
+      "browserChecks": "8 isolated Chrome EditorPage checks, no page errors. Grid 8×1200; shifted Brick edge halves 600; 45-degree cuts 2×4800. Wood medians 1.31/4.63/0.35, and count=2 covers 9,600 px² with exact grain-scaled bisector and UVs. Centered Glass 4×2400, one trusted Point placement gives 1260/2100/2340/3900. Holed and disconnected source preserves 8,800 px² and 6,358 PNG bytes. Apply, Undo and actual portable reopen preserve IDs, topology, Timeline and image.",
+      "browserArtifact": "build/destruction-patterns-acceptance/acceptance-result.json",
+      "limitations": "Bands, rectangular patterns, grain and radial spokes are source-local; existing shape and realized triangle budgets apply.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F6": {
+      "status": "source-verified",
+      "implementation": "A selected fragment, or one direct fragment in the selected applied group, can be partitioned through the same Preview and Apply flow. Parent-generation and parent-fragment IDs persist in source and are checked against the live family. A rejected two-site Uniform shell is recovered using the shared exact half-plane partition.",
+      "checks": "121 targeted tests in 29 files, including strict lineage, bounds, stale Apply, UV, topology, portable import and unrelated Timeline preservation. Separately, 10 focused integration and source-selection checks passed. git diff --check passed. Handbook v1.1 pp.24–25, 40–41, 47–48 and 52. A 1,200 px² source fragment retains its area and source-face interpolated UV coordinates across four child meshes.",
+      "browserChecks": "4 isolated Chrome EditorPage checks with one trusted viewport click and no page errors. A keyed sibling is rejected without writes. Seed 93 produces four Wood children covering exactly 1,200 px²; all 6,432 exported PNG bytes agree. The sibling layer, its two keys and Timeline were preserved byte-for-byte. One Undo and one Redo recover the exact before/after sources. Actual Save Scene JSON and reopen preserve lineage and Generation 2 source scope. The latest F5 regression also passed 8/8.",
+      "browserArtifact": "build/destruction-secondary-acceptance/acceptance-result.json",
+      "limitations": "Only a static fragment eligible as a fracture source can be replaced. A family allows up to three generations in depth, 16 generation records, 256 realized fragments, 4,096 triangles and 8 MiB of manifest storage.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F7": {
+      "status": "source-verified",
+      "implementation": "Mask Map draws zero-width cracks from an imported image or published Texture Edit asset. Threshold, gap tolerance and UV placement drive the shared constrained triangulation. The worker owns the detached RGBA8 sample and publishes the exact geometry through the existing Preview and Apply flow.",
+      "checks": "143 focused tests in 35 files and MCP build passed. Numerical checks cover texel-center thresholding, thick and blurred strokes, gap and branch topology, a closed loop, area, UV and stale image revision. Handbook v1.1 pp.24–26, 40–41 and 47–48. Independent 100×40 rectangle at x=50 has two 2,000 px² pieces; a 20×10 centered hole yields two 1,900 px² pieces.",
+      "browserChecks": "5 isolated Chrome EditorPage checks with one trusted Texture Edit brush click and no page errors. All 6,384 PNG bytes match with Preview on/off. Real same-ID Texture Edit publication invalidates the candidate. Soft edge, zero-tolerance refusal and bridge repair, T, hole and transformed Flip X preserve area, material UV and Timeline. The flip moves the local cut from x=30 to x=70 and the comp overlay from y=90 to y=150. Apply/Undo and actual portable reopening keep the selected asset and archival provenance.",
+      "browserArtifact": "build/destruction-mask-acceptance/acceptance-result.json",
+      "limitations": "Raster dimensions are capped at 1,024 px per side. Placement uses the selected source-local bounding rectangle. Only connectivity-changing cracks create fragments. The saved revision describes the applied image link and recipe. A new session evaluates its current link.",
+      "nativePackage": "Detailed acceptance is recorded above at source level. The corresponding product area was sampled in the final package under releaseCandidate.nativeEvidence."
+    },
+    "F8": {
+      "status": "source-verified",
+      "implementation": "Fracture Physics borrows an existing geometry generation and shares Physics Scene bodies, fields, fixed ticks, Matter contacts and bake ownership. Time or moving-body Impact, hold-until-trigger, radius-limited SI Explosion and bonded cluster motion. Apply publishes regular grouped local Timeline transform tracks plus exact event pose keys. Geometry, IDs, UVs and ancestry stay document-owned.",
+      "checks": "226 tests in 60 targeted files, TypeScript noEmit and MCP build passed. The linked Matter/rigid/worker group passed 29/29. Handbook v1.1 pp.24–26, 33–34, 40–41, 47 and 52. An independently predicted 120 Hz dynamic/kinematic hit occurs at tick 26 with 240 px/s and linear momentum error below 0.1%. Radius falloff gives exactly 2 N·s at half radius and shifts 1/2 kg bodies by 200/100 px/s at 100 px/m, with zero at and outside the radius. Existing group ownership, true rotated compound hole geometry, actual first-strike bond break, child generation, untouched Timeline membership, normal export parity and released preview buffers are covered.",
+      "browserChecks": "4 real Chrome EditorPage checks with two trusted Timeline clicks and no page errors. Explicit world, circle, gravity and sampling, four already applied parts, timed tick 23 (230 ms) and one in-radius moving piece. A 300 px/s moving striker misses at threshold 800 and triggers at threshold 200 on tick 54, 540 ms. The held wall is unchanged at 539 ms and has the exact 0.740499 px solver correction at 540 ms. One Apply, one Undo/Redo and actual Save/reopen preserve geometry and exact editable event keys. Backward rendering uses Timeline only. The expanded 5/5 run has four trusted clicks and no page errors. Exactly one of four bonds breaks at 540 ms. Canvas shows the same bond intact at 500 ms and dashed/broken at 600 ms. Canvas diagnostics off/on leave all 7,021 PNG bytes identical.",
+      "browserArtifact": "build/destruction-physics-calibrated-acceptance/acceptance-result.json",
+      "limitations": "One complete generation with an unanimated positive-uniform group/ancestor chain. Earlier hidden sources of recursively subdivided parts are excluded from peer colliders. Collision uses existing bounded Matter primitives, helpers and precomputed convex parts. Missed impact is valid playback.",
+      "nativePackage": "Final Electron verified textured fragments, 300 px/s contact, rejected 800 and accepted 200 px/s thresholds at tick 54, the exact 540 ms pose, and 0→800 ms reopened playback."
+    },
+    "G1": {
+      "status": "source-verified",
+      "implementation": "Physics Scene Rope adds editable fixed-topology Mesh2D ribbon through native two-point Canvas placement. Fixed, free and authored Timeline-layer endpoints, XPBD stretch and bend, damping and linked environment. The detached worker produces CHMD2D01 through the common mesh-deformation adapter; one Apply binds the managed binary asset for portable Timeline playback.",
+      "checks": "21 integrated physics/deformation tests and 14 focused UI/controller checks passed (the groups are not a combined total). Shared XPBD gate passed 15/15, including analytic two-mass corrections (0.5/1.5 rigid, 1/3 and 5/3 m compliant), g*h²*n(n+1)/2, fixed/moving pins, swept contact and common fields. A direct 15-edge 120 Hz fixture with 48 iterations settles over 10 s with 0.3013 m sag, 0.103% stretch error and zero penetration. The editor independently bounds segments, timings and iterations. Handbook v1.1 pp.9,26–27,34–36,40,47–49,51–53. MCP build passed. Final combined targeted editor/renderer/deformation regression passed 45 tests in 11 files. Optimized Next build passed. Logs: build/v060-rope-final-focused.log, build/v060-rope-production.log, build/v060-rope-mcp.log.",
+      "browserChecks": "4 actual Chrome EditorPage checks with six trusted pointer flows, Escape and no page errors, using the real Rope worker. Native draw created one 160 px editable ribbon and membership. Fixed/free preview, Cancel and Ground invalidation were source-pure. The actual exported binary had 18 vertices and 21 samples and measured free-flight y=120.601 px at 200 ms, ribbon contact y=230.000 px, 127.000 px travel and zero visible 20 px segment error. A native animated layer pin reaches x=140 at 500 ms while the fixed end stays x=280. One Undo/Redo, portable reopen and 0→800→0 Canvas playback are verified.",
+      "browserArtifact": "build/physics-rope-acceptance/acceptance-result.json",
+      "limitations": "Planar one-way collision against static boxes, circles and linked Ground. Bend is a distance constraint with m/N compliance. A static positive-uniform rope frame is required; linked root-layer anchors use the designated Timeline.",
+      "nativePackage": "Final Electron reopened both Rope recipes, kept 18 vertices and 21 records, and preserved exact CHMD2D01 and ground/fixed/animated behavior across timeline seeks."
+    },
+    "G2": {
+      "status": "source-verified",
+      "implementation": "Physics Scene Cloth explicitly registers existing Mesh2D. Stable current pins or top corners, optional moving root-anchor delta, surface density and planar XPBD stretch/shear/bend. It shares Rope environment capture, worker-backed mesh-deformation preparation and ordinary CHMD2D01 playback. Source topology and material remain editable and retain UVs.",
+      "checks": "77/77 combined Cloth, Rope, XPBD, media and document tests across 18 files. Handbook v1.1 pp.24–26, 34–36, 47–49 and 52–53. A 2×2 grid has 12 structural, 8 shear and 6 bend distances for either triangulation. A 1 kg/m² square lumps 1/3 kg at the diagonal endpoints and 1/6 kg at the others. Analytic free fall and scaled radius contact agree. MCP and optimized production builds passed.",
+      "browserChecks": "4 real Chrome EditorPage checks with four trusted pointer events and no errors. Real Cloth Worker encoded 54 original vertices and 37 exact samples. Two stable top corners stay fixed and no triangles invert. Wind shifts preview mean by +2.577 px at 600 ms. Maximum 20 px-edge stretch is 5.426 px. At Ground y=112 and a 2 px node radius, center y=110.000. A native Timeline target driven by +24 px over 1200 ms moves both pins +12 px at 600 ms in preview and saved playback, preserving their separation. Wind and pin changes stale the preview. Apply/Undo/Redo and real portable reload preserve bytes, texture, source geometry and four rendered UV color probes over 0→800→0 ms. G1 has 4/4 real editor regressions on the same shared controls.",
+      "browserArtifact": "build/physics-cloth-animated-acceptance/acceptance-result.json",
+      "ropeRegressionArtifact": "build/physics-rope-g2-regression/acceptance-result.json",
+      "limitations": "Planar point constraints with one-way static contact. The validated mesh has up to 2,048 editor vertices. Pin placement uses stable IDs and optional root-anchor XY displacement. UV seams preserve authored connectivity.",
+      "nativePackage": "Final Electron reopened the Cloth recipe, verified the fixed corners, 54 vertices, 37 records, four UV colors and exact asset roundtrip."
+    },
+    "G3": {
+      "status": "source-verified",
+      "implementation": "Explicit Physics Scene Liquid sources own a closed container, seeded emitter and optional drain. Planar PBF runs in a one-shot worker with shared gravity, wind and one-way static contacts. CHFL2D01 carries fixed-rate held positions and exact birth/drain events. The applied output uses normal Canvas rendering and shared binary residency.",
+      "checks": "133 combined focused tests in 29 files and an additional portable asset/command/media round trip. Handbook v1.1 pp.29–31, 40, 47–49 and 52. Normalized 2D Poly6 integrates to one. Mass 16πρ₀ℓ²/51 calibrates an interior square lattice. Brute-force neighbor parity, static wall density, swept box/circle contact at 200 m/s², sampled and exact event life accounting, short/over-budget and deterministic runs passed. Type-checked in the optimized Next build. MCP build and compatibility inventory passed.",
+      "browserChecks": "Four real Chrome EditorPage checks with three trusted timeline scrubs. Ground at y214 px stops the center at y210. At 200 ms, fall is 20.438 px and Wind adds +6.250 px in x. CHFL2D01 retains 37 samples with 5 exact events, drains at steps 50 and 110 and calibrated mass 6.307825 kg per particle. Seed repeat/change, stale preview, Apply/Undo/Redo, portable reopen, 0→800→0 ms solver-free replay and final PNG matching Canvas probes passed.",
+      "browserArtifact": "build/physics-fluid-final-acceptance/acceptance-result.json",
+      "limitations": "Single-phase equal-mass 2D visual PBF, fixed solid contact and independent held-rate playback. Limits 512 live particles, 1,440 fixed steps and 16 MiB packed. Current external Player/SDK releases do not support this asset.",
+      "nativePackage": "Final Electron reopened the liquid playback with unchanged CHFL2D01 bytes. The physical solver, drains, gravity and Wind have the source-browser acceptance recorded above."
+    },
+    "G4": {
+      "status": "source-verified",
+      "implementation": "Layer-owned Metaball appearance reads the existing CHFL2D01 held positions. Normalized Poly6 field splats, Marching Squares with a bilinear saddle rule and Earcut produce bounded nested contours and positive triangles. Viewport and final cell quality are independent of source. Existing material and layer transforms remain editable.",
+      "checks": "51 combined focused tests before the final 5/5 numerical domain suites. Handbook v1.1 pp.31, 37, 40, 42, 44, 47–49 and 55. Analytic 6 px droplet radius and π·36 area within 0.3%. Two-drop midpoint field 0.947419 predicts fusion at 0.65 and separation at 1.2. Nested outer/hole/island rings match positive triangle area. Exact saddle ties, deterministic reads, sample and work budget refusals passed. Optimized Next and MCP builds passed.",
+      "browserChecks": "Three real Chrome EditorPage checks, three trusted 0→800→0 ms scrubs and one physical worker invocation for the entire session. Radius, threshold, off/on and Undo/Redo affect only display. Viewport cell 1→8 px changes 77 solid coverage pixels and preserves the fine PNG bytes. Final cell 1→8 changes 54 PNG pixels and preserves viewport pixels. Equivalent cell profiles agree to one composition pixel at the outline. Save/Open reproduces the initial fusion and captures the 800 ms centers 123.716 px apart with byte-exact CHFL2D01.",
+      "browserArtifact": "build/physics-fluid-surface-acceptance/acceptance-result.json",
+      "limitations": "Planar scalar visualization of held samples. Maximum 262,144 grid nodes, 8,192 contour vertices and 8,388,608 support visits. Physical collision and optical surface thickness are separate. Current external Player/SDK releases do not support the underlying Liquid cache.",
+      "nativePackage": "Final Electron verified the 0.65 fusion, 1.2 separation and exact underlying Liquid asset."
+    },
+    "G5": {
+      "status": "source-verified",
+      "implementation": "Explicit Physics Scene Smoke domain and emitter. A bounded 2D MAC solver runs a one-shot Worker, with midpoint semi-Lagrangian transport, matching pressure/divergence operators, static walls and a top vent. The CHGS2D01 clip stores cell-centred density in kg/m³ and temperature in K. Optical look and rendered slab depth are ordinary independent layer appearance.",
+      "checks": "93/93 focused integration before final gravity-relative refinement, and 20/20 combined G4/G5 domain and codec after the refinement. Handbook v1.1 pp.31–33, 38, 47–49 and 52. Tested closed incompatible flux, CFL/substep refusal, isolated pressure components, source-rate integration, density, gravity-relative lift and bounded deterministic captures. Default 27×20 domain at 120 Hz→30 FPS for 1200 ms has 37 samples, 160136 typed bytes and 0.239616 kg/m gross injected. MCP, optimized Next and playback compatibility inventory passed.",
+      "browserChecks": "Four real Chrome EditorPage checks with four actual workers and three trusted 0→800→0 ms Timeline scrubs. Blank frame 0 kg/m³ and 300 K. Closed cold 0.491520 kg/m stays at y264. Heated plume reaches 423.23 K and rises 35.115 px at 800 ms. Post-project RMS divergence 2.773e-9 s⁻¹. Shared Ground excludes smoke in eight cells. Exact CHGS2D01 20×14×37 samples survive Undo/Redo and portable reopen. Canvas and PNG agree with Beer–Lambert opacity 0.6942.",
+      "browserArtifact": "build/physics-gas-final-acceptance/acceptance-result.json",
+      "limitations": "2D static solids and optional top vent. First-order semi-Lagrangian field sampling is numerically diffusive. 4,096 grid cells, 1,440 outer ticks, eight CFL substeps and a 16 MiB clip. Current external Player/SDK releases do not support the packed field asset.",
+      "nativePackage": "Final Electron reopened the 37-sample CHGS2D01 Smoke scene and verified stored bytes and playback."
+    },
+    "G6": {
+      "status": "source-verified",
+      "implementation": "Optional visual combustion on the same G5 MAC grid and clock. Advected bounded fuel, temperature ignition, exponential fuel consumption, heat/soot, and sampled instantaneous emission. CHGS2D02 adds two channels and preserves the CHGS2D01 Smoke contract. Independent optical gain and tint change the displayed surface without invalidating the accepted fields.",
+      "checks": "121/121 combined focused tests over 29 files after Flame UI integration, 14/14 focused pure combustion and G5 solver regressions and 7/7 binary profile checks. Handbook v1.1 pp.32–33, 38, 47–49 and 52. Checked the independent one-cell fuel recurrence, ignition/no-fuel, positivity, exact optical attenuation and zero-extinction limit, fixed schedule, bounded work and archived byte-exact G5 v1. Optimized Next, MCP and playback compatibility checks passed.",
+      "browserChecks": "4 real Chrome EditorPage checks with actual workers and three trusted scrubs. Below ignition fuel remains 0.24 with zero emission/soot. Above ignition with no fuel gives zero emission. At 800 ms fuel 0.079147, emission 0.159621 s⁻¹, soot 0.048512 kg/m³ and temperature 332.3412 K match the independent recurrence. Terminal burned/reaction smoke mass 0.036822/0.018411 kg/m. Flame-only, combined and smoke-only colors, Undo/Redo, portable CHGS2D02 bytes, 0→800→0 playback and PNG parity verified. G5 reran 4/4 on this combined source.",
+      "browserArtifact": "build/physics-fire-acceptance/acceptance-result.json",
+      "smokeRegressionArtifact": "build/physics-gas-g6-regression/acceptance-result.json",
+      "limitations": "Unlimited ambient oxygen and artistic emission in a planar slab, with no radiative heat feedback. Latest substep emission is held at each sample. Current external Player/SDK releases do not support the v2 fields.",
+      "nativePackage": "Final Electron verified 37-sample CHGS2D02, native 0→800→0, save/reopen, exact Undo/Redo, native PNG and matching 800 ms PNG through the paired MCP."
+    }
+  },
+  "nativeBuild": {
+    "through": "H",
+    "version": "0.6.0",
+    "architecture": "macOS arm64",
+    "path": "build/desktop-v0.6.0-accepted/mac-arm64/Chorono Editor.app",
+    "archive": "build/v060-h/Chorono-Editor-v0.6.0-mac-arm64.zip",
+    "archiveSha256": "6a32920799433bffd349572619f8e4bdb30d7d696c717621f0919b2293869006",
+    "archiveVerification": "build/v060-h/revised-archive-test.log",
+    "signingVerification": "build/v060-h/revised-signature.log",
+    "nextProductionBuild": "build/v060-h/revised-desktop-build.log",
+    "mcpBuild": "build/v060-h/revised-mcp-build.log",
+    "fullSmoke": "build/v060-h/revised-desktop-full-smoke.log"
+  },
+  "nextItem": null,
+  "releaseAcceptance": "passed-local",
+  "combinedChecks": {
+    "defaultSuite": "5276 passed; two 3D tests and one loopback suite timed out. Focused rerun of those three files with two workers and loopback access passed all 207 tests.",
+    "mcpBuild": "Passed during integrated Particle stage. Three existing CommonJS import.meta warnings for spline workers.",
+    "retry": "5289 passed in the reduced-concurrency loopback run. The remaining GeometryEditPanel static expectation referred to the old Texture/Pins order. Updated for the C4 panel and reran 11/11 in that suite.",
+    "nextProductionBuild": "Successful optimized Next production build on the integrated E3 working tree (baseline before the final E3 targeted suite).",
+    "e1Loopback": "5308 passed and one stale Helpers assertion. Added authored Ground, Collider, Gravity and Wind in the expected order; the corrected assertion and its related focused suite passed 24/24.",
+    "e2Browser": "Particle appearance and 40 frozen Canvas2D comparisons passed in Chrome. No page errors.",
+    "e3Combined": "747 files, 5318 tests passed using four workers and local loopback. Final E3 targeted confirmation 29/29 and TypeScript noEmit passed.",
+    "f2Combined": "753 files and 5350 tests passed with two workers and local loopback, exit 0. Final targeted checks also covered the later added legacy overlay regression. Log: build/v060-destruction-combined-tests.log.",
+    "f5Combined": "764 files and 5392 tests passed with four workers and local loopback, exit 0. Log: build/v060-fracture-f5-combined.log.",
+    "f7Combined": "770 files and 5,423 tests passed with three local-loopback workers, exit 0. Optimized Next production build and MCP bundle succeeded. Logs: build/v060-fracture-f7-combined.log, build/v060-fracture-f7-production.log, build/v060-fracture-f7-mcp.log.",
+    "f8Combined": "Optimized Next and MCP builds passed. Combined run recorded 5,438 passed and two default 5 s timeouts in unmodified 3D suites; the 202-case shape suite passed in isolation. Release-level validation remains open. Logs: build/v060-f8-production.log, build/v060-f8-mcp.log, build/v060-f8-combined.log.",
+    "f8Recovery": "Both 3D suites passed all 205 cases with one worker and a 20 s per-test CLI limit. Repository timeout settings were unchanged. Log: build/v060-f8-combined-recovery-long.log.",
+    "h": "Revised source: 793 test files, 5,527 tests, production Next, MCP build and playback compatibility. Final native and archive evidence appears in releaseCandidate and nativeBuild."
+  },
+  "previousNativeBuild": {
+    "through": "A5",
+    "path": "build/desktop-v0.6.0-stage-a/mac-arm64/Chorono Editor.app",
+    "nextProductionBuild": "passed",
+    "signingVerification": "passed",
+    "mcpBuild": "Passed on subsequent working-tree source with three existing spline-worker CommonJS warnings.",
+    "fullSmoke": "Passed on the A5 package with an isolated profile: dock/settings, Depth, Quick Appearance, gradients, Shape/Spline/Mesh, Motion Path and Manual/Auto/REC, Motion Blur Bake/Clear, Clone and Array, and 3D GLB."
+  },
+  "releaseCandidate": {
+    "buildSource": {
+      "branch": "codex/editor-v0.6.0",
+      "baseCommit": "efa230c2a260a1b5da2b043e7a503cb3589821c2",
+      "workingTreeFiles": 4050,
+      "workingTreeSha256": "47390077ec570b800811084a716aa4eaa9737cc62592442dfa0d8668b9fc0511",
+      "scope": "Tracked and nonignored files in src, packages, public, scripts, compatibility, examples and root build configuration."
+    },
+    "acceptanceWorktree": {
+      "workingTreeFiles": 4050,
+      "workingTreeSha256": "35f9f9be6e55615af694e48b5b0e5953d809b5d50ab1759b154ae9b26e0ddac0",
+      "postPackageChanges": [
+        "packages/desktop/viewport-helpers-smoke.mjs waits for the visible tool-readiness message before placing Point and Guide Line.",
+        "packages/desktop/editor-quality-smoke.mjs expects the intentionally default Destruction tab."
+      ]
+    },
+    "combinedTests": {
+      "filesPassed": 793,
+      "testsPassed": 5527,
+      "workers": 2,
+      "perTestTimeoutMs": 20000,
+      "log": "build/v060-h/revised-full-test.log"
+    },
+    "compatibility": "build/v060-h/revised-compatibility.log",
+    "nativeEvidence": {
+      "editorShell": [
+        "build/v060-h/revised-editor-quality-official.log",
+        "build/v060-h/revised-desktop-helpers.log",
+        "build/v060-h/packaged-timeline-result.json"
+      ],
+      "splineAndStack": [
+        "build/v060-h/revised-2d-scenes.log",
+        "build/v060-h/modifier-live-settings.png"
+      ],
+      "particle": [
+        "build/v060-h/packaged-particle-timeline-result.json"
+      ],
+      "destructionAndRigidPhysics": [
+        "build/v060-h/packaged-destruction-result.json"
+      ],
+      "ropeAndCloth": [
+        "build/v060-h/packaged-deformation-result.json"
+      ],
+      "liquidMetaballSmokeFlameAndMcp": [
+        "build/v060-h/packaged-physics-result.json",
+        "build/v060-h/packaged-flame-mcp-800.png"
+      ],
+      "crossWorkspace": [
+        "build/v060-h/revised-desktop-full-smoke.log",
+        "build/v060-h/revised-desktop-creation.log",
+        "build/v060-h/revised-desktop-modeling.log"
+      ],
+      "meshUvSkinAndDynamicMesh": [
+        "build/v060-h/packaged-mesh-result.json",
+        "build/v060-h/mesh-c4-uv-skin.png",
+        "build/v060-h/mesh-c5-dynamic.png"
+      ]
+    },
+    "reviewLaunch": {
+      "window": "Chorono Builder",
+      "activeMode": "2D Graphics",
+      "composition": "chorono-demo",
+      "host": "127.0.0.1:47641",
+      "profile": "build/v060-h/review-profile",
+      "isolated": true
+    },
+    "resolvedReleaseFindings": [
+      "Scope the modifier UI keyboard guard to modifier controls, so native Escape reaches the focused Spline or Mesh source editor.",
+      "Trace the Next production App Route runtime in addition to bootstrap, so the owned package serves /api/mcp and pairs through Electron."
+    ],
+    "deferred": [
+      "C6 Texture Edit Blend Mode UI placement follows the separate Texture Edit plan."
+    ]
+  },
+  "particleDistanceExampleAcceptance": {
+    "date": "2026-12-04",
+    "items": [
+      "E2"
+    ],
+    "title": "Distance to Point and the single-emitter 10 × 10 example",
+    "baseCommit": "efa230c2a260a1b5da2b043e7a503cb3589821c2",
+    "source": "codex/editor-v0.6.0 working tree including uncommitted changes",
+    "status": "native-package-verified",
+    "package": "build/desktop-particle-distance/mac-arm64/Chorono Editor.app",
+    "scene": "build/particle-grid-single/particle-grid-distance-to-point.chorono.json",
+    "nativeEvidence": "build/particle-grid-single/test-results.json",
+    "combinedTests": {
+      "filesPassed": 795,
+      "testsPassed": 5534
+    },
+    "checks": [
+      "MCP build",
+      "Next production build",
+      "Electron ARM64 package",
+      "git diff --check"
+    ],
+    "limitation": "Native File → Open Scene JSON is verified. MCP load_project rejects the particle appearance prototype field."
+  }
+}

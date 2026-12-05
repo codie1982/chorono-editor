@@ -5,6 +5,7 @@ import {
   formatParameterRef, listLayerParameterRefs, listSceneParameterRefs,
   areTypesCompatible, isWireBroken,
 } from '../helpers'
+import { newRectLayer } from '../../defaults'
 import type { ChronoScene, Layer, ParameterWire } from '../../types'
 
 function makeScene(overrides: Partial<ChronoScene> = {}): ChronoScene {
@@ -129,12 +130,11 @@ describe('formatParameterRef (BL-05)', () => {
 })
 
 describe('listLayerParameterRefs / listSceneParameterRefs (BL-05)', () => {
-  it('returns one ParameterRef per ANIMATABLE_PROPERTY applicable to layer.type', () => {
-    const layer: Layer = { id: 'rect1', type: 'shape', name: 'Rect' } as Layer
+  it('returns typed references for existing layer properties', () => {
+    const layer: Layer = { ...newRectLayer(), id: 'rect1' }
     const refs = listLayerParameterRefs(layer)
     expect(refs.length).toBeGreaterThan(0)
-    expect(refs[0].layerId).toBe('rect1')
-    expect(refs[0].valueType).toBe('number')
+    expect(refs).toContainEqual({ layerId: 'rect1', propertyPath: 'style.fill.color', valueType: 'color' })
   })
 
   it('returns scene parameters as ParameterRefs with proper valueType', () => {
@@ -182,7 +182,7 @@ describe('areTypesCompatible (BL-05)', () => {
 describe('isWireBroken (BL-05)', () => {
   it('returns false when both ends resolve', () => {
     const scene = makeScene({
-      layers: [{ id: 'rect1', type: 'shape', name: 'R' } as Layer],
+      layers: [{ ...newRectLayer(), id: 'rect1' }],
       parameters: [{ id: 'slider1', name: 'S', type: 'number', defaultValue: 0 }],
     })
     const wire: ParameterWire = {
@@ -196,7 +196,7 @@ describe('isWireBroken (BL-05)', () => {
 
   it('returns true when source parameter missing', () => {
     const scene = makeScene({
-      layers: [{ id: 'rect1', type: 'shape', name: 'R' } as Layer],
+      layers: [{ ...newRectLayer(), id: 'rect1' }],
     })
     const wire: ParameterWire = {
       id: 'w', enabled: true,

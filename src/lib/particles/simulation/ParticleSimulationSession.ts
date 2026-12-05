@@ -2,6 +2,7 @@ import { ParticlePlaybackSession } from '../playback/ParticlePlaybackSession'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { ResourceAllocator, ResourceReservation } from '@/lib/resources/budget/types'
 import { ParticleCapture } from '../inspection'
+import { particleDeathInFrame, type ParticleDeathRecord } from '../inspection/ParticleDeathIndex'
 import type { ParticleCaptureOptions, ParticleCaptureStatus, ParticleMeasurementFrame } from '../inspection'
 import { ParticleSceneEnvironment } from '../adapters/ParticleSceneEnvironment'
 import { particleSceneDependencyHash } from '../adapters/ParticleSceneDependencies'
@@ -25,6 +26,12 @@ interface Entry {
   error?: string
   targetTick: number
 }
+interface SelectedParticle {
+  readonly id: string
+  readonly identity: ParticleMeasurementFrame['identity']
+  death?: ParticleDeathRecord
+}
+
 export interface ParticleSessionStatus {
   readonly state: 'empty' | 'preparing' | 'ready' | 'failed'
   readonly error?: string
@@ -50,7 +57,7 @@ export class ParticleSimulationSession {
   private readonly failures = new Map<string, string>()
   private readonly generations = new Map<string, number>()
   private readonly captures = new Map<string, ParticleCapture>()
-  private readonly selections = new Map<string, string>()
+  private readonly selections = new Map<string, SelectedParticle>()
   private readonly listeners = new Set<() => void>()
   private readonly playback = new ParticlePlaybackSession(() => this.changed())
   private captureView?: { layerId: string; frame: ParticleMeasurementFrame; reservation: ResourceReservation }
@@ -141,25 +148,57 @@ export class ParticleSimulationSession {
   }
 
   /** Borrow current immutable frame synchronously, only while this document owner is live. */
-  frame(layerId: string): ParticleMeasurementFrame | undefined { return this.disposed ? undefined : this.captureView?.layerId === layerId ? this.captureView.frame : this.playback.frame(layerId) ?? this.entries.get(layerId)?.frame }
+  frame(layerId: string): ParticleMeasurementFrame | undefined {
+    if (this.disposed) return
+    if (this.captureView?.layerId === layerId) return this.captureView.frame
+    const applied = this.playback.frame(layerId)
+    if (applied) return applied
+    const entry = this.entries.get(layerId)
+    return entry && !entry.error && entry.frame?.tick === entry.targetTick ? entry.frame : undefined
+  }
 
   /** Small detached UI state; capture/current-frame identity cannot be mixed implicitly. */
   getStatus(layerId: string): ParticleSessionStatus {
-    if (this.captureView?.layerId === layerId) return { state: 'ready', recorded: true, tick: this.captureView.frame.tick,
-      generation: this.captureView.frame.identity.generation, capture: this.captures.get(layerId)?.getStatus(), selectedParticleId: this.selections.get(layerId) }
+    const frame = this.frame(layerId), selected = this.selectionFor(layerId, frame)?.id
+    if (this.captureView?.layerId === layerId) return { state: 'ready', recorded: true, tick: frame?.tick,
+      generation: frame?.identity.generation, capture: this.captures.get(layerId)?.getStatus(), selectedParticleId: selected }
     const applied = this.playback.status(layerId)
-    if (applied) return { ...applied, selectedParticleId: this.selections.get(layerId), capture: this.captures.get(layerId)?.getStatus() }
+    if (applied) return { ...applied, selectedParticleId: selected, capture: this.captures.get(layerId)?.getStatus() }
     const entry = this.entries.get(layerId), error = this.failures.get(layerId) ?? entry?.error
     const debug = entry?.raw.asset.topology.nodes.find(node => node.kind === 'output.debug')
-    return { debugLimit: debug ? entry?.raw.asset.parameters[debug.id]?.limit ?? 200 : undefined, state: error ? 'failed' : entry?.pending ? 'preparing' : entry?.frame ? 'ready' : 'empty', error,
-      tick: entry?.frame?.tick, generation: entry?.generation, capture: this.captures.get(layerId)?.getStatus(), selectedParticleId: this.selections.get(layerId) }
+    return { debugLimit: debug ? entry?.raw.asset.parameters[debug.id]?.limit ?? 200 : undefined, state: error ? 'failed' : entry?.pending ? 'preparing' : frame ? 'ready' : 'empty', error,
+      tick: frame?.tick, generation: entry?.generation, capture: this.captures.get(layerId)?.getStatus(), selectedParticleId: selected }
   }
 
-  /** Selection is view-only and cannot consume RNG channels or reset a solver. */
+  /** Bind the requested decimal ID to the currently displayed incarnation.
+   * Partial digits can be entered without finding a row. A new source or
+   * runtime generation cannot reuse an earlier selection by serial alone. */
   select(layerId: string, particleId: string): void {
-    if (this.selections.get(layerId) === particleId) return
+    const frame = this.frame(layerId), id = particleId.replace(/[^0-9]/g, '').slice(0, 20)
+    if (!id) { if (this.selections.delete(layerId)) this.changed(); return }
+    if (!frame || this.selectionFor(layerId, frame)?.id === id) return
     if (this.selections.size >= 1024 && !this.selections.has(layerId)) this.selections.delete(this.selections.keys().next().value!)
-    this.selections.set(layerId, particleId.slice(0, 20)); this.changed()
+    this.selections.set(layerId, { id, identity: frame.identity, death: particleDeathInFrame(frame, id) })
+    this.changed()
+  }
+
+  /** Borrow exact terminal state for the currently selected incarnation.
+   * A rewind cannot show a death from a later tick or a different recording. */
+  selectedDeath(layerId: string): ParticleDeathRecord | undefined {
+    const frame = this.frame(layerId), selection = this.selectionFor(layerId, frame)
+    if (!frame || !selection) return
+    if (this.captureView?.layerId === layerId) return this.captures.get(layerId)?.death(selection.id, frame.tick)
+    if (this.playback.status(layerId)) return this.playback.death(layerId, selection.id, frame.tick)
+    if (selection.death && selection.death.tick <= frame.tick) return selection.death
+    const capture = this.captures.get(layerId), latest = capture?.getStatus().lastCompleteTick
+    return capture?.matches(frame.identity) && latest != null ? capture.death(selection.id, Math.min(latest, frame.tick)) : undefined
+  }
+
+  /** Resolve the selected serial only inside its original physical recording. */
+  private selectionFor(layerId: string, frame: ParticleMeasurementFrame | undefined): SelectedParticle | undefined {
+    const selection = this.selections.get(layerId)
+    return selection && frame && selection.identity.systemInstanceId === frame.identity.systemInstanceId
+      && selection.identity.generation === frame.identity.generation && selection.identity.sourceHash === frame.identity.sourceHash ? selection : undefined
   }
 
   /** Start a full tick capture at/after the current frame; replacing an old capture is an explicit user action. */
@@ -194,8 +233,16 @@ export class ParticleSimulationSession {
   /** Drop the diagnostic snapshot before releasing its worst-case record-copy charge. */
   private releaseCaptureView(): void { const view = this.captureView; this.captureView = undefined; view?.reservation.release() }
 
-  /** Reset increments runtime generation; saved source, capture and undo history stay separate. */
-  reset(layerId: string): void { if (this.playback.status(layerId)) throw new Error('Clear applied playback before resetting the live generation'); if (this.captureView?.layerId === layerId) this.releaseCaptureView(); this.remove(layerId); this.changed() }
+  /** Reset the live generation without editing source or history. A host with
+   * the current source supplies playbackEnabled to handle an Undo that removes
+   * the binding before the next render refreshes the cached playback lease. */
+  reset(layerId: string, playbackEnabled = this.playback.status(layerId) !== undefined): void {
+    if (playbackEnabled) throw new Error('Clear applied playback before resetting the live generation')
+    this.playback.remove(layerId)
+    if (this.captureView?.layerId === layerId) this.releaseCaptureView()
+    this.remove(layerId)
+    this.changed()
+  }
 
   /** Prune deleted/disabled systems at document commit; source invalidation is rechecked on the next frame. */
   reconcile(scene: ChronoScene): void {
@@ -222,6 +269,8 @@ export class ParticleSimulationSession {
     let steps = 0
     while (frame.tick < entry.targetTick && steps++ < 32) {
       frame = runtime.step(); changed = true
+      const selection = this.selectionFor(id, frame)
+      if (selection && !selection.death) selection.death = particleDeathInFrame(frame, selection.id)
       const capture = this.captures.get(id)
       if (capture?.getStatus().state === 'recording') capture.append(frame)
     }

@@ -1,4 +1,5 @@
 'use client'
+import { SelectControl, CheckboxControl } from '@/components/inputs/NativeFieldControls'
 
 import { useEffect, useMemo, useState } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
@@ -18,6 +19,9 @@ import {
 } from '@/lib/mesh2d'
 import type { Asset, Layer } from '@/lib/types'
 import Mesh2DTextureControls from './Mesh2DTextureControls'
+import { EditIconButton } from '../editorGeometry/EditIconButton'
+import { GeometryEditGlyph } from '../editorGeometry/GeometryEditGlyph'
+import { WelcomeIcon } from '../welcome/WelcomeIcon'
 
 export type Mesh2DSettingsSection = 'source' | 'texture' | 'deformation' | 'pins'
 
@@ -28,7 +32,15 @@ interface Props {
   readonly onLayerChange: (layer: Layer) => void
   readonly section?: Mesh2DSettingsSection
   readonly onEditTexture?: (asset:Asset) => void
+  readonly editIcons?: boolean
+  readonly selectedVertexIds?: readonly string[]
 }
+
+const pinPresets = [
+  { id: 'topEdge', label: 'Top edge', glyph: 'pinTop' },
+  { id: 'corners', label: 'Corners', glyph: 'pinCorners' },
+  { id: 'boundary', label: 'Boundary', glyph: 'pinBoundary' },
+] as const
 
 /**
  * Shows persisted source contracts for authored and bake-generated Mesh2D layers.
@@ -38,8 +50,9 @@ interface Props {
  * plus derived geometry form one undo step. Errors stay adjacent to the source
  * controls and never partially update the selected layer.
  * Set section to show only the requested controls in a dock inspector.
+ * Edit uses toolbar glyphs for the same actions as Properties.
  */
-export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], onLayerChange, section, onEditTexture }: Props) {
+export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], onLayerChange, section, onEditTexture, editIcons = false, selectedVertexIds }: Props) {
   const mesh = layer.mesh2d
   const source = layer.mesh2d?.source
   const boundarySource = source?.kind === 'splineBoundary' || source?.kind === 'shapeBoundary'
@@ -85,6 +98,7 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
   const deformationMissing = !!deformationAssetId && !deformationAsset
   const pinsCurrent = isMesh2DPinSelectionCurrent(layer)
   const pinCount = mesh.pins?.vertexIds.length ?? 0
+  const regenerateLabel = current ? 'Mesh2D is up to date' : 'Regenerate Mesh2D'
 
   const chooseDeformation = (assetId: string) => {
     onLayerChange(setMesh2DDeformation(layer, assetId || null))
@@ -174,20 +188,21 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
           </span>
         </label>
 
-        <button
+        {editIcons ? <EditIconButton label={regenerateLabel} icon={<WelcomeIcon name="refresh" size={16} />}
+          disabled={missing || current} onClick={() => regenerate(source.flattenTolerance)} /> : <button
           type="button"
           disabled={missing || current}
           onClick={() => regenerate(source.flattenTolerance)}
           className="min-h-9 w-full rounded border border-blue-700 bg-blue-950/30 px-3 py-2 text-xs font-medium text-blue-200 transition-colors hover:bg-blue-900/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:border-gray-700 disabled:bg-gray-800/40 disabled:text-gray-500"
         >
-          {current ? 'Mesh2D is up to date' : 'Regenerate Mesh2D'}
-        </button>
+          {regenerateLabel}
+        </button>}
         <p className="text-[10px] leading-snug text-gray-600">
           Earcut 3.2.4 · {mesh.geometry.topology.triangleIndices.length / 3} triangles
         </p>
       </section>}
 
-      {(!section || section === 'texture') && <Mesh2DTextureControls layer={layer} allAssets={allAssets} onLayerChange={onLayerChange} onDiagnostic={setError} onEditTexture={onEditTexture} />}
+      {(!section || section === 'texture') && <Mesh2DTextureControls layer={layer} allAssets={allAssets} onLayerChange={onLayerChange} onDiagnostic={setError} onEditTexture={onEditTexture} editIcons={editIcons} />}
 
       {(!section || section === 'deformation') && <section aria-labelledby="mesh2d-deformation-heading" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
@@ -196,11 +211,11 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
         </div>
         <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">
           Binary clip asset
-          <select aria-label="Deformation clip asset" value={deformationAssetId ?? ''} onChange={event => chooseDeformation(event.target.value)}
+          <SelectControl aria-label="Deformation clip asset" value={deformationAssetId ?? ''} onChange={event => chooseDeformation(event.target.value)}
             className="min-h-9 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
             <option value="">Rest mesh</option>
             {deformationAssets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-          </select>
+          </SelectControl>
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">
@@ -216,7 +231,7 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
         </div>
         <label className="flex min-h-9 items-center justify-between gap-3 rounded border border-gray-700 bg-gray-900 px-2.5 text-xs text-gray-300">
           Loop clip
-          <input type="checkbox" aria-label="Loop deformation clip" disabled={!deformationAssetId}
+          <CheckboxControl aria-label="Loop deformation clip" disabled={!deformationAssetId}
             checked={mesh.deformation?.loop ?? false} onChange={event => updateDeformation({ loop: event.target.checked })}
             className="size-4 accent-blue-500" />
         </label>
@@ -240,17 +255,23 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
             <DocumentationHelp topic="editor/canvas/mesh2d#set-deformation-pins" compact />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-1.5" aria-label="Pin selection presets">
-          {([['topEdge', 'Top edge'], ['corners', 'Corners'], ['boundary', 'Boundary']] as const).map(([preset, label]) => (
-            <button key={preset} type="button" onClick={() => choosePins(preset)}
+        <div className={editIcons ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-2 gap-1.5'} aria-label="Pin selection presets">
+          {selectedVertexIds && <EditIconButton label="Pin selected vertices" icon={<GeometryEditGlyph name="pins" />}
+            disabled={!selectedVertexIds.length} onClick={() => {
+              try { onLayerChange(setMesh2DPins(layer, selectedVertexIds)); setError(null) }
+              catch (cause) { setError(cause instanceof Error ? cause.message : 'Pin selection could not be updated') }
+            }} />}
+          {pinPresets.map(({ id, label, glyph }) => editIcons
+            ? <EditIconButton key={id} label={`Pin ${label.toLowerCase()}`} icon={<GeometryEditGlyph name={glyph} />} onClick={() => choosePins(id)} />
+            : <button key={id} type="button" onClick={() => choosePins(id)}
               className="min-h-9 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-[11px] text-gray-200 hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
               {label}
-            </button>
-          ))}
-          <button type="button" onClick={() => onLayerChange(setMesh2DPins(layer, []))}
+            </button>)}
+          {editIcons ? <EditIconButton label="Clear pins" icon={<WelcomeIcon name="clearSelection" size={16} />} onClick={() => onLayerChange(setMesh2DPins(layer, []))} />
+          : <button type="button" onClick={() => onLayerChange(setMesh2DPins(layer, []))}
             className="min-h-9 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-[11px] text-gray-300 hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
             Clear
-          </button>
+          </button>}
         </div>
         <p className="min-h-8 text-[10px] leading-snug text-gray-500">
           Pins use stable vertex ids. Green markers are current; amber markers require reselection after topology changes.

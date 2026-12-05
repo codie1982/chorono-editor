@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef } from 'react'
-import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
+import { atlasX, atlasY, UV_ATLAS_TILE_SIZE, uvAtlasRect, type UvAtlasBounds } from './uvAtlasCoordinates'
 import { UV_CHECKER, type useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
 import styles from '../ModelTaskWorkspace.module.css'
 
@@ -40,16 +40,16 @@ export function ModelUvAtlasDisplayControls({ id, tile, display }: {
   </section>
 }
 
-/** Place an eight-cell checker and the selected reference below UV geometry.
- * An already decoded native image is fitted to the normalized tile. Its top
- * row maps to V=1 and its bottom row to V=0. This layer consumes no pointer
- * input and never changes the resolution used by a UV command. */
-export function ModelUvAtlasBackdrop({ tile, display, texture }: {
+/** Repeat the guide background without allocating an element per tile. An
+ * already decoded image still belongs to the active authored tile. Its top
+ * row maps to V=1 and its bottom to V=0. The guides do not handle input. */
+export function ModelUvAtlasBackdrop({ tile, display, texture, bounds }: {
   tile: number
   display: ReturnType<typeof useModelUvAtlasDisplay>
   texture?: HTMLImageElement
+  bounds: UvAtlasBounds
 }) {
-  const pattern = useId()
+  const checkerPattern = useId(), gridPattern = useId()
   const host = useRef<HTMLDivElement>(null)
   const image = display.reference?.tile === tile && display.showReference ? display.reference.image : undefined
   useEffect(() => {
@@ -60,19 +60,27 @@ export function ModelUvAtlasBackdrop({ tile, display, texture }: {
   }, [image])
 
   const x = atlasX(0), y = atlasY(1), size = UV_ATLAS_TILE_SIZE, cell = size / UV_CHECKER.cells
+  const rect = uvAtlasRect(bounds)
   return <g pointerEvents="none" aria-hidden="true">
+    <rect {...rect} fill="#132236" />
     {display.checker && <>
-      <defs><pattern id={pattern} x={x} y={y} width={2 * cell} height={2 * cell} patternUnits="userSpaceOnUse">
+      <defs><pattern id={checkerPattern} x={x} y={y} width={2 * cell} height={2 * cell} patternUnits="userSpaceOnUse">
         <rect width={2 * cell} height={2 * cell} fill={UV_CHECKER.light} />
         <rect width={cell} height={cell} fill={UV_CHECKER.dark} />
         <rect x={cell} y={cell} width={cell} height={cell} fill={UV_CHECKER.dark} />
       </pattern></defs>
-      <rect data-uv-atlas-checker={tile} x={x} y={y} width={size} height={size} fill={`url(#${pattern})`} />
+      <rect data-uv-atlas-checker={tile} {...rect} fill={`url(#${checkerPattern})`} />
     </>}
     {texture && !image && <image data-uv-atlas-texture={tile} href={texture.currentSrc || texture.src}
       x={x} y={y} width={size} height={size} preserveAspectRatio="none" />}
     {image && <foreignObject data-uv-atlas-reference={tile} x={x} y={y} width={size} height={size}>
       <div ref={host} className={styles.uvAtlasImage} />
     </foreignObject>}
+    <defs><pattern id={gridPattern} x={x} y={y} width={size} height={size} patternUnits="userSpaceOnUse">
+      <path d="M0 70H280M0 140H280M0 210H280M70 0V280M140 0V280M210 0V280" stroke="#344966" />
+      <rect width={size} height={size} fill="none" stroke="#6580a4" />
+    </pattern></defs>
+    <rect data-uv-atlas-grid="" {...rect} fill={`url(#${gridPattern})`} stroke="#6580a4" />
+    <rect x={x} y={y} width={size} height={size} fill="none" stroke="#82a1c9" />
   </g>
 }

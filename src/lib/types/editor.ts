@@ -5,7 +5,7 @@ import type { LayerType } from './core'
 
 // ── Animatable Property Descriptor ────────────────────────────────────────────
 
-export type AnimatableGroup = 'Transform' | 'Fill' | 'Stroke' | 'Text' | 'Effects' | 'Path' | 'Geometry' | 'Trim Path' | 'Audio'
+export type AnimatableGroup = 'Transform' | 'Fill' | 'Stroke' | 'Text' | 'Effects' | 'Path' | 'Geometry' | 'Trim Path' | 'Audio' | 'Modifiers'
 
 export interface AnimatableProperty {
   label: string

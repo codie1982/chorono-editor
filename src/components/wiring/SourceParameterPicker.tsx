@@ -36,13 +36,15 @@ interface Props {
   acceptedValueTypes?: readonly ParameterValueType[]
   /** Optional strict typed enumeration; legacy Wire sources keep their catalogue. */
   layerRefs?: (layer: Layer) => ParameterRef[]
+  /** Scene parameters are readable by Wire and owned by State Machine/Runtime. */
+  includeSceneParameters?: boolean
   /** Accent color (matches Source vs. Target column tinting in the modal). */
   accentClass?: string
 }
 
 export default function SourceParameterPicker({
   scene, value, onChange, excludeRef, expectedType, acceptedValueTypes, layerRefs,
-  accentClass = 'text-sky-300',
+  accentClass = 'text-sky-300', includeSceneParameters = true,
 }: Props) {
   const [search, setSearch] = useState('')
   // Layers collapsed by default — saves vertical space for big scenes.
@@ -57,7 +59,7 @@ export default function SourceParameterPicker({
   const isMatch = (label: string) => q === '' || label.toLowerCase().includes(q)
 
   // ── Scene parameters ──────────────────────────────────────────────────
-  const sceneParamRefs = useMemo(() => listSceneParameterRefs(scene), [scene])
+  const sceneParamRefs = useMemo(() => includeSceneParameters ? listSceneParameterRefs(scene) : [], [scene, includeSceneParameters])
   const filteredParams = sceneParamRefs.filter((ref) => {
     const p = scene.parameters.find((pp) => pp.id === ref.propertyPath)
     return isMatch(p?.name ?? ref.propertyPath)

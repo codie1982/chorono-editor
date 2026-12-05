@@ -1,4 +1,5 @@
 'use client'
+import { SelectControl } from '@/components/inputs/NativeFieldControls'
 
 import { defaultEffectFor, type PluginEffectType } from '@/lib/editor/defaultPluginEffect'
 import { canEditLayerEffects, effectParameterLimits } from '@/lib/editor/appearance/appearanceCommands'
@@ -73,10 +74,10 @@ export function EffectSettings({ effect, onChange }: { effect: PluginEffect; onC
       </div>
       if (key === 'color') return <ColorInput key={key} fieldLabel="Effect color" value={String(value)} onChange={value => update(key, value)} />
       if (key === 'blend') return <label key={key} className="quick-appearance-field">Blend
-        <select value={String(value)} className="min-w-0 rounded border border-slate-600 bg-slate-900 p-1"
+        <SelectControl value={String(value)} className="min-w-0 rounded border border-slate-600 bg-slate-900 p-1"
           onChange={event => update(key, event.target.value)}>
           {['multiply', 'screen', 'overlay', 'color'].map(mode => <option key={mode}>{mode}</option>)}
-        </select>
+        </SelectControl>
       </label>
       return null
     })}

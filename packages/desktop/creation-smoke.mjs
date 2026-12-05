@@ -35,15 +35,33 @@ try {
     if (kind === 'box') await page.getByRole('button', { name: /^Add Box;/ }).press('Enter')
     else { await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown'); await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter') }
     await page.getByLabel('Creation plane', { exact: true }).selectOption('xy')
+    if (kind === 'cylinder') {
+      const color = page.getByRole('textbox', { name: 'Preview wire color', exact: true })
+      await color.fill('#e9a84b')
+      await color.press('Enter')
+      const segments = page.getByRole('textbox', { name: 'Radial segments', exact: true })
+      await segments.fill('8')
+      await segments.press('Enter')
+      await expect(segments).toHaveValue('8')
+    }
     const r = await viewport.locator('canvas').boundingBox(), x = r.x + r.width * .33, y = r.y + r.height * .8
     const guide = viewport.getByRole('group', { name: 'Creation measurements', exact: true })
+    if (kind === 'box') { await page.keyboard.down('Meta'); await page.keyboard.down('Shift') }
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 100, y - 55, { steps: 8 })
+    if (kind === 'box') {
+      const width = Number(await page.getByRole('textbox', { name: 'Creation width', exact: true }).inputValue())
+      const depth = Number(await page.getByRole('textbox', { name: 'Creation depth', exact: true }).inputValue())
+      assert.ok(width > 0)
+      assert.equal(width, depth)
+    }
     if (['box', 'plane', 'rectangle'].includes(kind)) {
       await expect(guide.getByText(/^W .+ cm$/)).toBeVisible()
       await expect(guide.getByText(/^L .+ cm$/)).toBeVisible()
     } else await expect(guide.getByText(/^R .+ cm$/)).toBeVisible()
+    if (kind === 'cylinder') await expect(viewport.locator('polyline[stroke="#e9a84b"]').first()).toBeVisible()
     if (kind === 'box' || kind === 'cylinder') await page.screenshot({ path: join(directory, `creation-${kind}-base.png`) })
     await page.mouse.up()
+    if (kind === 'box') { await page.keyboard.up('Shift'); await page.keyboard.up('Meta') }
     if (['box', 'cylinder', 'cone', 'ellipse'].includes(kind)) {
       await expect(page.getByRole('treeitem', { name, exact: true })).toHaveCount(0)
       const field = page.getByLabel(kind === 'ellipse' ? 'Creation second radius' : 'Creation height', { exact: true })
@@ -73,6 +91,7 @@ try {
     else {
       const glb = await saveModelGlb(application, page, join(directory, `creation-${kind}.glb`))
       assert.ok(glb.meshes.flatMap(mesh => mesh.primitives).some(p => p.attributes.TEXCOORD_0 !== undefined))
+      if (kind === 'cylinder') assert.equal(glb.meshes.flatMap(mesh => mesh.primitives).reduce((sum, p) => sum + glb.accessors[p.indices ?? p.attributes.POSITION].count, 0), 84)
       assert.ok(glb.accessors.every(a => !a.min || [...a.min, ...a.max].every(Number.isFinite)))
     }
     await page.getByRole('button', { name: 'Apply & return', exact: true }).click()

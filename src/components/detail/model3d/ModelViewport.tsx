@@ -1,10 +1,16 @@
 'use client'
+import { ModelQuickAppearance, type ModelQuickAppearanceContent } from './quickAppearance/ModelQuickAppearance'
+import { meshDragForModifiers, useModelMeshGesture, type ModelMeshInteraction } from './useModelMeshGesture'
+import { shortcutRegistry } from '@/lib/shortcuts'
+import { matchesMeshGesture } from '@/lib/model3d/modeling/poly/meshToolShortcuts'
+import type { ModelToolbarActions, ModelToolbarBindings } from './toolbars/modelToolbars'
 import { useModelCreation } from './creation/useModelCreation'
 import { ModelCreationPanel } from './creation/ModelCreationPanel'
 import { ModelCreationWire } from './creation/ModelCreationWire'
 import { ModelCreationDimensions } from './creation/ModelCreationDimensions'
+import { prepareModelObjectCopy } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { acceptTextureDrag, droppedTexture } from '@/components/panels/assets/textureAssetDrag'
 import type { Asset } from '@/lib/asset/types'
 import type { ModelTextureAssignment } from '@/lib/model3d/texture/modelTextureSets'
@@ -14,12 +20,12 @@ import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, 
 import { cameraForGesture, type CameraGestureMode } from '@/lib/model3d/source/cameraGesture'
 import { inspectionPointerMode, MODEL_VIEW_LABELS, modelViewPreset, modelViewPresetForKey, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
-import { gizmoAxisDelta, modelGizmoEdit, ModelViewportEditSession, type ModelViewportEdit } from './ModelViewportEditSession'
+import { gizmoAxisDelta, modelGizmoEdit, modelGizmoSource, ModelViewportEditSession, type ModelViewportEdit, type ModelViewportCommandDrag } from './ModelViewportEditSession'
 import { ModelViewportToolbar, type ModelViewportMenu } from './ModelViewportToolbar'
 import { ModelViewportQuickMenu } from './ModelViewportQuickMenu'
 import type { ViewportMenuPoint } from './viewportQuickMenuLayout'
 import type { ModelViewportLayoutControls } from './ModelViewportLayout'
-import type { ModelViewportPanePreferences } from './modelViewportPreferences'
+import { MODEL_VIEWPORT_CLIP, resolveModelViewportDefaults, type ModelViewportProfile, type ModelViewportPanePreferences } from './modelViewportPreferences'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
@@ -30,6 +36,8 @@ import { isModelNavigationTool, MODEL_VIEWPORT_TOOLS, modelPrimaryNavigation, mo
 import { appendPolyEdit } from '@/lib/model3d/modeling/poly/editPolyActions'
 import { modelMovePlaneDelta, modelMovePlanes, type ModelMovePlane } from '@/lib/model3d/inspection/modelMovePlane'
 import { transformSelection, type ModelAxis, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
+import { modelAxes, modelGizmoOffset, modelSceneBasis, modelTransformSpaces, type ModelTransformSpace } from '@/lib/model3d/inspection/modelTransformSpace'
+import { transformPolyOffsets, weightedPolyOffsets } from '@/lib/model3d/modeling/poly/polySoftSelection'
 import { SHAPE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelWorkspace } from './modelWorkspaces'
@@ -38,14 +46,25 @@ import { panCamera, rollCamera, zoomCamera } from '@/lib/model3d/inspection/came
 import { formatModelLength, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import { visibleGridStep } from '@/lib/model3d/measurement/gridSpacing'
 import { modelViewportDisplays, readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
-import { ModelViewportSettings } from './ModelViewportSettings'
+import { ModelViewportDefaultsControls, ModelViewportLayoutSettings, ModelViewportSettings } from './ModelViewportSettings'
+import { ModelDesktopSettings } from './ModelDesktopSettings'
+import { ModelCursorControls } from './ModelCursorControls'
+import { defaultModelCursor } from './modelCursorPreferences'
+import { useModelViewportCursor } from './useModelViewportCursor'
+import { modelCursorStyle, modelMeshCursor } from './modelCursorGlyphs'
+import { ModelSnapMark } from './ModelSnapMark'
+import { useOpenDesktopSettings } from '@/components/desktop/settings/DesktopSettingsScope'
 import { ModelAddMenu, modelCreationGroups, type ModelAddAsset } from './ModelAddMenu'
 import { ModelEmitterViewportOverlay } from './simulation/ModelEmitterViewportOverlay'
 import type { ModelSimulationRuntime } from './simulation/ModelSimulationPanel'
 import type { ModelEmitterProjection } from '@/lib/model3d/inspection/types'
 import { ModelTransformOverlay } from './ModelTransformOverlay'
-import { viewportFrameSize, type ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
+import { viewportFrameSize } from '@/lib/model3d/inspection/viewportFrame'
 import { polySelectionVertexIds, type PolyEditSelection, type PolyProjection } from '@/lib/model3d/modeling/poly/editSelection'
+import { polySoftWeights } from '@/lib/model3d/modeling/poly/polySoftSelection'
+import type { MeshSoftSelection } from '@/lib/geometry/selection/softSelection'
+import { useModelEdgePath } from './useModelEdgePath'
+import { isModelRingLoopModifier } from '@/lib/model3d/modeling/poly/meshToolShortcuts'
 import { ModelPolyOverlay } from './ModelPolyOverlay'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import { MODEL_LIGHT_TYPES, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
@@ -54,14 +73,15 @@ import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspectio
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
-import { ModelSnapControls, defaultModelSnap, modelSnapGridStep, type ModelSnapSettings } from './ModelSnapControls'
+import { ModelSnapButton } from './ModelSnapControls'
+import { defaultModelSnap, modelSnapGridStep, modelSnapRange, type ModelSnapSettings } from '@/lib/model3d/modeling/object-tools/modelSnapSettings'
 import { prepareModelSnapEdit } from './modelSnapEdit'
-import { ModelObjectArrayTool, type ModelArrayTool } from './ModelObjectArrayTool'
+import type { ModelArrayTool } from './ModelObjectArrayTool'
 import { snapIncrement } from '@/lib/snap/snapIncrement'
 import { constructionPoint, type ConstructionPlane } from '@/lib/model3d/modeling/creation/constructionGeometry'
 import { modelScenePlacementMatrix } from '@/lib/model3d/modeling/object-tools/modelPlacementMatrix'
 import { Vector3 } from 'three'
-import { useModelLineClone } from './useModelLineClone'
+import type { useModelObjectTools } from './ModelObjectToolsPanel'
 import { createPortal } from 'react-dom'
 import { PanelOwnerDocument, usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -69,10 +89,7 @@ import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar
 import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 import { modelViewportViewMenu, type ModelViewportContextActions } from './modelViewportContextMenu'
-import { ModelObjectMirrorTool } from './ModelObjectMirrorTool'
-import type { prepareModelObjectMirror } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
 import { ModelObjectArrayPreview } from './ModelObjectArrayPreview'
-import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
 import type { ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
 import { useModelWeightPaint, type ModelWeightPaint } from './rig/useModelWeightPaint'
 import { ModelWeightPaintLegend, ModelWeightPaintOverlay } from './rig/ModelWeightPaintOverlay'
@@ -94,11 +111,15 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 /** One inspection pane over a shared model resource. Its local view and source
  * preview borrow the authored scene without writing it. Source operations use
  * explicit commands. Hidden panes suspend drawing and release pointer owners. */
-export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
+export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange,
+  defaults, onDefaultsChange, initialProjection, controls, index, onUseView, workspace, toolbarBindings, quickAppearance, meshInteraction,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
-  addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
+  addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, softSelection, onExitEditMode, outputAspect = 1,
+  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, objectToolsSession, onOpenObjectTool, onOpenSnap, materialMenu, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
+  onOpenSnap(): void
+  toolbarBindings?: ModelToolbarBindings; quickAppearance?: ModelQuickAppearanceContent; meshInteraction?: ModelMeshInteraction
+  defaults: ModelViewportProfile; onDefaultsChange(patch: ModelViewportProfile): void; initialProjection: ModelViewCamera['projection']
   desktopSceneTools?: ToolbarMenuSection
   emitterEditor?: ModelSimulationRuntime
   controls: ModelViewportLayoutControls; index: number
@@ -116,11 +137,14 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onAddCamera(projection: 'perspective' | 'orthographic', view: ModelViewCamera): void
   onAddLight(kind: ModelLightType, view: ModelViewCamera): void
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
+  softSelection?: MeshSoftSelection
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
   modelingMenu?: readonly ToolbarMenuSection[]
   duplicationRequest?: ModelDuplicationRequest
-  onMaterial(): void; onRender(): void
+  objectToolsSession: ReturnType<typeof useModelObjectTools>
+  onOpenObjectTool(kind: ModelDuplicationRequest['kind']): void
+  materialMenu?(close: () => void): ReactNode; onRender(): void
   contextLabel?: string
   rigView?: boolean
   rigInstanceId?: string
@@ -134,8 +158,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   uvChecker?: ModelInspection['uvTexturePreview']
   surfacePaint?: ModelSurfacePaint
   weightPaint?: ModelWeightPaint
-  textureDrop?: { assets: readonly Asset[]; onDrop(target: ModelTextureAssignment, image: Asset): void; onMiss(): void }
   textureFacePick?: { target: ModelTextureSurfaceTarget; onPick(hit: TextureFaceHit, mode: SelectionMode): void }
+  textureDrop?: { assets: readonly Asset[]; onDrop(target: ModelTextureAssignment, image: Asset): void; onMiss(): void }
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -144,30 +168,36 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [areaSize, setAreaSize] = useState({ width: 600, height: 400 }), [gizmo, setGizmo] = useState<ModelGizmo | null>(null), [error, setError] = useState<string | null>(null)
   const [emitterProjection, setEmitterProjection] = useState<readonly ModelEmitterProjection[]>([])
   const [renderRevision, setRenderRevision] = useState(0)
-  const [menu, setMenu] = useState<ModelViewportMenu | null>(null), [showGrid, setShowGrid] = useState(true)
+  const [menu, setMenu] = useState<ModelViewportMenu | null>(null)
+  const openSettings = useOpenDesktopSettings()
   const [quickMenu, setQuickMenu] = useState<{ pointer?: ViewportMenuPoint }>()
   const pointer = useRef<ViewportMenuPoint>()
   const [sourceRemoved, setSourceRemoved] = useState(false)
-  const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
-  const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
+  const { safeArea = false, frameShape = 'fill', clipNear = MODEL_VIEWPORT_CLIP.min, clipFar = MODEL_VIEWPORT_CLIP.far } = pane
+  const transformSpace = pane.transformSpace ?? 'scene'
+  const effective = resolveModelViewportDefaults(pane, defaults, initialProjection)
+  const cursorPreferences = defaults.cursor ?? defaultModelCursor
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
-  const [snapSettings, setSnapSettings] = useState(defaultModelSnap), [snapHit, setSnapHit] = useState<ModelAxisSnap>()
-  const [arrayTool, setArrayTool] = useState<ModelArrayTool>()
+  const snapSettings = pane.snap ?? defaultModelSnap
+  const [snapHit, setSnapHit] = useState<ModelAxisSnap>()
   const [gridCursor, setGridCursor] = useState<{ x: number; y: number }>()
-  const [snapOpen, setSnapOpen] = useState(false)
-  const [arrayPreview, setArrayPreview] = useState<ModelObjectArrayPlan>()
-  const [mirrorOpen, setMirrorOpen] = useState(false)
-  const [mirrorPreview, setMirrorPreview] = useState<ReturnType<typeof prepareModelObjectMirror>>()
+  const previousSnap = useRef(snapSettings)
+  const { tool: activeObjectTool, line, close: closeObjectTool, arrayPreview, mirrorPreview } = objectToolsSession
+  const arrayTool = activeObjectTool && activeObjectTool !== 'mirror' ? activeObjectTool : undefined
+  const mirrorOpen = activeObjectTool === 'mirror'
   const duplicationData = model.editor.getCommittedScene().layers[0].model3d!
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
-  const display = pane.display ?? 'material', cleanPreview = display === 'realtime'
+  const { display, toolbar, showGrid, projection } = effective, cleanPreview = display === 'realtime'
   const sourceDisabled = draftDisabled || cleanPreview
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
   const editingTool = useRef<ModelViewportTool>('select'), zHeld = useRef(false)
   const inspectionTask = rigView || workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
-  const tools = (inspectionTask || editSelection && editSelection.mode !== 'object') && !uvGizmo ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
+  const tools = inspectionTask && !uvGizmo ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const projectionTool = tool === 'rotate' || tool === 'scale' ? tool : 'move'
+  const meshDrag = useModelMeshGesture(meshInteraction, controls.active && controls.visible && workspace === 'modeling' && tool === 'select' && !cleanPreview, editSelection)
+  const meshInteractionRef = useRef(meshInteraction), edgeWheel = useRef(0)
+  meshInteractionRef.current = meshInteraction
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
   const [selectionRegion, setSelectionRegion] = useState<SelectionRegion | null>(null)
   const [polyProjection, setPolyProjection] = useState<PolyProjection | null>(null)
@@ -177,25 +207,33 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const emitterSources = emitterEditor?.sources
   const [jointPoints, setJointPoints] = useState<ModelRigProjection | null>(null)
   const gesture = useRef<{ dispose?(): void; cancel(...args: never[]): void } | null>(null)
+  const changeTransformSpace = (space: ModelTransformSpace) => {
+    if (space === transformSpace) return
+    gesture.current?.cancel()
+    setActiveAxis(null); setHoveredAxis(null); setSnapHit(undefined)
+    onPaneChange({ transformSpace: space })
+  }
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
-  const currentCamera = useRef(pane.camera), changePane = useRef(onPaneChange)
+  const inspectionCamera = useMemo(() => pane.camera.projection === projection ? pane.camera : { ...pane.camera, projection }, [pane.camera, projection])
+  const currentCamera = useRef(inspectionCamera), changePane = useRef(onPaneChange)
   changePane.current = onPaneChange
   const sourceData = nativeRig?.data ?? uvPreview ?? model.previewLayer.model3d!, measurement = modelMeasurement(sourceData)
   const sources = sourceData.sceneObjects?.objects ?? []
   const previewSource = sources.find(object => object.id === pane.sourceId)
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? sources.find(object => object.id === selection.nodeId) : undefined
   const viewedCamera = useMemo(() => previewSource?.kind === 'camera' ? viewFromCamera(previewSource) : previewSource?.kind === 'light'
-    ? viewFromSceneLight(previewSource, pane.camera, pane.pointDirection && modelViewPreset(pane.camera, pane.pointDirection)) : pane.camera,
-  [previewSource, pane.camera, pane.pointDirection])
+    ? viewFromSceneLight(previewSource, inspectionCamera, pane.pointDirection && modelViewPreset(inspectionCamera, pane.pointDirection)) : inspectionCamera,
+  [previewSource, inspectionCamera, pane.pointDirection])
   const viewName = previewSource?.name ?? MODEL_VIEW_LABELS[pane.preset ?? viewedCamera.projection]
   useEffect(() => setSnapHit(undefined), [selection?.nodeId, viewedCamera, editSelection?.mode])
   currentCamera.current = viewedCamera
   const emitCamera = (next: ModelViewCamera, preset?: ModelViewPreset) => {
     currentCamera.current = next; setSourceRemoved(false)
-    changePane.current({ camera: next, sourceId: undefined, preset, pointDirection: undefined })
+    const override = preset || next.projection !== projection ? next.projection : pane.projection
+    changePane.current({ camera: next, projection: override, sourceId: undefined, preset, pointDirection: undefined })
   }
   const gridStep = modelSnapGridStep(snapSettings, measurement)
-  useEffect(() => setGridCursor(undefined), [viewedCamera, gridStep, workspace, size.width, size.height])
+  useEffect(() => setGridCursor(undefined), [viewedCamera, gridStep, workspace, size.width, size.height, cursorPreferences.snapMarks])
   const gridVisible = workspace !== 'render' && !cleanPreview && showGrid
   // A shared clustered surface warms one camera configuration at a time.
   // Other panes draw synchronously so mixed projections cannot restart it.
@@ -209,25 +247,30 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       if (!ids.length) return undefined
       const selected = new Set(ids), center = new Vector3()
       for (const vertex of mesh.vertices) if (selected.has(vertex.id)) center.add(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z))
-      return { ids, center: center.divideScalar(ids.length) }
+      return { ids, mesh, center: center.divideScalar(ids.length) }
     } catch { return undefined }
   }, [sourceData.modeling, editSelection])
   const vertexGizmoIds = vertexGizmo?.ids
+  const vertexSoftWeights = useMemo(() => vertexGizmo && softSelection && polySoftWeights(vertexGizmo.mesh, vertexGizmo.ids, softSelection),
+    [vertexGizmo, softSelection])
   const ownerWindow = usePanelOwnerDocument()?.defaultView
-  const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, importedRig: nativeRig?.imported, vertexGizmoIds, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: gridStep ? { ...measurement, gridBaseMeters: gridStep } : measurement, clipNear, clipFar,
+  const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, importedRig: nativeRig?.imported, vertexGizmoIds, transformSpace, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   const creation = useModelCreation(model, resource, lookup, view, size.width, size.height, !sourceDisabled && controls.active && controls.visible && workspace === 'modeling' && !editSelection, `${index}:${workspace}:${model.timeline?.id}:${model.playback.currentTimeMs}:${size.width}:${size.height}:${JSON.stringify(viewedCamera)}`, snapSettings, onCreated, onCreationActive)
   const data = creation.preview ?? sourceData
   const weightTool = controls.active && controls.visible && tool === 'select' && !sourceDisabled ? weightPaint : undefined
   const [skinPoints, setSkinPoints] = useState<readonly SkinScreenVertex[]>([])
   const weightStroke = useModelWeightPaint(weightTool, skinPoints, size.width, size.height, viewedCamera, data)
-  const line = useModelLineClone(data, JSON.stringify([arrayTool, editSelection?.objectId, modelingContext?.arrayObjectIds, controls.visible, sourceDisabled, viewedCamera, size.width, size.height]))
+  // Draw Span transfers keyboard and pointer ownership to the active
+  // viewport, including when the tool form is in its own native window.
   useEffect(() => {
-    if (editSelection || sourceDisabled || !controls.visible) { setArrayTool(undefined); setMirrorOpen(false); setSnapOpen(false) }
-  }, [editSelection, sourceDisabled, controls.visible])
+    if (!line.armed || !controls.active || !controls.visible) return
+    host.current?.ownerDocument.defaultView?.focus()
+    host.current?.focus({ preventScroll: true })
+  }, [line.armed, controls.active, controls.visible])
   /** Mark grid acquisition in scene-local coordinates on the work plane. */
   const hoverGrid = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!modelingContext || !gridStep || event.buttons || sourceDisabled) { setGridCursor(undefined); return }
+    if (!cursorPreferences.snapMarks || !modelingContext || !gridStep || event.buttons || sourceDisabled) { setGridCursor(undefined); return }
     const { left, top } = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - left, y = event.clientY - top
     const preferred: ConstructionPlane = creation.kind ? creation.plane : 'xz'
@@ -238,7 +281,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     const world = new Vector3(snapIncrement(point.x, gridStep), snapIncrement(point.y, gridStep), snapIncrement(point.z, gridStep))
       .applyMatrix4(modelScenePlacementMatrix(sourceData))
     const screen = projectScenePoint(world, viewedCamera, size.width, size.height, clipNear, clipFar)
-    setGridCursor(screen && (creation.kind || Math.hypot(screen.x - x, screen.y - y) <= (snapSettings.radiusPx ?? 10)) ? screen : undefined)
+    setGridCursor(screen && (creation.kind || Math.hypot(screen.x - x, screen.y - y) <= (snapSettings.radiusPx ?? modelSnapRange.radiusPx.fallback)) ? screen : undefined)
   }
   const textureFaceTool = controls.visible && tool === 'select' && !sourceDisabled ? textureFacePick : undefined
   const surfaceTool = controls.visible && tool === 'select' && !sourceDisabled && resource?.inspector?.captureTextureSurface ? surfacePaint : undefined
@@ -248,13 +291,12 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   useEffect(() => {
     if (!pane.sourceId || previewSource) return
     setSourceRemoved(true)
-    changePane.current({ sourceId: undefined, pointDirection: undefined, camera: modelViewPreset(pane.camera, 'perspective'), preset: 'perspective' })
-  }, [pane.sourceId, pane.camera, previewSource])
+    changePane.current({ sourceId: undefined, pointDirection: undefined, camera: modelViewPreset(inspectionCamera, 'perspective'), projection: 'perspective', preset: 'perspective' })
+  }, [pane.sourceId, inspectionCamera, previewSource])
   useEffect(() => {
     if (controls.active && controls.visible) return
     gesture.current?.cancel(); nativeGesture.current = null; setMenu(null); setQuickMenu(undefined)
-    line.cancel(); setArrayTool(undefined)
-  }, [controls.active, controls.visible, line.cancel])
+  }, [controls.active, controls.visible])
   useEffect(() => {
     const observer = new ResizeObserver(entries => { const r = entries[0].contentRect; setAreaSize({ width: Math.max(1, r.width), height: Math.max(1, r.height) }) })
     if (area.current) observer.observe(area.current)
@@ -278,6 +320,17 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       event.preventDefault()
       if (nativeGesture.current) return
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1
+      const mesh = meshInteractionRef.current
+      if (controls.active && event.deltaY && matchesMeshGesture(shortcutRegistry.getById('model3d.mesh.edgeWheel'), 'scroll', event)
+        && (mesh?.active === 'connect-edges' || mesh?.active === 'chamfer-edges' || mesh?.active === 'fillet-edges')) {
+        edgeWheel.current += event.deltaY * unit
+        if (Math.abs(edgeWheel.current) >= 30) {
+          mesh.adjustEdge(-Math.sign(edgeWheel.current), measurement.gridBaseMeters / 10)
+          edgeWheel.current = 0
+        }
+        return
+      }
+      edgeWheel.current = 0
       const current = currentCamera.current
       if (!event.ctrlKey && event.shiftKey) {
         const dx = event.deltaX || event.deltaY
@@ -291,7 +344,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.addEventListener('gestureend', end, { passive: false })
     element.addEventListener('wheel', wheel, { passive: false })
     return () => { element.removeEventListener('gesturestart', start); element.removeEventListener('gesturechange', change); element.removeEventListener('gestureend', end); element.removeEventListener('wheel', wheel) }
-  }, [resource, size.height])
+  }, [resource, size.height, controls.active, measurement.gridBaseMeters])
   useEffect(() => allowClustered ? resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)) : undefined, [resource, allowClustered])
   useEffect(() => {
     const element = canvas.current, ctx = element?.getContext('2d')
@@ -317,7 +370,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setEmitterProjection([]); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]); setSkinPoints([]) }
-  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, gridStep, clipNear, clipFar, outputAspect, previewSource?.id,
+  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, measurement, clipNear, clipFar, outputAspect, previewSource?.id, transformSpace,
     inspectionTask, emitterSources, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, editSelection?.ignoreBackfacing, vertexGizmoIds, uvSelection, uvChecker, renderRevision, controls.visible, allowClustered, display])
   /** Fit the scene or captured selection in this pane without changing source. */
   const frame = (targets = selections) => {
@@ -325,7 +378,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }, pane.preset) }
     catch (failure) { setError(String(failure)) }
   }
-  const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(pane.camera, name), name)
+  const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(inspectionCamera, name), name)
   /** Bind context actions to the pane and the object under the pointer, even
    * when React has yet to commit the new scene selection. */
   const contextActions = (target?: ModelSelection): ModelViewportContextActions => ({
@@ -337,11 +390,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   function openArray(next: ModelArrayTool) {
     if (sourceDisabled || model.editor.isTransactionActive()) return
     model.playback.handlePause()
-    line.cancel()
-    setSnapOpen(false)
-    setMirrorOpen(false)
+    creation.cancel()
     setMenu(null)
-    setArrayTool(next)
+    onOpenObjectTool(next)
   }
 
   useEffect(() => {
@@ -359,7 +410,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   /** Close preview/line capture together and return to the viewport shortcuts. */
   const closeArray = () => {
     line.cancel()
-    setArrayTool(undefined)
+    closeObjectTool()
     host.current?.focus({ preventScroll: true })
   }
   /** Mirror owns its preview while the toolbar or context menu stays visible. */
@@ -368,24 +419,21 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     model.playback.handlePause()
     creation.cancel()
     line.cancel()
-    setSnapOpen(false)
-    setArrayTool(undefined)
-    setMirrorOpen(true)
+    setMenu(null)
+    onOpenObjectTool('mirror')
   }
 
   /** Release the transient wire guide and give focus back to the pane. */
   const closeMirror = () => {
-    setMirrorOpen(false)
+    closeObjectTool()
     host.current?.focus({ preventScroll: true })
   }
-  const updateSnap = (next: ModelSnapSettings) => {
-    creation.cancel(false); gesture.current?.cancel(); line.cancel(); setSnapHit(undefined); setSnapSettings(next)
-  }
-  const showSnapSettings = (open: boolean) => {
-    setSnapOpen(open)
-    if (open && arrayTool) closeArray()
-    if (open && mirrorOpen) closeMirror()
-  }
+  const updateSnap = (snap: ModelSnapSettings) => onPaneChange({ snap })
+  useLayoutEffect(() => {
+    if (previousSnap.current === snapSettings) return
+    previousSnap.current = snapSettings
+    creation.cancel(false); gesture.current?.cancel(); line.cancel(); setSnapHit(undefined)
+  })
   const objectTools: MenuActionItem[] = modelingContext ? [
     { ...editorMenuAction('Clone', () => modelingContext.onDuplicate?.(), sourceDisabled || !!editSelection || !!modelingContext.duplicateReason),
       shortcut: '⌘D', disabledReason: modelingContext.duplicateReason },
@@ -402,7 +450,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     { label: '3D Objects', items: objectTools },
     { label: 'Snapping', items: [
       editorMenuAction(snapSettings.enabled ? 'Disable 3D Snap' : 'Enable 3D Snap', () => updateSnap({ ...snapSettings, enabled: !snapSettings.enabled }), sourceDisabled),
-      editorMenuAction('3D Snap Settings…', () => showSnapSettings(true), sourceDisabled),
+      editorMenuAction('3D Snap Settings…', onOpenSnap, sourceDisabled),
     ] },
   ] : []
 
@@ -464,23 +512,39 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     }, sourceDisabled),
     ...(!editSelection ? areaSelectionActions : []),
   ] }
-  const transformTool: ModelTransformTool | null = uvGizmo ? null : vertexGizmoIds?.length ? 'move' : tool === 'move' || tool === 'rotate' ? tool : tool === 'scale'
-    ? selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim === 'free' ? null : 'scale' : tool === 'select' ? 'move' : null
+  const cameraCannotScale = tool === 'scale' && selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim === 'free'
+  const transformTool: ModelTransformTool | null = uvGizmo || cameraCannotScale || isModelNavigationTool(tool) ? null
+    : tool === 'select' ? 'move' : tool
   const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection?.instanceId === SHAPE_SELECTION_INSTANCE
   /** Commit one gesture's XYZ deltas as positions on the selected vertices
    * or as native object translation. Both paths use the same draft history. */
-  const translate = (source: Model3DData, target: ModelSelection, offsets: Partial<Record<ModelAxis, number>>, operationId: string) => {
-    if (vertexGizmoIds) {
-      const delta = (axis: ModelAxis) => {
-        const value = offsets[axis] ?? 0
-        return gridStep && Math.abs(value) > 1e-9 && vertexGizmo ? snapIncrement(vertexGizmo.center[axis] + value, gridStep) - vertexGizmo.center[axis] : value
+  const translate = (source: Model3DData, target: ModelSelection, offsets: Partial<Record<ModelAxis, number>>, operationId: string, projection = gizmo) => {
+    const basis = projection?.sourceAxes ?? modelSceneBasis
+    if (vertexGizmo) {
+      const values = { ...offsets }
+      if (gridStep) for (const axis of modelAxes) {
+        const value = values[axis] ?? 0, direction = basis[axis], { center } = vertexGizmo
+        const start = center.x * direction.x + center.y * direction.y + center.z * direction.z
+        if (Math.abs(value) > 1e-9) values[axis] = snapIncrement(start + value, gridStep) - start
       }
-      const offset = { x: delta('x'), y: delta('y'), z: delta('z') }
+      const { ids, offsets: weighted } = weightedPolyOffsets(vertexGizmo.ids, vertexSoftWeights, modelGizmoOffset(values, basis))
+      if (!weighted.some(value => Math.hypot(value.x, value.y, value.z) > 1e-9)) return source
       return appendPolyEdit(source, target.nodeId, { kind: 'move-vertices', mode: 'vertex',
-        selectionIds: vertexGizmoIds, parameters: { offsets: vertexGizmoIds.map(() => offset) } }, operationId)
+        selectionIds: ids, parameters: { offsets: weighted } }, operationId)
     }
-    return (Object.entries(offsets) as [ModelAxis, number][]).reduce((next, [axis, delta]) =>
-      delta ? transformSelection(next, target, 'move', axis, delta) : next, source)
+    const offset = modelGizmoOffset(offsets, basis)
+    return Math.hypot(offset.x, offset.y, offset.z) > 1e-9 ? transformSelection(source, target, 'move', 'x', 1, { direction: offset }) : source
+  }
+  /** Bake the weighted component gesture into the existing logical vertex offset operation. */
+  const editComponents = (source: Model3DData, target: ModelSelection, kind: ModelTransformTool, axis: ModelAxis,
+    delta: number, operationId: string, projection = gizmo) => {
+    if (!vertexGizmo) return source
+    if (kind === 'move') return translate(source, target, { [axis]: delta }, operationId, projection)
+    const direction = (kind === 'rotate' ? projection?.rotationAxes?.[axis] : projection?.sourceAxes?.[axis]) ?? modelSceneBasis[axis]
+    const { ids, offsets } = transformPolyOffsets(vertexGizmo.mesh, vertexGizmo.ids, vertexSoftWeights, kind,
+      vertexGizmo.center, direction, delta)
+    if (!offsets.some(value => Math.hypot(value.x, value.y, value.z) > 1e-9)) return source
+    return appendPolyEdit(source, target.nodeId, { kind: 'move-vertices', mode: 'vertex', selectionIds: ids, parameters: { offsets } }, operationId)
   }
   const nudge = (axis: ModelAxis, event: KeyboardEvent<HTMLButtonElement>) => {
     if (!transformTool || !selection || sourceDisabled || model.editor.isTransactionActive()) return
@@ -489,9 +553,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     event.preventDefault(); event.stopPropagation()
     const delta = transformTool === 'move' ? direction * .1 : transformTool === 'rotate' ? direction * 15 : direction > 0 ? 1.05 : 1 / 1.05
     try {
-      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
-      const next = vertexGizmoIds ? translate(data, selection, { [axis]: delta }, `move_${crypto.randomUUID().replaceAll('-', '')}`)
-        : transformSelection(data, selection, transformTool, axis, resolve(delta))
+      const direction = gizmo?.sourceAxes?.[axis]
+      const target = modelGizmoSource(gizmo, transformTool, axis)
+      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, direction)
+      const next = vertexGizmoIds ? editComponents(data, selection, transformTool, axis, transformTool === 'move' ? delta : resolve(delta), `move_${crypto.randomUUID().replaceAll('-', '')}`)
+        : transformSelection(data, selection, transformTool, target.axis, resolve(delta), target.basis)
       model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: next }); setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -524,8 +590,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }
   /** Borrow the shared draft transaction for either a gizmo or an aim-point
    * drag. Other panes can inspect the same draft while the pointer owns it. */
-  const beginEdit = (event: ReactPointerEvent<Element>, edit: ModelViewportEdit, clear: () => void, owner: string) => {
-    const navigation = modelPrimaryNavigation(event, tool, zHeld.current)
+  const beginEdit = (event: ReactPointerEvent<Element>, edit: ModelViewportEdit | ModelViewportCommandDrag, clear: () => void, owner: string) => {
+    const navigation = typeof edit === 'function' ? modelPrimaryNavigation(event, tool, zHeld.current) : undefined
     if (navigation) { event.stopPropagation(); beginViewportPointer(event, navigation); return }
     if (event.button || sourceDisabled || gesture.current || model.editor.isTransactionActive()) return
     event.preventDefault(); event.stopPropagation()
@@ -556,12 +622,33 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }
   const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
     if (!selection || !transformTool || selection.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE && !data.content) return
+    if (beginMeshComponentDrag(event)) return
     try {
-      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
+      const direction = projected.sourceAxes?.[axis]
+      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, direction)
+      const copyMode = event.button === 0 && event.shiftKey && !zHeld.current && !editSelection && transformTool === 'move'
+        && modelingContext && (selection.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection.instanceId === SHAPE_SELECTION_INSTANCE)
+        ? event.metaKey ? 'reference' : 'copy' : undefined
+      if (copyMode && modelingContext) {
+        const reason = copyMode === 'reference' ? modelingContext.referenceCloneReason : modelingContext.duplicateReason
+        if (reason) { event.preventDefault(); event.stopPropagation(); setError(reason); return }
+        const basis = model.editor.getCommittedScene()
+        const copy = prepareModelObjectCopy(basis, basis.layers[0].id, [selection.nodeId], copyMode)
+        beginEdit(event, {
+          prepare(dx, dy) {
+            const offset = resolve(gizmoAxisDelta('move', axis, projected, dx, dy))
+            return Math.abs(offset) > 1e-9 ? copy.command(modelGizmoOffset({ [axis]: offset }, projected.sourceAxes)) : undefined
+          },
+          onCommit: () => onCreated({ instanceId: selection.instanceId, nodeId: copy.result.createdObjectIds[0] }),
+        }, () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo-copy')
+        if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
+        return
+      }
       const id = `move_${crypto.randomUUID().replaceAll('-', '')}`
-      const edit = vertexGizmoIds ? (source: Model3DData, dx: number, dy: number) =>
-        translate(source, selection, { [axis]: gizmoAxisDelta('move', axis, projected, dx, dy) }, id)
-        : modelGizmoEdit(selection, transformTool, axis, projected, resolve)
+      const edit = vertexGizmoIds ? (source: Model3DData, dx: number, dy: number) => {
+        const delta = gizmoAxisDelta(transformTool, axis, projected, dx, dy)
+        return editComponents(source, selection, transformTool, axis, transformTool === 'move' ? delta : resolve(delta), id, projected)
+      } : modelGizmoEdit(selection, transformTool, axis, projected, resolve)
       beginEdit(event, edit, () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo')
       if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -569,11 +656,12 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   /** Borrow the same transaction for a constrained two-axis drag. */
   const beginPlane = (plane: ModelMovePlane, event: ReactPointerEvent<Element>) => {
     if (!gizmo || !selection || transformTool !== 'move') return
+    if (beginMeshComponentDrag(event)) return
     try {
       const [a, b] = modelMovePlanes[plane]
-      const planeSnap = { ...snapSettings, origins: false, vertices: false, midpoints: false }
-      const snapA = prepareModelSnapEdit(data, selection, 'move', a, planeSnap, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
-      const snapB = prepareModelSnapEdit(data, selection, 'move', b, planeSnap, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
+      const planeSnap = { ...snapSettings, sceneOrigin: false, origins: false, vertices: false, midpoints: false }
+      const snapA = prepareModelSnapEdit(data, selection, 'move', a, planeSnap, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, gizmo.sourceAxes?.[a])
+      const snapB = prepareModelSnapEdit(data, selection, 'move', b, planeSnap, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, gizmo.sourceAxes?.[b])
       const id = `move_${crypto.randomUUID().replaceAll('-', '')}`
       beginEdit(event, (source, dx, dy) => {
         const [da, db] = modelMovePlaneDelta(gizmo, plane, dx, dy)
@@ -591,7 +679,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   /** Finish one source command through either the pane trigger or the
    * desktop Create menu. A failure leaves its controls available for retry. */
   const addObject = (action: () => void) => {
-    try { action(); setMenu(null); setError(null); host.current?.focus({ preventScroll: true }) }
+    try { action(); setMenu(null); setQuickMenu(undefined); setError(null); host.current?.focus({ preventScroll: true }) }
     catch (failure) { setError(String(failure)) }
   }
   const primitivesAvailable = canAddPrimitive && workspace === 'modeling' && !editSelection && !sourceDisabled
@@ -606,7 +694,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       editorMenuAction(`${kind[0].toUpperCase() + kind.slice(1)} Light`,
         () => addObject(() => { creation.cancel(); onAddLight(kind, viewedCamera) }), !sceneObjectsAvailable)) },
   ] : []
-  const addMenu = <ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate}
+  const renderAddMenu = (showPrimitives = false) => <ModelAddMenu showPrimitives={showPrimitives} assets={addAssets} candidate={candidate} onCandidate={onCandidate}
     canAddPrimitive={primitivesAvailable} canAddModel={canAddModel && !sourceDisabled} canAddSceneObject={sceneObjectsAvailable}
     onAddPrimitive={kind => addObject(() => creation.arm(kind))} onAddModel={id => addObject(() => { creation.cancel(); onAddModel(id) })}
     onAddCamera={projection => addObject(() => { creation.cancel(); onAddCamera(projection, viewedCamera) })} onAddLight={kind => addObject(() => { creation.cancel(); onAddLight(kind, viewedCamera) })} />
@@ -615,33 +703,114 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     if (next === 'realtime') { creation.cancel(); gesture.current?.cancel(); line.cancel() }
     onPaneChange({ display: next })
   }
-  const settingsPanel = <ModelViewportSettings settings={measurement} showGrid={showGrid} gridAvailable={workspace !== 'render'} onShowGrid={setShowGrid}
+  /** Share the pane's callbacks between its gear menu and desktop Settings. */
+  const settingsPanel = (embedded = false) => <ModelViewportSettings settings={measurement} effective={effective} embedded={embedded}
+    gridAvailable={workspace !== 'render'} onShowGrid={showGrid => onPaneChange({ showGrid })}
     onChange={onMeasurementChange} disabled={sourceDisabled || !resource?.inventory}
     pane={pane} sources={sources} onView={chooseView} layout={controls.layout} onLayout={controls.onLayout}
     onToolbar={toolbar => onPaneChange({ toolbar })} onPointDirection={pointDirection => onPaneChange({ pointDirection })}
-    safeArea={safeArea} onSafeArea={setSafeArea}
-    clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
-    frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame}
-    onSceneCameras={() => setMenu('cameras')} onDisplay={chooseDisplay} />
+    safeArea={safeArea} onSafeArea={safeArea => onPaneChange({ safeArea })}
+    clipNear={clipNear} clipFar={clipFar} onClipNear={clipNear => onPaneChange({ clipNear })} onClipFar={clipFar => onPaneChange({ clipFar })}
+    frame={frameShape} onFrame={frameShape => onPaneChange({ frameShape })} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame}
+    onSceneCameras={() => setMenu('cameras')} onDisplay={chooseDisplay} onProjection={preset}
+    onOpenSettings={openSettings && desktop ? () => {
+      host.current?.focus({ preventScroll: true }); setMenu(null); openSettings('viewport')
+    } : undefined}
+    onReset={field => onPaneChange(field === 'projection' ? { projection: undefined, preset: undefined } : { [field]: undefined })} />
   const cameras = sources.filter(source => source.kind === 'camera')
   const cameraMenu = <div className={styles.cameraMenu}>
     {previewSource && <button type="button" className={styles.cameraChoice} onClick={() => {
-      chooseView('inspection'); setMenu(null); host.current?.focus({ preventScroll: true })
+      chooseView('inspection'); setMenu(null); setQuickMenu(undefined); host.current?.focus({ preventScroll: true })
     }}>Return to inspection view</button>}
     {cameras.map(camera => <button key={camera.id} type="button" className={styles.cameraChoice}
       aria-pressed={pane.sourceId === camera.id} onClick={() => {
-        chooseView(`source:${camera.id}`); setMenu(null); host.current?.focus({ preventScroll: true })
+        chooseView(`source:${camera.id}`); setMenu(null); setQuickMenu(undefined); host.current?.focus({ preventScroll: true })
       }}>{camera.name}</button>)}
     {!cameras.length && <p tabIndex={0}>No scene cameras</p>}
   </div>
   const quickLocked = draftDisabled || model.editor.isTransactionActive()
+  const toolbarOwner = useRef(Symbol('model-toolbar-pane')).current
+  const publishingToolbar = toolbarBindings && controls.active && controls.visible ? toolbarBindings : undefined
+  useLayoutEffect(() => {
+    if (!publishingToolbar) return
+    const changeTool = (id: ModelViewportTool) => ({
+      onSelect: () => { chooseTool(id); host.current?.focus({ preventScroll: true }) },
+      current: tool === id, disabled: !tools.some(item => item.id === id),
+    })
+    const actions: ModelToolbarActions = {
+      select: changeTool('select'), move: changeTool('move'), rotate: changeTool('rotate'), scale: changeTool('scale'),
+      local: { onSelect: () => changeTransformSpace('local'), current: transformSpace === 'local' },
+      scene: { onSelect: () => changeTransformSpace('scene'), current: transformSpace === 'scene' },
+      view: { onSelect: () => changeTransformSpace('view'), current: transformSpace === 'view' },
+      snap: { onSelect: () => updateSnap({ ...snapSettings, enabled: !snapSettings.enabled }), current: snapSettings.enabled, disabled: sourceDisabled },
+      snapAngle: { onSelect: () => updateSnap({ ...snapSettings, angle: !snapSettings.angle }), current: snapSettings.angle, disabled: sourceDisabled },
+      snapScale: { onSelect: () => updateSnap({ ...snapSettings, scale: !snapSettings.scale }), current: snapSettings.scale, disabled: sourceDisabled },
+      frame: { onSelect: () => frame(), disabled: !resource },
+      alignView: { onSelect: () => onUseView(viewedCamera), disabled: sourceDisabled },
+    }
+    publishingToolbar.publish(toolbarOwner, actions)
+  })
+  useLayoutEffect(() => () => publishingToolbar?.publish(toolbarOwner), [publishingToolbar, toolbarOwner])
+
   const canOpenAddMenu = primitivesAvailable || sceneObjectsAvailable || canAddModel && !sourceDisabled
   const editObject = editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId)
   const editMesh = nativeRig?.loopMesh ?? (editObject && objectMeshSnapshot(editObject))
-  return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active} data-viewport-display={display}
+  const edgeSelection = controls.visible && editSelection?.mode === 'edge' && !sourceDisabled && !uvPreview && !cleanPreview
+    && !isModelNavigationTool(tool) && !nativeRig?.loopMesh && !draftDisabled ? editSelection : undefined
+  const edgePicker = resource?.inspector?.poly
+  const edgePathPreview = useModelEdgePath({ mesh: edgeSelection && editMesh, ids: edgeSelection?.ids, ownerWindow,
+    pickEdge: edgeSelection && edgePicker ? ({ x, y }) => edgePicker.pick(data, edgeSelection.objectId, 'edge', x, y, size.width, size.height,
+      { ...view, polyXray: edgeSelection.xray, polyIgnoreBackfacing: edgeSelection.ignoreBackfacing }, lookup) ?? undefined : undefined,
+  })
+  /** Resolve component-tool chords on the mesh behind the canvas or its gizmo.
+   * Capture through the canvas so a preview can hide the gizmo during the drag. */
+  function beginMeshComponentDrag(event: ReactPointerEvent<Element>) {
+    const surface = canvas.current, poly = resource?.inspector?.poly
+    if (!surface || !poly || !editSelection || sourceDisabled || uvGizmo || uvPreview || zHeld.current || tool !== 'select' || gesture.current) return false
+    const kind = meshDragForModifiers(editSelection.mode, event)
+    if (!kind) return false
+    const bounds = surface.getBoundingClientRect()
+    const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+    const editView = { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }
+    const hit = poly.pick(data, editSelection.objectId, editSelection.mode, point.x, point.y, size.width, size.height, editView, lookup)
+    if (!hit || !editSelection.ids.includes(hit)) return false
+    const height = viewedCamera.projection === 'orthographic' ? viewedCamera.orthoHeight
+      : 2 * viewedCamera.distance * Math.tan(viewedCamera.fov * Math.PI / 360)
+    const started = meshDrag.begin(event, surface, ownerWindow ?? window, kind,
+      height / size.height / Math.max(1e-9, Math.abs(editObject?.scale ?? 1)), () => {
+        if (!event.shiftKey) return
+        const path = isModelRingLoopModifier(event) ? edgePathPreview.pick(point) : undefined
+        onEditPick?.(path?.ids ?? [hit], 'add')
+      }, failure => setError(String(failure)))
+    if (started) host.current?.focus({ preventScroll: true })
+    return started
+  }
+  const meshCursor = modelMeshCursor(meshDrag.phase ? 'bevel-face' : meshInteraction?.active)
+  const cursorFeedback = useModelViewportCursor(cursorPreferences, tool, controls.visible && !menu && !quickMenu,
+    meshCursor ?? (creation.kind || line.armed || emitterPick || uvPicking || surfaceTool || textureFaceTool || weightTool ? 'crosshair' : undefined),
+    () => zHeld.current, (x, y) => {
+      const inspector = resource?.inspector
+      if (!inspector || sourceDisabled || gesture.current) return undefined
+      if (editSelection && editSelection.mode !== 'object') {
+        const { objectId, mode, xray, ignoreBackfacing } = editSelection
+        const id = inspector.poly?.pick(data, objectId, mode, x, y, size.width, size.height,
+          { ...view, polyXray: xray, polyIgnoreBackfacing: ignoreBackfacing }, lookup)
+        if (!id) return undefined
+        return { selected: editSelection.ids.includes(id), component: mode === 'vertex' ? 'vertex' : mode === 'edge' || mode === 'border' ? 'edge' : 'polygon',
+          point: mode === 'vertex' ? polyProjection?.vertices[id] : undefined }
+      }
+      const hit = inspector.pick(data, x, y, size.width, size.height, view, lookup)
+      return hit ? { selected: !!selection && modelSelectionKey(hit) === modelSelectionKey(selection) } : undefined
+    })
+  return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={toolbar} data-active={controls.active} data-viewport-display={display} data-transform-space={transformSpace}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) zHeld.current = false }}
     onKeyUp={event => { if (event.key.toLowerCase() === 'z') zHeld.current = false }}>
-    <ModelViewportToolbar onViewKey={handleViewKey} menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel} cameras={cameraMenu}
+    {desktop && controls.active && <ModelDesktopSettings workspace={workspace} sections={[
+      { id: 'viewport', content: <>{settingsPanel(true)}<ModelViewportDefaultsControls defaults={defaults} onChange={onDefaultsChange} />
+        <ModelCursorControls settings={cursorPreferences} onChange={cursor => onDefaultsChange({ cursor })} /></> },
+      { id: 'layout', content: <ModelViewportLayoutSettings layout={controls.layout} onLayout={controls.onLayout} /> },
+    ]} />}
+    <ModelViewportToolbar onViewKey={handleViewKey} menu={menu} onMenu={setMenu} edge={toolbar} tool={tool} tools={tools} onTool={chooseTool} add={renderAddMenu()} settings={settingsPanel()} cameras={cameraMenu}
       desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={[
         ...modelingTools,
         ...(modelingContext && modelingMenu && !sourceDisabled ? [...modelingMenu, modelingSelectionSection] : []),
@@ -655,8 +824,14 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         })) },
       ]}
       onFrame={resource?.inspector ? () => { frame(); host.current?.focus({ preventScroll: true }) } : undefined}
-      selectionControls={!cleanPreview && !inspectionTask && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle}
-        containment={containment} onContainment={setContainment} vertical={pane.toolbar === 'left' || pane.toolbar === 'right'} />} />
+      selectionControls={!cleanPreview && !inspectionTask && <>
+        <select aria-label="Transform axes" title="Transform axes" className={styles.transformSpace} value={transformSpace}
+          onChange={event => { if (Object.hasOwn(modelTransformSpaces, event.target.value)) changeTransformSpace(event.target.value as ModelTransformSpace) }}>
+          {Object.entries(modelTransformSpaces).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle}
+          containment={containment} onContainment={setContainment} vertical={toolbar === 'left' || toolbar === 'right'} />}
+      </>} />
     <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext ? styles.modelingSurface : ''}`}
       onPointerMove={event => {
         if (quickMenu) return
@@ -673,17 +848,25 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (e.key === 'Escape' && emitterEditor?.pick) { e.preventDefault(); e.stopPropagation(); emitterEditor.choose(); return }
         if (e.key === 'Escape' && uvSelection?.picking) { e.preventDefault(); uvSelection.onPick([], 'replace'); return }
         if (e.defaultPrevented) return
-        if (e.key === 'Escape' && (arrayTool || snapOpen || mirrorOpen)) {
+        if (e.key === 'Escape' && (arrayTool || mirrorOpen)) {
           e.preventDefault()
           if (line.armed) line.cancel()
           else if (arrayTool) closeArray()
-          else if (mirrorOpen) closeMirror()
-          else showSnapSettings(false)
+          else closeMirror()
           return
         }
         if (e.key === 'Escape' && editSelection && !sourceDisabled) { e.preventDefault(); onExitEditMode?.(); return }
-        if (editSelection && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-          const component = meshModeShortcuts.find(({ key }) => key === e.key)
+        if (editSelection?.mode === 'edge' && meshInteraction) {
+          const action = shortcutRegistry.resolve(e.nativeEvent, 'model3d')
+          const direction = action === 'model3d.mesh.increase' ? 1 : action === 'model3d.mesh.decrease' ? -1 : 0
+          if ((!sourceDisabled && !e.repeat && action === 'model3d.mesh.connect' && meshInteraction.connect())
+            || (direction && meshInteraction.adjustEdge(direction, measurement.gridBaseMeters / 10))) {
+            e.preventDefault(); e.stopPropagation(); return
+          }
+        }
+        if (modelingContext && !modelingContext.editingLocked && (editSelection || !modelingContext.unavailable)) {
+          const action = shortcutRegistry.resolve(e.nativeEvent, 'model3d')
+          const component = meshModeShortcuts.find(({ mode }) => action === `model3d.mesh.mode.${mode}`)
           if (component) {
             e.preventDefault(); e.stopPropagation()
             if (!sourceDisabled) modelingContext?.onSelectComponent(component.mode)
@@ -725,7 +908,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           if (!isModelNavigationTool(nextTool) || !e.repeat) chooseTool(nextTool)
         }
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${creation.kind || line.armed || emitterPick ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : tool === 'dolly' ? 'cursor-ns-resize' : uvPicking || surfaceTool || textureFaceTool || weightTool || editSelection?.mode === 'edge' ? 'cursor-crosshair' : 'cursor-default'}`}
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view"
+        className="absolute inset-0 h-full w-full touch-none" style={{ cursor: cursorFeedback.style }} data-cursor-kind={cursorFeedback.kind}
         onDragOver={!sourceDisabled && textureDrop ? acceptTextureDrag : undefined}
         onDrop={event => {
           if (!textureDrop || sourceDisabled || model.editor.isTransactionActive()) return
@@ -737,8 +921,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           if (target) textureDrop.onDrop(target, image)
           else textureDrop.onMiss()
         }}
-        onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
-        const navigation = modelPrimaryNavigation(e, tool, zHeld.current)
+        onPointerMove={event => { cursorFeedback.move(event); edgePathPreview.move(event); hoverGrid(event); weightStroke.hover(event) }}
+        onPointerLeave={() => { cursorFeedback.leave(); edgePathPreview.leave(); setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
+        if (meshDrag.finishScale(e)) return
+        const bounds = e.currentTarget.getBoundingClientRect()
+        const shiftEdgeClick = e.button === 0 && isModelRingLoopModifier(e) && !zHeld.current && !model.editor.isTransactionActive()
+          && edgePathPreview.hasHit({ x: e.clientX - bounds.left, y: e.clientY - bounds.top })
+        const navigation = shiftEdgeClick ? undefined : modelPrimaryNavigation(e, tool, zHeld.current)
         if (cleanPreview) {
           const mode = navigation ?? (e.button !== 0 ? inspectionPointerMode(e.button, e.shiftKey, e.altKey, e.ctrlKey) : null)
           beginViewportPointer(e, mode)
@@ -752,13 +941,14 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           }
           return
         }
-        if (!navigation && creation.begin(e)) { host.current?.focus({ preventScroll: true }); return }
+        if (creation.kind && (e.button === 0 || !navigation) && creation.begin(e)) { host.current?.focus({ preventScroll: true }); return }
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         if (!navigation && (weightStroke.begin(e) || surfaceStroke.begin(e))) return
-        const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect()
+        const start = { x: e.clientX, y: e.clientY }
         const poly = resource.inspector?.poly
-        if (!navigation && poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvGizmo && !uvPreview && tool === 'select' && e.button === 0) {
+        if (beginMeshComponentDrag(e)) return
+        if (!navigation && poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvPreview && (tool === 'select' || shiftEdgeClick) && e.button === 0) {
           const editView = { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }
           gesture.current = new SelectionRegionSession(start, selectionStyle, selectionModeForModifiers(e), {
             eventTarget: ownerWindow ?? window,
@@ -767,6 +957,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             query: region => new Set(poly.selectRegion(data, editSelection.objectId, editSelection.mode, region, containment, size.width, size.height, editView, lookup)),
             select: (ids, selectionMode) => onEditPick?.(Array.from(ids), selectionMode),
             click: (point, selectionMode) => {
+              const path = shiftEdgeClick ? edgePathPreview.pick(point) : undefined
+              if (path) { onEditPick?.(path.ids, 'add'); return }
               const id = poly.pick(data, editSelection.objectId, editSelection.mode, point.x, point.y, size.width, size.height, editView, lookup)
               onEditPick?.(id ? [id] : [], selectionMode)
             },
@@ -856,35 +1048,39 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         {surfaceStroke.status}
       </p>}
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
-      {line.guide && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] h-full w-full">
+      {controls.active && line.guide && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] h-full w-full">
         <line {...line.guide} stroke="#67e8f9" strokeWidth="2" strokeDasharray="5 3" />
       </svg>}
       {mirrorPreview?.sourceIds.every(id => duplicationData.modeling?.objects.some(object => object.id === id)) && <ModelObjectArrayPreview data={duplicationData} plan={mirrorPreview} label="Object Mirror preview bounds" camera={viewedCamera}
         width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar} />}
       {arrayPreview && <ModelObjectArrayPreview data={duplicationData} plan={arrayPreview} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar} />}
-      <ModelCreationWire draft={creation.draft} data={sourceData} camera={viewedCamera} width={size.width} height={size.height} near={clipNear} far={clipFar} />
+      <ModelCreationWire draft={creation.draft} color={creation.wireColor} data={sourceData} camera={viewedCamera} width={size.width} height={size.height} near={clipNear} far={clipFar} />
       <ModelCreationDimensions draft={creation.draft} stage={creation.stage} data={sourceData} camera={viewedCamera}
         width={size.width} height={size.height} near={clipNear} far={clipFar} measurement={measurement} />
       <ModelCreationPanel tool={creation} measurement={measurement} onNumeric={() => { if (canvas.current) creation.numeric(canvas.current) }} />
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && editMesh && <ModelPolyOverlay
-        mesh={editMesh} candidateEdges={nativeRig?.loopEdges}
+        mesh={editMesh} candidateEdges={nativeRig?.loopEdges} edgePath={edgePathPreview.candidate} softWeights={vertexSoftWeights}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
       {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId}
         draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}
       {weightTool && <ModelWeightPaintOverlay source={weightStroke.preview ?? weightTool.source} boneId={weightTool.boneId}
         vertices={skinPoints} cursor={weightStroke.cursor} radius={weightTool.brush.radius} width={size.width} height={size.height} />}
-      {!uvGizmo && !creation.kind && !line.armed && gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
+      {!uvGizmo && !creation.kind && !line.armed && gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive && !vertexGizmo}
+        cursor={transformTool && cursorPreferences.contextual ? modelCursorStyle(transformTool, cursorPreferences) : undefined}
         canTransform={!sourceDisabled && !!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onBeginPlane={beginPlane} onNudge={nudge} />}
-      {gridCursor && !snapHit?.screen && <svg aria-hidden="true" data-grid-snap-cursor=""
-        className="pointer-events-none absolute inset-0 z-[6] h-full w-full" viewBox={`0 0 ${size.width} ${size.height}`}>
-        <rect x={gridCursor.x - 4} y={gridCursor.y - 4} width="8" height="8" rx="1" fill="#0b1220" stroke="#fbbf24" strokeWidth="1.5" />
-      </svg>}
+      {quickAppearance && !uvGizmo && controls.active && workspace === 'modeling' && !creation.kind && !line.armed &&
+        <ModelQuickAppearance content={quickAppearance} point={gizmo?.origin ?? { x: size.width / 2, y: size.height / 2 }}
+          width={size.width} height={size.height} />}
+      {meshDrag.phase && <p role="status" className="pointer-events-none absolute bottom-9 left-2 rounded bg-gray-950/90 px-2 py-1 text-xs text-cyan-100">
+        {meshDrag.phase === 'height' ? 'Bevel height · release to adjust cap scale' : 'Bevel cap scale · move pointer, then click to apply'}
+      </p>}
+      {cursorPreferences.snapMarks && gridCursor && !snapHit?.screen && <ModelSnapMark point={gridCursor} kind="grid" width={size.width} height={size.height} />}
       {snapHit?.screen && <>
-        <svg aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`} className="pointer-events-none absolute inset-0 h-full w-full"><circle cx={snapHit.screen.x} cy={snapHit.screen.y} r="7" fill="none" stroke="#fbbf24" strokeWidth="2" /></svg>
+        {cursorPreferences.snapMarks && <ModelSnapMark point={snapHit.screen} kind={snapHit.grid ? 'grid' : snapHit.target?.type ?? 'origin'} width={size.width} height={size.height} />}
         <p role="status" aria-label="3D Snap target" className="pointer-events-none absolute bottom-9 left-2 rounded bg-gray-950/90 px-2 py-1 text-xs text-amber-200">
-          Snap · {snapHit.grid ? 'Grid' : `${snapHit.target?.type} · ${snapHit.target?.id}`} · axis alignment
+          Snap · {snapHit.grid ? 'Grid' : snapHit.target?.type === 'scene-origin' ? 'Scene origin' : `${snapHit.target?.type} · ${snapHit.target?.id}`} · axis alignment
         </p>
       </>}
       {emitterEditor && <ModelEmitterViewportOverlay editor={emitterEditor} projection={emitterProjection} width={size.width} height={size.height} />}
@@ -903,6 +1099,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {uvGizmo && <ModelUvGizmoOverlay gizmo={uvGizmo} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar}
         tool={projectionTool} onToolChange={chooseTool} />}
       </>}
+      <div ref={cursorFeedback.guide} aria-hidden="true" className={styles.cursorFeedback}
+        data-crosshair={cursorPreferences.crosshair} data-highlight={cursorPreferences.highlight}>
+        <div className={styles.cursorTarget} />
+      </div>
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera} onViewKey={handleViewKey}
         compact={inspectionTask || workspace === 'animation' || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
@@ -913,7 +1113,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         {rigInstanceId && !error && <ModelRigDiagnostic status={jointPoints?.ikStatus} />}
         {sourceRemoved && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
         {gridVisible && <p aria-label="Visible grid spacing" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
-          1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, gridStep || measurement.gridBaseMeters), measurement)}
+          1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
         </p>}
       </div>
       {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
@@ -930,32 +1130,22 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setQuickMenu(undefined)
       if (restoreFocus) host.current?.focus({ preventScroll: true })
     }} actions={[
-      { label: 'Add object…', icon: 'plus', disabled: quickLocked || !canOpenAddMenu, perform: () => setMenu('add') },
-      { label: 'Scene cameras', icon: 'film', perform: () => setMenu('cameras') },
+      { label: 'Add object…', icon: 'plus', disabled: quickLocked || !canOpenAddMenu, submenu: () => renderAddMenu(true) },
+      { label: 'Scene cameras', icon: 'film', submenu: () => cameraMenu },
       { label: 'Render…', icon: 'image', disabled: quickLocked, perform: onRender },
       { label: editSelection ? 'Object Mode' : 'Edit Mesh', icon: 'edit',
         disabled: quickLocked || cleanPreview || !modelingContext || modelingContext.editingLocked || !editSelection && !!modelingContext.unavailable,
         perform: () => modelingContext?.onEdit(!editSelection) },
-      { label: 'Assign material…', icon: 'layers', disabled: quickLocked || !selection, perform: onMaterial },
+      { label: 'Assign material…', icon: 'layers', disabled: quickLocked || !materialMenu, submenu: materialMenu },
       { label: 'Frame selection', icon: 'fit', disabled: !resource?.inspector, perform: () => frame() },
     ]} />}
     {modelingContext && toolsHost && controls.active && controls.visible && createPortal(
       <PanelOwnerDocument.Provider value={toolsHost.ownerDocument}>
         <DropdownButton label="Object Tools" ariaLabel="Object Tools" appearance="desktop-menu" sections={modelingTools}
           triggerContent={<WelcomeIcon name="toolbox" size={17} />} />
-        <ModelSnapControls measurement={measurement} settings={snapSettings} disabled={sourceDisabled} onChange={updateSnap} open={snapOpen} onOpenChange={showSnapSettings} />
+        <ModelSnapButton enabled={snapSettings.enabled} onOpen={onOpenSnap} />
         <DropdownButton label="Selection Area" ariaLabel="Selection Area" appearance="desktop-menu" disabled={sourceDisabled} sections={[{ label: 'Selection Area', items: areaSelectionActions }]}
           triggerContent={<WelcomeIcon name="fit" size={17} />} />
-        {mirrorOpen && !editSelection && !sourceDisabled && !modelingContext.mirrorReason && modelingContext.onMirror && <ModelObjectMirrorTool
-          data={duplicationData} objectIds={modelingContext.arrayObjectIds ?? []} paneSize={areaSize}
-          onClose={closeMirror} onApply={modelingContext.onMirror} onPreview={setMirrorPreview} />}
-        {arrayTool && !editSelection && modelingContext.onArray && <ModelObjectArrayTool key={arrayTool} data={duplicationData} objectIds={modelingContext.arrayObjectIds ?? []}
-          disabled={sourceDisabled ? 'Finish the current edit first.' : modelingContext.arrayReason}
-          tool={arrayTool} line={{ ...line, arm: (plane, onSpan) => {
-            line.arm(plane, onSpan)
-            host.current?.ownerDocument.defaultView?.focus()
-            host.current?.focus({ preventScroll: true })
-          } }} paneSize={areaSize} onClose={closeArray} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
       </PanelOwnerDocument.Provider>, toolsHost)}
     </div>
   </section>

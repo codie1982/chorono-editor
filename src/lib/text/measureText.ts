@@ -136,3 +136,11 @@ export function syncTextLayerSize<
   }
   return { ...layer, size: { width: m.width, height: m.height } }
 }
+
+const layoutFields = ['value', 'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'uppercase', 'direction'] as const
+
+/** Whether a text source edit changes the inputs of the intrinsic layout box.
+ * Paint, layer pose and derived-size-only edits keep their existing bounds. */
+export function textLayoutChanged(before: TextStyle | undefined, after: TextStyle | undefined): boolean {
+  return !!after && before !== after && layoutFields.some(field => before?.[field] !== after[field])
+}

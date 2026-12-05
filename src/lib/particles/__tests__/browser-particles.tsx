@@ -12,6 +12,9 @@ import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { particle2DFixture } from './particle2DFixture'
 import { particle3DFixture } from './particle3DFixture'
 import { checkParticleBrowser } from './checkParticleBrowser'
+import { ParticleEmissionAcceptance } from './browser-particle-emission'
+import { ParticleAppearanceAcceptance } from './browser-particle-appearance'
+import { ParticleInspectionAcceptance } from './browser-particle-inspection'
 
 /** Isolated real editor/panel/canvas host. No recovery, user's document, transport pairing or remote assets are read or modified. */
 function Host() {
@@ -43,4 +46,7 @@ function Host() {
     <pre id="particle-acceptance-report" className="whitespace-pre-wrap break-all p-3 text-xs">{report}</pre>
   </main>
 }
-createRoot(document.getElementById('app')!).render(<Host />)
+const check = new URLSearchParams(location.search)
+createRoot(document.getElementById('app')!).render(check.has('emission') ? <ParticleEmissionAcceptance />
+  : check.has('appearance') ? <ParticleAppearanceAcceptance />
+  : check.has('inspection') ? <ParticleInspectionAcceptance /> : <Host />)

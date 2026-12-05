@@ -30,6 +30,30 @@ Klasör projesi kaydedildiğinde her sahnenin kaynak dosyası kendi dizinine yaz
 
 Klasör anahtarı sahne kimliğinden türetilir ve ad değişince sabit kalır. Küçük `index.chorono.json` dosyası Asset Tree'nin kaynak dosyalarını taramasını sağlar. Proje açılışı, geri alma geçmişi ve sürüm kaydı `content/main.chorono.json` üzerinden devam eder. Sahne dosyaları kaydedilmiş kaynak görünümleridir. Ağaçtan açma, dosyayı içe aktarmadan projedeki canlı sahneye geçer. Önceki `scenes/` dizinindeki 3D medya ve elle eklenen dosyalar erişilebilir kalır.
 
+## Physics Scene üyeliği
+
+**Physics → Rigid → Create Physics Scene** boş bir fizik sahnesi oluşturur.
+Sahnedeki çizimler **Add Body** ile seçilene kadar Bodies listesine girmez.
+Düşen bir kutuya **Dynamic**, zemine **Ground / Static** rolü verin.
+Nesneyi tuvalden seçmek Add Body için onu önerir. Ekleme, rol değiştirme ve
+çıkarma ayrı Geri Al adımlarıdır. Üyelik, sahne katmanından ve bake
+kanallarından ayrı kaydedilir. Bir bake'i temizlemek Bodies listesini silmez.
+
+Kütle veya yoğunluğu seçip gövdenin sürtünme, sekme ve çarpışma gruplarını
+**Edit** ile düzenleyin. **Kinematic** gövde seçili Timeline'ın X, Y ve
+Rotation kanallarını izler. **On Impact** seçili dinamik gövde, izinli
+bir çarpışma oluşana kadar başlangıç pozunu korur. **Fields & Colliders**
+sahnedeki Ground, Collider, Gravity ve Wind yardımcılarını kimlikleriyle bağlar.
+Bağlı Gravity, World & Sampling bölümündeki varsayılan yerçekiminin yerini alır.
+Wind seçilen etki alanına ivme ekler.
+
+**World & Sampling** altında Timeline aralığı, sabit fizik adımı, örnekleme
+FPS ve piksel/metre ölçeği kaydedilir. **Preview** geçici bir hesap işi açar.
+İptal ve Discard kaynak sahneyi korur. **Apply bake** sonucu bir geri alma
+adımı olarak Timeline'a yazar. Kaydedilen sonuç oynatılırken çözücü tekrar
+çalışmaz. **Inspect Bake** kayıt, kaynak revizyonu ve yeniden hesaplama
+durumunu gösterir.
+
 ## Nesneye görsel atama ve Texture Mode
 
 Quick Appearance veya Properties’te nesnenin **Fill Type → Image** seçeneğini açın. **Assign Image** ile projedeki bir görseli seçin. **Import from File…** dosyayı doğrudan seçili nesneye atar. Assets veya Project’ten kapalı şekil, path veya spline üzerine bırakılan statik görsel dolgu olur. Mesh2D üzerine bırakılan görsel doku olur. Bir görsel katmanına yeni bir görsel bırakıldığında katmanın kaynağı değişir.
@@ -49,12 +73,20 @@ Spline’in kapalı konturlarında **Image** ve **Pattern Fill** ortak dolguyu k
 ### v0.6.0 masaüstü düzenleme
 
 - Yeni modelleri **3D Modeling → File → 3D Model or Scene…** ile açın. 2D Graphics’in genel dosya içe aktarma komutu modeli eklemeden önce 3D Modeling’e yönlendirir. Önceden kaydedilmiş kutulu 3D katmanlar kendi sahnelerinde açılabilir.
-- **Window → Settings…** veya **⌘,** ile açılan ayarlarda **Viewport**, **Workspace**, **Projects** ve **Shortcuts** sekmeleri bulunur. Izgara ve hareket yolu görünürlüğü ile ana snap düğmesi uygulama profilinde saklanır. Projeler sekmesindeki klasör, yeni klasör projelerine uygulanır. Yeni veya sıfırlanan 2D düzende sağda **Properties**, **Edit** ve **Modifiers** açılır. İsteğe bağlı panelleri Window menüsünden açabilirsiniz. Viewport'un sol üstündeki küçük düğmede projeksiyon, Depth ve görünüm ayarları bulunur.
+- **Window → Settings…** veya **⌘,** etkin çalışma alanının ayarlarını açar. **General** seçim ve Quick Appearance tercihlerini, **Snap & Grid** hedefleri ve ızgara ayarlarını, **Viewport** görünüm seçeneklerini, **Layout** panel yerleşimini gösterir. **Shortcuts** içinde tuşları ve kullanım bağlamlarını arayabilirsiniz. Viewport hızlı kontrolleri aynı ayarları kullanır. Yeni veya sıfırlanan 2D düzende sağda **Properties**, **Edit** ve **Modifiers** açılır.
 - **Set Key** etkin zaman çizelgesinde seçili nesnenin geçerli pozunu kaydeder. Örneğin 0 ms’de Set Key ile ilk pozu oluşturun. İleri bir zamana geçin, nesneyi taşıyın ve ikinci pozu kaydedin. **Auto**, zaman değişiminden sonra yapılan düzenlemeyi anahtarlar. Yeni bir konum kanalına sıfırdan ileride anahtar atıldığında başlangıç değeri 0 ms’de saklanır. **REC**, oynatma sırasında viewport sürüklemesinin son pozunu bırakıldığı oynatma zamanına kaydeder. **Manual** modda yeni kanallar Set Key ile açılır, viewport hâlihazırda animasyonlu konum kanallarını düzenleyebilir.
 - Seçili nesnenin viewport’taki konum anahtarlarını sürükleyerek yerini değiştirin. Anahtarın zamanı korunur ve hareket tek Geri Al adımıdır. Görünürlük ayarı, etkin Motion Keys aracını kapatmadan seçili katmanın hareket yolu gösterimini kontrol eder.
 - 2D viewport araçları varsayılan olarak soldadır. Üstteki tutamağı sürükleyerek veya tutamak odaktayken ok tuşlarıyla araç çubuğunu dört kenardan birine yerleştirebilirsiniz. Yerleşim uygulama profilinde saklanır.
 - Merkezdeki 2D pivot, boyut düzenlemesinde yeni genişliğin ve yüksekliğin yarısına taşınır. Elle ayarlanan pivotlar ve başka animasyon pozlarını kaydıracak pivot değişiklikleri korunur.
-- **Settings → Viewport → Show quick appearance panel** seçili Basic Shape, spline veya Mesh2D katmanının yanında görünüm kontrollerini gösterir. Şekillerde köşe yarıçapı ve kontur, spline’larda paylaşılan boya ve kontur uçları, Mesh2D’de doku ve örnekleme ayarları bulunur. Başlıktaki tutamacı sürükleyerek paneli editör penceresinde taşıyabilirsin. Tutamaca sağ tıklamak veya Home tuşuna basmak paneli seçili nesnenin yanına döndürür. Kısa tıklama paneli kapatır ve görünüm düğmesini seçili nesnenin yanındaki varsayılan konumda gösterir. Bu düğme ve sağ tık menüsündeki **Show Quick Appearance** paneli aynı konumda tekrar açar. Panel kapalıyken katman seçimi paneli kendiliğinden açmaz. Sayı alanları editörün yatay sürükleme ve fx kontrollerini kullanır.
+- Spline **Point** modunda bir veya birden çok noktayı seçip **Set Key** ile yerel X/Y konumlarını anahtarlandırabilirsin. Başka kareye geçip noktaları taşıdığında **Manual** katman geometrisini ve mevcut anahtarları korur. Yeni pozu **Set Key** kaydeder. **Auto** sürükleme bitiminde, oynatma sırasında **REC** kare ilerledikçe konumları kaydeder. Bézier kolları noktayı takip eder. Nokta türünü değiştirmek konum anahtarlarını korur. Nokta silindiğinde yalnızca kaldırılan nokta ve kollarına ait doğrudan konum kanalları silinir. **Undo** noktayı ve kanallarını birlikte geri getirir.
+- Spline **Point** modunda uygun keskin Corner noktasının daire tutamacını içe doğru sürükle. **Fillet** yuvarlar. Sürüklemeye **⌘** veya **Ctrl** basılı başlarsan **Chamfer** köşeyi düz keser. Kesik çizgili önizleme bırakınca uygulanır. **Esc** önizlemeyi iptal eder ve **Undo** uygulanmış işlemi geri alır.
+- **Edit & Modifiers** içinde ilk **Edit Spline · Source** satırı asıl Point, Edge ve Object araçlarını açar. Modifier ve efekt satırlarının ayarları panelde açılır. Modifier adı satır ayarından değiştirilebilir. Ekleme ve geçerli ayar değişiklikleri viewport’a hemen yansır. **Collapse stack** hesaplanan sonucu tek Geri Al adımıyla düzenlenebilir geometriye dönüştürür. Parametreleri anahtarlanmış bir yığını birleştirmek için önce modifier anahtarlarını kaldırın.
+- Spline düzenleme sırasında modifier listesi seçili alt moda göre filtrelenir. Örneğin Edge modunda iki kenarı seçip **Zig Zag** ya da **Noise** eklediğinizde yalnız o kenarlar değişir. **Zig Zag** için Randomness sıfırdan büyükken Seed tepe desenini değiştirir. **Noise** genlik, ölçek ve seed ile çalışır. Aynı ayarlar aynı çizgiyi üretir.
+- Modifier parametresinin yanındaki elmas, Timeline’ın etkin konumuna o değeri ekler. Key’li spline Point’i sürüklemek veya sayısal transform ile taşımak Manual’da **Set Key** için poz hazırlar. Auto etkin anda, REC hareket boyunca karelerde anahtar yazar. Object araçlarının ayarları ilgili ikon seçildiğinde açılır.
+- **Weld points** seçilen noktaları kompozisyon pikseli cinsinden yarıçapa göre gruplar ve her grubu ortak merkezinde birleştirir. Kesik çemberler yarıçapı gösterir. **Target Weld** art arda tıklanan iki noktadan ilkini hedef alır. Onay kutusuyla hedefi ikinci noktaya çevirebilirsin. Weld ardışık noktaları veya açık uçları birleştirir. Tek noktada ikiden fazla kenar gerektiren dallar geçerli spline topolojisi oluşturmaz.
+- **Break** seçilen iç noktaların hepsini böler ve zaten ayrık olan açık uçları korur. **Fuse** noktaları ortak merkeze taşır ve ayrı bağlantılarını korur.
+- Edge modunda **Trim** için kaldırılacak bölümü ve kesici spline’ı, **Extend** için açık ucu ve hedef kenarı seç. İkinci hedefin üzerinde kaynak kesik, sonuç turkuaz çizgiyle görünür. Araç **Esc** veya kendi düğmesiyle kapanana kadar açık kalır. **Connect edges** iki seçili kenar arasına aynı katmanda ayrı bir Object olarak düzenlenebilir bağlantılar ekler. Her kaynak işlemi tek **Undo** ile geri alınır.
+- **Settings → General → Quick appearance** seçili Basic Shape, spline veya Mesh2D katmanının yanında görünüm kontrollerini gösterir. Şekillerde köşe yarıçapı ve kontur, spline’larda paylaşılan boya ve kontur uçları, Mesh2D’de doku ve örnekleme ayarları bulunur. Başlıktaki tutamacı sürükleyerek paneli editör penceresinde taşıyabilirsin. Tutamaca sağ tıklamak veya Home tuşuna basmak paneli seçili nesnenin yanına döndürür. Kısa tıklama paneli kapatır ve görünüm düğmesini seçili nesnenin yanındaki varsayılan konumda gösterir. Bu düğme ve sağ tık menüsündeki **Show Quick Appearance** paneli aynı konumda tekrar açar. Panel kapalıyken katman seçimi paneli kendiliğinden açmaz. Sayı alanları editörün yatay sürükleme ve fx kontrollerini kullanır.
 - Beş dolgu gradyanı türünde kompozisyondaki kılavuz ve Properties önizlemesi aynı renk duraklarını düzenler. Çizginin boş bir yerine tıklamak o konumdaki renkle yeni bir durak ekler. Renkli kareleri sürüklemek durak konumunu, iki durak arasındaki elması sürüklemek renklerin eşit karıştığı konumu değiştirir. Editör, gradyan değişikliğini sürükleme sonunda tek Geri Al adımı olarak kaydeder. Kaynak JSON’daki isteğe bağlı `midpoint`, sonraki durağa göre 0–1 arası kesirdir ve varsayılanı 0,5’tir.
 
 - **Edit** katman panosu ve geçmiş komutlarının yanında **Clone Tool**, **Array Tool** ve **Array Along Path** sunar. Bağımsız kopya ve görünümü kaynağa bağlı instance seçenekleri vardır. Grid satır ve sütunları ayrı vektörlerle dizer. Path, kaynağın açısını koruyabilir veya teğeti ya da normali kullanabilir. Açı ofseti derece cinsindendir. Önceden kaydedilen teğet seçimi aynı yönü verir. Array önizlemesi belgeye yazmaz ve Apply işlemi tek Geri Al adımıdır.
@@ -95,3 +127,66 @@ Viewport galerisi ve proje işlemleri `codex/editor-v0.6.6` üzerinde doğruland
 Üst çubuk kabulünde **New 2D Viewport** düğmesiyle dört sahne oluşturuldu. Düğmenin 1440 × 900, 1280 × 800 ve 820 × 560 pencerelerde kartların üstünde kaldığı doğrulandı. Odaklı macOS senaryosu ve 4.639 editör testi geçti.
 
 Proje merkezi kabulünde, etkin proje ve diskteki kopyasının 2D/3D viewport listeleri ayrı okundu. Yeniden adlandırma klasörü korudu ve son projelerden kaldırma kayıtlı dosyalara dokunmadı. Paketli senaryo aktif olmayan bir projenin Home kartından `Finale` sahnesini 100 ms konumunda açtı. 820 × 560 pencerede File menüsü ikonları, klavyeyle kaydırma, Animation Layout ve iki mod arasında proje klasörü taşıma doğrulandı. Native testler, dosya adı çakışmasında birleştirmenin kaynakları koruduğunu doğruladı. Spline düzenlemesi sağ tık, Edit paneli ve Escape ile kapatıldı. Repeater eklenince ve Count değişince canvas pikselleri değişti. Modifiers sekmesinden çıkınca kayıtlı sonuç geri geldi ve **Execute stack** sonrasında canvas, önizlemeyle aynı sonucu çizdi. 669 dosyada 4.641 editör testi ve beş native proje testi geçti. MCP, Next ve macOS derlemeleri tamamlandı.
+
+
+## Dinamik ayarlar ve otomatik yedekler
+
+- Ayarlar penceresi ve çalışma alanı katkıları `src/components/desktop/settings`
+  altında bulunur. Pencere navigasyonu ve odağı yönetir. Kontroller mevcut
+  özellik sahiplerine yazdığı için hızlı kontroller de aynı değeri gösterir.
+- Görünüm, seçim, snap ve panel tercihleri editör profiline aittir. Sahne
+  kalibrasyonu 2D'de mevcut ölçüm komutunu, 3D'de model taslağını kullanır.
+  3D değişiklikleri Apply ile ana geçmişe geçer. Cancel taslağı bırakır.
+- 2D kompozisyon koordinatları piksel, Texture Edit ızgarası görüntü pikseli,
+  UV koordinatları normalize ve 3D sahne koordinatları metredir. Gösterim
+  birimi ve fiziksel kalibrasyon ölçüm etiketlerine uygulanır. İçe aktarılan
+  3D örneğin kalibrasyonu açık bir sahne işlemidir.
+- Viewport bölmeleri ve dock yerleşimleri ayrı tercihlerdir. Reset etkin
+  yerleşimle çalışır. Animasyon yerleşim hazır ayarı 2D'ye aittir.
+
+### Klasör projesi yedeğini açma
+
+**Files & Backup** altında **Back up folder projects** seçeneğini açın.
+Varsayılan aralık 15 dakika ve saklama sayısı proje başına 10 kopyadır.
+Masaüstü uygulaması açıkken, kaydedilmiş son sürümden farklı uygulanmış bir
+revizyon varsa yedek alır. Proje ağacında **Versions → Automatic Backups** altından
+bir yedek seçip **Open Backup** komutuyla içeriğini editörde inceleyin.
+**Save Project** etkin editör içeriğini ana proje dosyasına kaydeder.
+
+Yerel çökme kurtarma ve manuel sürüm kayıtları mevcut girişlerinden
+kullanılır. Yedekler klasör projesinin taşınabilir sahne arşivini ve sınırlı
+geçmişi saklar. Gömülü medya arşivde, HDRI kaynakları mevcut proje deposunda,
+harici bağlantılar kaynak referanslarında kalır. Gerekli bir HDRI kaynağı
+eksikse yedek hata durumuna geçer ve önceki kopyalar korunur. Geçerli arşivler
+mevcut 64 MiB native sınırına ve taşınabilir dosya doğrulamasına tabidir.
+Yönetilen kopyalar `versions/automatic` altında dizine kaydedilir. Saklama
+temizliği yalnızca bu dizine kaydedilen yedekleri kapsar. İlk atomik yazım
+için proje biriminin sabit bağlantı desteği gerekir.
+
+### Diğer yüzeyler
+
+| Yüzey | Davranış |
+| --- | --- |
+| Inspector, Timeline, FX | Mevcut sahne, Viewport, Timeline ve Render sahipleri kullanılır. Ölçüm birimi sahne geçmişinden geri alınabilir. |
+| Wire Parameters, State Machine | Masaüstü profil alanları ve otomatik yedekler editör altyapısıdır. Bilinen sahne parametreleri mevcut kanallarından düzenlenebilir. |
+| MCP, SceneAPI | Mevcut özellik sözleşmeleri geçerli. 2D ölçüm işlemleri mevcut ölçüm araçlarını kullanır. Ayarlar profiline ve native yedekleme komutlarına dış erişim bu teslimin kapsamı dışındadır. |
+| Önizleme, save/reopen, Player, export | Yerel profil viewport'u etkiler. Sahne değerleri mevcut taşınabilir kaynak biçiminden yüklenir. Player ve export geometri ölçeği mevcut sahne verisini izler. |
+
+MAXScript, Radiosity ve Max Containers uyarlamaları kapsam dışındadır.
+SceneAPI için ayar yüzeyi, kısayol düzenleme ve Assistant/MCP sunucusu
+yönetimi ayrı teslimlerdir.
+### 4 Aralık 2026 kabulü
+
+`codex/editor-v0.6.0` dalındaki `efa230c2` tabanlı çalışma ağacında
+805 dosyadaki 5.595 Vitest testi ve sekiz native proje deposu testi geçti.
+Birleşik Vitest çalıştırmasında dört işçi ve 20 saniye test zaman aşımı
+kullanıldı. MCP ve Next derlemeleri ile yerel macOS paketi tamamlandı.
+
+Paketli `desktop:smoke -- --settings` senaryosu 1440 × 900, 1280 × 800 ve
+820 × 560 pencerelerde klavye odağını ve Ayarlar bölümlerini doğruladı. 2D
+Snap değeri yeniden açılışta okundu. Texture Edit, Modeling, UV ve Render
+etkin bağlamları gösterildi. 3D sahne birimi için Undo/Redo, snap adımından
+bağımsız görünür grid ve Inspector'ın ayrı pencereden tekrar dock edilmesi
+doğrulandı. Zamanlayıcı ve proje deposu testleri aynı proje içindeki sahne
+geçişlerini, eski yakalamanın iptalini, disk hatasını ve katalog kontrollü
+saklamayı kapsadı.

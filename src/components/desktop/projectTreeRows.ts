@@ -6,7 +6,7 @@ export type ProjectTreeIcon = 'assets' | 'viewport' | 'box' | 'folder' | 'image'
 
 const folderIcons: Readonly<Record<string, ProjectTreeIcon>> = {
   assets: 'assets', images: 'image', textures: 'image', videos: 'film', audio: 'audio', fonts: 'font', models: 'box',
-  '2d-mode': 'viewport', '3d-mode': 'box', versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
+  '2d-mode': 'viewport', '3d-mode': 'box', versions: 'history', 'versions/automatic': 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
 }
 
 /** Give category shortcuts their media icons and regular entries their filesystem shapes. */
@@ -49,7 +49,7 @@ export interface ProjectTreeRow {
 
 /** Convert broker-owned paths without using labels as identifiers. */
 function fileRow(file: ProjectFile): ProjectTreeRow {
-  return { key: file.path, name: file.name, file, children: file.children?.map(fileRow) }
+  return { key: file.path, name: file.path === 'versions/automatic' ? 'Automatic Backups' : file.name, file, children: file.children?.map(fileRow) }
 }
 
 const mediaCategories = { images: 'Images', audio: 'Audio', videos: 'Videos', models: 'Models',

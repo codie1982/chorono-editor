@@ -2,8 +2,7 @@
 
 import { useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import { assetSourcePool } from '@/lib/asset/sources'
-import { makeImportAssetsCmd } from '@/lib/editor/commands-import'
+import { importMaskBitmap } from '@/lib/mesh2d/surfaceMask/importMaskBitmap'
 import { readSurfaceMaskAsset } from '@/lib/mesh2d/surfaceMask/codec'
 import ScrubInput from '../inputs/ScrubInput'
 import { SurfaceMaskPreview } from './SurfaceMaskPreview'
@@ -23,19 +22,10 @@ export function SurfaceMaskTextureView({ editor, id, initialTime, close }: {
   try { clip = readSurfaceMaskAsset(clipAsset) }
   catch { return <div className="p-3">Surface mask could not be loaded. <button onClick={close}>Back</button></div> }
   const save = () => {
-    const document = editor.getDocumentSignal()
-    canvas.current?.toBlob(blob => {
-      if (!blob || document.aborted || editor.isTransactionActive()) return
-      const source = assetSourcePool.create(blob), id = crypto.randomUUID(), name = layer.name + ' mask ' + Math.round(timeMs) + ' ms.png'
-      try {
-        editor.dispatchCommand(makeImportAssetsCmd([{
-          id, name, type: 'image', url: source.url, width: clip.recipe.resolution, height: clip.recipe.resolution,
-          runtime: { objectUrl: source.url }, storage: { mode: 'external', originalFileName: name },
-        }], []))
-        setStatus('Mask frame saved as a new asset.')
-      } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
-      finally { source.release() }
-    }, 'image/png')
+    if (!canvas.current) return
+    const name = layer.name + ' mask ' + Math.round(timeMs) + ' ms.png'
+    void importMaskBitmap(canvas.current, name, editor.getDocumentSignal(), () => !editor.isTransactionActive(), editor.dispatchCommand)
+      .then(() => setStatus('Mask frame saved as a new asset.'), error => setStatus(error instanceof Error ? error.message : String(error)))
   }
   return <section className="grid h-full content-start gap-3 overflow-auto bg-slate-950 p-4 text-sm text-slate-100" aria-label="Texture Mode UV mask">
     <header className="flex flex-wrap items-center justify-between gap-2">

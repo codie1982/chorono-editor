@@ -12,12 +12,18 @@ export const SCRIPT_AUTHORING_CAPABILITIES = Object.freeze({ version: 1, scope: 
   validation: 'changed-fields-no-coercion', unchangedLegacyData: 'preserved',
   unlock: 'separate-flag-only-edit', nativeTools: 'separate-domain-policy' })
 
+/** Report whether a property belongs to the exposed 2D scripting surface. */
+export function isScript2DPath(path: string): boolean {
+  return !/^(?:model3d|model3dInputValues)(?:\.|$)/.test(path)
+    && (!path.startsWith('transform.') || SCRIPT_TRANSFORM_FIELDS.some(field => path === `transform.${field}`))
+}
+
 /** Scripts own the outer 2D presentation only. Existing boxed 3D payloads may be
  * read/preserved, but neither their creation/deletion nor their internal edits
  * are authorized by this facade. Paths are layer-relative, not string values. */
 export function assertScript2DPath(path: string): void {
   if (/^(?:model3d|model3dInputValues)(?:\.|$)/.test(path)) throw new Error('Script edits are limited to 2D fields; use native 3D tools for internal content.')
-  if (path.startsWith('transform.') && !SCRIPT_TRANSFORM_FIELDS.some(field => path === `transform.${field}`)) throw new Error('Only 2D transform fields are supported by scripts.')
+  if (!isScript2DPath(path)) throw new Error('Only 2D transform fields are supported by scripts.')
 }
 
 /** Validate changed references without interpreting arbitrary labels/formulas as

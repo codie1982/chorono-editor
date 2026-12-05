@@ -1,6 +1,8 @@
 import type { RigidPoseCacheHeader } from '@/lib/types/physics'
 import type { RigidPose2D } from './RigidVisualTransform'
 
+const FIXED_STEP_TIME_TOLERANCE_MS = 1e-6
+
 /**
  * Immutable-by-ownership dense rigid-pose cache.
  *
@@ -16,8 +18,17 @@ export class RigidPoseClip {
   private readonly bodyIndex: ReadonlyMap<string, number>
   private readonly times: Float64Array
   private readonly values: Float64Array
+  private readonly holds?: ReadonlyMap<number, { readonly timeMs: number; readonly sampleIndex: number }>
 
-  constructor(input: { header: RigidPoseCacheHeader; sampleTimesMs: Float64Array; poses: Float64Array }) {
+  /** A held fragment uses its immutable first pose until its exact realized
+   * release time. The matching post-step row is kept for the event and normal
+   * interpolation resumes afterwards. Other bodies use the ordinary grid. */
+  constructor(input: {
+    header: RigidPoseCacheHeader
+    sampleTimesMs: Float64Array
+    poses: Float64Array
+    heldUntilMsByBodyId?: ReadonlyMap<string, number>
+  }) {
     const bodyIds = Array.from(input.header.bodyIds)
     if (!bodyIds.length || new Set(bodyIds).size !== bodyIds.length) throw new Error('Rigid pose clip body ids are invalid')
     if (input.header.channels.length !== 3 || input.header.channels[0] !== 'centerX'
@@ -46,6 +57,24 @@ export class RigidPoseClip {
     this.times = input.sampleTimesMs.slice()
     this.values = input.poses.slice()
     this.byteLength = this.times.byteLength + this.values.byteLength
+    if (input.heldUntilMsByBodyId?.size) {
+      const holds = new Map<number, { timeMs: number; sampleIndex: number }>()
+      for (const [bodyId, timeMs] of Array.from(input.heldUntilMsByBodyId)) {
+        const body = this.bodyIndex.get(bodyId)
+        if (body === undefined || !Number.isFinite(timeMs) || timeMs <= 0
+          || timeMs > this.header.durationMs + FIXED_STEP_TIME_TOLERANCE_MS) {
+          throw new RangeError('Rigid pose hold must refer to a known body and a realized event within the clip')
+        }
+        const eventTime = Math.min(timeMs, this.header.durationMs)
+        const upper = this.upperSample(eventTime)
+        const sampleIndex = Math.abs(this.times[upper] - eventTime) <= FIXED_STEP_TIME_TOLERANCE_MS ? upper : upper - 1
+        if (sampleIndex <= 0 || Math.abs(this.times[sampleIndex] - eventTime) > FIXED_STEP_TIME_TOLERANCE_MS) {
+          throw new RangeError('Rigid pose hold needs an exact released pose sample')
+        }
+        holds.set(body, { timeMs: eventTime, sampleIndex })
+      }
+      this.holds = holds
+    }
   }
 
   /** Returns an owned copy of clip-local sample times in milliseconds. */
@@ -61,11 +90,16 @@ export class RigidPoseClip {
     return this.read(sampleIndex, body)
   }
 
-  /** Linearly samples centre and unwrapped angle at clip-local milliseconds. */
+  /** Samples a held or linearly interpolated pose at clip-local milliseconds. */
   sample(bodyId: string, timeMs: number): RigidPose2D {
     const body = this.bodyIndex.get(bodyId)
     if (body === undefined) throw new Error(`Rigid pose body is not available: ${bodyId}`)
     const time = !Number.isFinite(timeMs) || timeMs <= 0 ? 0 : Math.min(timeMs, this.header.durationMs)
+    const hold = this.holds?.get(body)
+    if (hold) {
+      if (time < hold.timeMs) return this.read(0, body)
+      if (time <= Math.max(hold.timeMs, this.times[hold.sampleIndex])) return this.read(hold.sampleIndex, body)
+    }
     const upper = this.upperSample(time), lower = Math.max(0, upper - 1)
     if (upper === lower) return this.read(lower, body)
     const start = this.read(lower, body), end = this.read(upper, body)

@@ -33,10 +33,12 @@ export function resolveSplineEditGeometry(
   if (layer.type !== 'spline' || !layer.spline) return null
   const worldMatrix = resolveLayerWorldMatrix(layer, scene, timeMs, overrides)
   if (Math.abs(worldMatrix.determinant()) < 1e-9) return null
+  const localSpline = materializeLayerOverrides(layer, overrides ?? evaluateSceneFrame(scene, timeMs).overrides).spline!
   return {
+    localSpline,
     worldMatrix,
     worldToLocal: worldMatrix.invert(),
-    worldSpline: transformSplineData(materializeLayerOverrides(layer, overrides ?? evaluateSceneFrame(scene, timeMs).overrides).spline!, worldMatrix),
+    worldSpline: transformSplineData(localSpline, worldMatrix),
   }
 }
 

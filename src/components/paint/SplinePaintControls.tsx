@@ -23,11 +23,11 @@ export function SplinePaintControls({ style, assets, onChange, disabled, closed 
       <option value="radial">Radial Gradient</option><option value="angle">Angle Gradient</option><option value="reflected">Reflected Gradient</option>
       <option value="diamond">Diamond Gradient</option><option value="pattern">Pattern Fill</option><option value="image">Image Fill</option>
     </select></label>
-    {fill?.type === 'solid' && <ColorInput value={fill.color ?? '#3B82F6'} onChange={color => onChange({ ...style, fill: { ...fill, color } })} />}
+    {fill?.type === 'solid' && <ColorInput propertyPath={independent ? undefined : 'style.fill.color'} fieldLabel="Spline fill color" value={fill.color ?? '#3B82F6'} onChange={color => onChange({ ...style, fill: { ...fill, color } })} />}
     {fill?.type === 'gradient' && <GradientInput value={fill.gradient} onChange={gradient => onChange({ ...style, fill: { ...fill, gradient } })} />}
     {fill?.type === 'image' && fill.image && <ImagePaintControls value={fill.image} assets={assets} source={imageSource} onChange={image => onChange({ ...style, fill: { ...fill, image } })} />}
-    {fill && fill.type !== 'none' && <PaintNumber label="Spline fill opacity" unit="%" min={0} max={100} value={fill.opacity ?? 100}
+    {fill && fill.type !== 'none' && <PaintNumber propertyPath={independent ? undefined : 'style.fill.opacity'} label="Spline fill opacity" unit="%" min={0} max={100} value={fill.opacity ?? 100}
       onChange={opacity => onChange({ ...style, fill: { ...fill, opacity } })} />}
-    <SplineStrokeControls value={style.stroke} assets={assets} closed={closed} onChange={stroke => onChange({ ...style, stroke })} />
+    <SplineStrokeControls sharedPropertyPaths={!independent} value={style.stroke} assets={assets} closed={closed} onChange={stroke => onChange({ ...style, stroke })} />
   </fieldset>
 }

@@ -14,7 +14,7 @@ export function SplineToolsPanel({ booleanPreview, children, lineDrawing, contai
   /** Shared Edit dock owns the lower geometry pane's scrolling. */
   contained?: boolean
   showBooleanPreview?: boolean
-  lineDrawing?: { autoClose: boolean; onAutoClose(value: boolean): void }
+  lineDrawing?: { autoClose: boolean; onAutoClose(value: boolean): void; onCancel(): void }
 }) {
   return <section aria-label="Spline & Boolean tools" className={`h-full min-h-0 bg-gray-900 text-gray-300 ${contained ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}>
     <div className={contained ? 'max-h-[55%] shrink-0 overflow-auto' : undefined}>

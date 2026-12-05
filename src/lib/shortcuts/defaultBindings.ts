@@ -1,8 +1,10 @@
 import type { ShortcutDefinition } from './ShortcutDefinition'
 import { model3dShortcutDefinitions } from '../model3d/inspection/viewShortcuts'
+import { modelMeshShortcutDefinitions } from '../model3d/modeling/poly/meshToolShortcuts'
 
 export const defaultBindings: ShortcutDefinition[] = [
   ...model3dShortcutDefinitions,
+  ...modelMeshShortcutDefinitions,
   // ── Global ──────────────────────────────────────────────────────────────
   { id: 'global.undo',   label: 'Undo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true } },
   { id: 'global.redo',   label: 'Redo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true, shift: true } },
@@ -68,6 +70,9 @@ export const defaultBindings: ShortcutDefinition[] = [
   { id: 'canvas.edit.point', label: 'Edit Point mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '1' }, description: 'Enter Point editing for the selected Spline or Mesh' },
   { id: 'canvas.edit.edge', label: 'Edit Edge mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '2' }, description: 'Enter Edge editing for the selected Spline or Mesh' },
   { id: 'canvas.edit.object', label: 'Edit Object / Face mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '3' }, description: 'Enter Spline Object or Mesh Face editing; the stable shortcut ID is retained' },
+
+  { id: 'canvas.edit.meshBorder', label: 'Edit Mesh Border mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '4' }, description: 'Enter Border editing for the selected Mesh' },
+  { id: 'canvas.edit.meshObject', label: 'Edit Mesh Object mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '5' }, description: 'Enter whole-geometry editing for the selected Mesh' },
 
   // ── Playback ─────────────────────────────────────────────────────────────
   { id: 'global.playback.toggle',        label: 'Play / Pause',           contexts: ['global'],   binding: { type: 'keyboard', key: ' ' } },

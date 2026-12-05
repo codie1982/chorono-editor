@@ -1,5 +1,12 @@
+import { describeWireChannels, makeWireRef } from '../../wiring/WireAdmission'
+import { assertScript2DPath, isScript2DPath } from '../validation/Script2DScope'
 import { makeEditViewportHelperCmd, measureViewport, type MeasurementQuery, type ViewportHelperEdit } from '../../editor/guides/measurementCommands'
+import { makePhysicsWorldActionCommand, readPhysicsWorld } from '../../editor/physics/PhysicsWorldActions'
+import { inspectFractureManifest } from '../../fracture/manifestInspection'
+import { makeSimulationFamilyCommand } from '../../editor/physics/SimulationFamilyActions'
+import type { PhysicsWorldEdit } from '../../physics/worldAuthoring'
 import { makeUpdateCompositionCmd } from '../../editor/commands-composition'
+import { makeConfigureDepth25DSourceCmd, type ConfigureDepth25DSource } from '../../editor/depth25d/Depth25DActions'
 // ── SceneAPI (BL-76) ──────────────────────────────────────────────────────────
 // The `scene` object exposed to authoring scripts. Wraps the existing command
 // system so script edits get full undo/redo + scene consistency for free.
@@ -60,8 +67,12 @@ export interface WireScriptOptions {
   sourceLayerId?: string
   targetLayerId?: string
   valueType?: ParameterValueType
+  sourceValueType?: ParameterValueType
+  targetValueType?: ParameterValueType
   name?: string
   blendMode?: 'override' | 'add'
+  enabled?: boolean
+  clamp?: ParameterWire['clamp']
 }
 
 let scriptInteractiveSeq = 0
@@ -85,6 +96,8 @@ export interface SceneAPI {
    * synchronizes only its duration when composition duration changes. Omission
    * keeps legacy metadata-only behavior; FPS never retimes existing keys. */
   composition(patch?: Partial<Composition>, options?: { timelineId?: string }): Composition
+  /** Edit authored 2.5D settings, camera, depth and explicit spatial keys. */
+  configureDepth25D(options: ConfigureDepth25DSource): void
   readonly timelines: Timeline[]
   createTimeline(options: { id: string; durationMs?: number; loop?: boolean; autoplay?: boolean }): TimelineHandle
   timeline(id: string): TimelineHandle
@@ -114,6 +127,13 @@ export interface SceneAPI {
   array(source: LayerHandle | readonly string[], opts: FlatArrayParams, options?: PlacementTiming & { timelineId?: string }): LayerHandle[]
   measure(query: MeasurementQuery): ReturnType<typeof measureViewport>
   editViewportHelpers(operation: ViewportHelperEdit): void
+  /** Read the persisted Physics Scene or null. */
+  physicsWorld(): ReturnType<typeof readPhysicsWorld>
+  /** Read one detached page of an applied fracture generation. */
+  inspectFractureGeometry(input: Parameters<typeof inspectFractureManifest>[1]): ReturnType<typeof inspectFractureManifest>
+  /** Apply one reversible, validated Physics Scene edit. */
+  editPhysicsWorld(operation: PhysicsWorldEdit): void
+  editPhysicsSimulation(operation: unknown): void
   cloneLayers(ids: readonly string[], options?: { count?: number; mode?: CloneMode; offsetX?: number; offsetY?: number; timelineIds?: readonly string[]; duplicateAnimation?: boolean }): LayerHandle[]
   mirror(ids: readonly string[], axes: readonly MirrorOrigin[], options?: PlacementTiming): LayerHandle[]
   /** Add a bezier path layer from [x,y] points. Returns the path handle. */
@@ -124,7 +144,9 @@ export interface SceneAPI {
   addParam(id: string, defaultValue?: SceneParameterValue, opts?: { type?: SceneParameterType; name?: string; min?: number; max?: number }): string
   /** Add an event→action trigger. */
   addTrigger(eventType: TriggerEventType, actionType: TriggerActionType, opts?: TriggerScriptOptions): string
-  /** Add an expression wire from a source property to a target property. */
+  /** Discover typed source and target paths from the current scene. */
+  wireParameters(layerId?: string): ReturnType<typeof describeWireChannels>
+  /** Add an expression wire from a source property to a layer property. */
   wire(sourceProperty: string, targetProperty: string, expression: string, opts?: WireScriptOptions): string
   updateParam(id: string, patch: Partial<Omit<SceneParameter, 'id'>>): void
   removeParam(id: string): void
@@ -316,7 +338,12 @@ export function createSceneAPI(
     },
 
     measure: query => measureViewport(host.getScene(), query),
+    physicsWorld: () => copyScriptData(readPhysicsWorld(host.getScene())),
+    inspectFractureGeometry: input => copyScriptData(inspectFractureManifest(host.getScene(), input)),
+    editPhysicsWorld: operation => host.applyCommand(makePhysicsWorldActionCommand(operation)),
+    editPhysicsSimulation: operation => host.applyCommand(makeSimulationFamilyCommand(host.getScene(), operation)),
     editViewportHelpers: operation => host.applyCommand(makeEditViewportHelperCmd(host.getScene(), operation)),
+    configureDepth25D: options => host.applyCommand(makeConfigureDepth25DSourceCmd(host.getScene(), options)),
 
     cloneLayers(ids, options = {}): LayerHandle[] {
       const cmd = clonePlacedLayers(host.getScene(), { sourceIds: ids, ...options })
@@ -384,16 +411,30 @@ export function createSceneAPI(
       return trigger.id
     },
 
+    wireParameters(layerId) {
+      const catalogue = describeWireChannels(host.getScene(), layerId)
+      if (options.nativeCommandAdapter) return catalogue
+      const allowed = (ref: { propertyPath: string }) => isScript2DPath(ref.propertyPath)
+      return { ...catalogue, layers: catalogue.layers.map(layer => ({ ...layer,
+        sources: layer.sources.filter(allowed), targets: layer.targets.filter(allowed) })) }
+    },
+
     wire(sourceProperty, targetProperty, expression, opts): string {
+      if (!options.nativeCommandAdapter) {
+        if (opts?.sourceLayerId) assertScript2DPath(sourceProperty)
+        if (opts?.targetLayerId) assertScript2DPath(targetProperty)
+      }
+      const scene = host.getScene()
       const now = Date.now()
       const wire: ParameterWire = {
         id: scriptUid('wire'),
         ...(opts?.name ? { name: opts.name } : {}),
-        enabled: true,
-        source: { ...(opts?.sourceLayerId ? { layerId: opts.sourceLayerId } : {}), propertyPath: sourceProperty, valueType: opts?.valueType ?? 'number' },
-        target: { ...(opts?.targetLayerId ? { layerId: opts.targetLayerId } : {}), propertyPath: targetProperty, valueType: opts?.valueType ?? 'number' },
+        enabled: opts?.enabled ?? true,
+        source: makeWireRef(scene, opts?.sourceLayerId, sourceProperty, opts?.sourceValueType ?? opts?.valueType),
+        target: makeWireRef(scene, opts?.targetLayerId, targetProperty, opts?.targetValueType ?? opts?.valueType),
         expression,
         blendMode: opts?.blendMode ?? 'override',
+        ...(opts?.clamp ? { clamp: { ...opts.clamp } } : {}),
         createdAt: now, updatedAt: now,
       }
       host.applyCommand(makeAddParameterWireCmd(wire))

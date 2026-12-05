@@ -9,7 +9,7 @@ export function ModelMaterialSlots({ target, slots, active, users, assignment, u
   target?: string; slots: readonly { id: string; name: string; color?: string }[]; active?: string; onSelect(id: string): void
   uv?: { channels: readonly ModelUvChannel[]; fields: readonly { id: MaterialTexturePortId; label: string; value: string }[];
     disabled?: boolean; bind(field: MaterialTexturePortId, channel: string): void }
-  users?: readonly { id: string; name: string }[]; onPickUser(id: string): void
+  users?: readonly { id: string; name: string }[]; onPickUser?(id: string): void
   assignment?: { name: string; choices: readonly { id: string; name: string }[]; disabled?: boolean
     assign(id: string): void; create(): void; makeUnique(): void }
 }) {
@@ -41,7 +41,7 @@ export function ModelMaterialSlots({ target, slots, active, users, assignment, u
         </select>
       </label>)}
     </fieldset>}
-    {users && users.length > 0 && <details className={styles.section}>
+    {onPickUser && users && users.length > 0 && <details className={styles.section}>
       <summary className="cursor-pointer focus-visible:outline focus-visible:outline-cyan-400">
         {users.length} {users.length === 1 ? 'part uses' : 'parts use'} this material
       </summary>

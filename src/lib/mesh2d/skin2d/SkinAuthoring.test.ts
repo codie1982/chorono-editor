@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer } from '../../defaults'
-import { newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
+import { mesh2DDefinition, newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
 import { modifierStackService, projectModifierLayer } from '../../modifiers'
 import { ActionRegistry } from '../../ai/ActionRegistry'
 import { makeBindMeshSkinCommand, registerMeshSkinActions } from '../../editor/geometryAuthoring/MeshSkinActions'
@@ -16,7 +16,9 @@ import { assertSceneSkinData } from './SkinSceneValidation'
 /** Source fixture with a deliberately off-centre mesh and two nonzero pivots. */
 function source() {
   const a = { ...newRectLayer(), id: 'a' }, b = { ...newRectLayer(), id: 'b' }
-  const mesh = { ...newStructuredGridMesh2DLayer(), id: 'surface' }
+  const grid = newStructuredGridMesh2DLayer()
+  const segmented = mesh2DDefinition.applyPropertyChange!(grid, 'mesh2d.source.columns', 8)
+  const mesh = { ...mesh2DDefinition.applyPropertyChange!(segmented, 'mesh2d.source.rows', 6), id: 'surface' }
   return { ...emptyScene(), layers: [a, b, mesh] }
 }
 

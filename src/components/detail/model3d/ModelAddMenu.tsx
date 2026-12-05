@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import type { ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
 import { MODEL_LIGHT_TYPES, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 
@@ -12,13 +12,15 @@ export interface ModelAddAsset { id: string; name: string; ready: boolean }
 /** Vertical viewport Add menu. Subtype controls expand in the scrollable
  * pane-local menu; activation arms an interactive creation tool. Hold timers are
  * instance-local and released on unmount. */
-export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight }: {
+export function ModelAddMenu({ showPrimitives = false, assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight }: {
+  showPrimitives?: boolean
   assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: ModelCreationKind): void; onAddModel(assetId: string): void
   onAddCamera(projection: 'perspective' | 'orthographic'): void
   onAddLight(kind: ModelLightType): void
 }) {
+  const assetInput = useId()
   const [expanded, setExpanded] = useState(false)
   const [flyout, setFlyout] = useState<'camera' | 'light' | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), suppressClick = useRef(false)
@@ -35,7 +37,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
     <h2 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">Add object</h2>
     <div className="relative" onPointerLeave={() => { cancelHold(); setExpanded(false) }}>
       <button type="button" aria-label="Add Box; hover or hold for polygon shapes" title="Add Box · hover or hold for more shapes"
-        aria-expanded={expanded} aria-haspopup="true" disabled={!canAddPrimitive}
+        aria-expanded={expanded || showPrimitives} aria-haspopup="true" disabled={!canAddPrimitive}
         onPointerEnter={event => { if (event.pointerType === 'mouse') setExpanded(true) }}
         onPointerDown={beginHold} onPointerUp={cancelHold} onPointerCancel={cancelHold}
         onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setExpanded(true) } }}
@@ -43,7 +45,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
         className="flex h-9 w-full items-center gap-2 rounded border border-slate-600 bg-slate-800 px-2 text-left hover:border-cyan-500 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
         <PrimitiveIcon kind="box" /><span className="min-w-0 flex-1 truncate">Polygon / Primitive</span><span aria-hidden="true" className="text-slate-400">›</span>
       </button>
-      {expanded && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
+      {(expanded || showPrimitives) && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
         className="mt-1 flex flex-wrap items-center gap-1 rounded border border-slate-600 bg-[#172235] p-1">
         {group.label === 'Shape curves' && <p className="w-full px-1 text-[10px] text-slate-400">Shapes · curves</p>}
         {group.kinds.map(kind => <button key={kind} type="button" aria-label={`Add ${kind}`} title={`Add ${kind}`}
@@ -71,9 +73,9 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
       </div>)}
     </div>
     <div className="mt-2 border-t border-slate-700 pt-2">
-      <label className="block text-[11px] text-slate-400" htmlFor="model3d-add-import">Imported model</label>
+      <label className="block text-[11px] text-slate-400" htmlFor={assetInput}>Imported model</label>
       <div className="mt-1 flex gap-1">
-        <select id="model3d-add-import" aria-label="Imported model to add" value={candidate} onChange={event => onCandidate(event.target.value)}
+        <select id={assetInput} aria-label="Imported model to add" value={candidate} onChange={event => onCandidate(event.target.value)}
           className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-cyan-300">
           <option value="">Choose asset</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
         </select>

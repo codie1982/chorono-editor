@@ -1,3 +1,6 @@
+import { particleParameterChannel, sampleParticleParameter } from '../../particles/simulation/ParticleParameterChannels'
+import { assertParticleParameterKey } from './particleKeys'
+import { assertModifierParameterKey, modifierParameterChannel, sampleModifierParameter } from '../../modifiers/parameterAnimation'
 import type { AnimatableValue, ChronoScene, Keyframe, Track } from '../../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
 import { LayerIndex } from '../../scene/LayerIndex'
@@ -42,6 +45,9 @@ export function prepareSetKey(scene: ChronoScene, options: SetKeyOptions): SetKe
     if (!layer) { diagnostics.push({ target: id, reason: 'Layer no longer exists.' }); continue }
     const protectedLayer = Array.from(index.ancestorIds([id])).map(key => index.get(key)!).find(item => item.locked || item.frozen)
     if (protectedLayer) { diagnostics.push({ target: id, reason: `Unlock and unfreeze ${protectedLayer.name} first.` }); continue }
+    if (scene.layers.some(owner => owner.booleanOperation?.inputs.some(input => input.layerId === layer.id))) {
+      diagnostics.push({ target: id, reason: 'Boolean inputs are static protected sources.' }); continue
+    }
     if (layer.type === 'audio' && layer.audio?.timelineId && layer.audio.timelineId !== timeline.id) {
       diagnostics.push({ target: id, reason: 'Audio belongs to another timeline.' }); continue
     }
@@ -53,11 +59,19 @@ export function prepareSetKey(scene: ChronoScene, options: SetKeyOptions): SetKe
       if (driven) { diagnostics.push({ target, reason: driven }); continue }
       const existing = track?.keyframes.filter(key => sameKeyTime(key.timeMs, timeMs)) ?? []
       if (existing.length > 1) { diagnostics.push({ target, reason: 'Multiple keys share this time; resolve their identity before updating.' }); continue }
-      const value = options.authoredValues?.get(target) ?? (track?.keyframes.length ? evaluateTrack(track, timeMs) : channel.value)
+      const modifier = modifierParameterChannel(layer, channel.path)
+      const particle = particleParameterChannel(layer, channel.path)
+      const sampled = track?.keyframes.length ? evaluateTrack(track, timeMs) : channel.value
+      const value = options.authoredValues?.get(target) ?? (modifier ? sampleModifierParameter(modifier, sampled)
+        : particle ? sampleParticleParameter(particle, sampled) : sampled)
       if (value == null) { diagnostics.push({ target, reason: 'No supported source value at this time.' }); continue }
       const key: Keyframe = existing.length ? { ...existing[0], value } : { id: nextKfId(), timeMs, value, easing: { type: 'linear' } }
-      const updated = { ...(track ?? { target }), keyframes: [...(track?.keyframes.filter(item => item.id !== key.id) ?? []), key].sort(compareKeyTime) }
-      try { assertTrackValues(updated, channel.value) }
+      const updated = { ...(track ?? { target, ...(particle ? { label: `${particle.nodeId} · ${particle.label}` } : {}) }), keyframes: [...(track?.keyframes.filter(item => item.id !== key.id) ?? []), key].sort(compareKeyTime) }
+      try {
+        assertModifierParameterKey(scene, target, value)
+        assertParticleParameterKey(scene, target, value)
+        assertTrackValues(updated, channel.value)
+      }
       catch (error) { diagnostics.push({ target, reason: (error as Error).message }); continue }
       replacements.set(target, updated); members.add(id); targets.push(target)
     }

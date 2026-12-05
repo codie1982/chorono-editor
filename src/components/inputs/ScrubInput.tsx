@@ -1,13 +1,16 @@
 'use client'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { NumericRangePopover } from './NumericRangePopover'
-import { useNumericPropertyInput } from './expressions/NumericPropertyContext'
+import { formulaControlBlocked, keyedPropertyProps, useNumericPropertyInput } from './expressions/NumericPropertyContext'
 import { CalculationButton } from './expressions/CalculationButton'
 import { PropertyFormulaEditor } from './expressions/PropertyFormulaEditor'
 import { inspectNumericLiteral, numericInputExpression } from '@/lib/editor/inputExpressions/NumericInputExpression'
+import { modifierParameterAddress } from '@/lib/modifiers/parameterAnimation'
 import { numericPropertyConstraints } from '@/lib/expression/properties/NumericPropertyCapability'
 
 interface Props {
+  /** Associates the native input with an external settings label. */
+  id?: string
   value:     number
   onChange:  (v: number) => void
   /** Called when a typed draft parses within bounds even if it equals the
@@ -70,11 +73,12 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
  * Hold SHIFT while dragging for 10× sensitivity; ALT for 0.1× (fine adjust).
  */
 export default function ScrubInput({
-  value, onChange, onValidDraft, min, max, step = 1,
+  id, value, onChange, onValidDraft, min, max, step = 1,
   sensitivity, className = '',
   placeholder, disableScrub, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
 }: Props) {
   const candidate = useNumericPropertyInput(propertyPath, fieldLabel)
+  const keyProps = keyedPropertyProps(candidate)
   let property = candidate
   try { if (candidate?.layer) numericPropertyConstraints(candidate.layer, candidate.path) } catch { property = null }
   const owner = property?.layer
@@ -93,7 +97,10 @@ export default function ScrubInput({
   const canEdit = !disabled && !saved && !live
   const hasRange = min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && min < max
   const inputLabel = property?.label ?? fieldLabel ?? placeholder ?? 'value'
-  const hasFormulaControl = !!property || !candidate
+  const standaloneCalculator = !candidate || !!modifierParameterAddress(candidate.path)
+  const hasFormulaControl = !!property || standaloneCalculator
+  const formulaDisabled = !!property && formulaControlBlocked(property, 'number', disabled)
+  useEffect(() => { if (formulaDisabled) setFormulaEditor(null) }, [formulaDisabled])
   const increment = Number.isFinite(step) && step > 0 ? step : 1
   useEffect(() => { setRangeAnchor(undefined) }, [canEdit, hasRange, propertyKey])
   // Internal text state lets the user type "3.5" without React clobbering it
@@ -110,7 +117,7 @@ export default function ScrubInput({
   /** Open only this source field, carrying any uncommitted/invalid typed draft.
    * Clear blur ownership before native modal focus moves away from the input. */
   const openFormula = () => {
-    if (!property) return
+    if (!property || formulaControlBlocked(property, 'number', disabled)) return
     setFormulaEditor({ target: propertyKey, formula: dirtyRef.current || error ? text : undefined })
     dirtyRef.current = false; setText(String(shownValue)); setError('')
   }
@@ -177,7 +184,7 @@ export default function ScrubInput({
   const handlePointerDown = (e: React.PointerEvent<HTMLInputElement>) => {
     if (disableScrub || saved || live || e.button !== 0) return
     // If the input already has focus, don't start a scrub — let user edit text.
-    if (document.activeElement === e.currentTarget) return
+    if (e.currentTarget.ownerDocument.activeElement === e.currentTarget) return
 
     dragRef.current = { startX: e.clientX, startVal: Number(value) || 0 }
     movedRef.current = false
@@ -250,6 +257,7 @@ export default function ScrubInput({
   return (
     <div className="relative w-full">
       <input
+        id={id}
         type="text"
         disabled={disabled}
         inputMode={integer ? 'numeric' : 'decimal'}
@@ -305,16 +313,17 @@ export default function ScrubInput({
           }
         }}
         className={`relative z-10 w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs text-gray-200
-          focus:outline-none focus:border-blue-500
+          focus:outline-none focus:border-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300
           ${scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
           ${hasFormulaControl ? (canEdit ? 'pr-12' : 'pr-8') : (canEdit ? 'pr-5' : '')}
           ${saved || live ? 'text-violet-200' : ''} ${className}`}
-        style={{ touchAction: 'none' }}
+        {...keyProps}
+        style={{ ...keyProps.style, touchAction: 'none' }}
       />
-      {property && <button type="button" aria-label={`Edit expression for ${property.label}`} title={live ? `Live formula: ${live.formula}` : saved ? `Saved formula: ${saved.formula}` : 'Edit a numeric formula'}
+      {property && <button type="button" aria-label={`Edit expression for ${property.label}`} aria-haspopup="dialog" disabled={formulaDisabled} title={live ? `Live formula: ${live.formula}` : saved ? `Saved formula: ${saved.formula}` : 'Edit a numeric formula'}
         onMouseDown={event => event.preventDefault()} onClick={event => { event.preventDefault(); event.stopPropagation(); openFormula() }}
-        className={`absolute right-0 top-0 z-20 h-7 w-8 rounded-r text-xs focus-visible:outline focus-visible:outline-blue-400 ${saved || live ? 'text-violet-200 bg-violet-900/50' : 'text-gray-400 hover:bg-gray-700'}`}>fx</button>}
-      {!candidate && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} disabled={disabled} onResult={result => commitValue(result as number)} /></span>}
+        className={`absolute right-0 top-0 z-20 h-7 w-8 rounded-r text-xs focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-40 ${saved || live ? 'text-violet-200 bg-violet-900/50' : 'text-gray-400 hover:bg-gray-700'}`}>fx</button>}
+      {standaloneCalculator && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} disabled={disabled} onResult={result => commitValue(result as number)} /></span>}
       {canEdit && <span className={`absolute top-px z-20 flex h-[26px] w-4 flex-col rounded border-l border-gray-600 ${hasFormulaControl ? 'right-8' : 'right-px'}`}>
         {([1, -1] as const).map(direction => {
           const up = direction === 1
@@ -332,7 +341,7 @@ export default function ScrubInput({
       {!live && saved && saved.value !== value && <p className="mt-1 text-[11px] text-amber-300">Source changed; formula was not reapplied.</p>}
       {liveError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{liveError}</p>}
       {error && <p role="alert" className="mt-1 text-[11px] text-amber-300">{error}</p>}
-      {formulaEditor && formulaEditor.target === propertyKey && property && <PropertyFormulaEditor key={propertyKey} input={property} limits={{ min, max }} initialFormula={formulaEditor.formula} onClose={() => setFormulaEditor(null)} />}
+      {formulaEditor && formulaEditor.target === propertyKey && property && !formulaDisabled && <PropertyFormulaEditor key={propertyKey} input={property} limits={{ min, max }} initialFormula={formulaEditor.formula} onClose={() => setFormulaEditor(null)} />}
       {/* Progress bar overlay — z-0 so it sits BEHIND the text */}
       {barVisible && (
         <div

@@ -7,6 +7,7 @@ import { SnapTransformSettings } from './SnapTransformSettings'
 // ── Snap menu (top-right dropdown — SVGator-style) ───────────────────────────
 
 interface SnapMenuProps {
+  onOpenSettings?(): void
   enabled: boolean;     onToggleEnabled: () => void
   toObjects: boolean;   onToggleObjects: () => void
   toPoints:  boolean;   onTogglePoints:  () => void
@@ -122,6 +123,11 @@ export function SnapMenu(p: SnapMenuProps) {
               <span className="text-[10px] font-mono text-gray-300">px</span></span>
             </label><p className="text-[10px] leading-relaxed text-gray-400">Visibility and spacing are shared with View → Grid settings.</p>
             {p.onResetSettings && <button type="button" onClick={p.onResetSettings} className="w-full rounded border border-gray-600 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-800">Reset Snap settings</button>}
+            {p.onOpenSettings && <button type="button" onClick={() => {
+              setOpen(false)
+              ref.current?.querySelector('button')?.focus()
+              p.onOpenSettings?.()
+            }} className="w-full rounded border border-gray-600 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-800">Open Snap &amp; Grid Settings…</button>}
           </div>}
           {(tab === 'snaps' || tab === 'options') && <><div className="h-px bg-gray-800 my-1" />
           <div className="flex items-center gap-1 pr-3"><label

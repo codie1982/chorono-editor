@@ -1,6 +1,13 @@
 import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
 import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import type { MenuItem } from '@/components/ui/ContextMenu'
+import { helperPointCount, type HelperKind } from '@/lib/geometry/guides/ViewportMeasurement'
+
+/** Keep editor guides out of the layer factory while sharing the Add catalog. */
+export function helperKindForAddItem(item: string): HelperKind | undefined {
+  const kind = item.startsWith('helper:') ? item.slice('helper:'.length) : ''
+  return Object.hasOwn(helperPointCount, kind) ? kind as HelperKind : undefined
+}
 
 /** List creation tools for the current composer. Desktop 3D files enter through
  * the Modeling workspace. Existing boxed layers can still open in 2D. */

@@ -1,6 +1,32 @@
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 
 export const UV_ATLAS_TILE_SIZE = 280
+export type UvAtlasBounds = readonly [minU: number, minV: number, maxU: number, maxV: number]
+export const UNIT_UV_ATLAS_BOUNDS: UvAtlasBounds = [0, 0, 1, 1]
+
+/** Frame every occupied repeat around the active unit square. The integer
+ * bounds are relative to the tile origin, so negative repeats stay signed.
+ * An edge coincident with a border does not open the next tile. */
+export function uvAtlasRepeatBounds(points: Iterable<UvPoint>, [originU, originV]: UvPoint): UvAtlasBounds {
+  const [baseU, baseV, endU, endV] = UNIT_UV_ATLAS_BOUNDS
+  let minU = baseU, minV = baseV, maxU = endU, maxV = endV
+  for (const [u, v] of Array.from(points)) {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) continue
+    minU = Math.min(minU, u - originU)
+    minV = Math.min(minV, v - originV)
+    maxU = Math.max(maxU, u - originU)
+    maxV = Math.max(maxV, v - originV)
+  }
+  const borderEpsilon = 1e-9
+  return [Math.floor(minU + borderEpsilon), Math.floor(minV + borderEpsilon),
+    Math.ceil(maxU - borderEpsilon), Math.ceil(maxV - borderEpsilon)]
+}
+
+/** Convert a relative tile rectangle to SVG user units, flipping V up to Y down. */
+export function uvAtlasRect([minU, minV, maxU, maxV]: UvAtlasBounds, padding = 0) {
+  return { x: atlasX(minU) - padding, y: atlasY(maxV) - padding,
+    width: (maxU - minU) * UV_ATLAS_TILE_SIZE + padding * 2, height: (maxV - minV) * UV_ATLAS_TILE_SIZE + padding * 2 }
+}
 
 /** Translate source U-right, V-up coordinates into the atlas viewBox. */
 export function atlasX(u: number): number { return 20 + u * UV_ATLAS_TILE_SIZE }

@@ -15,6 +15,8 @@ import { makeApplyRigidBodyBakeCmd, makeReplaceRigidBodyBakeCmd } from '@/lib/ed
 import { makeApplyVoronoiFractureBakeCmd, makeReplaceVoronoiFractureBakeCmd } from '@/lib/editor/commands-voronoi-fracture-bake'
 import { FractureRigidRecipeCompiler } from '@/lib/fracture/FractureRigidRecipeCompiler'
 import { FractureRecursiveRecipeCompiler } from '@/lib/fracture/FractureRecursiveRecipeCompiler'
+import { appliedFractureBakeInput, compileAppliedFractureBake, isAppliedFractureBakeCurrent,
+  type AppliedFractureBakeInput } from '@/lib/physics/AppliedFractureBakeCompiler'
 import {
   PhysicsBakeRecipeFactory,
   type RigidBakeRecipeInput,
@@ -27,8 +29,9 @@ import type { AnyFractureGeneration } from '@/lib/types/fracture'
 import type { RigidBakeRecord } from '@/lib/types/physics'
 
 export type PhysicsBakeRequest =
-  | { readonly mode: 'rigid'; readonly input: RigidBakeRecipeInput; readonly recordId?: string; readonly replaceRecordId?: string }
+  | { readonly mode: 'rigid'; readonly input: RigidBakeRecipeInput; readonly worldId?: string; readonly recordId?: string; readonly replaceRecordId?: string }
   | { readonly mode: 'fracture'; readonly input: VoronoiBakeRecipeInput; readonly recordId?: string; readonly replaceRecordId?: string }
+  | { readonly mode: 'applied-fracture'; readonly input: AppliedFractureBakeInput; readonly recordId?: string; readonly replaceRecordId?: string }
 
 export interface PhysicsBakeDescriptor {
   readonly mode: PhysicsBakeRequest['mode']
@@ -37,6 +40,17 @@ export interface PhysicsBakeDescriptor {
   readonly startTimeMs: number
   readonly durationMs: number
   readonly replacingRecordId?: string
+  /** Original, unpublished replacement input. The owning document's signal
+   * lets a remounted Destruction dock restore the same job and exact draft. */
+  readonly fractureReplacement?: {
+    readonly request: Extract<PhysicsBakeRequest, { mode: 'fracture' }>
+    readonly documentSignal: AbortSignal
+  }
+  /** Restore this document's exact applied-fracture draft after a dock remount. */
+  readonly appliedFractureRequest?: {
+    readonly request: Extract<PhysicsBakeRequest, { mode: 'applied-fracture' }>
+    readonly documentSignal: AbortSignal
+  }
 }
 
 export interface PhysicsBakeController {
@@ -104,13 +118,18 @@ export function usePhysicsBakeController(editor: EditorStateReturn): PhysicsBake
   const start = useCallback((request: PhysicsBakeRequest) => {
     if (isTransactionActive()) throw new Error('Finish the active canvas gesture before preparing a physics preview.')
     const liveScene = getScene()
+    const worldId = request.mode === 'rigid' ? request.worldId : undefined
+    const world = worldId ? liveScene.physics?.world : undefined
+    if (worldId && world?.id !== worldId) throw new Error('The Physics Scene changed before preview.')
     const scene = request.replaceRecordId
       ? clearRigidBakeOwnedContent(liveScene, request.replaceRecordId, 'discard-edits')
       : liveScene
     const factory = new PhysicsBakeRecipeFactory()
     const compiled = request.mode === 'rigid'
       ? { recipe: factory.compileRigid(scene, request.input), generation: undefined, generations: undefined }
-      : factory.compileVoronoi(scene, request.input)
+      : request.mode === 'applied-fracture'
+        ? { recipe: compileAppliedFractureBake(scene, request.input), generation: undefined, generations: undefined }
+        : factory.compileVoronoi(scene, request.input)
     const recipe = compiled.recipe
     const generation = compiled.generation
     const generations = compiled.generations
@@ -121,16 +140,21 @@ export function usePhysicsBakeController(editor: EditorStateReturn): PhysicsBake
     service.current ??= new BakeService({ executor: editorBakeExecutor })
     const next = service.current.createJob<RigidBodyBakePreview>({
       kind: adapter.kind,
-      label: request.mode === 'fracture' ? `Voronoi fracture · ${request.input.sourceLayerId}` : 'Rigid body simulation',
+      label: request.mode === 'fracture' ? `Voronoi fracture · ${request.input.sourceLayerId}`
+        : request.mode === 'applied-fracture' ? 'Fracture physics' : 'Rigid body simulation',
       source: recipe.source,
       documentSignal,
       isSourceCurrent: () => {
         if (getDocumentSignal() !== documentSignal || documentSignal.aborted) return false
         const liveCurrent = getScene()
+        if (worldId && liveCurrent.physics?.world !== world) return false
         let current = liveCurrent
         try {
           if (request.replaceRecordId) {
             current = clearRigidBakeOwnedContent(liveCurrent, request.replaceRecordId, 'discard-edits')
+          }
+          if (request.mode === 'applied-fracture') {
+            return isAppliedFractureBakeCurrent(current, recipe)
           }
         } catch {
           return false
@@ -153,14 +177,19 @@ export function usePhysicsBakeController(editor: EditorStateReturn): PhysicsBake
     }
     const sourceLayerId = request.mode === 'fracture'
       ? request.input.sourceLayerId
-      : request.input.bodies.find(body => body.motionType === 'dynamic')?.layerId ?? 'dynamic body'
+      : request.mode === 'applied-fracture' ? recipe.appliedFracture?.groupLayerId ?? request.input.generationId
+        : request.input.bodies.find(body => body.motionType === 'dynamic')?.layerId ?? 'dynamic body'
     setDescriptor({
       mode: request.mode,
       sourceLayerId,
-      timelineId: request.input.timelineId,
-      startTimeMs: request.input.startTimeMs ?? 0,
-      durationMs: request.input.durationMs,
+      timelineId: recipe.timelineId,
+      startTimeMs: recipe.startTimeMs,
+      durationMs: recipe.durationMs,
       ...(request.replaceRecordId ? { replacingRecordId: request.replaceRecordId } : {}),
+      ...(request.mode === 'fracture' && request.replaceRecordId
+        ? { fractureReplacement: { request, documentSignal } }
+        : {}),
+      ...(request.mode === 'applied-fracture' ? { appliedFractureRequest: { request, documentSignal } } : {}),
     })
     job.current = next
     setSnapshot(next.getSnapshot())
@@ -255,6 +284,7 @@ export function requestFromRecord(
   generations?: readonly AnyFractureGeneration[],
 ): PhysicsBakeRequest {
   const recipe = record.recipe
+  if (recipe.appliedFracture) return { mode: 'applied-fracture', replaceRecordId: record.id, input: appliedFractureBakeInput(recipe) }
   const common = {
     timelineId: recipe.timelineId,
     startTimeMs: recipe.startTimeMs,
@@ -270,9 +300,14 @@ export function requestFromRecord(
       replaceRecordId: record.id,
       input: {
         ...common,
-        bodies: recipe.bodies.map(body => ({
+        environmentHelperIds: recipe.environment?.helperIds,
+        bodies: recipe.bodies.filter(body => !recipe.environment?.colliderLayerIds.includes(body.layerId)).map(body => ({
           layerId: body.layerId,
           motionType: body.motionType,
+          ...(body.collider === 'circle' ? { collider: body.collider } : {}),
+          ...(body.contactMaterial ? { contactMaterial: body.contactMaterial } : {}),
+          ...(body.initialActivation ? { initialActivation: body.initialActivation } : {}),
+          ...(body.collisionFilter ? { collisionFilter: { ...body.collisionFilter } } : {}),
           material: { ...body.material },
           initialVelocityPxPerSecond: { ...body.initialVelocityPxPerSecond },
           initialAngularVelocityDegPerSecond: body.initialAngularVelocityDegPerSecond,
@@ -280,10 +315,7 @@ export function requestFromRecord(
       },
     }
   }
-  if (!generation) throw new Error('The fracture topology manifest is unavailable; clear or repair this bake first.')
   const event = recipe.fractureEvents[0]
-  const source = recipe.bodies.find(body => body.bodyId === event.sourceBodyId)
-  if (!source) throw new Error('The fracture source body is missing from its recipe.')
   const fractureTrigger = event.trigger?.kind === 'impact'
     ? {
       kind: 'impact' as const,
@@ -295,6 +327,9 @@ export function requestFromRecord(
       }),
     }
     : { kind: 'time' as const }
+  if (!generation) throw new Error('The fracture topology manifest is unavailable; clear or repair this bake first.')
+  const source = recipe.bodies.find(body => body.bodyId === event.sourceBodyId)
+  if (!source) throw new Error('The fracture source body is missing from its recipe.')
   const childGeneration = generations?.[1]
   const childEvent = childGeneration
     ? recipe.fractureEvents?.find(candidate => candidate.id === `${childGeneration.generationId}:event`)
