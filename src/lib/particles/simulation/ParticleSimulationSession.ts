@@ -80,7 +80,7 @@ export class ParticleSimulationSession {
     if (respectCaptureView && this.captureView?.layerId === layer.id) return this.captureView.frame
     if (layer.particleEmitter?.mode === 'simulation' && layer.particleEmitter.playback?.enabled) {
       this.remove(layer.id)
-      const frame = this.playback.request(scene, layer, timeMs), capture = this.captures.get(layer.id)
+      const frame = this.playback.request(scene, layer, timeMs, emission?.signature), capture = this.captures.get(layer.id)
       if (frame && capture?.getStatus().state === 'recording') {
         const status = capture.getStatus()
         if (status.lastCompleteTick !== null && frame.tick < status.lastCompleteTick) capture.stop()

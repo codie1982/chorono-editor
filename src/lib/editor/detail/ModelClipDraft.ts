@@ -11,6 +11,8 @@ import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
+import { modelParticlePlaybackAssetIds } from '../../model3d/simulation/modelSimulation'
+import { isModelParticlePlaybackAsset } from '../../model3d/simulation/modelPlaybackAssets'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
 import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
@@ -83,20 +85,27 @@ export class ModelClipDraft {
     }
     if (draft.layers.length !== 1 || draft.layers[0].id !== this.owner.id) throw new Error('The model draft changed its owner.')
     this.validateLayer(draft.layers[0], draft.assets)
+    const modelSource = draft.layers[0].model3d!
+    const particleAssets = new Set(modelParticlePlaybackAssetIds(modelSource))
+    const originalParticleAssets = new Set(modelParticlePlaybackAssetIds(this.layer.model3d))
+    for (const id of Array.from(particleAssets)) {
+      if (!originalParticleAssets.has(id) && !draft.assets.some(asset => asset.id === id && isModelParticlePlaybackAsset(asset)))
+        throw new Error('An applied 3D particle bake must reference a particle playback asset.')
+    }
     const generated = draft.assets.slice(this.initial.assets.length)
     if (draft.assets.length < this.initial.assets.length || this.initial.assets.some((asset, index) => draft.assets[index] !== asset))
       throw new Error('The model draft changed project assets outside its content.')
     if (generated.length) {
       const ids = new Set(this.initial.assets.map(asset => asset.id))
       assertEditableImages(draft.assets)
-      const model = draft.layers[0].model3d!
-      const required = new Set(modelTextureAssetIds(model))
-      const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
+      const required = new Set(modelTextureAssetIds(modelSource))
+      const documentAssets = modelTextureDocumentAssetIds(modelSource, draft.assets)
       for (const asset of generated) {
         const bake = required.has(asset.id) && validGeneratedTextureAsset(asset)
         const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
-        if (ids.has(asset.id) || !bake && !image)
-          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection.')
+        const playback = particleAssets.has(asset.id) && isModelParticlePlaybackAsset(asset)
+        if (ids.has(asset.id) || !bake && !image && !playback)
+          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection, or particle clips linked to a 3D system.')
         ids.add(asset.id)
       }
     }
@@ -129,7 +138,7 @@ export class ModelClipDraft {
 
 /** Scoped private clip lifecycle command; stable prepared IDs survive local
  * undo/redo. Whole source snapshots here contain only one projected owner, not
- * the main scene. Source assets stay borrowed. Referenced bake images enter
+ * the main scene. Source assets stay borrowed. Referenced generated assets enter
  * and leave with the validated draft history.
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {

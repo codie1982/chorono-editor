@@ -4,6 +4,7 @@ import { assertProjectModelScenes, projectModelCopyName, supportsProjectModelAss
 import { makeImportAssetsCmd } from './commands-import'
 import type { EditorCommand } from './commands-keyframe'
 import { assertModelRenderSettings, defaultModelRenderSettings, type ModelRenderSettings } from '../model3d/renderSettings/modelRenderSettings'
+import { withoutModelParticlePlayback } from '../model3d/simulation/modelPlaybackAssets'
 
 export type ProjectModelFrame = Pick<ModelRenderSettings, 'width' | 'height'>
 
@@ -50,7 +51,8 @@ export function makeRenameProjectModelCmd(id: string, value: string): EditorComm
 }
 
 /** Copy editable scene source and organizer links. Private clips keep their
- * serialized content root. Linked project assets retain their shared IDs. */
+ * serialized content root. Linked assets keep their IDs. Applied particle
+ * generations stay with their original model owner. */
 export function makeDuplicateProjectModelCmd(id: string, copyId: string): EditorCommand {
   return {
     label: 'Duplicate 3D scene',
@@ -62,6 +64,7 @@ export function makeDuplicateProjectModelCmd(id: string, copyId: string): Editor
       if (models.length >= 1000) throw new Error('A folder project supports up to 1000 3D scenes.')
       const model = models[index]
       const copy = { ...structuredClone(model), id: copyId, name: projectModelCopyName(models, model.name) }
+      copy.model3d = withoutModelParticlePlayback(copy.model3d)
       const next = { ...scene, projectModelScenes: [...models.slice(0, index + 1), copy, ...models.slice(index + 1)] }
       assertProjectModelScenes(next)
       return next

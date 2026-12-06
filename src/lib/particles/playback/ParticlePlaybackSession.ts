@@ -18,8 +18,8 @@ export class ParticlePlaybackSession {
   private readonly entries = new Map<string, Entry>()
   constructor(private readonly changed: () => void) {}
 
-  /** Cold requests load through the existing shared preparation queue. Reads hold a previous complete tick, never extrapolate a missing interval. */
-  request(scene: ChronoScene, layer: Layer, timeMs: number): ParticleMeasurementFrame | undefined {
+  /** Cold requests load through the shared preparation queue. The live native placement signature participates in staleness. Reads hold the previous complete tick only within the recorded range. */
+  request(scene: ChronoScene, layer: Layer, timeMs: number, emissionSignature?: string): ParticleMeasurementFrame | undefined {
     const binding = layer.particleEmitter?.playback
     if (!binding?.enabled) { this.remove(layer.id); return undefined }
     try {
@@ -29,7 +29,7 @@ export class ParticlePlaybackSession {
         if (this.entries.get(layer.id)?.key) this.remove(layer.id)
         throw new Error('Applied particle playback asset is missing')
       }
-      const key = JSON.stringify([asset.url, binding.generationId]), old = this.entries.get(layer.id)
+      const key = JSON.stringify([asset.url, binding.generationId, binding.sourceHash, binding.dependencyHash]), old = this.entries.get(layer.id)
       let entry = old
       if (!entry || entry.key !== key) {
         this.remove(layer.id)
@@ -48,7 +48,7 @@ export class ParticlePlaybackSession {
         const source = layer.particleEmitter?.simulation
         if (!source) throw new Error('Source is unavailable')
         entry.stale = new ParticleProgramCompiler().compile(source).sourceHash !== binding.sourceHash
-          || particleSceneDependencyHash(scene, source, layer.id) !== binding.dependencyHash
+          || particleSceneDependencyHash(scene, source, layer.id, emissionSignature) !== binding.dependencyHash
       } catch { entry.stale = true }
       const clip = entry.lease?.value
       if (!clip) return undefined

@@ -12,6 +12,7 @@ import { layerPaintStyles } from '../paint/paintSource'
 
 import { modifierAssetIds } from '../modifiers/assetReferences'
 import { modelAssetIds } from '../model3d/content/modelContent'
+import { modelParticlePlaybackAssetIds } from '../model3d/simulation/modelSimulation'
 import type { Composition, Layer }  from '../types/core'
 import type { Asset }  from './types'
 import type { AssetUsage } from './types'
@@ -143,6 +144,7 @@ export class AssetIndex {
   private extractAssetIds(layer: Layer): string[] {
     const ids: string[] = []
     ids.push(...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d), ...modifierAssetIds(layer))
+    ids.push(...modelParticlePlaybackAssetIds(layer.model3d))
     if (layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video') ids.push(layer.model3d.boxView.assetId)
     const styles = [...layerPaintStyles(layer), ...Object.values(layer.modifierStack?.source.kind === 'spline' ? layer.modifierStack.source.spline.subShapes : {}).flatMap(o => o.paint?.style ? [o.paint.style] : [])]
     for (const style of styles) {

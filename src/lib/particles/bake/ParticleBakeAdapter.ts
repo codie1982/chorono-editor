@@ -4,6 +4,7 @@ import type { BakeAdapter, BakePreparationContext } from '@/lib/bake/BakeContrac
 import { editorResourceBudget, type ResourceAllocator, type ResourceReservation } from '@/lib/resources/budget'
 import { ParticleProgramCompiler } from '../simulation/ParticleProgramCompiler'
 import { ParticleSimulationRuntime } from '../simulation/ParticleSimulationRuntime'
+import type { ParticleEmissionPlacement } from '../simulation/ParticleRuntimeTypes'
 import { ParticleSceneEnvironment } from '../adapters/ParticleSceneEnvironment'
 import { particleSceneDependencyHash } from '../adapters/ParticleSceneDependencies'
 import { particleParameterTimelineHash, particleParameterTimelines } from '../adapters/ParticleParameterSampling'
@@ -18,28 +19,30 @@ export interface ParticleBakeRecipe {
   readonly maxBytes: number
 }
 
-/** Compile immutable provenance and an inclusive exact-tick range. Warmup always starts at tick zero; recording cadence never skips physical steps. */
-export function createParticleBakeRecipe(scene: ChronoScene, layer: Layer, firstTick = 0, lastTick?: number, maxBytes = 16 * 1024 ** 2): ParticleBakeRecipe {
+/** Compile immutable provenance and an inclusive exact-tick range. A native emitter placement contributes the same dependency signature as live preview, without entering the serializable recipe. Warmup always starts at tick zero. */
+export function createParticleBakeRecipe(scene: ChronoScene, layer: Layer, firstTick = 0, lastTick?: number, maxBytes = 16 * 1024 ** 2,
+  emission?: ParticleEmissionPlacement): ParticleBakeRecipe {
   if (layer.instanceOf) throw new Error('Make an independent particle copy before baking this live instance')
   if (!layer.particleEmitter?.simulation) throw new Error('Select a particle simulation')
+  if (emission?.error) throw new Error(emission.error)
   const program = new ParticleProgramCompiler().compile(layer.particleEmitter.simulation)
   const end = lastTick ?? program.source.settings.stepHz * program.source.settings.durationSeconds
   if (![firstTick, end, maxBytes].every(Number.isSafeInteger) || firstTick < 0 || end < firstTick
     || end > program.source.settings.stepHz * program.source.settings.durationSeconds || maxBytes < 1024 || maxBytes > 32 * 1024 ** 2) throw new Error('Invalid particle bake range/budget')
   const parameterHash = particleParameterTimelineHash(particleParameterTimelines(scene, program.source, layer.id))
   return { version: 1, layerId: layer.id, sourceHash: program.sourceHash,
-    dependencyHash: particleSceneDependencyHash(scene, program.source, layer.id, undefined, 'sweep', parameterHash ?? null),
+    dependencyHash: particleSceneDependencyHash(scene, program.source, layer.id, emission?.signature, 'sweep', parameterHash ?? null),
     ...(parameterHash ? { parameterTimelineHash: parameterHash } : {}),
     previousGenerationId: layer.particleEmitter.playback?.generationId ?? null, generation: program.source.instance.generation,
     firstTick, lastTick: end, maxBytes }
 }
 
 /** Current source and applied-generation check; two prepared candidates cannot overwrite a later accepted generation. */
-export function isParticleBakeCurrent(scene: ChronoScene, recipe: ParticleBakeRecipe): boolean {
+export function isParticleBakeCurrent(scene: ChronoScene, recipe: ParticleBakeRecipe, emission?: ParticleEmissionPlacement): boolean {
   try {
     const layer = scene.layers.find(layer => layer.id === recipe.layerId)
     if (!layer) return false
-    const current = createParticleBakeRecipe(scene, layer, recipe.firstTick, recipe.lastTick, recipe.maxBytes)
+    const current = createParticleBakeRecipe(scene, layer, recipe.firstTick, recipe.lastTick, recipe.maxBytes, emission)
     return current.sourceHash === recipe.sourceHash && current.dependencyHash === recipe.dependencyHash
       && current.parameterTimelineHash === recipe.parameterTimelineHash && current.previousGenerationId === recipe.previousGenerationId
   } catch { return false }
@@ -81,11 +84,12 @@ export class ParticleBakePreview {
 /** Existing BakeAdapter boundary, independent CPU source owner. Cancellation/yield occurs at fixed-tick boundaries; unsupported/capacity failures publish no partial clip. */
 export class ParticleBakeAdapter implements BakeAdapter<ParticleBakeRecipe, ParticleBakePreview> {
   readonly kind = 'particlePlayback'
-  constructor(private readonly scene: ChronoScene, private readonly budget: ResourceAllocator = editorResourceBudget) {}
+  constructor(private readonly scene: ChronoScene, private readonly budget: ResourceAllocator = editorResourceBudget,
+    private readonly emission?: ParticleEmissionPlacement) {}
   async prepare(recipe: ParticleBakeRecipe, context: BakePreparationContext): Promise<ParticleBakePreview> {
-    if (!isParticleBakeCurrent(this.scene, recipe)) throw new Error('Particle bake source is stale')
+    if (!isParticleBakeCurrent(this.scene, recipe, this.emission)) throw new Error('Particle bake source is stale')
     const layer = this.scene.layers.find(layer => layer.id === recipe.layerId)!, program = new ParticleProgramCompiler().compile(layer.particleEmitter!.simulation!)
-    const environment = new ParticleSceneEnvironment(this.scene, layer.id, program.source, this.budget)
+    const environment = new ParticleSceneEnvironment(this.scene, layer.id, program.source, this.budget, this.emission)
     const reservation = this.budget.reserve('preview', recipe.maxBytes * 24 + 65536)
     if (!reservation) { environment.dispose(); throw new Error('Particle bake peak memory admission refused') }
     let runtime: ParticleSimulationRuntime | undefined

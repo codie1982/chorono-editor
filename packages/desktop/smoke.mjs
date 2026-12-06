@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -894,6 +894,10 @@ async function exerciseModelEmitter(page, graph, screenshot) {
   const target = await canvas.boundingBox()
   const floor = { x: Math.round(target.width * .5), y: Math.round(target.height * .6) }
   await source.getByRole('button', { name: 'Object', exact: true }).click()
+  const cancelPick = vp.getByRole('button', { name: 'Cancel Pick', exact: true })
+  await cancelPick.click()
+  await cancelPick.waitFor({ state: 'hidden' })
+  await source.getByRole('button', { name: 'Object', exact: true }).click()
   await canvas.click({ position: floor })
   await source.getByText('Collision floor', { exact: true }).waitFor()
   assert.equal(Number(await y.inputValue()), -.1)
@@ -918,8 +922,111 @@ async function exerciseModelEmitter(page, graph, screenshot) {
   }
 }
 
-/** Verify the native 3D simulation workspace, exact capture and portable scene.
- * The optional output files come from the packaged app's usual save flow. */
+/** Prepare in the Inspector and apply the same candidate from the Jobs dock.
+ * A short interval still warms up through prior ticks and keeps the fixture bounded. */
+async function exerciseModelParticleBake(page, tab) {
+  await tab('Bake').click()
+  const inspector = page.getByRole('tabpanel', { name: 'Bake', exact: true })
+  const first = page.getByRole('textbox', { name: 'First bake tick', exact: true })
+  await enterNumber(inspector.getByRole('textbox', { name: 'Last bake tick', exact: true }), 121)
+  await enterNumber(first, 118)
+  await inspector.getByRole('button', { name: 'Prepare Bake', exact: true }).click()
+  await page.getByRole('tab', { name: 'Jobs & Bake', exact: true }).click()
+  const jobs = page.getByRole('region', { name: '3D particle Bake', exact: true }).filter({ hasNot: first })
+  await jobs.getByText('118–121 ticks', { exact: true }).waitFor()
+  await jobs.getByRole('button', { name: 'Preview Bake', exact: true }).click()
+  await jobs.getByRole('button', { name: 'End Bake preview', exact: true }).waitFor()
+  await jobs.getByRole('button', { name: 'Apply playback', exact: true }).click()
+  await jobs.getByText('Bake completed', { exact: true }).waitFor()
+  const applied = inspector.getByText('Applied playback', { exact: true })
+  await applied.waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await inspector.getByRole('button', { name: 'Prepare Bake', exact: true }).waitFor()
+  await applied.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().click()
+  await applied.waitFor()
+}
+
+/** Verify particle authoring while future solver workspaces stay hidden. */
+async function exerciseSimulationWorkspaces(application, page, profile, saveArtifacts) {
+  const name = 'Simulation workspace tabs'
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await resizeWindow(application, page, 1440, 900)
+  await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
+  await createNamedScene(page, name)
+  await openModelWorkspace(workspaces, 'Simulation')
+
+  assert.equal(await page.getByRole('tablist', { name: 'Simulation workspaces', exact: true }).count(), 0)
+  for (const label of ['Particles & Fluids', 'Cloth & Sewing', 'Rigid Bodies & Fracture'])
+    assert.equal(await page.getByRole('tab', { name: label, exact: true }).count(), 0)
+  const editor = page.getByRole('group', { name: 'Particle graph editor', exact: true })
+  const create = editor.getByRole('button', { name: 'Create Particle System', exact: true })
+  await create.waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Load Bounce & Sparks Demo', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('tab', { name: 'Systems', exact: true }).count(), 0)
+  await create.click()
+
+  const systems = editor.getByRole('tablist', { name: 'Particle systems', exact: true })
+  const activeSystem = systems.getByRole('tab', { selected: true })
+  await activeSystem.waitFor()
+  const first = systems.getByRole('tab', { name: await activeSystem.innerText(), exact: true })
+  const graph = editor.getByRole('region', { name: 'Particle node graph', exact: true })
+  const burst = graph.getByRole('article', { name: 'Burst Emission', exact: true })
+  await graph.getByRole('button', { name: 'Add Source', exact: true }).press('Enter')
+  await page.getByRole('menu', { name: 'Add Source', exact: true })
+    .getByRole('menuitem', { name: 'Burst Emission', exact: true }).press('Enter')
+  await burst.waitFor()
+  await graph.getByRole('article', { name: 'Continuous Emission', exact: true }).waitFor()
+  const zoom = graph.getByLabel('Graph zoom', { exact: true })
+  await graph.getByRole('button', { name: 'Zoom Graph In', exact: true }).click()
+  const firstZoom = await zoom.textContent()
+
+  await create.click()
+  assert.equal(await systems.getByRole('tab').count(), 2)
+  await burst.waitFor({ state: 'detached' })
+  assert.notEqual(await zoom.textContent(), firstZoom)
+  const continuous = graph.getByRole('button', { name: 'Continuous Emission', exact: true })
+  await continuous.click()
+  assert.equal(await continuous.getAttribute('aria-pressed'), 'true')
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await burst.waitFor()
+  assert.equal(await burst.getByRole('button', { name: 'Burst Emission', exact: true }).getAttribute('aria-pressed'), 'true')
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().click()
+  await burst.waitFor({ state: 'detached' })
+  assert.equal(await continuous.getAttribute('aria-pressed'), 'true')
+  await activeSystem.press('Home')
+  assert.equal(await first.getAttribute('aria-selected'), 'true')
+  await burst.waitFor()
+  assert.equal(await zoom.textContent(), firstZoom)
+
+  const time = page.getByRole('slider', { name: 'Simulation time', exact: true })
+  await time.press('PageUp')
+  const position = Number(await time.inputValue())
+  assert.ok(position > 0)
+  assert.equal(Number(await time.inputValue()), position)
+  assert.equal(await first.getAttribute('aria-selected'), 'true')
+  const canvasBounds = await graph.getByRole('group', { name: 'Node canvas', exact: true }).boundingBox()
+  assert.ok(canvasBounds.height >= 100, 'The desktop graph keeps room for nodes beneath its controls')
+  if (saveArtifacts) {
+    await graph.getByRole('button', { name: 'Fit Graph', exact: true }).click()
+    await page.mouse.move(8, 120)
+    await page.screenshot({ path: join(desktopOutput, 'v060-simulation-workspaces.png') })
+  }
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const project = await saveProject(application, page, join(profile, 'simulation-workspaces.chorono.json'))
+  const [firstSource, secondSource] = project.projectModelScenes.find(scene => scene.name === name).model3d.simulation.systems
+  const { nodes, links } = firstSource.source.asset.topology
+  const burstNode = nodes.find(node => node.kind === 'source.emitBurst')
+  assert.ok(burstNode && links.some(link => link.from.node === burstNode.id))
+  assert.ok(nodes.some(node => node.kind === 'source.emitRate'))
+  assert.ok(secondSource.source.asset.topology.nodes.every(node => node.kind !== 'source.emitBurst'))
+  console.log('Desktop 3D Simulation: future dynamics hidden, independent graphs and multiple connected sources verified.')
+}
+
+/** Verify native 3D simulation, exact capture and portable applied playback
+ * with an unbaked scene opened through the normal Scene JSON flow. */
 async function exerciseModelSimulation(application, page, profile, saveArtifacts) {
   const name = '3D Simulation — Bounce and Hit Sparks'
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
@@ -932,9 +1039,8 @@ async function exerciseModelSimulation(application, page, profile, saveArtifacts
   const transport = page.getByRole('group', { name: 'Simulation transport', exact: true })
   const time = page.getByRole('slider', { name: 'Simulation time', exact: true })
   await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
-  await createNamedScene(page, name)
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await simulation.click()
-  await page.getByRole('button', { name: 'Load Bounce & Sparks Demo', exact: true }).click()
   const graph = page.getByRole('region', { name: 'Particle node graph', exact: true })
   await exerciseParticleGraph(page, graph, { screenshot: saveArtifacts })
   await exerciseModelEmitter(page, graph, saveArtifacts)
@@ -1027,18 +1133,56 @@ async function exerciseModelSimulation(application, page, profile, saveArtifacts
   assert.ok(await compactCanvas.evaluate(element => element === document.activeElement))
   await resizeWindow(application, page, 1440, 900)
 
+  await exerciseModelParticleBake(page, tab)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const projectFile = join(profile, 'v066-3d-bounce-and-sparks.chorono.json')
   const project = await saveProject(application, page, projectFile)
   const world = project.projectModelScenes.find(scene => scene.name === name)?.model3d
   assert.equal(world?.simulation.systems[0].source.asset.topology.spatialMode, 'world3d')
   assert.equal(world?.modeling.objects[0].name, 'Collision floor')
+  const playback = world.simulation.systems[0].playback
+  assert.ok(playback?.enabled && playback.generationId, 'Portable project references an applied particle generation')
+  const asset = project.assets.find(asset => asset.id === playback.assetId)
+  assert.equal(asset?.type, 'particlePlayback')
+  assert.match(asset.url, /^data:[^,]+;base64,/)
+  assert.equal(Buffer.from(asset.url.split(',')[1], 'base64').subarray(0, 8).toString('ascii'), 'CHPTCL01')
   assert.deepEqual(project.layers, [])
-  await openUvVerificationProject(page, projectFile)
+  const relocatedFolder = join(profile, 'relocated-particle-project')
+  await mkdir(relocatedFolder)
+  const relocatedProject = join(relocatedFolder, basename(projectFile))
+  await rename(projectFile, relocatedProject)
+  await assert.rejects(readFile(projectFile), { code: 'ENOENT' })
+  await openUvVerificationProject(page, relocatedProject)
   const reopened = await saveProject(application, page, join(profile, 'v066-3d-reopened.chorono.json'))
   assert.deepEqual(reopened.projectModelScenes.find(scene => scene.name === name)?.model3d.simulation, world.simulation)
-  if (saveArtifacts) await writeFile(join(desktopOutput, 'v066-3d-bounce-and-sparks.chorono.json'), await readFile(projectFile))
-  console.log('Desktop 3D Simulation: native viewport, exact hit and spawn capture, step, Apply and portable save passed.')
+  assert.equal(reopened.assets.find(item => item.id === playback.assetId)?.url, asset.url)
+  await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await simulation.click()
+  await tab('Inspect Particles').click()
+  await time.press('Home')
+  await time.press('PageUp')
+  await time.press('PageUp')
+  await inspection.getByText(/tick 120 ·.*Applied playback/).waitFor()
+
+  await openModelWorkspace(workspaces, 'Render')
+  const render = page.getByRole('region', { name: 'Chorono Render settings' })
+  await render.getByRole('button', { name: 'Add Camera from View', exact: true }).click()
+  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('cpu')
+  await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 192)
+  await enterNumber(render.getByRole('textbox', { name: 'Height (px)', exact: true }), 144)
+  await enterNumber(render.getByRole('textbox', { name: 'Render time (ms)', exact: true }), 2000)
+  await render.getByRole('button', { name: 'Render frame', exact: true }).click()
+  const queue = page.getByRole('region', { name: 'Render queue', exact: true })
+  await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').waitFor({ timeout: 90_000 })
+  assert.equal(await queue.locator('[data-render-state="completed"]').count(), 1, await queue.innerText())
+  const image = page.getByRole('img', { name: 'Selected rendered frame', exact: true })
+  await image.waitFor()
+  if (saveArtifacts) {
+    await writeFile(join(desktopOutput, 'v066-3d-bounce-and-sparks.chorono.json'), await readFile(relocatedProject))
+    await image.screenshot({ path: join(desktopOutput, 'v060-3d-particle-bake-render.png') })
+  }
+  console.log('Desktop 3D Simulation: native viewport, exact hit and spawn capture, Bake, Undo/Redo, portable playback and baked-frame Render passed.')
 }
 
 /** Open the settings of one pane through its own reachable tool button. */
@@ -9059,9 +9203,9 @@ async function smoke() {
         composition: { id: '3D Particle Simulation', width: 1920, height: 1080, durationMs: 10000, frameRate: 60, backgroundColor: '#0b1220' },
         assets: [], layers: [], timelines: [], triggers: [], bindings: [], parameters: [], initialState: {},
       }))
-      const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
-      await picker.setFiles(empty)
-      await page.getByText('Loaded scene from 3d-simulation.chorono.json', { exact: true }).waitFor()
+      await openUvVerificationProject(page, empty)
+      await exerciseSimulationWorkspaces(application, page, profile, process.argv.includes('--screenshot'))
+      await openUvVerificationProject(page, join(root, 'packages/desktop/fixtures/particle-bounce.chorono.json'))
       await exerciseModelSimulation(application, page, profile, process.argv.includes('--screenshot'))
       await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
       await application.close()

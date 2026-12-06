@@ -8,12 +8,18 @@ import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelNumber } from './ModelNumber'
 import styles from './ModelRenderWorkspace.module.css'
 
+/** One job's source leases, held until its last frame is uploaded or preparation ends. */
+export interface ModelRenderCapture {
+  capture(timeMs: number, width: number, height: number): Promise<Uint8Array>
+  release(): void
+}
+
 export interface ModelRenderProductionSource {
   scope: RenderScope
   revision: number
   durationMs: number
   timeMs: number
-  capture(timeMs: number, width: number, height: number): Promise<Uint8Array>
+  prepareCapture(startMs: number, fps: number, frameCount: number, signal: AbortSignal): Promise<ModelRenderCapture>
   onReview(id: string): void
   startRequest?: { consume(): void }
 }
@@ -43,6 +49,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const env = environment ?? defaultModelEnvironment()
   const [renderer, setRenderer] = useState<DesktopRenderer>('gpu-webgl2')
   const [animation, setAnimation] = useState(false)
+  const [requestedTime, setRequestedTime] = useState<number>()
   const [fps, setFps] = useState(30)
   const [rangeEnd, setRangeEnd] = useState<number>()
   const [status, setStatus] = useState('')
@@ -56,7 +63,11 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const clustered = settings.shader === 'pbr' && settings.antiAliasing === 'standard'
   const selectedRenderer = settings.device === 'cpu' ? 'cpu-embree' : clustered ? renderer : 'gpu-webgl2'
   const sequence = animation && source.durationMs > 0
-  const maxFrames = Math.min(1800, Math.ceil(source.durationMs * fps / 1000))
+  // A partial applied cache can begin after zero. Preserve the prior
+  // defaults until the user explicitly chooses an output time.
+  const defaultTime = sequence ? 0 : source.timeMs
+  const startMs = requestedTime === undefined ? defaultTime : Math.min(requestedTime, source.durationMs)
+  const maxFrames = Math.max(1, Math.min(1800, Math.ceil((source.durationMs - startMs) * fps / 1000)))
   const count = sequence ? Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
@@ -70,14 +81,16 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setError('')
     setStatus('Preparing render…')
     let id: string | undefined
-    const startMs = sequence ? 0 : source.timeMs
+    let capture: ModelRenderCapture | undefined
     try {
+      capture = await source.prepareCapture(startMs, fps, count, controller.signal)
+      controller.signal.throwIfAborted()
       id = await api.begin(...source.scope, { settings, renderer: selectedRenderer, fps, frameCount: count,
         revision: source.revision, startMs, environment: environment ?? null })
       for (let index = 0; index < count; index++) {
         controller.signal.throwIfAborted()
         setStatus(`Preparing frame ${index + 1} of ${count}…`)
-        const bytes = await source.capture(startMs + index * 1000 / fps, settings.width, settings.height)
+        const bytes = await capture.capture(startMs + index * 1000 / fps, settings.width, settings.height)
         controller.signal.throwIfAborted()
         await api.put(...source.scope, id, index, bytes)
       }
@@ -90,7 +103,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       if (id) await api.cancel(...source.scope, id).catch(() => undefined)
       setStatus(controller.signal.aborted ? 'Preparation cancelled.' : '')
       if (!controller.signal.aborted) setError((failure as Error).message)
-    } finally { operation.current = undefined; setBusy(false) }
+    } finally { capture?.release(); operation.current = undefined; setBusy(false) }
   }
 
   useEffect(() => {
@@ -124,10 +137,13 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
         <h3 className={styles.groupTitle}>Range</h3>
         <div className={styles.fields}>
           <label className={styles.field}>Source range
-            <select value={sequence ? 'animation' : 'frame'} onChange={event => setAnimation(event.target.value === 'animation')}>
+            <select value={sequence ? 'animation' : 'frame'} onChange={event => { setAnimation(event.target.value === 'animation'); setRequestedTime(undefined) }}>
               <option value="frame">Current frame</option><option value="animation" disabled={source.durationMs <= 0}>Animation</option>
             </select>
           </label>
+          {source.durationMs > 0 && <ModelNumber layout="column" label={sequence ? 'First frame time (ms)' : 'Render time (ms)'}
+            value={startMs} min={0} max={source.durationMs} step={1}
+            resetValue={Math.min(defaultTime, source.durationMs)} onChange={setRequestedTime} />}
           {sequence && <div className={styles.pair}>
             <ModelNumber layout="column" label="Frames per second" value={fps} min={1} max={120} step={1} onChange={next => { setFps(next); setRangeEnd(undefined) }} />
             <ModelNumber layout="column" label="Frame count" value={count} min={1} max={maxFrames} step={1} onChange={next => setRangeEnd(Math.round(next))} />

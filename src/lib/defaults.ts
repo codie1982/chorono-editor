@@ -13,6 +13,7 @@ import type { MotionBlurConfig } from './types/effects'
 import type { FrameSequenceData } from './types/media'
 import type { TextStyle } from './types/text'
 import { measureTextLayout } from './text/measureText'
+import { withoutModelParticlePlayback } from './model3d/simulation/modelPlaybackAssets'
 
 let layerCounter    = 0
 let timelineCounter = 0
@@ -697,11 +698,13 @@ export function newTimelineSegment(startMs: number, endMs: number): TimelineSegm
 
 /**
  * Deep-clone a layer with a fresh id + offset name suffix. Used by the
- * duplicate-layer command (Cmd+D) and by stagger preset application.
+ * duplicate-layer command (Cmd+D) and by stagger preset application. Applied
+ * particle generations keep their original simulation owner.
  */
 export function cloneLayerForDuplicate<L extends Layer>(layer: L): L {
   layerCounter++
   const cloned = cloneNamedRecord(layer, `${layer.type}_${layerCounter}`)
+  if (cloned.model3d) cloned.model3d = withoutModelParticlePlayback(cloned.model3d)
   const simulation = cloned.particleEmitter?.simulation
   if (simulation) {
     const id = `${cloned.id}_simulation`

@@ -1,6 +1,7 @@
 import type { Asset } from '../../asset/types'
 import { imageDocumentAssetIds } from '../../asset/imageDocument/validation'
 import type { Model3DData } from '../types'
+import { modelParticlePlaybackAssetIds } from '../simulation/modelSimulation'
 import { modelUvTextureAssetIds } from '../uv/uvTextureAssets'
 import { explicitModelBaseColorImage, modelTextureAssetIds } from './modelTextureSets'
 
@@ -23,12 +24,14 @@ export function modelTextureDocumentAssetIds(model: Model3DData, assets: readonl
   return used
 }
 
-/** Release superseded generated sources from the current draft only. Borrowed
- * project assets stay immutable, and history owns its previous asset leases. */
+/** Release superseded generated sources from the current draft only. Preserve
+ * particle playback linked by the same model draft during texture edits.
+ * Borrowed project assets stay immutable and history owns prior asset leases. */
 export function retainDraftTextureAssets(model: Model3DData, assets: Asset[], borrowed: readonly Asset[]): Asset[] {
   if (assets.length <= borrowed.length) return assets
   const required = modelTextureDocumentAssetIds(model, assets)
   for (const id of modelTextureAssetIds(model)) required.add(id)
+  for (const id of modelParticlePlaybackAssetIds(model)) required.add(id)
   const retained = assets.slice(borrowed.length).filter(asset => required.has(asset.id))
   return retained.length === assets.length - borrowed.length ? assets : [...assets.slice(0, borrowed.length), ...retained]
 }

@@ -1,6 +1,7 @@
 import type { DockNode, DockSplit } from '@/components/dock/types'
-import { dropPanel, findLeafOfPanel, setSplitRatio } from '@/components/dock/layoutOps'
+import { dropPanel, findLeafOfPanel, removePanel, setSplitRatio } from '@/components/dock/layoutOps'
 import type { ModelWorkspace } from './modelWorkspaces'
+import type { ModelSimulationTask } from './simulation/ModelSimulationTasks'
 
 export const MODELING_OBJECT_TOOL_PANEL = 'modeling-object-tool'
 export const MODELING_TOOLBOX_PANEL = 'modeling-toolbox'
@@ -31,9 +32,12 @@ export function readModelAnimationLayout(value: string | null): ModelAnimationLa
 }
 
 /** List openable panels in compact navigation order for the active workspace. */
-export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: ModelAnimationLayout = 'timeline'): string[] {
+export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: ModelAnimationLayout = 'timeline',
+  simulationTask: ModelSimulationTask = 'particles'): string[] {
   if (workspace === 'render') return ['explorer', 'viewport', 'properties']
-  if (workspace === 'simulation') return ['viewport', 'simulation-systems', 'simulation-graph', 'explorer', 'properties']
+  if (workspace === 'simulation') return simulationTask === 'particles'
+    ? ['viewport', 'simulation-graph', 'simulation-bake', 'explorer', 'properties']
+    : ['viewport', 'explorer', 'properties', 'simulation-bake']
   const dock = ['viewport']
   if (workspace === 'material') dock.push('material-graph')
   const task = secondary[workspace] ?? shelves[workspace]
@@ -52,11 +56,12 @@ export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: Mod
 
 /** Initial 3D arrangement: one object tree at left, viewport in the middle,
  * and object properties at right. This is view state, not scene data. */
-export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling', animationLayout: ModelAnimationLayout = 'timeline'): DockNode {
+export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling', animationLayout: ModelAnimationLayout = 'timeline',
+  simulationTask: ModelSimulationTask = 'particles'): DockNode {
   const material = workspace === 'material'
   const shelf = shelves[workspace], companion = secondary[workspace]
   const viewport: DockNode = { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 }
-  if (workspace === 'simulation') return createSimulationLayout(viewport)
+  if (workspace === 'simulation') return createSimulationLayout(viewport, simulationTask)
   const curveAtRight = workspace === 'animation' && (animationLayout === 'curve' || animationLayout === 'combined')
   const curvePanel = animationLayout === 'curve' ? 'timeline' : 'curve-editor'
   const stage: DockNode = curveAtRight ? { kind: 'split', id: 'model-animation-views', direction: 'h', ratio: .52, children: [
@@ -78,21 +83,23 @@ export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling', 
     : main
 }
 
-/** Keep the native viewport wide and put the contextual graph below it.
- * Systems are separate from scene objects, with the Inspector always at right. */
-function createSimulationLayout(viewport: DockNode): DockNode {
-  const leaf = (id: string, panel: string): DockNode => ({ kind: 'leaf', id, panels: [panel], activeIndex: 0 })
+/** Give particle authoring a graph dock below the viewport. Jobs & Bake remains available on every task. */
+function createSimulationLayout(viewport: DockNode, task: ModelSimulationTask): DockNode {
+  const particles = task === 'particles'
   return { kind: 'split', id: 'simulation-root', direction: 'h', ratio: .18, children: [
-    { kind: 'split', id: 'simulation-shelves', direction: 'v', ratio: .44, children: [
-      leaf('model-explorer', 'explorer'), leaf('model-systems', 'simulation-systems'),
-    ] },
+    { kind: 'leaf', id: 'model-explorer', panels: ['explorer'], activeIndex: 0 },
     { kind: 'split', id: 'simulation-center', direction: 'h', ratio: .72, children: [
-      { kind: 'split', id: 'simulation-stage', direction: 'v', ratio: .61, children: [
-        viewport, leaf('simulation-graph', 'simulation-graph'),
-      ] },
-      leaf('model-properties', 'properties'),
+      particles ? { kind: 'split', id: 'simulation-stage', direction: 'v', ratio: .54, children: [
+        viewport, { kind: 'leaf', id: 'simulation-graph', panels: ['simulation-graph', 'simulation-bake'], activeIndex: 0 },
+      ] } : viewport,
+      { kind: 'leaf', id: 'model-properties', panels: particles ? ['properties'] : ['properties', 'simulation-bake'], activeIndex: 0 },
     ] },
   ] }
+}
+
+/** Collapse the retired Systems shelf in a saved particle dock while keeping adjacent panels and divider ratios. */
+export function migrateSimulationDock(layout: DockNode): DockNode {
+  return removePanel(layout, 'simulation-systems')
 }
 
 /** Build the two Material work surfaces. Compact mode can borrow a saved divider ID and ratio. */

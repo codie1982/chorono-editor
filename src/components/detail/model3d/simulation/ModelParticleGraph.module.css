@@ -16,9 +16,9 @@
   gap: 8px;
   min-inline-size: 0;
 }
-.toolbar { flex: none; flex-wrap: wrap; padding: 8px; border-block-end: 1px solid var(--graph-line); }
-.tools { flex-wrap: wrap; }
-.search { flex: 1 1 168px; padding-inline: 10px; min-block-size: 44px; border: 1px solid var(--graph-line); border-radius: 5px; }
+.toolbar { flex: none; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border-block-end: 1px solid var(--graph-line); }
+.tools { flex-wrap: wrap; gap: 4px; }
+.search { flex: 1 1 112px; padding-inline: 10px; min-block-size: 44px; border: 1px solid var(--graph-line); border-radius: 5px; }
 .search:focus-within { outline: 2px solid var(--graph-focus); outline-offset: 1px; }
 .search svg { flex: none; color: var(--graph-muted); }
 .search input { min-inline-size: 0; inline-size: 100%; background: transparent; color: inherit; font-size: 12px; outline: none; }

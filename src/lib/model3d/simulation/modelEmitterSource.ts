@@ -12,12 +12,13 @@ export type ModelEmitterBinding =
   | { readonly kind: 'surface'; readonly objectId: string; readonly faceId: string }
 export type ModelEmitterBindings = Readonly<Record<string, ModelEmitterBinding>>
 export type ModelEmitterMode = 'point' | ModelEmitterBinding['kind']
+export type ModelParticleSourceKind = 'source.emitRate' | 'source.emitBurst'
 
 const add = (a: EmitterPoint, b: EmitterPoint): EmitterPoint => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 const subtract = (a: EmitterPoint, b: EmitterPoint): EmitterPoint => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 
 /** The two native authorable birth nodes use the same emitter position and placement contract. */
-export function isModelEmitterNode(node: ParticleGraphNode | undefined): node is ParticleGraphNode {
+export function isModelEmitterNode(node: ParticleGraphNode | undefined): node is ParticleGraphNode & { kind: ModelParticleSourceKind } {
   return node?.kind === 'source.emitRate' || node?.kind === 'source.emitBurst'
 }
 
@@ -132,9 +133,62 @@ export function changeModelEmitterSource(
   })
 }
 
-/** Keep native source bindings with their birth node during copy/paste, and drop bindings with removed nodes. */
+/**
+ * Append a distinct 3D birth node directly before the shared initializer.
+ * The particle input accepts one writer, so the previous source feeds the new
+ * source, which unions the stable IDs with its own births before initialization.
+ * The complete graph is returned for one draft transaction. Existing positions,
+ * parameters, native bindings and the applied playback reference are preserved.
+ * An incomplete draft without a unique initializer can be repaired with Add Node.
+ */
+export function addModelParticleSource(system: ModelSimulationSystem,
+  node: { readonly id: string; readonly kind: ModelParticleSourceKind },
+  position: { readonly x: number; readonly y: number },
+): ModelSimulationSystem {
+  const graph = system.source.asset.topology
+  const initializers = graph.nodes.filter(item => item.kind === 'state.initialize')
+  if (initializers.length !== 1) throw new Error('Add Source requires exactly one Initialize Particles node.')
+  const input = { node: initializers[0].id, port: 'particles' }
+  const previous = graph.links.find(link => link.to.node === input.node && link.to.port === input.port)
+  if (previous && (previous.from.port !== 'particles' || !isModelEmitterNode(graph.nodes.find(item => item.id === previous.from.node)))) {
+    throw new Error('Connect a 3D emission node to Initialize Particles before adding another source.')
+  }
+  let source = editParticleGraph(system.source, { kind: 'add', node, position })
+  const socket = { node: node.id, port: 'particles' }
+  if (previous) source = editParticleGraph(source, { kind: 'connect', link: { from: previous.from, to: socket } })
+  source = editParticleGraph(source, { kind: 'connect', link: { from: socket, to: input } })
+  return { ...system, source }
+}
+
+/** Preserve the surviving birth chain when deleted emitters were its intermediate writers. */
+function reconnectModelEmitterChain(before: ModelSimulationSystem['source'], after: ModelSimulationSystem['source'],
+  ids: readonly string[],
+): ModelSimulationSystem['source'] {
+  const removed = new Set(ids)
+  const emitters = new Set(before.asset.topology.nodes.filter(isModelEmitterNode).map(node => node.id))
+  const targets = new Set(after.asset.topology.nodes.filter(node => isModelEmitterNode(node) || node.kind === 'state.initialize').map(node => node.id))
+  const particleLinks = before.asset.topology.links.filter(link => link.from.port === 'particles' && link.to.port === 'particles')
+  const predecessor = new Map(particleLinks.map(link => [link.to.node, link.from.node]))
+  let source = after
+  for (const { from, to } of particleLinks) {
+    if (!emitters.has(from.node) || !removed.has(from.node) || !targets.has(to.node)) continue
+    let previous = predecessor.get(from.node)
+    const visited = new Set([from.node])
+    while (previous && emitters.has(previous) && removed.has(previous) && !visited.has(previous)) {
+      visited.add(previous)
+      previous = predecessor.get(previous)
+    }
+    if (previous && emitters.has(previous) && !removed.has(previous)) {
+      source = editParticleGraph(source, { kind: 'connect', link: { from: { node: previous, port: 'particles' }, to } })
+    }
+  }
+  return source
+}
+
+/** Keep bindings with copied birth nodes and preserve the remaining source chain when a birth node is removed. */
 export function editModelParticleSystemGraph(system: ModelSimulationSystem, operation: ParticleGraphEdit, copied?: ModelEmitterBindings): ModelSimulationSystem {
-  const source = editParticleGraph(system.source, operation)
+  const edited = editParticleGraph(system.source, operation)
+  const source = operation.kind === 'remove' ? reconnectModelEmitterChain(system.source, edited, operation.ids) : edited
   if (!['remove', 'copy', 'paste'].includes(operation.kind)) return { ...system, source }
   const emitterBindings = { ...system.emitterBindings }
   if (operation.kind === 'remove') for (const id of operation.ids) delete emitterBindings[id]

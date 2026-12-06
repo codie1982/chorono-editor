@@ -102,12 +102,25 @@ describe('Particle Graph 2D controls', () => {
   })
 
   it('keeps distance nodes out of the independent 3D add menu', () => {
-    const toolbar = create(<ModelParticleGraphToolbar actions={[]} menu={{ x: 0, y: 0, position: { x: 0, y: 0 } }}
-      nodeCount={0} disabled={false} open={vi.fn()} close={vi.fn()} add={vi.fn()} />)
+    const toolbar = create(<ModelParticleGraphToolbar actions={[]} menu={{ x: 0, y: 0, position: { x: 0, y: 0 }, scope: 'nodes' }}
+      nodeCount={0} disabled={false} open={vi.fn()} close={vi.fn()} add={vi.fn()} addSource={vi.fn()} />)
     const groups = toolbar.root.findByType(ContextMenu).props.items as MenuItem[]
     const output = groups.find(item => item.kind === 'submenu' && item.label === 'Output')
     expect(output).toMatchObject({
       items: [expect.objectContaining({ label: 'Particle Output' }), expect.objectContaining({ label: 'Debug Output' })],
     })
+  })
+
+  it('routes the 3D source menu through connected insertion', () => {
+    const addSource = vi.fn()
+    const menu = { x: 0, y: 0, position: { x: 120, y: 80 }, scope: 'source' } as const
+    const toolbar = create(<ModelParticleGraphToolbar actions={[]} menu={menu}
+      nodeCount={6} disabled={false} open={vi.fn()} close={vi.fn()} add={vi.fn()} addSource={addSource} />)
+    const items = toolbar.root.findByType(ContextMenu).props.items as MenuItem[]
+    expect(items.map(item => 'label' in item ? item.label : undefined)).toEqual(['Continuous Emission', 'Burst Emission'])
+    const burst = items[1]
+    if (burst.kind !== 'action') throw new Error('Expected an emission action.')
+    burst.onSelect()
+    expect(addSource).toHaveBeenCalledWith('source.emitBurst', menu)
   })
 })

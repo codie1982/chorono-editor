@@ -9,20 +9,15 @@ kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character
 taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
 Bu kayıt uygulama/kabul ilanı değildir.
 
-**5 Aralık 2026 · Simülasyon faz sınırı ve Studio taslağı.**
-v0.6.0 V6-S; 24-node editör, tek yönlü nesne etkileşimi, exact partikül
-konum/event/hit denetimi, sınırlı capture ve 3D primitive profilidir.
-İleri 3D aileler ve 48-node programı v0.10.0 Faz 2 kapsamındadır. Ortak
-Ground, yerçekimi/rüzgâr, ip, saç/kıl, Soft Body ve görsel partikül
-çoğaltma bu ileri programın ayrı kabul kapılarını korur.
-
-[Yapım planı](plans/v0.6.0-simulation-studio-build-plan.md) üç 3D Simulation
-ekranını, ortak Bake ve Render’ı, rijit cisim, kırılma, kumaş, sıvı ve gazı
-tarif eden geniş taslaktır. İlk uçtan uca hedef mevcut 3D parçacıkla Bake
-ve Render zinciridir. Fizik aileleri kendi düzenleme araçları ve kabul
-deneyleriyle ilerler; taslağın dalda bulunması uygulama veya sürüm kabulü
-değildir. [Belge uzlaştırma kaydı](../acceptance/editor-v060-local-documents-2026-12-05.json)
-yerel plan farklarını ve güncel uygulama kayıtlarının korunmasını belgeler.
+**6 Aralık 2026 · Simulation Studio sürüm kapsamı.**
+v0.6.0 serbest 3D parçacık, çoklu kaynak, statik collider, inceleme ve
+Bake/Render akışını sunar. Sıvı, kumaş, rigid body ve fracture hesaplamaları
+[v0.7.0 Simulation Studio planına](plans/v0.7.0-simulation-studio-build-plan.md)
+taşındı. Sayısal sözleşmeler, iki yönlü temas, bardak dolumu, dikiş ve
+birleşik cam–su–örtü–top kabulü bu planın kapsamındadır. İlgili uygulama
+alanları v0.6.0 arayüzünde gizlidir.
+[v0.6.0 kapsam kaydı](plans/v0.6.0-simulation-studio-build-plan.md) mevcut
+parçacık teslimini ve taşınan işleri belirtir.
 
 **28 Kasım 2026 · Game3D V1 eşlemesi:** [v0.9.0](plans/v0.9.0-master-plan.md)
 ortak Game2D altyapısı üzerinde 3D runtime transform/renderer/camera/physics/query

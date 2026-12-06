@@ -19,6 +19,12 @@ import { convertPrimitiveToEditable } from '@/lib/model3d/modeling/poly/convertE
 import { useModelSimulation } from './model3d/simulation/useModelSimulation'
 import { ModelSimulationPanel } from './model3d/simulation/ModelSimulationPanel'
 import { ModelSimulationTransport } from './model3d/simulation/ModelSimulationTransport'
+import { MODEL_SIMULATION_DYNAMICS_VISIBLE, MODEL_SIMULATION_TASKS, ModelSimulationTasks, type ModelSimulationTask } from './model3d/simulation/ModelSimulationTasks'
+import { useModelParticleBake } from './model3d/simulation/useModelParticleBake'
+import { ModelParticleBakePanel } from './model3d/simulation/ModelParticleBakePanel'
+import { prepareModelParticleRenderCapture } from '@/lib/model3d/render/modelParticleRenderCapture'
+import { captureModelRenderGlb } from '@/lib/model3d/render/captureModelRenderGlb'
+import { assetSourcePool } from '@/lib/asset/sources'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
 import { canOffsetModelJoint, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
@@ -50,7 +56,7 @@ import { ModelLoopChainControls } from './model3d/rig/ModelLoopChainControls'
 import { ModelNativeFkHelpers } from './model3d/rig/ModelNativeFkHelpers'
 import { importedLoopChain } from '@/lib/model3d/modeling/organic/importedLoopChain'
 import { IMPORTED_RIG_VERTEX_LIMIT, IMPORTED_RIG_TRIANGLE_LIMIT, IMPORTED_LOOP_PLANAR_DEVIATION, previewImportedSkinTransforms } from '@/lib/model3d/modeling/organic/importedSkinSource'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelUvTexturePreview, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
@@ -242,6 +248,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const [simulationTask, setSimulationTask] = useState<ModelSimulationTask>('particles')
+  const simulationPanelId = useId()
+  const particleTask = workspace === 'simulation' && simulationTask === 'particles'
   const [workspaceShortcut, setWorkspaceShortcut] = useState<{ key: string }>()
   const toolbarProfile = useModelToolbars()
   const quickAppearanceProfile = useModelQuickAppearancePreferences()
@@ -418,9 +427,41 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
 
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
   const assets = useAssetCache(demanded)
-  const simulation = useModelSimulation(model, simulationAvailable, workspace === 'simulation')
-  const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: simulation.frames }), [assets, simulation.frames])
+  const simulation = useModelSimulation(model, content, simulationAvailable, workspace === 'simulation')
+  const particleBake = useModelParticleBake(draft, content,
+    () => main.getRevision() === session.revision && !session.document.aborted, model.playback.currentTimeMs)
+  const bakePreviewInstanceId = workspace === 'simulation' && particleBake.previewing
+    ? particleBake.ready?.clip.identity.systemInstanceId : undefined
+  const particleFrames = useMemo(() => {
+    if (!bakePreviewInstanceId) return simulation.frames
+    const frames = simulation.frames.filter(frame => frame.identity.systemInstanceId !== bakePreviewInstanceId)
+    return particleBake.frame ? [...frames, particleBake.frame] : frames
+  }, [bakePreviewInstanceId, simulation.frames, particleBake.frame])
+  const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: particleFrames }), [assets, particleFrames])
   const primary = lookup(data.assetId)
+  /** Prepare a solver-free Render reader from one committed draft and retain its cache until output completes. */
+  const prepareRenderCapture = async (startMs: number, fps: number, frameCount: number, signal: AbortSignal) => {
+    session.document.throwIfAborted()
+    const committed = draft.getCommittedScene()
+    const channels = { ...committed, timelines: model.previewScene.timelines }
+    const source = content.model(committed)
+    const sources = assetSourcePool.retainAssets(committed.assets)
+    try {
+      const particles = await prepareModelParticleRenderCapture(committed, source, content.owner.id, { startMs, fps, frameCount }, signal)
+      return {
+        capture(timeMs: number, width: number, height: number) {
+          signal.throwIfAborted()
+          session.document.throwIfAborted()
+          const sampled = evaluateModelDetailFrame(channels, content.owner.id, timeMs).layer
+          return captureModelRenderGlb(channels, sampled, timeMs, width, height, particles.framesAt(timeMs), signal)
+        },
+        release() { particles.release(); sources.release() },
+      }
+    } catch (error) {
+      sources.release()
+      throw error
+    }
+  }
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
   const selectedNativeMesh = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
@@ -2395,8 +2436,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onSelect={id => { materialEditor.follow(); setMaterialId(id) }} />
     </div> },
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes {...materialEditorProps} focusPort={materialFocusPort} /> },
-    { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
     { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="graph" /> },
+    { id: 'simulation-bake', title: 'Jobs & Bake', render: () => <div className={styles.modelPanelScroll}>
+      <ModelParticleBakePanel bake={particleBake} disabled={stale}
+        ownerName={data.simulation?.systems.find(item => item.id === particleBake.systemId)?.name}
+        onPreview={timeMs => { model.playback.handlePause(); model.playback.handleSeek(timeMs) }} />
+    </div> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={manualRig.rig?.name ?? nativeRigObject?.name ?? (importedTarget ? selectedNode?.name : undefined) ?? instance?.name ?? session.layer.name}
         nodes={manualRig.rig ? nativeBoneNodes(manualRig.rig) : nativeRigObject ? nativeSkin ? nativeBoneNodes(nativeSkin) : [] : importedSkin.source ? [...rigNodes, ...nativeBoneNodes(importedSkin.source)] : rigNodes}
@@ -2481,7 +2526,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         materialMenu={() => materialAssignmentsView()} onMaterial={() => { materialEditor.follow(); openPanel('material', 'materials') }} onRender={() => openPanel('render', 'properties')}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || viewportSourceDisabled} uvPreview={modifierTool.data ?? importedUvMapPreview ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
-        emitterEditor={workspace === 'simulation' ? simulation : undefined} uvChecker={uvChecker}
+        emitterEditor={particleTask ? simulation : undefined} uvChecker={uvChecker}
         uvGizmo={modifierUvGizmo ?? (projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame, options: projection.options,
           onFrame: uvDisabled || projection.blocked ? undefined : projection.onFrame,
         } : undefined)}
@@ -2562,7 +2607,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onOpenExplorer={() => openPanel(workspace, 'explorer')} />}
       {inMotion && <ModelAnimationTransport model={model} paths={motionPaths} ghost={motionGhost}
         onPaths={() => setMotionPaths(value => !value)} onGhost={() => setMotionGhost(value => !value)} />}
-      {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
+      {particleTask && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
     { id: MODEL_WIRE_PANEL, title: 'Wire Parameters', render: () => <div className={styles.modelPanelScroll}>
       <ModelWirePanel key={wires.request.revision} data={wires.data} targetHint={wires.request.target}
@@ -2571,6 +2616,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Properties' : 'Inspector', render: () => {
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
+          prepareRenderCapture={prepareRenderCapture} renderTimeMs={model.playback.currentTimeMs}
           onLiveView={() => setRenderViewport('scene')}
           onAddCameraFromView={() => {
             if (stale || draft.isTransactionActive() || data.sceneObjects?.objects.some(object => object.kind === 'camera')
@@ -2588,21 +2634,27 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           </>}
           production={renderScope ? {
             scope: renderScope, revision: draft.getRevision(), timeMs: model.playback.currentTimeMs,
-            durationMs: model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
+            durationMs: Math.max(
+              model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
+              ...(data.simulation?.systems ?? []).map(system => system.source.settings.durationSeconds * 1000),
+            ),
             onReview: reviewOutput, startRequest: toolbarRenderRequest,
-            async capture(timeMs, width, height) {
-              session.document.throwIfAborted()
-              const sampled = evaluateModelDetailFrame(model.previewScene, content.owner.id, timeMs).layer.model3d!
-              const camera = activeSceneCamera(sampled)
-              if (!primary?.exportGlb || !camera) throw new Error('The frame needs a valid output camera.')
-              return primary.exportGlb({ ...sampled, boxView: { kind: 'scene-camera', cameraId: camera.id } }, width, height, lookup)
-            },
+            prepareCapture: prepareRenderCapture,
           } : undefined} />
       </ModelAnimationKeyProvider>
       if (workspace === 'export') return <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name}
         width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} output={output} mode={exportMode} onMode={setExportMode} />
+      if (particleTask) return <div className={styles.modelPanelScroll}>
+        <ModelSimulationPanel model={model} runtime={simulation} bake={particleBake} onChange={change} disabled={stale} surface="inspector" />
+      </div>
       if (workspace === 'simulation') return <div className={styles.modelPanelScroll}>
-        <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="inspector" />
+        <header className={styles.modelInspectorTarget}>
+          <h2>{MODEL_SIMULATION_TASKS.find(task => task.id === simulationTask)?.label}</h2>
+          <p>{activeSelectionName ?? 'No object selected'}</p>
+        </header>
+        <p className="px-3 py-2 text-xs text-slate-300">{simulationTask === 'cloth'
+          ? '3D cloth and sewing authoring is planned for a later build.'
+          : '3D rigid body and fracture authoring is planned for a later build.'}</p>
       </div>
       const importedUvAvailable = workspace === 'modeling' && selectedNode && selectedResource?.inventory?.uvMeshes?.[selectedNode.id]?.length
         && selections.length === 1 && !instance?.frozen && !instance?.nodes[selectedNode.id]?.frozen
@@ -2757,6 +2809,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (manualRigPending) model.setError('Finish or cancel the current rig edit before switching tasks.')
       else setAnimationTask(next)
     }} />}
+    {MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused && <ModelSimulationTasks id={simulationPanelId} task={simulationTask} disabled={stale}
+      onTask={next => {
+        if (next === simulationTask || draft.isTransactionActive()) return
+        setPanelRequest(undefined)
+        setSimulationTask(next)
+      }} />}
     {inMotion && !focused && <div className="flex shrink-0 items-center gap-2 border-b border-slate-700 px-3 py-1.5 text-xs">
       <label className="flex items-center gap-2">Layout <select value={animationLayout} onChange={event => {
         setPanelRequest(undefined)
@@ -2765,9 +2823,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         {Object.entries(MODEL_ANIMATION_LAYOUTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
     </div>}
-    <div className={styles.modelWorkspaceSurface}>
-      {linkedTextureEditor ?? <ModelToolbarDock profile={toolbarProfile} bindings={toolbarBindings} actions={toolbarActions}><ModelPanelDock key={inMotion ? `${workspace}:${animationLayout}` : workspace} registry={registry}
-        focused={focused} layout={workspace} workspace={workspace} objectToolOpen={!!activeObjectTool} onPanelClosed={id => { if (id === MODELING_OBJECT_TOOL_PANEL) closeObjectTools() }} animationLayout={animationLayout} desktop={desktop}
+    <div className={styles.modelWorkspaceSurface} role={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? 'tabpanel' : undefined}
+      id={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? simulationPanelId : undefined}
+      aria-labelledby={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? `${simulationPanelId}-${simulationTask}` : undefined}>
+      {linkedTextureEditor ?? <ModelToolbarDock profile={toolbarProfile} bindings={toolbarBindings} actions={toolbarActions}><ModelPanelDock key={inMotion ? `${workspace}:${animationLayout}` : workspace === 'simulation' ? `${workspace}:${simulationTask}` : workspace} registry={registry}
+        focused={focused} layout={workspace} workspace={workspace} objectToolOpen={!!activeObjectTool} onPanelClosed={id => { if (id === MODELING_OBJECT_TOOL_PANEL) closeObjectTools() }} animationLayout={animationLayout} simulationTask={simulationTask} desktop={desktop}
         panelRequest={activePanelRequest} revealViewport={workspace === 'render' ? revealRenderViewport : undefined} /></ModelToolbarDock>}
     </div>
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>

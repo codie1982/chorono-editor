@@ -35,7 +35,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/3d/render': 'Choose an output camera in Final render. Set the frame size and select Current frame or Animation, then submit the render.',
   'editor/3d/render#review-render-jobs-and-export': 'Select a job in Render queue. Inspect its rendered frames or resume an interrupted job, then choose Open Export for image, ZIP or video delivery.',
   'editor/3d/render#render-a-3d-layer-through-mcp': 'From a connected editor, start a 3D render job for a layer and time. Use the returned job ID to read progress or cancel on the same connection.',
-  'editor/3d/simulation': 'Open 3D Modeling → Simulation. Load Bounce & Sparks Demo, step through a tick, then select a node to see its settings.',
+  'editor/3d/simulation': 'Open Simulation. Choose Create Particle System in Particle Graph, then select its tab. Use Add Source to add another emitter to that system.',
   'editor/3d/simulation#place-an-emitter-in-the-viewport': 'In Node Settings, choose Point, Object, Surface or Volume. Pick in the viewport, then select the emitter marker to move it.',
   'editor/3d/simulation#inspect-a-particle-and-its-contacts': 'Pause, open Inspect Particles and enter the exact decimal ID. Record a tick range to read a particle’s hit history.',
   'editor/3d/simulation#record-a-tick-range-and-export-data': 'In Record & Export, start recording and play or step through the desired tick range. Stop, then view recorded ticks or export JSON or CSV.',

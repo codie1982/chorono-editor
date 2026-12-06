@@ -177,9 +177,11 @@ export class ThreeModelBackend {
         configure(data, width, height, resources, undefined, true)
         return world.inspectGlb(data)
       },
-      exportGlb: async (data, width, height, resources) => {
-        configure(data, width, height, resources, undefined, true)
-        return world.exportGlb()
+      exportGlb: async (data, width, height, resources, renderParticleFrames) => {
+        const captureResources = renderParticleFrames && resources
+          ? Object.assign((id: string) => resources(id), resources, { simulationFrames: undefined }) : resources
+        configure(data, width, height, captureResources, undefined, true)
+        return world.exportGlb(renderParticleFrames)
       },
       dispose: () => {
         if (disposed) return

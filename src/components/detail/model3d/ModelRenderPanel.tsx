@@ -7,7 +7,7 @@ import { balancedPbrLighting, defaultModelRealtimeStatus, defaultModelRenderSett
 import { canProbeModelClustered } from '@/lib/model3d/render/ModelClusteredPreview'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { ModelNumber } from './ModelNumber'
-import { ModelRenderProduction, type ModelRenderProductionSource, type RenderInspectorView } from './ModelRenderProduction'
+import { ModelRenderProduction, type ModelRenderCapture, type ModelRenderProductionSource, type RenderInspectorView } from './ModelRenderProduction'
 import styles from './ModelRenderWorkspace.module.css'
 
 const staticRealtimeStatus = () => defaultModelRealtimeStatus
@@ -15,9 +15,12 @@ const noRealtimeSubscription = () => () => {}
 
 /** Organize authored render settings and live engine preferences. The
  * browser fallback retains its single-frame service and download. */
-export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, sceneSettings, onLiveView, onAddCameraFromView }: {
+export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, sceneSettings, onLiveView, onAddCameraFromView,
+  prepareRenderCapture, renderTimeMs = 0 }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
   onChange(data: Model3DData): void; disabled?: boolean; production?: ModelRenderProductionSource; sceneSettings?: ReactNode
+  prepareRenderCapture?: ModelRenderProductionSource['prepareCapture']
+  renderTimeMs?: number
   onLiveView?(): void
   onAddCameraFromView?(): void
 }) {
@@ -56,15 +59,24 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   useEffect(() => { setCanTryWebGpu(canProbeModelClustered()) }, [])
   useEffect(() => { if (production?.startRequest) setView('image') }, [production?.startRequest])
 
-  /** Submit the current pose to the browser's local render service. */
+  /** Submit one frozen output pose and, when configured, its pinned baked particles. */
   const render = async () => {
     if (!resource?.exportGlb || !activeCamera || busy || disabled) return
     const controller = new AbortController()
     abort.current = controller
     setBusy(true)
     setReason('Preparing frame…')
+    let capture: ModelRenderCapture | undefined
     try {
-      const glb = await resource.exportGlb(data, value.width, value.height, lookup)
+      if (prepareRenderCapture) capture = await prepareRenderCapture(renderTimeMs, 30, 1, controller.signal)
+      else if (data.simulation?.systems.some(system => system.playback?.enabled !== false)) {
+        throw new Error('3D particle playback is unavailable for this Render source.')
+      }
+      controller.signal.throwIfAborted()
+      const glb = capture ? await capture.capture(renderTimeMs, value.width, value.height)
+        : await resource.exportGlb(data, value.width, value.height, lookup, [])
+      capture?.release()
+      capture = undefined
       controller.signal.throwIfAborted()
       const body = new FormData()
       body.set('scene', new Blob([new Uint8Array(glb)], { type: 'model/gltf-binary' }), 'scene.glb')
@@ -81,7 +93,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       setResult({ url, name: `chorono-3d.${value.format === 'jpeg' ? 'jpg' : value.format}` })
       setReason(warnings || 'Rendered frame ready.')
     } catch (error) { setReason(controller.signal.aborted ? 'Render cancelled.' : (error as Error).message) }
-    finally { if (abort.current === controller) abort.current = null; setBusy(false) }
+    finally { capture?.release(); if (abort.current === controller) abort.current = null; setBusy(false) }
   }
 
   const choice = <T extends string>(label: string, field: keyof ModelRenderSettings, options: readonly [T, string][], selected: T) =>

@@ -10,8 +10,9 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelPanelOrder,
+import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, migrateSimulationDock, modelPanelOrder,
   MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, MODEL_WIRE_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
+import type { ModelSimulationTask } from './simulation/ModelSimulationTasks'
 import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
 import { ModelDesktopSettings } from './ModelDesktopSettings'
 import type { ModelWorkspace } from './modelWorkspaces'
@@ -19,21 +20,22 @@ import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, layout, animationLayout = 'timeline', desktop, panelRequest, revealViewport, workspace = layout, objectToolOpen, onPanelClosed }: {
+export function ModelPanelDock({ registry, focused, layout, animationLayout = 'timeline', simulationTask = 'particles', desktop, panelRequest, revealViewport, workspace = layout, objectToolOpen, onPanelClosed }: {
   registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; animationLayout?: ModelAnimationLayout
+  simulationTask?: ModelSimulationTask
   desktop?: boolean; panelRequest?: ModelPanelRequest; revealViewport?: number; workspace?: ModelWorkspace; objectToolOpen?: boolean; onPanelClosed?(id: string): void
 }) {
-  const ids = modelPanelOrder(layout, animationLayout)
+  const ids = modelPanelOrder(layout, animationLayout, simulationTask)
   const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
-  const createDefault = useCallback(() => createModelPanelLayout(layout, animationLayout), [layout, animationLayout])
-  const profile = layout
-  const layoutStorage = layout === 'simulation' ? 'simulation-workspace'
+  const createDefault = useCallback(() => createModelPanelLayout(layout, animationLayout, simulationTask), [layout, animationLayout, simulationTask])
+  const particleWorkspace = layout === 'simulation' && simulationTask === 'particles'
+  const profile = layout === 'simulation' && !particleWorkspace ? `simulation-${simulationTask}` : layout
+  const layoutStorage = particleWorkspace ? 'simulation-workspace'
     : layout === 'animation' && animationLayout !== 'timeline' ? `animation-${animationLayout}` : profile
   const dock = useDockLayout(ids, {
-    // The first Simulation layout predates its separate systems shelf.
     storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layoutStorage}`, createDefault,
-    requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
+    requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : particleWorkspace ? migrateSimulationDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()

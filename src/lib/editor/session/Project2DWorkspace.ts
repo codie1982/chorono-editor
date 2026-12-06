@@ -1,7 +1,7 @@
 import type { ChronoScene, Composition } from '../../types'
 import { emptyScene, newTimeline } from '../../defaults'
 import { compositionSettingsValid } from '../../scene/compositionSettings'
-import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes'
+import { projectModelAssetIds } from '../../model3d/source/projectModelScenes'
 import { resolveCopyName, resolveDocumentName } from '../documentName'
 import { prepareHistory } from '../history/HistoryGraph'
 import { initHistory, pushHistory, type HistoryState, type SceneHistory } from '../history'
@@ -108,8 +108,7 @@ export function activateProject2DScene(history: HistoryState, id: string,
   const shared = [...entries.flatMap(entry => entry.history?.present.assets ?? []), ...active.assets]
   const available = new Map(shared.map(asset => [asset.id, asset]))
   const additions = Array.from(available.values()).filter(asset => !known.has(asset.id))
-  const modelAssets = new Set(active.projectModelScenes?.flatMap(model =>
-    [...projectModelGroupAssets(model, 'models'), ...projectModelGroupAssets(model, 'textures'), ...projectModelGroupAssets(model, 'images')]))
+  const modelAssets = new Set(active.projectModelScenes?.flatMap(projectModelAssetIds))
   const modelsChanged = target.present.projectModelScenes !== active.projectModelScenes
   const arrays = new WeakMap<ChronoScene['assets'], ChronoScene['assets']>()
   const reconcile = (scene: ChronoScene) => {

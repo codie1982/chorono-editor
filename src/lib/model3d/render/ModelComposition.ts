@@ -9,6 +9,8 @@ import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
 import { projectModelGizmoAxes, projectOrientedModelGizmo } from '../inspection/projectModelGizmo'
 import { ModelParticleView } from '../simulation/ModelParticleView'
+import { createModelParticleRenderGeometry } from './modelParticleRenderGeometry'
+import type { ParticleMeasurementFrame } from '@/lib/particles/inspection'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
@@ -320,17 +322,20 @@ export class ModelComposition {
   }
 
   /** Export authored output meshes, lights and the configured active camera.
+   * When supplied, baked particle frames replace all transient particle geometry.
    * Editor grid, selection and gizmos are excluded. Deep geometry
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
-  async exportGlb(): Promise<Uint8Array> {
+  async exportGlb(renderParticleFrames?: readonly ParticleMeasurementFrame[]): Promise<Uint8Array> {
     if (this.shapes.root.children.some(node => node.visible)) throw new Error('Native Shape curves require a surface snapshot before GLB export.')
     const uvwBakePlans = new Map<Mesh['geometry'], NativeRestUvwBakePlan>()
     const { blockers } = inspectGlbMaterials(this.placement, uvwBakePlans)
     if (blockers.length) throw new Error(blockers[0])
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>(), textures = new Set<Texture>()
+    let particleGeometry: ReturnType<typeof createModelParticleRenderGeometry> | undefined
     try {
+      if (renderParticleFrames) placement.remove(placement.children[this.placement.children.indexOf(this.particles.root)])
       placement.traverse(node => {
         if (!(node instanceof Mesh) && !(node instanceof Line)) return
         const uvw = uvwBakePlans.get(node.geometry)
@@ -350,6 +355,10 @@ export class ModelComposition {
           delete node.geometry.userData.choronoRestUvwBakeSet
         }
       })
+      if (renderParticleFrames) {
+        particleGeometry = createModelParticleRenderGeometry(renderParticleFrames)
+        if (particleGeometry.root.children.length) placement.add(particleGeometry.root)
+      }
       light.lookAt(this.key.target.position)
       light.target.position.set(0, 0, -1); light.add(light.target)
       camera.name = 'Chorono Output'
@@ -361,6 +370,7 @@ export class ModelComposition {
       if (!(result instanceof ArrayBuffer)) throw new Error('3D output exporter did not return a binary GLB.')
       return new Uint8Array(result)
     } finally {
+      particleGeometry?.release()
       geometries.forEach(value => value.dispose())
       materials.forEach(value => value.dispose())
       textures.forEach(value => value.dispose())

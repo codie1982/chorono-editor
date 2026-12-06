@@ -3,6 +3,7 @@ import type { Model3DData } from '../types'
 import { assertModelClipOwnership } from '../animation/modelClipOwnership'
 import { modelAssetIds } from '../content/modelContent'
 import { assertModelTextureImages, modelTextureAssetIds } from '../texture/modelTextureSets'
+import { modelParticlePlaybackAssetIds } from '../simulation/modelSimulation'
 import { newModelLayer, validateModel } from './modelDefaults'
 
 /** Project-owned 3D source. It shares the asset library and preserves its
@@ -61,6 +62,15 @@ export function projectModelGroupAssets(model: ProjectModelScene, group: Project
   return Array.from(new Set([...dependencies, ...attached]))
 }
 
+/** Get asset IDs required by a standalone model and its organizer. Playback
+ * assets follow the model through workspace switches independently of folders. */
+export function projectModelAssetIds(model: ProjectModelScene): string[] {
+  return Array.from(new Set([
+    ...projectModelGroupAssets(model, 'models'), ...projectModelGroupAssets(model, 'textures'),
+    ...projectModelGroupAssets(model, 'images'), ...modelParticlePlaybackAssetIds(model.model3d),
+  ]))
+}
+
 /** Borrow a standalone model as a temporary owner for the existing draft editor. */
 export function projectModelDraftOwner(model: ProjectModelScene): Layer {
   return { ...newModelLayer(model.id, model.model3d.assetId, model.name), model3d: model.model3d }
@@ -98,9 +108,7 @@ export function assertProjectModelScenes(scene: ChronoScene): void {
 
 /** Return whether deleting an asset would break a standalone 3D scene. */
 export function isProjectModelAsset(scene: ChronoScene, assetId: string): boolean {
-  return scene.projectModelScenes?.some(model => modelAssetIds(model.model3d).includes(assetId)
-    || modelTextureAssetIds(model.model3d).includes(assetId)
-    || Object.values(model.assetGroups ?? {}).some(ids => ids.includes(assetId))) ?? false
+  return scene.projectModelScenes?.some(model => projectModelAssetIds(model).includes(assetId)) ?? false
 }
 
 /** Drop independent authoring records from 2D playback documents. Assets stay

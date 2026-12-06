@@ -69,8 +69,10 @@ export interface Model3DResource {
   subscribeRealtime?(listener: () => void): () => void
   /** Inspect the same current output pose and material profile used by GLB. */
   inspectGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): import('./render/modelGlbReport').ModelGlbReport
-  /** Freeze the current authored output pose as a GLB. The caller keeps all
-   * source leases until the operation resolves. */
-  exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>
+  /** Freeze the current authored output pose as a GLB. For final Render an
+   * explicit baked frame list (including an empty list) replaces live particles.
+   * The caller keeps all source leases until the operation resolves. */
+  exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
+    renderParticleFrames?: readonly import('../particles/inspection').ParticleMeasurementFrame[]): Promise<Uint8Array>
   dispose(): void
 }
