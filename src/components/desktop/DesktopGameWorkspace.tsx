@@ -759,7 +759,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     const settings = gameSettingsFor(owner)
     return admitPreview(createGameLevelSession(project, id, start, { engine: behaviorEngine, audioAssetIds,
       compositionSources: pinned ? pinned.scenes : playSources, createHandSampler: createGameHandPoseSampler,
-      createAnimator: createGameActorAnimator }, settings.input, settings.display))
+      createAnimator: createGameActorAnimator }, settings.input, settings.display, settings.data))
   }
   const savedEntry = previewGame && previewProject && {
     levelId: gameEntryLevelId(previewGame),
@@ -773,7 +773,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       if (entryIssues.length) throw new Error(entryIssues.join('\n'))
       if (!behaviorEngine) throw new Error(behaviorEngineError ?? 'The Game behavior engine is loading.')
       const entry = createGameLevelEntrySession(previewProject, entryLevel.id, { engine: behaviorEngine, audioAssetIds, compositionSources: hudSources,
-        createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, previewSettings?.input, display, spawnId)
+        createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, previewSettings?.input, display, spawnId, previewSettings?.data)
       return { session: admitPreview(entry.session), spawnId: entry.spawnId }
     },
   }
@@ -900,7 +900,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       output={gameOutputPanels({ scene, timelines: timelineSources, openComposition: locked ? undefined : onOpenComposition,
         diagnostics: Array.from(new Set([...issues, ...diagnostics])), asset, build: buildOutput })} />
     {behaviorDocument && <GameBehaviorDocument key={behaviorDocument.graphId} request={behaviorDocument} source={source}
-      workspace={workspaceRoot} compositions={timelineSources} locked={locked} debug={debug} onEdit={onEdit} onClose={() => setBehaviorDocument(undefined)} />}
+      workspace={workspaceRoot} compositions={timelineSources} gameId={game?.id} locked={locked} debug={debug} onEdit={onEdit} onClose={() => setBehaviorDocument(undefined)} />}
     {animationDocument && <GameAnimationDocument key={animationDocument.kind === 'source' ? openedAnimationId
       : animationDocument.kind === 'create-source' ? 'library-animation-create'
         : JSON.stringify([animationDocument.levelId, animationDocument.actorId, animationDocument.mode])}
@@ -912,7 +912,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       locked={locked} onCreate={createUiScreen} onClose={() => setUiScreenRequest(undefined)} />}
     {uiScreenRequest?.kind === 'open' && <GameUiScreenDocument key={uiScreenId} workspace={workspaceRoot}
       screen={source.uiScreens?.find(item => item.id === uiScreenId)} opener={uiScreenRequest.opener}
-      compositions={compositions} compositionSources={timelineSources} definitions={source.definitions}
+      compositions={compositions} compositionSources={timelineSources} definitions={source.definitions} dataFields={game?.settings?.data ?? []}
       onOpenComposition={locked ? undefined : id => { setUiScreenRequest(undefined); onOpenComposition(id) }}
       locked={locked} onEdit={editUiScreen} onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
       getLibraryOpener={libraryUiScreenOpener} onClose={() => setUiScreenRequest(undefined)} />}

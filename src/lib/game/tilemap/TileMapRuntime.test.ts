@@ -98,7 +98,7 @@ it('packages referenced Tileset bytes once, reconstructing both the map and the 
     const files = unzipSync(new Uint8Array(await contents.lease.value.arrayBuffer()))
     const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']))
     const exported = JSON.parse(new TextDecoder().decode(files['game.json']))
-    expect(manifest.runtimeVersion).toBe(25)
+    expect(manifest.runtimeVersion).toBe(26)
     expect(exported.project.tileAtlases).toEqual([atlas])
     expect(exported.project.levels[0].tileMaps).toEqual([wall])
     expect(exported.project.levels[0].entities.map((actor: { id: string }) => actor.id)).toEqual(['walker'])

@@ -1,7 +1,8 @@
+import type { GameDataField, GameDataSnapshot } from '../data/gameData'
 import type { SceneParameter, SceneParameterValue } from '../../types'
 import { gameHudHealth, gameHudHealthDisplay } from '../hud/gameHudPresentation'
 import type { GameFrame } from '../runtime/GameSession'
-import { isGameSourceName } from '../sourceValidation'
+import { isGameSourceId, isGameSourceName } from '../sourceValidation'
 import type { EntityDefinition } from '../types'
 import { describeGameUiScreenButtonIssue, resolveGameUiScreenButtons } from './interaction'
 import { GAME_UI_SCREEN_ROLES, type GameHudCompositionLink, type GameUiScreenElement, type GameUiScreenParameterBinding,
@@ -24,12 +25,25 @@ export function isGameUiScreenParameterBinding(value: unknown): value is GameUiS
 
 /** List finite numeric parameters that can unambiguously receive a normalized
  * value. Scene Parameter min/max are preview slider ranges. */
-export function gameUiScreenParameterCandidates(source?: GameUiScreenCompositionSource): SceneParameter[] {
+export function gameUiScreenParameterCandidates(source?: GameUiScreenCompositionSource, type: GameDataField['type'] = 'number'): SceneParameter[] {
   const parameters = source?.parameters ?? []
   const counts = new Map<string, number>()
   for (const parameter of parameters) counts.set(parameter.id, (counts.get(parameter.id) ?? 0) + 1)
   return parameters.filter(parameter => counts.get(parameter.id) === 1 && isGameSourceName(parameter.id)
-    && parameter.type === 'number' && Number.isFinite(parameter.defaultValue))
+    && parameter.type === type && (type === 'number' ? Number.isFinite(parameter.defaultValue) : typeof parameter.defaultValue === 'boolean'))
+}
+
+/** Validate bounded Game bindings and one producer per 2D parameter. */
+export function assertGameUiScreenDataBindings(link: GameHudCompositionLink): void {
+  if (link.dataBindings === undefined) return
+  if (!Array.isArray(link.dataBindings) || link.dataBindings.length > 64) throw new Error('Invalid HUD Game Data bindings.')
+  const targets = new Set(link.parameterBinding ? [link.parameterBinding.parameterId] : [])
+  for (const binding of link.dataBindings) {
+    if (!binding || !isGameSourceId(binding.fieldId) || !isGameSourceName(binding.parameterId) || targets.has(binding.parameterId)) {
+      throw new Error('Choose one valid Game Data source per HUD parameter.')
+    }
+    targets.add(binding.parameterId)
+  }
 }
 
 /** Report one linked layer's missing source or stale target, including all
@@ -50,11 +64,20 @@ export function describeGameUiScreenElementIssue(screenId: string, element: Game
 /** Resolve optional normalized parameter input against the retained 2D source
  * and use the caller's editable location in diagnostics. */
 export function describeGameUiScreenCompositionIssue(location: string, link: GameHudCompositionLink,
-  source: GameUiScreenCompositionSource | undefined): string | undefined {
+  source: GameUiScreenCompositionSource | undefined, fields?: readonly GameDataField[]): string | undefined {
   if (!source) return `${location}: 2D composition ${link.compositionId} is missing.`
   const binding = link.parameterBinding
   if (binding && !gameUiScreenParameterCandidates(source).some(parameter => parameter.id === binding.parameterId)) {
     return `${location}: Choose one numeric parameter with a finite default in 2D composition ${link.compositionId}. Target ${binding.parameterId} is missing, ambiguous or incompatible.`
+  }
+  for (const row of link.dataBindings ?? []) {
+    const field = fields?.find(candidate => candidate.id === row.fieldId)
+    if (fields && !field) return `${location}: Missing Game Data field ${row.fieldId}.`
+    const targets = field ? gameUiScreenParameterCandidates(source, field.type)
+      : [...gameUiScreenParameterCandidates(source), ...gameUiScreenParameterCandidates(source, 'boolean')]
+    if (!targets.some(parameter => parameter.id === row.parameterId)) {
+      return `${location}: HUD parameter ${row.parameterId} in ${link.compositionId} is missing, ambiguous or incompatible.`
+    }
   }
 }
 
@@ -177,6 +200,7 @@ export function describeGameResultScreenIssue(resultScreenId: string | undefined
 export interface GameUiScreenValues {
   readonly health?: number
   readonly healthRatio?: number
+  readonly data?: GameDataSnapshot
 }
 
 /** Sample health input using the existing HUD's 100-point display scale.
@@ -188,8 +212,9 @@ export function sampleGameUiScreenHealth(health?: number): GameUiScreenValues {
 
 /** Read the completed tick of the controlled player. A playerless level has
  * no health value even when the behavior runtime supplies its default. */
-export function sampleGameUiScreenValues(frame?: Pick<GameFrame, 'actors' | 'health'>): GameUiScreenValues {
-  return sampleGameUiScreenHealth(gameHudHealth(frame))
+export function sampleGameUiScreenValues(frame?: Pick<GameFrame, 'actors' | 'health' | 'data'>): GameUiScreenValues {
+  const values = sampleGameUiScreenHealth(gameHudHealth(frame))
+  return frame?.data ? { ...values, data: frame.data } : values
 }
 
 /** Read text with the existing Health display precision and authored fallback. */
@@ -206,7 +231,11 @@ export function gameUiScreenFill(element: Extract<GameUiScreenElement, { kind: '
  * source defaults in control when the screen has no live reading. */
 export function gameUiScreenParameterValues(element: Extract<GameUiScreenElement, { kind: 'composition' }>,
   values: GameUiScreenValues): ReadonlyMap<string, SceneParameterValue> | undefined {
-  if (element.parameterBinding && values.healthRatio !== undefined) {
-    return new Map([[element.parameterBinding.parameterId, values.healthRatio]])
+  if (!element.parameterBinding && !element.dataBindings?.length) return
+  const result = new Map<string, SceneParameterValue>()
+  if (element.parameterBinding && values.healthRatio !== undefined) result.set(element.parameterBinding.parameterId, values.healthRatio)
+  for (const { fieldId, parameterId } of element.dataBindings ?? []) {
+    if (values.data && Object.hasOwn(values.data, fieldId)) result.set(parameterId, values.data[fieldId])
   }
+  return result.size ? result : undefined
 }

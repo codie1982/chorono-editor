@@ -149,3 +149,7 @@ Add **Game Flow → Finish Game** in Visual Code, set **Game outcome** to Won or
 The first committed Flow request at a tick owns transport. Finish holds the terminal tick and discards a pending exit at that boundary. The independent Result screen clock continues. Retry prepares a fresh entry at the authored spawn and keeps the terminal world when preparation fails. [GameRun lifecycle checks](../runtime/GameRun.test.ts)
 
 This profile supports fixed axis-aligned solid boxes, sensors, one moving player, and bounded synchronous graph operations. Keyboard and touch state are sampled in host delivery order. Timestamp remapping, dynamic rigid bodies, general graph functions and async continuations require additional profiles. See the Game technical plan pp. 4–7 and Technical Contract v2 §§ 7–8, 14.4, 15.1 and 25.1–25.2.
+
+### Game Data
+
+The **Set Game Data** node writes a Game Settings field by stable ID. A Number supports Set and Add. A Boolean supports Set. Code Components expose `game.setGameData(fieldId, value)` and `game.addGameData(fieldId, amount)` for literal IDs and operands. The compiler validates the field against the selected Game. The invocation leaves its staged writes unpublished on failure. Player 26 routes opcode 17 through the existing ABI 2 host-action control path. [HUD authoring and lifecycle](../ui-screen/README.md#hud-ve-veri-bağları)

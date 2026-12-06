@@ -1,3 +1,4 @@
+import { assertGameDataFields, type GameDataField } from '../data/gameData'
 import { createBuildInfo } from '../../version/createBuildInfo'
 import { assertGameHud, sameGameHud, type GameHudSourceV1 } from '../hud/gameHud'
 import { assertGameInputMap, sameGameInputMap, type GameInputMap } from '../input/gameInputMap'
@@ -6,7 +7,7 @@ import { assertGameSideScrollerPhysics, DEFAULT_GAME_SIDE_SCROLLER_PHYSICS } fro
 import { createEmptyGameProject } from '../project'
 import { isGameSourceId } from '../sourceValidation'
 import type { GameDefinition, GameLevelProfile, GameProjectSourceV1, GameSideScrollerPhysics2D, Level } from '../types'
-import { isGameUiScreenParameterBinding, requireGameUiScreenRole } from '../ui-screen/binding'
+import { assertGameUiScreenDataBindings, isGameUiScreenParameterBinding, requireGameUiScreenRole } from '../ui-screen/binding'
 import type { GameHudCompositionLink } from '../ui-screen/types'
 import { assertGameEntryFlow, createGameEntryFlow, gameEntryFlowTarget, gameEntryLevelId, gameEntrySpawnIssue, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
 import { gameMetadataIssue, sameGameMetadata, type GameMetadata } from './gameMetadata'
@@ -38,6 +39,7 @@ export type GameTemplate = keyof typeof GAME_TEMPLATE_LABELS
 /** Optional, versioned game defaults stored with the Game definition.
  * The runtime entry and package target are still owned by GameDefinition. */
 export interface GameSettings {
+  readonly data?: readonly GameDataField[]
   readonly schemaVersion: 1
   readonly template: GameTemplate
   readonly version: string
@@ -121,7 +123,7 @@ function sameGamePhysics(a: GameSideScrollerPhysics2D | undefined, b: GameSideSc
  * history for a reopened draft with equivalent values. */
 function sameGameHudComposition(a?: GameHudCompositionLink, b?: GameHudCompositionLink): boolean {
   return a === b || (a?.compositionId === b?.compositionId && a?.parameterBinding?.source === b?.parameterBinding?.source
-    && a?.parameterBinding?.parameterId === b?.parameterBinding?.parameterId)
+    && a?.parameterBinding?.parameterId === b?.parameterBinding?.parameterId && a?.dataBindings === b?.dataBindings)
 }
 
 /** Replace the authored level physics. Top Down deliberately serializes as
@@ -176,6 +178,7 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
     throw new Error('Choose a supported default Game level profile.')
   }
   if (settings.defaultPhysics2d !== undefined) assertGameSideScrollerPhysics(settings.defaultPhysics2d)
+  if (settings.data !== undefined) assertGameDataFields(settings.data)
   if (settings.input !== undefined) assertGameInputMap(settings.input)
   if (settings.hud !== undefined) assertGameHud(settings.hud)
   if (settings.hudScreenId !== undefined && !isGameSourceId(settings.hudScreenId)) throw new Error('Invalid HUD Screen identity.')
@@ -183,6 +186,7 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
   if (hudComposition !== undefined) {
     if (!hudComposition || typeof hudComposition !== 'object' || Array.isArray(hudComposition)
       || !isGameSourceId(hudComposition.compositionId)) throw new Error('Invalid HUD 2D composition at hudComposition.compositionId.')
+    assertGameUiScreenDataBindings(hudComposition)
     if (hudComposition.parameterBinding !== undefined && !isGameUiScreenParameterBinding(hudComposition.parameterBinding)) {
       throw new Error('Invalid HUD 2D parameter at hudComposition.parameterBinding.')
     }
@@ -297,6 +301,7 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
     && settings.pauseScreenId === pauseScreenId
     && settings.mainMenuScreenId === mainMenuScreenId
     && settings.loadingScreenId === loadingScreenId && settings.resultScreenId === resultScreenId
+    && settings.data === draft.settings.data
     && sameGameMetadata(settings.metadata, draft.settings.metadata)
     && settings.display.width === draft.settings.display.width && settings.display.height === draft.settings.display.height
     && settings.display.scaling === draft.settings.display.scaling) return levels === source.levels ? source : { ...source, levels }

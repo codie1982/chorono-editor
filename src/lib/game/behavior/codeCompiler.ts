@@ -1,3 +1,4 @@
+import { isGameDataValue } from '../data/gameData'
 import * as ts from 'typescript'
 import { assertGameBehaviorGraph } from './compiler'
 import { GAME_BEHAVIOR_NODE_LIMIT } from './program'
@@ -114,6 +115,12 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     const { method, args } = call(expression)
     if (method === 'setIKTarget' || method === 'clearIKTarget') return { id, type: method, chainId: ikChain(expression, args), next }
     const [a, b] = args.map(literal)
+    if (method === 'setGameData' && args.length === 2 && isGameSourceId(a) && isGameDataValue(b)) {
+      return { id, type: 'setGameData', fieldId: a, operation: 'set', value: b, next }
+    }
+    if (method === 'addGameData' && args.length === 2 && isGameSourceId(a) && typeof b === 'number' && isGameDataValue(b)) {
+      return { id, type: 'setGameData', fieldId: a, operation: 'add', value: b, next }
+    }
     if (method === 'setParameter' && args.length === 2 && isGameSourceId(a) && isGameParameterLiteral(b)) {
       return { id, type: 'setParameter', parameterId: a, value: b, next }
     }

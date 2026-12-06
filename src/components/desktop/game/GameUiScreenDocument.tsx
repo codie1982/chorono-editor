@@ -1,5 +1,6 @@
 'use client'
 
+import type { GameDataField } from '@/lib/game/data/gameData'
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import type { ChronoScene } from '@/lib/types'
@@ -27,6 +28,7 @@ interface UiScreenDocumentProps {
   compositions?: readonly GameCompositionOption[]
   compositionSources?: ReadonlyMap<string, ChronoScene>
   definitions?: readonly EntityDefinition[]
+  dataFields?: readonly GameDataField[]
   onOpenComposition?(compositionId: string): void
   locked?: boolean
   onEdit(label: string, update: (screen: GameUiScreenV1) => GameUiScreenV1): boolean
@@ -44,7 +46,7 @@ export function GameUiScreenDocument({ opener, workspace, getLibraryOpener, onCl
 }
 
 /** Keep preview device, guides and selection local. Commands resolve the latest project revision through the owner. */
-function ScreenWorkbench({ screen, compositions = [], compositionSources, definitions = emptyDefinitions, onOpenComposition, locked = false, onEdit,
+function ScreenWorkbench({ screen, compositions = [], compositionSources, definitions = emptyDefinitions, dataFields, onOpenComposition, locked = false, onEdit,
   onUndo, onRedo, canUndo, canRedo, onClose }: UiScreenDocumentProps & { onClose(): void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
@@ -233,7 +235,7 @@ function ScreenWorkbench({ screen, compositions = [], compositionSources, defini
           <h3>Inspector</h3>
           {layer ? <GameUiScreenLayerProperties key={layer.id} element={layer} screenId={screen.id} screenRole={screen.role}
             disabled={locked} compositions={compositions} definitions={definitions}
-            compositionSources={compositionSources} onOpenComposition={onOpenComposition}
+            compositionSources={compositionSources} dataFields={dataFields} onOpenComposition={onOpenComposition}
             onEdit={(label, update) => edit(label, current => {
               const target = current.elements.find(item => item.id === layer.id)
               return target ? putGameUiScreenElement(current, update(target)) : current

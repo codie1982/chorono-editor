@@ -50,11 +50,12 @@ export function gameBehaviorDocumentEdit(source: GameProjectSourceV1 | undefined
 
 /** Own one graph editor independently from dock layout. A detached invoker
  * gets its own native modal, and docking that panel returns the graph to main. */
-export function GameBehaviorDocument({ request, source, compositions, debug, locked, onEdit, onClose, workspace }: {
+export function GameBehaviorDocument({ request, source, compositions, gameId, debug, locked, onEdit, onClose, workspace }: {
   request: GameBehaviorDocumentRequest
   source: GameProjectSourceV1
   compositions?: ReadonlyMap<string, ChronoScene>
   workspace: RefObject<HTMLElement>
+  gameId?: string
   debug?: GameBehaviorDebugBridge
   locked?: boolean
   onEdit: GameSourceEdit
@@ -116,7 +117,7 @@ export function GameBehaviorDocument({ request, source, compositions, debug, loc
           return { ...current, behaviorGraphs: current.behaviorGraphs!.map(item => item === previous ? next : item) }
         }) !== false} />}
       onClose={close} onEdit={edit} />
-    : <GameBehaviorEditor graph={graph} source={source} compositions={compositions} level={level} actorId={request.actorId}
+    : <GameBehaviorEditor graph={graph} source={source} compositions={compositions} level={level} actorId={request.actorId} gameId={gameId}
     focusNodeId={request.focusNodeId} focusRequest={request.focusRequest}
     admissionDiagnostic={request.admissionDiagnostic?.source === source ? request.admissionDiagnostic : undefined}
     disabled={editingBlocked} debug={debug} onClose={close} onEdit={edit} />

@@ -561,6 +561,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
 /** Format runtime events with actionable diagnostics for rejected graph instructions. */
 function behaviorLabel(event: GameBehaviorEvent): string {
   switch (event.kind) {
+    case 'gameData': return `Game Data ${event.fieldId} · ${event.value}`
     case 'parameter': return `Parameter ${event.parameterId} · ${event.value ?? 'None'}`
     case 'switch': return event.value ? 'Dial on' : 'Dial off'
     case 'doorStarted': return 'Door motion started'

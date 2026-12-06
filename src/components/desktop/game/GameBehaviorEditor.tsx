@@ -1,5 +1,6 @@
 'use client'
 
+import { GameDataState } from '@/lib/game/data/gameData'
 import { prepareGameParameters } from '@/lib/game/parameters/authoring'
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -38,12 +39,13 @@ function describeCompileError(cause: unknown, graphId: string, fallbackNode?: st
 /** Author versioned execution and data links through the native workbench.
  * Project commands admit structurally valid drafts. Validate compiles the
  * complete runnable path against its Actor bindings. */
-export function GameBehaviorEditor({ graph, source, compositions, level, actorId, disabled, debug, focusNodeId, focusRequest, admissionDiagnostic, onEdit, onClose }: {
+export function GameBehaviorEditor({ graph, source, compositions, level, actorId, gameId, disabled, debug, focusNodeId, focusRequest, admissionDiagnostic, onEdit, onClose }: {
   graph: GameBehaviorGraph
   source: GameProjectSourceV1
   compositions?: ReadonlyMap<string, ChronoScene>
   level?: Level
   actorId?: string
+  gameId?: string
   disabled: boolean
   debug?: GameBehaviorDebugBridge
   focusNodeId?: string
@@ -63,6 +65,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
   const titles = gameBehaviorTitles(nodes)
   const sockets = useMemo(() => gameBehaviorSocketSources(source, graph, compositions, level, actorId),
     [source, graph, compositions, level, actorId])
+  const dataFields = source.games.find(game => game.id === gameId)?.settings?.data ?? []
   const referencedLevels = source.levels.filter(item => item.behaviors?.some(binding => binding.graphId === graph.id))
   const bindingCount = referencedLevels.reduce((count, item) =>
     count + (item.behaviors?.filter(binding => binding.graphId === graph.id).length ?? 0), 0)
@@ -111,9 +114,14 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
       const events = Object.keys(program.entries).filter(entry => entry !== 'timelineEvent').length + (graph.animationEvents?.length ?? 0)
       result = `IR v${program.version} · ${instructions} ${instructions === 1 ? 'instruction' : 'instructions'}`
         + ` · ${events} connected ${events === 1 ? 'event' : 'events'}`
-      for (const item of referencedLevels) compileGameBehaviors({ ...item, parameters: prepareGameParameters(source, item) }, {
-        graphs: [graph], bindings: item.behaviors?.filter(binding => binding.graphId === graph.id) ?? [],
-      })
+      for (const item of referencedLevels) {
+        const owners = source.games.filter(game => game.levelIds.includes(item.id))
+        for (const owner of owners.length ? owners : [undefined]) compileGameBehaviors(
+          { ...item, parameters: prepareGameParameters(source, item) }, {
+            graphs: [graph], bindings: item.behaviors?.filter(binding => binding.graphId === graph.id) ?? [],
+            gameData: new GameDataState(owner?.settings?.data),
+          })
+      }
       setValidation({ source, result })
     } catch (cause) { setValidation({ source, result, error: describeCompileError(cause, graph.id) }) }
   }
@@ -127,7 +135,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
         return { ...graph, dataNodes: [...graph.dataNodes, node] }
       }
       const needsTypedGraph = node.type === 'branchCondition' || node.type === 'moveHinge' || node.type === 'pauseGame' || node.type === 'finishGame'
-        || node.type === 'setIKTarget' || node.type === 'clearIKTarget' || node.type === 'setParameter'
+        || node.type === 'setIKTarget' || node.type === 'clearIKTarget' || node.type === 'setParameter' || node.type === 'setGameData'
       const graph = needsTypedGraph ? upgradeGameBehaviorGraph(before) : before
       return { ...graph, nodes: [...graph.nodes, node] }
     })
@@ -203,7 +211,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
         <div className={styles.workspace}>
           <GameBehaviorNodePalette graph={graph} titles={titles} disabled={disabled} onAdd={add} />
           <GameBehaviorCanvas graph={graph} titles={titles} sockets={sockets} selected={selected?.id} disabled={disabled} debug={debug} onSelect={setSelection} onConnect={connect} onConnectData={connectData} />
-          <GameBehaviorNodeInspector graph={graph} node={selected} titles={titles} sockets={sockets} disabled={disabled} onChange={change}
+          <GameBehaviorNodeInspector graph={graph} node={selected} titles={titles} sockets={sockets} dataFields={dataFields} disabled={disabled} onChange={change}
             onConnect={connect} onConnectData={connectData} onRemove={id => {
               if (commit('Remove behavior node', before => removeGameBehaviorNode(before, id), id)) setSelection(undefined)
             }} />

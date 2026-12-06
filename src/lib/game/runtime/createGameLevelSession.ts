@@ -1,3 +1,4 @@
+import { GameDataState, type GameDataField, type GameDataSnapshot } from '../data/gameData'
 import { resolveLevelEntities } from '../project'
 import { describeGameParameterIssues, prepareGameParameters } from '../parameters/authoring'
 import { compileGameBehaviors } from '../behavior/compiler'
@@ -16,6 +17,7 @@ interface LevelStart {
   spawnId?: string
   health?: number
   consumed?: readonly string[]
+  data?: GameDataSnapshot
 }
 
 /** Find a level and resolve its persisted definitions and local poses into one detached world. */
@@ -58,7 +60,7 @@ function placeAtSpawn(level: Level, spawnId: string): Level {
 
 /** Prepare an isolated, paused candidate from resolved poses and an optional explicit spawn. */
 function createResolvedSession(source: GameProjectSourceV1, level: Level, start: LevelStart, executable?: GameBehaviorExecutable,
-  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign): GameSession {
+  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign, fields?: readonly GameDataField[]): GameSession {
   const cameraIssue = describeGameCameraFollowIssue(level)
   if (cameraIssue) throw new Error(cameraIssue)
   const [emitterIssue] = describeLevelEmitterIssues(level, executable?.compositionSources)
@@ -71,6 +73,7 @@ function createResolvedSession(source: GameProjectSourceV1, level: Level, start:
     bindings: world.behaviors ?? [],
     initialHealth: start.health ?? level.initialHealth,
     initialConsumed: start.consumed,
+    gameData: new GameDataState(fields, start.data),
   }
   const authored = source.levels.find(candidate => candidate.id === level.id)!
   const parameters = prepareGameParameters(source, authored)
@@ -94,8 +97,8 @@ function createResolvedSession(source: GameProjectSourceV1, level: Level, start:
  * Game's map and camera design explicitly because a Level can belong to
  * several Games with different authored settings. */
 export function createGameLevelSession(source: GameProjectSourceV1, levelId: string, start: LevelStart = {},
-  executable?: GameBehaviorExecutable, inputMap?: GameInputMap, cameraDesign?: GameCameraDesign): GameSession {
-  return createResolvedSession(source, resolveGameLevel(source, levelId), start, executable, inputMap, cameraDesign)
+  executable?: GameBehaviorExecutable, inputMap?: GameInputMap, cameraDesign?: GameCameraDesign, fields?: readonly GameDataField[]): GameSession {
+  return createResolvedSession(source, resolveGameLevel(source, levelId), start, executable, inputMap, cameraDesign, fields)
 }
 
 /** Start a saved Game entry. An explicit spawn must have a resolved player.
@@ -103,12 +106,12 @@ export function createGameLevelSession(source: GameProjectSourceV1, levelId: str
  * spawns in playerless levels available for future authoring.
  * Use the launching Game's input map and camera design for this session. */
 export function createGameLevelEntrySession(source: GameProjectSourceV1, levelId: string, executable?: GameBehaviorExecutable,
-  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign, explicitSpawnId?: string): {
+  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign, explicitSpawnId?: string, fields?: readonly GameDataField[]): {
   session: GameSession
   spawnId?: string
 } {
   const level = resolveGameLevel(source, levelId)
   const firstSpawn = level.spawns[0]
   const spawnId = explicitSpawnId ?? (firstSpawn && gamePlayer(level) ? firstSpawn.id : undefined)
-  return { session: createResolvedSession(source, level, { spawnId }, executable, inputMap, cameraDesign), spawnId }
+  return { session: createResolvedSession(source, level, { spawnId }, executable, inputMap, cameraDesign, fields), spawnId }
 }

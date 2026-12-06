@@ -21,6 +21,8 @@ import {
 import { GameCameraSettings } from './GameCameraSettings'
 import { GameEntryFlowFields } from './GameEntryFlowFields'
 import { GameHudSettings } from './GameHudSettings'
+import { assertGameDataFields } from '@/lib/game/data/gameData'
+import { GameDataSettings } from './GameDataSettings'
 import { GameHudCompositionSettings } from './GameHudCompositionSettings'
 import { GameInputSettings } from './GameInputSettings'
 import { GameUiScreenSettingsField } from './GameUiScreenSettingsField'
@@ -33,6 +35,7 @@ const sections = [
   { id: 'general', label: 'General', keywords: 'project name version identity template build number language default level profile 2d 2.5d isometric ' +
     GAME_METADATA_TEXT_FIELDS.map(field => field.label.toLowerCase()).join(' ') },
   { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level spawn editor runtime opening scene game play loading result node main menu start retry continue checkpoint' },
+  { id: 'data', label: 'Game Data', keywords: 'values variables number boolean default score lives quest hud' },
   { id: 'gameplay', label: 'Gameplay', keywords: 'hud health pause resume screen ui safe area insets anchors label margin preview link 2d motion graphics composition' },
   { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 4:3 21:9 fit fill stretch integer' },
   { id: 'camera', label: 'Camera', keywords: 'camera2d orthographic game frame center world coverage inspector follow target dead zone smoothing bounds camera zone' },
@@ -120,9 +123,10 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   const selectedPauseScreen = uiScreens?.find(screen => screen.id === pauseScreenId)
   const hasHudPicker = !!hudComposition || directChoices.length > 0 || hudScreenId !== undefined || hudScreens.length > 0
   const hudScreenIssue = hudComposition ? undefined : describeGameHudScreenIssue(hudScreenId, uiScreens, uiScreenSources, uiDefinitions)
-  const directHudIssue = describeGameHudCompositionIssue(hudComposition, uiScreenSources)
+  const directHudIssue = describeGameHudCompositionIssue(hudComposition, uiScreenSources, draft.settings.data ?? [])
   const boundParameter = hudComposition?.parameterBinding?.parameterId
-  const hudParameters = gameUiScreenParameterCandidates(hudSource)
+  const hudParameters = gameUiScreenParameterCandidates(hudSource).filter(parameter =>
+    !hudComposition?.dataBindings?.some(binding => binding.parameterId === parameter.id))
   const parameterUnavailable = !!hudSource && boundParameter !== undefined && !hudParameters.some(parameter => parameter.id === boundParameter)
   const hudPickerIssue = parameterUnavailable ? undefined : directHudIssue ?? hudScreenIssue
   const pauseScreenIssue = describeGamePauseScreenIssue(pauseScreenId, uiScreens, uiScreenSources, uiDefinitions)
@@ -217,6 +221,8 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
       if (shown?.id === 'display') invalidInput?.focus()
       return false
     }
+    try { assertGameDataFields(draft.settings.data ?? []) }
+    catch (reason) { report('data', (reason as Error).message); return false }
     const invalidHud = form.querySelector<HTMLElement>('[data-game-hud-settings] input[aria-invalid="true"]')
     try {
       if (draft.settings.hud !== undefined) assertGameHud(draft.settings.hud)
@@ -235,7 +241,9 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
       return false
     }
     if (directHudIssue && (hudComposition?.compositionId !== game.settings?.hudComposition?.compositionId
-      || boundParameter !== game.settings?.hudComposition?.parameterBinding?.parameterId)) {
+      || boundParameter !== game.settings?.hudComposition?.parameterBinding?.parameterId
+      || hudComposition?.dataBindings !== game.settings?.hudComposition?.dataBindings
+      || draft.settings.data !== game.settings?.data)) {
       report('gameplay', directHudIssue)
       if (shown?.id === 'gameplay') form.querySelector<HTMLElement>('[data-game-hud-settings] select[aria-invalid="true"]')?.focus()
       return false
@@ -375,6 +383,12 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
               navigationBlocked={dirty} />
             {fieldError('startup')}
           </section>
+          <section className={styles.fields} aria-label="Game Data" hidden={shown?.id !== 'data'}>
+            <h3>Game Data</h3>
+            <GameDataSettings fields={draft.settings.data ?? []} disabled={saving}
+              onChange={data => edit({ settings: { ...draft.settings, data } })} />
+            {fieldError('data')}
+          </section>
           <section className={styles.fields} aria-label="Gameplay" hidden={shown?.id !== 'gameplay'} data-game-hud-settings>
             <h3>Gameplay</h3>
             {hasHudPicker && <GameUiScreenSettingsField label="HUD screen" region="Game HUD selection"
@@ -387,7 +401,7 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
               openLabel="Open UI Screen" openScreen={hudComposition ? undefined : selectedHudScreen} onOpen={onOpenUiScreen} onChange={chooseHudScreen}
               issue={hudPickerIssue} showIssue={error !== hudPickerIssue} dirty={dirty} saving={saving}>
               {hudComposition && <GameHudCompositionSettings link={hudComposition} source={hudSource}
-                parameters={hudParameters} parameterUnavailable={parameterUnavailable}
+                parameters={hudParameters} fields={draft.settings.data ?? []} parameterUnavailable={parameterUnavailable}
                 issue={directHudIssue} showIssue={error !== directHudIssue} saving={saving} dirty={dirty} onOpen={onOpenHudComposition}
                 onChange={hudComposition => edit({ settings: { ...draft.settings, hudComposition } })} />}
             </GameUiScreenSettingsField>}

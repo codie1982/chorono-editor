@@ -1,7 +1,7 @@
 import type { GameBehaviorDataNode, GameBehaviorEntry, GameBehaviorIKRead, GameBehaviorNode, GameBehaviorNodeV1, GameTimelineEventRoute } from './types'
 
 export const GAME_BEHAVIOR_PROGRAM_VERSION = 2
-export const GAME_BEHAVIOR_REGISTRY_VERSION = 9
+export const GAME_BEHAVIOR_REGISTRY_VERSION = 10
 export const GAME_BEHAVIOR_NODE_LIMIT = 128
 
 /** Stable event order for program encoding and editor display. */
@@ -11,14 +11,14 @@ export const GAME_BEHAVIOR_ENTRIES = ['interact', 'enter', 'exit', 'doorOpened',
 export const GAME_BEHAVIOR_OPCODES = {
   toggleSwitch: 1, branchSwitch: 2, moveDoor: 3, setCollider: 4, branchDoorOpen: 5,
   hint: 6, heal: 7, playSound: 8, requestLevel: 9,
-  branchCondition: 10, moveHinge: 11, pauseGame: 12, setIKTarget: 13, clearIKTarget: 14, setParameter: 15, finishGame: 16,
+  branchCondition: 10, moveHinge: 11, pauseGame: 12, setIKTarget: 13, clearIKTarget: 14, setParameter: 15, finishGame: 16, setGameData: 17,
 } as const satisfies Record<GameBehaviorNode['type'], number>
 
 export const GAME_BEHAVIOR_NODE_LABELS = {
   hint: 'Show hint', toggleSwitch: 'Toggle dial', branchSwitch: 'Switch condition', branchDoorOpen: 'Door condition',
   moveDoor: 'Move door', setCollider: 'Set collider', heal: 'Restore health', playSound: 'Play sound', requestLevel: 'Request level',
   branchCondition: 'Branch', moveHinge: 'Move hinge', pauseGame: 'Pause Game', setIKTarget: 'Set IK Target', clearIKTarget: 'Clear IK Target',
-  setParameter: 'Set Parameter', finishGame: 'Finish Game',
+  setParameter: 'Set Parameter', finishGame: 'Finish Game', setGameData: 'Set Game Data',
 } as const satisfies Record<GameBehaviorNode['type'], string>
 
 type InstructionType = GameBehaviorNode['type']

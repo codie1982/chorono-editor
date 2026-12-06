@@ -119,12 +119,12 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
     const issues = describeLevelIssues(project, level, ids, compositions)
     if (issues.length) throw new Error(`${level.name}: ${issues[0]}`)
     const candidate = level.id === entryLevelId
-      ? createGameLevelEntrySession(project, level.id, executable, input, display, spawnId).session
-      : createGameLevelSession(project, level.id, {}, executable, input, display)
+      ? createGameLevelEntrySession(project, level.id, executable, input, display, spawnId, settings.data).session
+      : createGameLevelSession(project, level.id, {}, executable, input, display, settings.data)
     try { assertGameWorldVisualBudget(candidate.frame, compositions, screenPixels) }
     finally { candidate.stop() }
     for (const exit of level.exits) {
-      createGameLevelSession(project, exit.levelId, { spawnId: exit.spawnId }, executable, input, display).stop()
+      createGameLevelSession(project, exit.levelId, { spawnId: exit.spawnId }, executable, input, display, settings.data).stop()
     }
     for (const entity of resolveLevelEntities(project, level).entities) for (const component of entity.components) {
       if (component.type === 'visual2d') visualIds.add(component.compositionId)

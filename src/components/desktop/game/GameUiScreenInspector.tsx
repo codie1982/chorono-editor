@@ -1,5 +1,6 @@
 'use client'
 
+import type { GameDataField } from '@/lib/game/data/gameData'
 import { useId, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { findGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
 import { DEFAULT_GAME_SETTINGS, GAME_DISPLAY_MAX, GAME_DISPLAY_PRESETS, GAME_DISPLAY_SCALING } from '@/lib/game/setup/gameSettings'
@@ -89,7 +90,7 @@ export function GameUiScreenProperties({ screen, disabled, onEdit }: {
 
 /** Edit one layer by stable identity. The owning project resolves the current record before each update. */
 export function GameUiScreenLayerProperties({ element, screenId, screenRole, disabled, compositions, compositionSources = emptyCompositions,
-  definitions, onOpenComposition, onEdit }: {
+  definitions, dataFields, onOpenComposition, onEdit }: {
   element: GameUiScreenElement
   screenId: string
   screenRole: GameUiScreenRole
@@ -97,6 +98,7 @@ export function GameUiScreenLayerProperties({ element, screenId, screenRole, dis
   compositions: readonly GameCompositionOption[]
   compositionSources?: ReadonlyMap<string, ChronoScene>
   definitions: readonly EntityDefinition[]
+  dataFields?: readonly GameDataField[]
   onOpenComposition?(id: string): void
   onEdit: LayerEdit
 }) {
@@ -121,7 +123,7 @@ export function GameUiScreenLayerProperties({ element, screenId, screenRole, dis
       ? <GameUiScreenButtonInteraction element={element} defaults={defaults} screenId={screenId} role={screenRole}
         disabled={disabled} onEdit={onEdit} />
       : <GameUiScreenLayerData element={element} disabled={disabled} compositions={compositions}
-        compositionSources={compositionSources} onOpenComposition={onOpenComposition} onEdit={onEdit} />}
+        compositionSources={compositionSources} dataFields={screenRole === 'hud' ? dataFields : undefined} onOpenComposition={onOpenComposition} onEdit={onEdit} />}
     {element.kind === 'button' && artworkId && <GameUiScreenButtonArtwork element={element} screenId={screenId}
       disabled={disabled} definitions={definitions} sources={compositionSources} onOpenComposition={onOpenComposition} />}
     <fieldset className={styles.properties} disabled={disabled}>

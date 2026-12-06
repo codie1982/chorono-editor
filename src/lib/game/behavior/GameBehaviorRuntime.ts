@@ -1,3 +1,4 @@
+import type { GameDataValue } from '../data/gameData'
 import type { GameIKTarget } from '../ik/types'
 import type { GameAssemblyMotion } from '../assembly/gameAssemblyMotion'
 import type { GameAnimationEvent, GameTimelineMarkerEvent } from '../animation/contracts'
@@ -66,6 +67,7 @@ export class GameBehaviorRuntime {
   private overlapActors: readonly string[]
   private readonly disabledSolids = new Set<string>()
   private readonly consumed = new Set<string>()
+  private readonly gameData: GameBehaviorConfiguration['gameData']
   private readonly maxHealth: number
   private playerHealth: number
   private completions: DoorCompletion[] = []
@@ -78,6 +80,7 @@ export class GameBehaviorRuntime {
     this.exits = new Map(level.exits.map(exit => [exit.id, { ...exit }] as const))
     this.bindingLevel = { entities: level.entities.map(({ id, components }) => ({ id, components })), exits: Array.from(this.exits.values()), parameters }
     this.bindings = bindings ?? compileGameBehaviors(this.bindingLevel, configuration, executable?.programs)
+    this.gameData = configuration.gameData
     this.overlapActors = this.getOverlapActorIds()
     if (executable?.audioAssetIds) this.audioAssetIds = new Set(executable.audioAssetIds)
     this.maxHealth = configuration.maxHealth ?? 100
@@ -93,6 +96,7 @@ export class GameBehaviorRuntime {
   }
 
   get health(): number { return this.playerHealth }
+  get data() { return this.gameData?.snapshot }
   get levelRequest(): GameLevelRequest | undefined { return this.request }
   /** Inspect the first committed Flow request without acknowledging it. */
   get flowRequest(): GameBehaviorFlowRequest | undefined { return this.pendingFlow }
@@ -112,7 +116,7 @@ export class GameBehaviorRuntime {
     const bound = Array.from(this.bindings.values())
     const affected = bound.filter(binding => binding.graph.id === graph.id)
     if (affected.length === 0) throw new GameBehaviorCompileError(graph.id, 'The graph has no Actor binding in the running world.')
-    const replacement = compileGameBehaviors(this.bindingLevel, { graphs: [graph], bindings: affected.map(item => item.binding) })
+    const replacement = compileGameBehaviors(this.bindingLevel, { graphs: [graph], bindings: affected.map(item => item.binding), gameData: this.gameData })
     const program = replacement.get(affected[0].binding.entityId)!.graph
     const audio = this.audioAssetIds ?? new Set(Array.from(new Set(bound.map(item => item.graph))).flatMap(item =>
       item.instructions.flatMap(instruction => instruction.type === 'playSound' ? [instruction.assetId] : [])))
@@ -249,6 +253,7 @@ export class GameBehaviorRuntime {
     const { binding, graph } = bound
     const local: GameBehaviorEvent[] = []
     const writes = new Map<string, GameParameterValue>()
+    const dataWrites = new Map<string, GameDataValue>()
     const committed = this.parameterWrites.get(entityId)
     const parameters = this.bindingLevel.parameters?.get(entityId)
     const readParameter = (input: string): GameParameterValue => {
@@ -308,6 +313,12 @@ export class GameBehaviorRuntime {
         return rising ? 1 : 0
       }
       switch (node.type) {
+        case 'setGameData': {
+          if (!this.gameData) throw new Error('Game Data is unavailable.')
+          const value = this.gameData.stage(dataWrites, node.fieldId, node.operation, node.value)
+          local.push({ kind: 'gameData', tick, entityId, fieldId: node.fieldId, value })
+          break
+        }
         case 'setParameter': {
           const id = boundGameParameterId(binding, node.parameterId)
           const parameter = parameters?.find(item => item.field.id === id)
@@ -423,6 +434,7 @@ export class GameBehaviorRuntime {
       writes.forEach((value, id) => next.set(id, value))
       this.parameterWrites.set(entityId, next)
     }
+    this.gameData?.commit(dataWrites)
     goals.forEach(commit => commit(tick))
     output.push(...local)
     if (door && door !== initialDoor && !door.direction) this.completeDoor(entityId, door, tick, output)

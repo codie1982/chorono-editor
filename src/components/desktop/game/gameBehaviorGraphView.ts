@@ -114,6 +114,7 @@ export function newGameBehaviorNode(id: string, kind: GameBehaviorKind, required
     case 'readParameter': return { id, type: kind, parameterId: '', compare: 'equal', value: null }
     case 'parameterValue': return { id, type: kind, parameterId: '', port: { type: 'boolean' } }
     case 'compareValue': return { id, type: kind, compare: 'equal', port: { type: 'number', unit: 'design units' } }
+    case 'setGameData': return { id, type: kind, fieldId: '', operation: 'set', value: 0 }
     case 'setParameter': return { id, type: kind, parameterId: '', value: null }
   }
 }

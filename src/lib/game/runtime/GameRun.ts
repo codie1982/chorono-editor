@@ -6,6 +6,7 @@ import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor } from '../setup/gameSettings'
 import { dispatchGameFlowTransport, type GameFlowTransportAction } from '../setup/gameFlowTransport'
 import type { GameProjectSourceV1 } from '../types'
+import type { GameDataField } from '../data/gameData'
 import { createGameLevelEntrySession, createGameLevelSession } from './createGameLevelSession'
 import type { GameInput } from './GameInput'
 import type { GameActionTick } from './gameActionTick'
@@ -65,6 +66,7 @@ interface World {
 export class GameRun {
   private world?: World
   private readonly inputMap?: GameInputMap
+  private readonly dataFields?: readonly GameDataField[]
   private readonly cameraDesign: GameCameraDesign
   private disposed = false
   private transitionRequest?: GameLevelRequest
@@ -74,6 +76,7 @@ export class GameRun {
     private readonly ports: GameRunPorts) {
     const settings = gameSettingsFor(project.games.find(game => game.id === gameId))
     this.inputMap = settings.input
+    this.dataFields = settings.data
     this.cameraDesign = { width: settings.display.width, height: settings.display.height }
   }
 
@@ -98,7 +101,7 @@ export class GameRun {
       if (gameId !== this.gameId) throw new Error('Checkpoint belongs to another Game.')
       const session = createGameLevelSession(this.project, levelId, {
         spawnId, health: typeof progress.health === 'number' ? progress.health : undefined, consumed,
-      }, this.ports.behavior, this.inputMap, this.cameraDesign)
+      }, this.ports.behavior, this.inputMap, this.cameraDesign, this.dataFields)
       this.open({ session, levelId, spawnId, consumed: new Set(consumed), elapsedTicks: tick })
       return
     }
@@ -115,7 +118,7 @@ export class GameRun {
   /** Admit the authored starting level and spawn for Start and Retry. */
   private openEntry(): void {
     const { level, spawnId: targetSpawn } = resolveGameLaunch(this.project, { gameId: this.gameId })
-    const { session, spawnId } = createGameLevelEntrySession(this.project, level.id, this.ports.behavior, this.inputMap, this.cameraDesign, targetSpawn)
+    const { session, spawnId } = createGameLevelEntrySession(this.project, level.id, this.ports.behavior, this.inputMap, this.cameraDesign, targetSpawn, this.dataFields)
     this.open({ session, levelId: level.id, spawnId, consumed: new Set(), elapsedTicks: 0 })
   }
 
@@ -245,8 +248,8 @@ export class GameRun {
     try {
       const consumed = this.consumedFor(world)
       const candidate = createGameLevelSession(this.project, request.levelId, {
-        spawnId: request.spawnId, health: frame.health, consumed: Array.from(consumed),
-      }, this.ports.behavior, this.inputMap, this.cameraDesign)
+        spawnId: request.spawnId, health: frame.health, data: frame.data, consumed: Array.from(consumed),
+      }, this.ports.behavior, this.inputMap, this.cameraDesign, this.dataFields)
       this.open({ session: candidate, levelId: request.levelId, spawnId: request.spawnId,
         elapsedTicks: world.elapsedTicks + frame.tick, consumed }, !session.isPaused)
       return true

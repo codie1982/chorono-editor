@@ -74,7 +74,7 @@ export async function createWasmGameBehaviorEngine(bytes: ArrayBuffer | Uint8Arr
       // The ABI 2 VM owns the budget and edges. The visited PC selects the
       // exact validated operation in the host instead of widening the ABI.
       const hostAction = instruction?.type === 'setIKTarget' || instruction?.type === 'clearIKTarget'
-        || instruction?.type === 'setParameter' || instruction?.type === 'finishGame'
+        || instruction?.type === 'setParameter' || instruction?.type === 'finishGame' || instruction?.type === 'setGameData'
       words.setInt32(offset, validOpcode ? (hostAction ? GAME_BEHAVIOR_OPCODES.toggleSwitch : expected) : InvalidWord, true)
       words.setInt32(offset + 4, optionalAddress(branch ? instruction.ifFalse : instruction?.next), true)
       words.setInt32(offset + 8, branch ? optionalAddress(instruction.ifTrue) : InvalidWord, true)

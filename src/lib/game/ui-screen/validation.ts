@@ -2,7 +2,7 @@ import { isGameComponentFieldValue } from '../componentRegistry'
 import { GAME_DISPLAY_SAFE_AREA_MAX } from '../render/gameDisplayTransform'
 import { GAME_DISPLAY_MAX, gameDisplayIssue } from '../setup/gameSettings'
 import { assertUniqueGameSourceRecords, isGameSourceId, isGameSourceName } from '../sourceValidation'
-import { isGameUiScreenParameterBinding } from './binding'
+import { assertGameUiScreenDataBindings, isGameUiScreenParameterBinding } from './binding'
 import { GAME_UI_SCREEN_ACTION_LABELS, GAME_UI_SCREEN_ANCHORS_X, GAME_UI_SCREEN_ANCHORS_Y, GAME_UI_SCREEN_ROLES,
   type GameUiScreenElement, type GameUiScreenV1 } from './types'
 
@@ -39,6 +39,8 @@ export function assertGameUiScreenElement(element: GameUiScreenElement): void {
   if ('parameterBinding' in element && element.parameterBinding !== undefined) {
     if (element.kind !== 'composition' || !isGameUiScreenParameterBinding(element.parameterBinding)) throw invalid('parameterBinding')
   }
+  if (element.kind === 'composition') assertGameUiScreenDataBindings(element)
+  else if ('dataBindings' in element) throw invalid('dataBindings')
   if ('action' in element && element.action !== undefined
     && (element.kind !== 'button' || typeof element.action !== 'string' || !Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, element.action))) {
     throw invalid('action')

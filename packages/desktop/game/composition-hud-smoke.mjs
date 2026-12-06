@@ -7,21 +7,39 @@ const artwork = 'Health card artwork'
 
 /** Link the existing editable 2D artwork from Game Settings using one source
  * edit. Reopen the project, then follow the link to the original 2D mode. */
-export async function authorCompositionHud(api) {
+export async function authorCompositionHud(api, gameData = false) {
   const { application, page, fixture, directory, chooseCommand, enter, tabTo, compact, capture, saveProject, dismissToasts } = api
   const { ids, window } = await openHudEditor(api, true)
   const settings = page.getByRole('dialog', { name: 'Game Settings', exact: true })
   const showGameplay = async () => { await chooseCommand(page, 'Game', 'Game Settings…'); await enter(button(settings, 'Gameplay')) }
   const read = name => saveProject(application, page, join(fixture, `${name}.chorono.json`))
+  if (gameData) {
+    const library = page.getByRole('region', { name: 'Content Library', exact: true })
+    await button(library.getByRole('navigation', { name: 'Content Library sources' }), 'Assets').click()
+    await library.getByRole('searchbox', { name: 'Search library assets' }).fill(artwork)
+    await library.locator(`button[data-library-item="composition/${ids.composition}"]`).click()
+    await enter(button(library.getByRole('group', { name: 'Selected asset actions' }), 'Import to Game'))
+  }
   const before = await read('motion-hud-before')
   await showGameplay()
-  await compact(application, page)
+  if (gameData) {
+    await enter(button(settings, 'Game Data'))
+    await enter(button(settings, 'Add Game Data'))
+    await settings.getByRole('textbox', { name: 'Game Data name 1', exact: true }).fill('Charge')
+    const initial = settings.getByRole('textbox', { name: 'Default value 1', exact: true })
+    await initial.fill('0.85')
+    await initial.press('Enter')
+    await enter(button(settings, 'Gameplay'))
+  } else await compact(application, page)
   const picker = settings.getByRole('combobox', { name: 'HUD screen', exact: true })
   await tabTo(page, picker)
   await picker.selectOption({ label: artwork })
   const parameter = settings.getByRole('combobox', { name: 'HUD health parameter', exact: true })
-  await tabTo(page, parameter)
-  await parameter.selectOption('linked-opacity')
+  if (gameData) await enter(button(settings, 'Add Data Binding'))
+  else {
+    await tabTo(page, parameter)
+    await parameter.selectOption('linked-opacity')
+  }
   await capture(application, page, directory, '01-composition-hud-settings.png')
   await enter(button(settings, 'Apply'))
   await settings.getByText('Settings applied.', { exact: true }).waitFor()
@@ -33,8 +51,14 @@ export async function authorCompositionHud(api) {
   const state = saved.editorSession.gameWorkspace
   assert.equal(state.present.uiScreens, undefined)
   assert.equal(state.past.length, before.editorSession.gameWorkspace.past.length + 1)
-  assert.deepEqual(state.present.games[0].settings.hudComposition, { compositionId: ids.composition,
-    parameterBinding: { source: 'player.health.ratio', parameterId: 'linked-opacity' } })
+  const [field] = state.present.games[0].settings.data ?? []
+  const binding = gameData ? { dataBindings: [{ fieldId: field.id, parameterId: 'linked-opacity' }] }
+    : { parameterBinding: { source: 'player.health.ratio', parameterId: 'linked-opacity' } }
+  assert.deepEqual(state.present.games[0].settings.hudComposition, { compositionId: ids.composition, ...binding })
+  if (gameData) {
+    assert.deepEqual(field, { id: field.id, name: 'Charge', type: 'number', defaultValue: .85 })
+    assert.equal(state.present.libraryFolders[`composition/${ids.composition}`], 'game/game-objects')
+  }
   assert.deepEqual(saved.layers, before.layers)
   const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })
   await enter(button(explorer, 'Undo'))
@@ -44,7 +68,10 @@ export async function authorCompositionHud(api) {
   await dismissToasts(page)
   await showGameplay()
   assert.equal(await picker.locator('option:checked').innerText(), artwork)
-  assert.equal(await parameter.inputValue(), 'linked-opacity')
+  if (gameData) {
+    assert.equal(await settings.getByRole('combobox', { name: '2D target parameter', exact: true }).inputValue(), 'linked-opacity')
+    assert.equal(await settings.getByRole('combobox', { name: 'Game Data field', exact: true }).inputValue(), field.id)
+  } else assert.equal(await parameter.inputValue(), 'linked-opacity')
   await enter(button(settings, 'Open 2D Source'))
   await settings.waitFor({ state: 'hidden' })
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
@@ -53,7 +80,27 @@ export async function authorCompositionHud(api) {
   assert.equal(opened.editorSession.workspace2D.activeId, ids.composition)
   assert.deepEqual(opened.layers, before.layers)
   await enter(button(modes, 'Game'))
-  return { ids, state }
+  if (!gameData) return { ids, state }
+  await enter(button(explorer, 'Health sensor'))
+  const inspector = page.getByRole('complementary', { name: 'Inspector', exact: true })
+  await enter(button(inspector, 'Open Visual Code'))
+  const graph = page.getByRole('dialog', { name: 'Visual Code', exact: true })
+  await enter(button(graph, 'Add Set Game Data'))
+  await graph.getByRole('combobox', { name: 'Game Data field', exact: true }).selectOption(field.id)
+  await graph.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('add')
+  const amount = graph.getByRole('textbox', { name: 'Amount to add', exact: true })
+  await amount.fill('0.15')
+  await amount.press('Enter')
+  await enter(button(graph, 'Fit Graph'))
+  await enter(button(graph, 'Connect Restore health Next'))
+  await enter(button(graph, 'Connect to Set Game Data'))
+  await enter(button(graph, 'Validate'))
+  await graph.getByText('Graph and 1 binding validated.', { exact: true }).waitFor()
+  await capture(application, page, directory, '02-game-data-graph.png')
+  await enter(button(graph, 'Close Visual Code'))
+  const authored = (await read('game-data-authored')).editorSession.gameWorkspace
+  assert.ok(authored.present.behaviorGraphs[0].nodes.some(node => node.type === 'setGameData' && node.fieldId === field.id && node.value === .15))
+  return { ids, state: authored, fieldId: field.id }
 }
 
 /** Sample the original 360×104 composition at (180, 74) using independent

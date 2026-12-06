@@ -11,6 +11,7 @@ import type { BoundGameBehavior } from '../behavior/compiler'
 import type { GameBehaviorDebugger, GameBehaviorDebugVisit } from '../behavior/debugger'
 import type { GameBehaviorExecutable } from '../behavior/engine'
 import type { GameBehaviorConfiguration, GameBehaviorEvent, GameBehaviorFlowRequest, GameBehaviorGraph, GameLevelRequest } from '../behavior'
+import type { GameDataSnapshot } from '../data/gameData'
 import { GameClock, GAME_STEP_HZ } from './GameClock'
 import { GameInput } from './GameInput'
 import { assertGameActionTick, type GameActionTick } from './gameActionTick'
@@ -40,6 +41,7 @@ export interface GameFrame {
   readonly behaviorEvents: readonly GameBehaviorEvent[]
   readonly animationEvents?: readonly GameAnimationEvent[]
   readonly health?: number
+  readonly data?: GameDataSnapshot
   readonly flowRequest?: GameBehaviorFlowRequest
   readonly levelRequest?: GameLevelRequest
   readonly breakpoint?: GameBehaviorDebugVisit
@@ -111,7 +113,7 @@ export class GameSession {
     this.initialFrame = {
       tick: 0, width: level.width, height: level.height, profile, actors, previousActors: actors,
       camera2d, ...(this.cameraTracker && { previousCamera2d: camera2d, cameraDesign }),
-      alpha: 1, droppedMs: 0, events: [], behaviorEvents: [], health: this.behavior?.health,
+      alpha: 1, droppedMs: 0, events: [], behaviorEvents: [], health: this.behavior?.health, data: this.behavior?.data,
     }
     this.currentFrame = this.initialFrame
   }
@@ -330,7 +332,7 @@ export class GameSession {
     this.currentFrame = {
       ...this.currentFrame, tick, previousActors, actors, targetId,
       ...(this.cameraTracker && { previousCamera2d, camera2d }),
-      health: behavior?.health, levelRequest: behavior?.levelRequest,
+      health: behavior?.health, data: behavior?.data, levelRequest: behavior?.levelRequest,
       ...(behavior?.flowRequest && { flowRequest: behavior.flowRequest }),
     }
     if (this.recordInput) this.recordInput({ tick, clearGeneration, sample: { ...input } })

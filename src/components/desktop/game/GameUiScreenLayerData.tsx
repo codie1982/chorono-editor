@@ -1,5 +1,7 @@
 'use client'
 
+import type { GameDataField } from '@/lib/game/data/gameData'
+import { GameHudDataFields } from './GameHudDataFields'
 import { gameUiScreenParameterCandidates, type GameUiScreenElement } from '@/lib/game/ui-screen'
 import type { ChronoScene } from '@/lib/types'
 import type { GameCompositionOption } from './gameAuthoring'
@@ -10,11 +12,12 @@ type LayerEdit = (label: string, update: (element: GameUiScreenElement) => GameU
 
 /** Offer only the Game data that the selected layer's destination can consume.
  * A stale linked asset or parameter stays visible so it can be repaired in place. */
-export function GameUiScreenLayerData({ element, disabled, compositions, compositionSources, onOpenComposition, onEdit }: {
+export function GameUiScreenLayerData({ element, disabled, compositions, compositionSources, dataFields, onOpenComposition, onEdit }: {
   element: GameUiScreenElement
   disabled: boolean
   compositions: readonly GameCompositionOption[]
   compositionSources?: ReadonlyMap<string, ChronoScene>
+  dataFields?: readonly GameDataField[]
   onOpenComposition?(id: string): void
   onEdit: LayerEdit
 }) {
@@ -52,7 +55,7 @@ export function GameUiScreenLayerData({ element, disabled, compositions, composi
   const source = compositionSources?.get(element.compositionId)
   const sources = compositions.filter(item => compositionSources?.has(item.id))
   const linked = sources.some(item => item.id === element.compositionId)
-  const parameters = source ? gameUiScreenParameterCandidates(source) : []
+  const parameters = gameUiScreenParameterCandidates(source).filter(item => !element.dataBindings?.some(binding => binding.parameterId === item.id))
   const parameterId = element.parameterBinding?.parameterId
   const invalidParameter = parameterId !== undefined && !parameters.some(parameter => parameter.id === parameterId)
   const repairTarget = source?.parameters.find(parameter => parameter.id === parameterId)
@@ -65,7 +68,7 @@ export function GameUiScreenLayerData({ element, disabled, compositions, composi
           const compositionId = event.currentTarget.value
           if (!sources.some(item => item.id === compositionId)) return
           onEdit('Relink UI Screen Composition', current => current.kind === 'composition' && current.compositionId !== compositionId
-            ? { ...current, compositionId, parameterBinding: undefined } : current)
+            ? { ...current, compositionId, parameterBinding: undefined, dataBindings: undefined } : current)
         }}>
           {!linked && <option value={element.compositionId} disabled>Missing composition · {element.compositionId}</option>}
           {sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -95,5 +98,8 @@ export function GameUiScreenLayerData({ element, disabled, compositions, composi
         The saved parameter is missing or incompatible. Choose a numeric parameter or clear the binding.
       </small> : <p className={styles.fieldHint}>Player health ratio drives the selected numeric parameter from 0 to 1.</p>}
     </fieldset>
+    {dataFields && <GameHudDataFields fields={dataFields} source={source} link={element} disabled={disabled || !source}
+      onChange={dataBindings => { onEdit('Bind HUD Game Data', current =>
+        current.kind === 'composition' && current.compositionId === element.compositionId ? { ...current, dataBindings } : current) }} />}
   </>
 }

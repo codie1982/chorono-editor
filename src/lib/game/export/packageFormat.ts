@@ -3,8 +3,8 @@ import type { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, Gam
 import type { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import type { GameProjectSourceV1 } from '../types'
 
-/** Player 25 adds linked TileMap artwork and fixed tile collision. */
-export const GAME_PLAYER_VERSION = 25
+/** Player 26 adds typed Game Data commands and HUD parameter bindings. */
+export const GAME_PLAYER_VERSION = 26
 export const GAME_PACKAGE_BYTES = 48 * 1024 ** 2
 export const GAME_PACKAGE_VISUAL_LIMIT = 128
 

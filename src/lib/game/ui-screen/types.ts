@@ -60,11 +60,17 @@ export interface GameUiScreenParameterBinding {
   readonly parameterId: string
 }
 
+export interface GameUiScreenDataBinding {
+  readonly fieldId: string
+  readonly parameterId: string
+}
+
 /** Stable Game Settings reference to a finished 2D composition. The 2D
  * project owns the artwork, resolution and optional parameter identity. */
 export interface GameHudCompositionLink {
   readonly compositionId: string
   readonly parameterBinding?: GameUiScreenParameterBinding
+  readonly dataBindings?: readonly GameUiScreenDataBinding[]
 }
 
 /** A screen-space layer with an optional typed data binding. Text receives

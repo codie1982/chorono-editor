@@ -1,3 +1,4 @@
+import type { GameDataOperation, GameDataState, GameDataValue } from '../data/gameData'
 import type { GameIKTarget } from '../ik/types'
 import type { GameParameterValue } from '../parameters/types'
 
@@ -51,6 +52,7 @@ export type GameBehaviorNode = GameBehaviorNodeV1 | { readonly id: string } & (
   | ({ readonly type: 'finishGame'; readonly outcome: GameOutcome } & Action)
   | ({ readonly type: 'setIKTarget'; readonly actorId?: string; readonly chainId?: string; readonly target?: GameIKTarget } & Action)
   | ({ readonly type: 'clearIKTarget'; readonly actorId?: string; readonly chainId?: string } & Action)
+  | ({ readonly type: 'setGameData'; readonly fieldId: string; readonly operation: GameDataOperation; readonly value: GameDataValue } & Action)
   | ({ readonly type: 'setParameter'; readonly parameterId: string; readonly value: GameParameterValue; readonly port?: GameParameterPort } & Action)
 )
 
@@ -123,6 +125,7 @@ export interface GameBehaviorConfiguration {
   readonly initialHealth?: number
   readonly maxHealth?: number
   readonly initialConsumed?: readonly string[]
+  readonly gameData?: GameDataState
 }
 
 /** A Game host request, committed by the session at a safe tick boundary.
@@ -145,6 +148,7 @@ export type GameBehaviorFlowRequest = {
 } & ({ readonly action: 'pause' } | { readonly action: 'finish'; readonly outcome: GameOutcome })
 
 export type GameBehaviorEvent = { readonly tick: number; readonly entityId: string } & (
+  | { readonly kind: 'gameData'; readonly fieldId: string; readonly value: GameDataValue }
   | { readonly kind: 'parameter'; readonly parameterId: string; readonly value: GameParameterValue }
   | { readonly kind: 'switch'; readonly value: boolean }
   | { readonly kind: 'doorStarted' | 'doorOpened' | 'doorClosed'; readonly revision: number }

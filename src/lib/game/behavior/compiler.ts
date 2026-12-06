@@ -1,3 +1,4 @@
+import { isGameDataValue } from '../data/gameData'
 import { isGameSourceId, isGameSourceName } from '../sourceValidation'
 import { isGameParameterLiteral, isGameParameterValue } from '../parameters/validation'
 import type { GameParameter, GameParameterValue } from '../parameters/types'
@@ -84,6 +85,12 @@ export function compileGameBehaviors(level: GameBehaviorBindingLevel, configurat
     }
     for (const address of addresses) {
       const instruction = graph.instructions[address]
+      if (instruction.type === 'setGameData' && configuration.gameData) {
+        const field = configuration.gameData.field(instruction.fieldId)
+        if (!field || field.type !== typeof instruction.value) {
+          throw new GameBehaviorCompileError(graph.id, `Incompatible Game Data field ${instruction.fieldId}.`, graph.nodeIds[address], 'fieldId')
+        }
+      }
       if (instruction.type === 'setParameter' && level.parameters) {
         checkParameter(instruction.parameterId, instruction.input === undefined ? instruction.value : undefined, graph.nodeIds[address],
           true, false, instruction.port)
@@ -175,6 +182,9 @@ function lowerGraph(source: GameBehaviorGraph, complete: boolean): GameBehaviorP
   const { dataNodes, dataNodeIds } = data
   const roots = complete ? gameBehaviorReachableInstructions({ entries, instructions, animationEvents }).flatMap(pc => {
     const instruction = instructions[pc]
+    if (instruction.type === 'setGameData' && !instruction.fieldId) {
+      throw new GameBehaviorCompileError(source.id, 'Choose a Game Data field.', nodeIds[pc], 'fieldId')
+    }
     if (instruction.type === 'setParameter') {
       if (!instruction.parameterId) throw new GameBehaviorCompileError(source.id, 'Choose an Actor parameter.', nodeIds[pc], 'parameterId')
       return instruction.input === undefined ? [] : [instruction.input]
@@ -241,6 +251,12 @@ function lowerInstruction(graphId: string, node: GameBehaviorNode, addresses: Re
   }
   const next = address(node.next, 'next')
   switch (type) {
+    case 'setGameData':
+      if ((node.fieldId === '' || isGameSourceId(node.fieldId)) && isGameDataValue(node.value)
+        && (node.operation === 'set' || node.operation === 'add' && typeof node.value === 'number')) {
+        return { type, opcode: GAME_BEHAVIOR_OPCODES[type], fieldId: node.fieldId, operation: node.operation, value: node.value, next }
+      }
+      break
     case 'setParameter':
       if ((node.parameterId === '' || isGameSourceId(node.parameterId)) && isGameParameterLiteral(node.value)
         && (node.port === undefined || isGameParameterPort(node.port))) {

@@ -12,7 +12,9 @@ import { dispatchGameFlowTransport, type GameFlowTransportAction } from '@/lib/g
 import type { GameBehaviorDebugBridge, GamePreviewMode } from './gameBehaviorDebugBridge'
 
 export type { GamePreviewMode } from './gameBehaviorDebugBridge'
-export type GamePreviewFactory = (levelId: string, start?: { spawnId?: string; health?: number; consumed?: readonly string[] }) => GameSession
+import type { GameDataSnapshot } from '@/lib/game/data/gameData'
+
+export type GamePreviewFactory = (levelId: string, start?: { spawnId?: string; health?: number; consumed?: readonly string[]; data?: GameDataSnapshot }) => GameSession
 export interface GamePreviewEntry { session: GameSession; spawnId?: string; tick?: number; consumed?: readonly string[] }
 
 /** The authored location reported when the preview host cannot admit an executable graph. */
@@ -221,7 +223,7 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     if (!prepare || session.current !== current) return
     current.consumedEntityIds.forEach(id => consumed.current.add(id))
     try {
-      const next = prepare(request.levelId, { spawnId: request.spawnId, health: current.frame.health, consumed: Array.from(consumed.current) })
+      const next = prepare(request.levelId, { spawnId: request.spawnId, health: current.frame.health, data: current.frame.data, consumed: Array.from(consumed.current) })
       if (running) next.play()
       session.current = next
       levelId.current = request.levelId

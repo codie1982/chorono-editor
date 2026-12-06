@@ -1,5 +1,6 @@
 'use client'
 
+import type { GameDataField } from '@/lib/game/data/gameData'
 import { useState } from 'react'
 import type { GameBehaviorDataPort, GameBehaviorGraph, GameBehaviorNode } from '@/lib/game/behavior/types'
 import { GameIKTargetFields } from './GameIKTargetFields'
@@ -14,10 +15,11 @@ import styles from './gameBehaviorEditor.module.css'
 
 /** Give each node operand its runtime type and unit. Every saved
  * edit is sent to the workbench's checked project command. */
-export function GameBehaviorNodeInspector({ graph, node, titles, sockets, disabled, onChange, onConnect, onConnectData, onRemove }: {
+export function GameBehaviorNodeInspector({ graph, node, titles, sockets, dataFields = [], disabled, onChange, onConnect, onConnectData, onRemove }: {
   graph: GameBehaviorGraph
   node?: GameBehaviorVisualNode
   sockets: GameBehaviorSocketSources
+  dataFields?: readonly GameDataField[]
   titles: ReadonlyMap<string, string>
   disabled: boolean
   onChange(node: GameBehaviorVisualNode): boolean
@@ -37,7 +39,7 @@ export function GameBehaviorNodeInspector({ graph, node, titles, sockets, disabl
       {tab === 'properties' ? <div className={styles.nodeFields}>
         {isGameBehaviorDataNode(node)
           ? <GameBehaviorDataFields key={node.id} node={node} sockets={sockets} disabled={disabled} onChange={onChange} />
-          : <GameBehaviorOperands key={node.id} node={node} sockets={sockets} disabled={disabled} onChange={onChange} />}
+          : <GameBehaviorOperands key={node.id} node={node} sockets={sockets} dataFields={dataFields} disabled={disabled} onChange={onChange} />}
         <dl className={styles.nodeMeta}><dt>Node ID</dt><dd>{node.id}</dd></dl>
         <button type="button" className="desktop-project-button" disabled={disabled} onClick={() => onRemove(node.id)}>Remove Node</button>
       </div> : <div className={styles.nodeFields}>
@@ -63,8 +65,8 @@ export function GameBehaviorNodeInspector({ graph, node, titles, sockets, disabl
 
 /** Render typed values for the existing compiler operations, with reference
  * fields carrying portable IDs and numbers using the shared ScrubInput path. */
-function GameBehaviorOperands({ node, sockets, disabled, onChange }: {
-  node: GameBehaviorNode; sockets: GameBehaviorSocketSources; disabled: boolean; onChange(node: GameBehaviorNode): boolean
+function GameBehaviorOperands({ node, sockets, dataFields, disabled, onChange }: {
+  node: GameBehaviorNode; sockets: GameBehaviorSocketSources; dataFields: readonly GameDataField[]; disabled: boolean; onChange(node: GameBehaviorNode): boolean
 }) {
   switch (node.type) {
     case 'hint': return <BehaviorText label="Text" value={node.text} maxLength={1024} disabled={disabled}
@@ -93,6 +95,35 @@ function GameBehaviorOperands({ node, sockets, disabled, onChange }: {
     </>
     case 'heal': return <NumberField label="Health restored" value={node.amount} min={0} resetValue={25} sourceRevision={node}
       disabled={disabled} onChange={amount => onChange({ ...node, amount })} />
+    case 'setGameData': {
+      const field = dataFields.find(candidate => candidate.id === node.fieldId)
+      return <>
+        <label className={styles.field}>Game Data field
+          <select value={node.fieldId} disabled={disabled} onChange={event => {
+            const next = dataFields.find(candidate => candidate.id === event.currentTarget.value)
+            if (next) onChange({ ...node, fieldId: next.id, operation: 'set', value: next.defaultValue })
+          }}>
+            {!field && <option value={node.fieldId}>{node.fieldId ? `Unavailable · ${node.fieldId}` : 'Choose a field'}</option>}
+            {dataFields.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+          </select>
+        </label>
+        {!dataFields.length && <p className={styles.muted}>Define values in Game Settings → Game Data.</p>}
+        {field?.type === 'number' && <>
+          <label className={styles.field}>Operation
+            <select value={node.operation} disabled={disabled} onChange={event =>
+              onChange({ ...node, operation: event.currentTarget.value === 'add' ? 'add' : 'set' })}>
+              <option value="set">Set value</option>
+              <option value="add">Add amount</option>
+            </select>
+          </label>
+          <NumberField label={node.operation === 'add' ? 'Amount to add' : 'New value'} disabled={disabled}
+            resetValue={field.defaultValue} sourceRevision={node} value={typeof node.value === 'number' ? node.value : field.defaultValue}
+            onChange={value => onChange({ ...node, value })} />
+        </>}
+        {field?.type === 'boolean' && <label className={styles.field}><input type="checkbox" checked={node.value === true}
+          disabled={disabled} onChange={event => onChange({ ...node, operation: 'set', value: event.currentTarget.checked })} /> New value</label>}
+      </>
+    }
     case 'setParameter': return <GameBehaviorParameterOperand node={node} sockets={sockets} disabled={disabled} onChange={onChange} />
     case 'setCollider': return <label className={styles.checkField}>
       <input type="checkbox" checked={node.enabled} disabled={disabled}

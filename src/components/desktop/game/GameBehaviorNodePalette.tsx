@@ -13,6 +13,7 @@ const operationGroups = [
   { title: 'Actions', operations: ['moveHinge', 'toggleSwitch', 'moveDoor', 'setCollider', 'hint', 'heal', 'playSound'] },
   { title: 'Animation', operations: ['setIKTarget', 'clearIKTarget', 'ikTipPosition', 'ikTargetDistance', 'ikTargetActive'] },
   { title: 'Parameters', operations: ['parameterValue', 'compareValue', 'readParameter', 'setParameter'] },
+  { title: 'Game Data', operations: ['setGameData'] },
   { title: 'Game Flow', operations: ['pauseGame', 'requestLevel', 'finishGame'] },
 ] as const satisfies readonly { title: string; operations: readonly GameBehaviorKind[] }[]
 
