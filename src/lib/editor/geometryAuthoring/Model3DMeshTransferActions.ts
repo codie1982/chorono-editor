@@ -27,7 +27,7 @@ export function registerModel3DMeshTransferActions(registry: ActionRegistry): vo
     id: 'model3d.transferMesh', toolName: 'transfer_model3d_mesh',
     description: 'Attach a second static native mesh as separate elements, or detach selected connected elements into a new mesh. Bakes evaluated geometry, retains transforms/UV/materials. Attach consumes the source. One Undo; requires a fresh source read.',
     parameters: { type: 'object', properties: {
-      layerId: { type: 'string', description: 'Unlocked source Model3D layer ID.' },
+      layerId: { type: 'string', description: 'Source Model3D layer ID or project 3D scene ID from the latest read.' },
       objectId: { type: 'string', description: 'Native target mesh ID.' },
       edit: { description: 'Choose Attach with a source mesh ID or Detach with logical face IDs.', anyOf: [
         { type: 'object', additionalProperties: false, properties: {

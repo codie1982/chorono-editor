@@ -161,12 +161,14 @@ export function modelClipCommand(session: ModelClipDraft, label: string, change:
  * promote a legacy model and expose its node channels in the same undo step.
  * Opening or inspecting the model never changes its version or source.
  */
-export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory): EditorCommand & { clipId: string } {
-  const clip = { ...newTimeline(), id: `clip_${crypto.randomUUID()}`, name: 'Clip',
-    durationMs: 1000, autoplay: false, layerIds: [session.owner.id], tracks: [] }
+export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory,
+  settings: { id?: string; name?: string; durationMs?: number; loop?: boolean } = {}): EditorCommand & { clipId: string } {
+  const clip = { ...newTimeline(), id: settings.id ?? `clip_${crypto.randomUUID()}`,
+    name: settings.name?.trim(), durationMs: settings.durationMs ?? 1000,
+    ...(settings.loop !== undefined && { loop: settings.loop }), autoplay: false, layerIds: [session.owner.id], tracks: [] }
   return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene,
     layers: inventory ? scene.layers.map(layer => layer.model3d && !layer.model3d.content
       ? { ...layer, model3d: withModelContent(layer.model3d, inventory) } : layer) : scene.layers,
-    timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
+    timelines: [...scene.timelines, { ...clip, name: clip.name ?? `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
   })), clipId: clip.id }
 }

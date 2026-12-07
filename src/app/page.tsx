@@ -2660,7 +2660,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {desktop && <DesktopHeader active={desktopHome ? 'home' : editing2d ? 'graphics' : desktopMode}
         name={detail.session?.layer.name ?? scene.composition.id} onChange={openDesktopEntry}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
-        status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
+        status={<><MCPConnection ref={agentConnection} {...mcp} desktop />
+          <LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} /></>}
         menu={{ file: fileMenuProps, projectFile, onOpenExport: () => setDesktopExportDocument(importDocument), detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
           importItems: !desktopHome && !creatingScene && desktopMode === '3d'
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
@@ -2725,7 +2726,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         <button type="button" aria-pressed={rigVisible} disabled={!!detail.session} onClick={openRig}
           className="rounded border border-gray-600 bg-gray-800 px-3 py-1.5 text-xs text-sky-200 hover:border-blue-400 focus-visible:outline-blue-400 aria-pressed:bg-blue-900 disabled:opacity-50">Rig</button>
 
-        <MCPConnection ref={agentConnection} {...mcp} />
+        {!desktop && <MCPConnection ref={agentConnection} {...mcp} />}
         <div className="w-px h-6 bg-gray-700 mx-1" />
 
         {desktop ? <input aria-label="Composition name" value={fileMenuProps.filename} onChange={event => fileMenuProps.onRename(event.target.value)}

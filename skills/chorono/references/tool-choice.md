@@ -147,12 +147,55 @@ For IK/FK blending, use `set_ik2d_weight` (0–1). To switch while retaining the
 
 Use `edit_2d_modifier_stack` for Smooth, live Outline and ordered geometry stages. Fetch its modifierDescriptors with get_capabilities. `edit_mesh2d_topology` takes a topology hash and explicit component IDs. `transform_mesh2d_vertices` uses local-pixel mesh edits and retains the layer origin. `resolve_spline_boolean` merges an existing recipe into its owner or separates its inputs. Scripts call registered geometry actions using `layer.geometry2d(toolName,options)`. The receiver supplies the layer ID. Discover exact script operations under scriptAuthoring in the capabilities summary.
 
+### Native 3D modeling and animation
+
+Start with `get_scene`. Use an existing `scene.projectModelScenes[].id`
+or create a blank scene with `create_model3d_scene({name})`. For GLB or
+self-contained glTF, `import_asset` accepts `projectSceneName` and returns
+`addedProjectModelSceneIds`. Use the same stable ID as `ownerId` for new
+3D tools, or as `layerId` for existing mesh and render tools. The write
+examples below omit the required `expectedRevision` and `readToken` for
+readability. Obtain both from a fresh `get_scene` before each write or once
+for an enclosing `batch_actions`.
+
+```text
+edit_model3d_object({ownerId, edit:{operation:"add_primitive", objectId:"Cube", kind:"box"}})
+edit_model3d_object({ownerId, edit:{operation:"set_segments", objectId:"Cube", axis:"x", count:2}})
+get_model3d_mesh({ownerId, objectId:"Cube", domain:"faces", offset:0, limit:20})
+edit_model3d_animation({ownerId, edit:{operation:"create_clip", clipId:"intro", durationMs:1000}})
+edit_model3d_animation({ownerId, edit:{operation:"upsert_keys", clipId:"intro",
+  property:"model3d.modeling.objectsById.Cube.position.x",
+  keys:[{timeMs:0,value:0},{timeMs:1000,value:2}]}})
+get_model3d_animation({ownerId, clipId:"intro", timeMs:500})
+```
+
+Use `get_model3d_mesh` for stable component IDs and the topology fingerprint
+before Convert or Edit Poly. `edit_model3d_object` supports authored cameras,
+lights and static undriven channels. `edit_model3d_animation` accepts clip
+lifecycle operations, typed key upserts and exact key moves/deletes. For
+move/delete, use the `layers.content.*` target and key ID returned by the
+clip read. Times are private clip-local milliseconds. Use
+`generate_curve_keys` for Sine, seeded Noise or an Expression on a scalar
+keyed interval, with an explicit FPS and interior replacement policy.
+
+`get_model3d_native_rig` lists unbound skeletons, bones and paged Skin input
+vertices. `edit_model3d_native_rig` shares native draw, joint move, branch
+deletion, binding, normalized weight and static local pose operations.
+Use `inspect_model3d_ik` and `set_model3d_ik` for saved two-bone imported
+IK. `get_model3d_wires` lists typed numeric endpoints; `edit_model3d_wire`
+adds or removes a connection, with the same single-writer and cycle checks as
+the 3D workspace. Exact operation schemas come from `get_capabilities`.
+
+These writes use native MCP commands. QuickJS SceneAPI has no private 3D
+authoring entry. Session-only viewport tools, advanced Dope Sheet commands,
+and camera-sequence/export orchestration stay in the desktop workspace.
+
 For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
 The signed `distanceMeters` is object-local and the operation retains its base.
 
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
 XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
-inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.
+inside the specified Model3D layer or project 3D scene.
 
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
 native object Copy inside a 3D source. This differs from `clone_layer`, which

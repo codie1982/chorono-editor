@@ -15,12 +15,12 @@ For a general request to run or open Chorono, use the native Electron applicatio
 
 ### Connect a local MCP client to Electron
 
-In an MCP-enabled package, click **MCP → Connect this editor** in Electron. Build the STDIO server with `npm run mcp:build` in the matching checkout. Configure the client to launch that checkout's `dist/mcp/server.cjs` with Node and these environment variables.
+In an MCP-enabled package, click **MCP → Connect this editor** in the shared Electron header. This control is also available in Home and 3D Modeling & Animation. Build the STDIO server with `npm run mcp:build` in the matching checkout. Configure the client to launch that checkout's `dist/mcp/server.cjs` with Node and these environment variables.
 
 - `CHORONO_EDITOR_URL=http://127.0.0.1:47640`
 - `CHORONO_MCP_STATE_DIR` set to the `mcp` subdirectory of Electron's user-data directory. Use the app profile for the running package. Keep this directory private.
 
-Use `list_sessions` to verify the Electron session from the client. The desktop profile owns the token, audit log and portable MCP project exports. A previously built package may still require rebuilding to support desktop MCP.
+Use `list_sessions` to verify the Electron session and `get_capabilities({summary:true})` to verify its client tool catalog. `model3dAuthoring` lists the 3D commands from a matching build. The desktop profile owns the token, audit log and portable MCP project exports. Rebuild the app and server together after changing native MCP operations.
 
 ## Set up the web editor and MCP
 

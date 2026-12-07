@@ -165,11 +165,12 @@ export function newPrimitive(kind: PrimitiveKind, id: string): PrimitiveObject {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1, color: '#8aa9d6' }
 }
 
-/** Promote a prepared 3D scene and append one primitive without mutating its
- * existing imported models, native clips or camera. A full source validation
- * follows through the caller's draft command before publication. */
-export function addPrimitive(data: Model3DData, inventory: ModelInventory, kind: PrimitiveKind, id: string): Model3DData {
-  const base = withModelContent(data, inventory)
+/** Append one primitive without changing existing content or clips. An
+ * already promoted scene needs no decoded inventory. Legacy imports require
+ * the same revision-bound inventory used by Modeling before promotion. */
+export function addPrimitive(data: Model3DData, inventory: ModelInventory | undefined, kind: PrimitiveKind, id: string): Model3DData {
+  if (!data.content && !inventory) throw new Error('Prepare the legacy model in the 3D editor before adding a primitive.')
+  const base = data.content ? data : withModelContent(data, inventory!)
   const modeling = base.modeling ?? { version: 1 as const, objects: [] }
   if (modeling.objects.length + (base.shapes?.objects.length ?? 0) >= MAX_PRIMITIVE_OBJECTS) throw new Error(`A 3D scene supports at most ${MAX_PRIMITIVE_OBJECTS} primitives.`)
   if (modeling.objects.some(object => object.id === id) || base.shapes?.objects.some(object => object.id === id)) throw new Error('3D primitive ID already exists.')

@@ -6,7 +6,7 @@ import { copyModelTracks } from '../../model3d/modeling/object-tools/copyModelTr
 import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimation'
 import { remapPrimitiveChannel } from '../../model3d/animation/modelPrimitiveChannels'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
-import { makeModel3DContentCommand } from './Model3DContentCommand'
+import { editableModelOwner, makeModel3DContentCommand } from './Model3DContentCommand'
 import { reserveCloneId } from '../../clone/reserveCloneId'
 import { modelArrayFields } from '../../model3d/modeling/object-tools/modelArrayPattern'
 
@@ -18,8 +18,7 @@ import { modelArrayFields } from '../../model3d/modeling/object-tools/modelArray
  * preserve arbitrary independent channel easing); other channels still copy.
  * Whole model/timeline CAS rejects stale plans, preserving unrelated layers. */
 export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string, objectIds: readonly string[], settings: Readonly<Record<string, unknown>> = {}) {
-  const data = scene.layers.find(layer => layer.id === layerId)?.model3d
-  if (!data) throw new Error('Select a source Model3D layer.')
+  const { model: data, project } = editableModelOwner(scene, layerId)
   const plan = prepareModelObjectArray(data, objectIds, settings)
   if (!plan.newObjects) return null
   const map = Object.fromEntries(objectIds.map(id => [id, 'array_preview']))
@@ -31,7 +30,8 @@ export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string,
         && /\.(position|rotation)\.[xyz]$|\.scale$/.test(path.propertyPath) && track.keyframes.length) throw new Error('Bake the selected radial Array transform channels before copying. Linear Array preserves their authored keys.')
     }
   }
-  assertTracks(scene.timelines, layerId); assertTracks(data.animation?.clips ?? [], MODEL_CONTENT_ROOT)
+  if (!project) assertTracks(scene.timelines, layerId)
+  assertTracks(data.animation?.clips ?? [], MODEL_CONTENT_ROOT)
   const reserved = new Set([...(data.modeling?.objects ?? []), ...(data.shapes?.objects ?? [])].map(object => object.id))
   const copies = plan.placements.map(placement => {
     const id = reserveCloneId(reserved, () => `array_${crypto.randomUUID().replaceAll('-', '')}`)
@@ -48,9 +48,11 @@ export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string,
     }
     return result
   })!
+  const result = { createdObjectIds: copies.map(copy => copy.id) }
+  if (project) return { ...base, result }
   let timelines = scene.timelines
   if (plan.cloneMode === 'copy') for (const copy of copies) timelines = copyModelTracks(timelines, layerId, copy.ids, copy.offset)
-  return { ...base, result: { createdObjectIds: copies.map(copy => copy.id) }, execute(current: ChronoScene) {
+  return { ...base, result, execute(current: ChronoScene) {
     if (current.timelines !== scene.timelines) throw new Error('The array clip source changed. Prepare Array again.')
     return { ...base.execute(current), timelines }
   }, undo: (current: ChronoScene) => ({ ...base.undo(current), timelines: scene.timelines }) }
@@ -63,7 +65,7 @@ export function registerModel3DObjectArrayActions(registry: ActionRegistry): voi
     ...('options' in field ? { enum: field.options.map(option => option.value) } : {}) }]))
   registry.register({ id: 'model3d.arrayObjects', toolName: 'array_model3d_objects',
     description: 'Create independent native 3D objects in a linear/radial selection-group Array. Count includes source. Reuses Copy mesh/UV/material/texture/clip ownership. XYZ metres, world/local axes; radial axis/center, total arc and closed endpoint policy. One Undo, prepared stable IDs and atomic 16-object/source/key budgets. Radial transform keys require explicit baking; linear keys copy with offset. Fresh source read required.',
-    parameters: { type: 'object', properties: { layerId: { type: 'string', description: 'Unlocked source Model3D layer ID from the latest read.' },
+    parameters: { type: 'object', properties: { layerId: { type: 'string', description: 'Unlocked source Model3D layer ID or project 3D scene ID.' },
       objectIds: { type: 'array', minItems: 1, maxItems: 16, uniqueItems: true, items: { type: 'string' }, description: 'Selected native object IDs; the first supplies the local reference frame.' },
       settings: { type: 'object', additionalProperties: false, description: 'Partial Array parameters; omitted values retain the documented linear count3/stepX2m/world defaults. Count includes the source.',
         properties: { ...fields, space: { type: 'string', enum: ['world', 'local'], description: 'World frame at authored scene time, or first selected object local uniform TRS frame.' } } } }, required: ['layerId', 'objectIds'] },

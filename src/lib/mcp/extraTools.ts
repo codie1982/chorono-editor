@@ -260,9 +260,9 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       parameters, profile:renderProfile,
     }, [], true),
   extra('start_model3d_render',
-    'Start a Chorono Render job for one 3D scene layer at a composition time. The inner scene is exported through its active output camera, even when its 2D box currently displays an image or video. Uses saved Render settings unless a complete settings object is supplied. Returns a jobId immediately after GLB preparation; poll get_model3d_render_job for the image path or error. Does not change scene source. The local Chorono Render service must be running. render_preview and export_sequence remain the editor composition raster tools.', {
-      layerId: { type: 'string', minLength: 1, description: 'Existing model3d layer id, as returned by get_scene.' },
-      timeMs: { type: 'number', minimum: 0, description: 'Composition time in milliseconds; defaults to the current playhead.' },
+    'Start a Chorono Render still for one source Model3D layer or standalone project 3D scene, through its active output camera. Uses saved Render settings unless supplied. Returns a jobId after GLB preparation. Poll get_model3d_render_job for the image. The local Chorono Render service must be running.', {
+      layerId: { type: 'string', minLength: 1, description: 'Model3D layer ID or projectModelScenes ID, as returned by get_scene.' },
+      timeMs: { type: 'number', minimum: 0, description: 'Composition milliseconds for a boxed layer (playhead default), model-local milliseconds for a project 3D scene (0 default).' },
       name: exportName,
       settings: { type: 'object', description: 'Optional complete Chorono Render settings object. Omit to use this 3D layer’s saved Render panel settings or defaults.', additionalProperties: false, required: ['device', 'shader', 'antiAliasing', 'width', 'height', 'format', 'samples', 'threads', 'pbrProfile', 'pbrExposure', 'pbrAmbient', 'pbrDirectional', 'pbrEnvironment', 'toonProfile'], properties: {
         device: { type: 'string', enum: ['cpu', 'gpu'], description: 'Device used by the renderer for this output.' }, shader: { type: 'string', enum: ['pbr', 'toon'], description: 'Physically based or toon shading.' }, antiAliasing: { type: 'string', enum: ['standard', 'high'], description: 'Standard or high anti-aliasing quality.' },
@@ -384,11 +384,16 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       background: { type: 'string', enum: ['scene', 'transparent'], description: 'Use the saved scene background or preserve PNG alpha. MP4 finishing composites transparent pixels on black.' },
       timelineIds, profile:renderProfile,
     }, ['intent']),
+  extra('create_model3d_scene',
+    'Create an empty standalone 3D scene in the connected project using the same portable glTF baseline as the desktop editor. Returns addedProjectModelSceneIds. Requires a fresh scene read.', {
+      name: { type: 'string', minLength: 1, maxLength: 80, description: 'Unique project 3D scene name.' },
+    }, ['name']),
   extra('import_asset',
     'Import supplied base64 file bytes through the editor import pipeline as one undoable scene edit, including a self-contained GLB 2 or glTF 2 model. Returns JSON text with revision, scene summaries and addedLayerIds; parser/validation errors do not commit. No arbitrary local path or server-side URL fetch is accepted. Use list_assets to reuse existing assets; load_project restores a saved Chorono project.', {
       name: { type: 'string', description: 'Source filename including extension, for example logo.png. Used by the import pipeline; not a local filesystem path.' },
       timelineId: { type: 'string', description: 'For audio placement, target timeline id; defaults to the selected timeline.' },
       startMs: { type: 'number', minimum: 0, description: 'For audio placement, start time in milliseconds; defaults to the current playhead.' },
+      projectSceneName: { type: 'string', minLength: 1, maxLength: 80, description: 'For GLB/self-contained glTF, create a standalone project 3D scene with this name instead of a boxed layer. Returns addedProjectModelSceneIds.' },
       mimeType: { type: 'string', description: 'MIME type matching the supplied bytes, for example image/png or image/svg+xml.' },
       data: { type: 'string', maxLength: 4 * Math.ceil(MAX_MODEL_BYTES / 3), description: 'Raw base64-encoded file bytes, without a data: URL prefix. Encoded limit permits a 16 MiB raw GLB/glTF source; each format has its own native admission rules.' },
     }, ['name', 'mimeType', 'data']),

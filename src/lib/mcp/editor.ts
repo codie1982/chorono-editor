@@ -31,6 +31,10 @@ import { probeChoronoRender, transferToChoronoRender } from '../export/choronoRe
 import { defaultRuntimeExporter } from '../export'
 import { initImportPipeline, importManager } from '../import/initImportPipeline'
 import { ImportTransactionBuilder } from '../import/ImportTransactionBuilder'
+import { makeImportProjectModelCmd } from '../editor/commands-project-model'
+import { emptyModelSceneDocument } from '../model3d/source/emptyModelScene'
+import { withModelContent } from '../model3d/content/modelContent'
+import { modelAssetService } from '../model3d/resources/ModelAssetService'
 import { renderAudioMixInScope, normalizedClipGain } from '../audio/audioRender'
 import { makePatchAudioClipCmd } from '../editor/commands-audio'
 import { assetSourcePool } from '../asset/sources'
@@ -139,7 +143,9 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         mode: job.sourceAuthorization?.sourceMode ?? hints.mode, stamp: job.sourceAuthorization?.authoring } })
       if (!next.timelines.some(t => t.id === host.selectedTimelineId)) host.selectTimeline(next.timelines[0]?.id ?? '')
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next),
-        addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id) }
+        addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id),
+        addedProjectModelSceneIds: (next.projectModelScenes ?? []).filter(item =>
+          !before.projectModelScenes?.some(previous => previous.id === item.id)).map(item => item.id) }
     }
     if (PARTICLE_TOOLS.some(tool => tool.name === method)) {
       const result = await executeParticleTool(method, args, host, scope,
@@ -229,12 +235,14 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       audio: host.getAudioState?.() ?? { available: false } }
     if (method === 'prepare_model3d_render') {
       const layer = before.layers.find(item => item.id === args.layerId)
-      if (layer?.type !== 'model3d' || !layer.model3d) throw new Error('Choose an existing 3D scene layer.')
-      const settings = args.settings ?? layer.model3d.render ?? defaultModelRenderSettings()
+      const project = before.projectModelScenes?.find(item => item.id === args.layerId)
+      const model = project?.model3d ?? (layer?.type === 'model3d' ? layer.model3d : undefined)
+      if (!model) throw new Error('Choose an existing source Model3D layer or project 3D scene.')
+      const settings = args.settings ?? model.render ?? defaultModelRenderSettings()
       assertModelRenderSettings(settings)
-      const timeMs = args.timeMs ?? host.currentTimeMs
-      if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > before.composition.durationMs) throw new Error('3D render time is outside the composition.')
-      const glb = await prepareModelRenderGlb(before, layer.id, timeMs, settings, signal)
+      const timeMs = args.timeMs ?? (project ? 0 : host.currentTimeMs)
+      if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > (project ? 86400000 : before.composition.durationMs)) throw new Error('3D render time is outside the supported range.')
+      const glb = await prepareModelRenderGlb(before, args.layerId, timeMs, settings, signal)
       if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch) throw new Error('Scene changed while preparing 3D render; read it and retry.')
       return { revision, timeMs, settings, data: outputBase64(scope, glb, 16 * 1024 * 1024, signal).value }
     }
@@ -496,13 +504,36 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         } : {}),
       } }
     }
-    if (method === 'import_asset') {
+    if (method === 'import_asset' || method === 'create_model3d_scene') {
       ensureWritable()
-      const bytes = Uint8Array.from(atob(args.data), c => c.charCodeAt(0))
+      const createEmpty = method === 'create_model3d_scene'
+      const name = createEmpty ? args.name : args.projectSceneName
+      if (name !== undefined && !createEmpty && !['model/gltf-binary', 'model/gltf+json'].includes(args.mimeType)) {
+        throw new Error('A standalone project 3D scene requires GLB or self-contained glTF.')
+      }
+      if (name !== undefined && (before.projectModelScenes?.length ?? 0) >= 1000) throw new Error('A folder project supports up to 1000 3D scenes.')
+      const file = createEmpty
+        ? new File([JSON.stringify(emptyModelSceneDocument())], 'Empty 3D Scene.gltf', { type: 'model/gltf+json' })
+        : new File([Uint8Array.from(atob(args.data), c => c.charCodeAt(0))], args.name, { type: args.mimeType })
       initImportPipeline()
-      const imported = await importManager.importFile(new File([bytes], args.name, { type: args.mimeType }))
+      const imported = await importManager.importFile(file)
       try {
         if (imported.errors.length) throw new Error(imported.errors.map(e => e.message).join('; '))
+        if (name !== undefined) {
+          const layer = imported.layers[0], asset = imported.assets[0]
+          if (!layer?.model3d || asset?.type !== 'model3d') throw new Error('The import did not produce a Model3D source.')
+          let owner = layer
+          if (!layer.model3d.content) {
+            const documentSignal = editor.getDocumentSignal()
+            const lease = await modelAssetService.acquire(asset, { signal: signal ? AbortSignal.any([signal, documentSignal]) : documentSignal })
+            try {
+              if (!lease.value.inventory) throw new Error('The imported model has no editable inventory.')
+              owner = { ...layer, model3d: withModelContent(layer.model3d, lease.value.inventory) }
+            } finally { lease.release() }
+          }
+          const command = makeImportProjectModelCmd(owner, imported.assets, name)
+          return commit(command.execute(before), createEmpty ? 'Create 3D scene' : 'Import 3D scene')
+        }
         return commit(new ImportTransactionBuilder().build(imported, { timelineId: args.timelineId ?? host.selectedTimelineId, startMs: args.startMs ?? host.currentTimeMs }).execute(before), 'MCP import asset')
       } finally { releaseImportSources(imported) }
     }

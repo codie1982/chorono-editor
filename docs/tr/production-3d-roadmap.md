@@ -157,7 +157,7 @@ yapıldı. Kayıtlı test ve paket sonuçları ilgili kaynak commit'ine aittir.
 | GLB/glTF, kamera, ışık, Render | İçe aktarılan modelin kökü tüm modeli, alt düğümleri yerel dönüşümü düzenler. Kamera ve ışık gövdesi ile hedefi ayrı seçilir, Scene Explorer eşzamanlı güncellenir. Hedef X/Y/Z taşınır. Gövde döndüğünde hedef gövde çevresinde döner. Bu nesnelere Scale uygulanmaz. Render, Export'tan önce gelir. Kamerasız sahnede son viewport açısından etkin kamera oluşturulur. | `2db61b91`, `26ab497b`, `194da49e`, `85d4f501`. Paketli import, kamera/ışık hareketi, hedef seçimi ve ilk render kamerası kontrolleri. |
 | Kamera ve Render Queue | Scene View’da Safe Frame dışı silik görünür. Kamera önizlemesine tıklayınca kayıtlı görüş açılır. `C` ve `Shift+C` ayarlardan değiştirilebilir. Kuyrukta aralık ve ayrı öğe seçimi, yan yana karşılaştırma, tekli/toplu Çöp Sepeti, çıktı boyutu ve geçici dosya kullanımı vardır. | `a0ef6407`. [Masaüstü Render ve doğrulama](../../packages/desktop/render/README.md#scene-view-kuyruk-seçimi-ve-teslim-süresi). |
 | Kamera sekansı ve katmanlı Export | Başlangıç, bitiş ve kamera her çekimde düzenlenir. Sekans, render öncesi oynatılır ve kaydırıcıyla gezilir. Tek karelik yeni klipler kompozisyon FPS değerine göre 2 saniye sürer. Klip kenarları ve süre alanı düzenlenebilir. | `a0ef6407`. [Sekans ve Export sözleşmesi](../../packages/desktop/render/README.md). |
-| 3D modelleme MCP | Ortak sunucuda, Model3D kaynak katmanlarına yönelik GLB/gömülü glTF içe aktarma, statik güncelleme, Edit Poly, Modifier Stack, Attach/Detach, kopya ve Array vardır. Kayıtlı iki kemikli IK, proje 3D sahnesindeki ithal instance’larda da adreslenebilir. Tek kare Render yerel Render servisini kullanır. Kamera sekansı, Render Queue ve katmanlı Export masaüstü işlemleridir. | [MCP araç kullanım sözleşmesi](../../skills/chorono/references/tool-choice.md) · [Masaüstü çıktı sınırları](../../packages/desktop/render/README.md#derleme-ve-doğrulama). |
+| 3D Modeling ve Animation MCP | Bağımsız proje sahneleri ve Model3D kaynak katmanları yerel mesh, özel klip, native Skin ve 3D Wire komutlarıyla adreslenir. Proje sahnesi oluşturma ve glTF/GLB içe aktarma ayrı iş akışını kullanır. | [3D MCP kapsamı](#22-3d-modeling-ve-animation-mcp) · [MCP araç kullanımı](../../skills/chorono/references/tool-choice.md). |
 | UVW Map, Texture Preview ve Image Editor | Seçili mesh izole edilir, kadraja alınır ve orbit odağı olur. 3D ve UV Layout bölge seçimi eşzamanlıdır. UVW projeksiyon, gizmo, atlas dönüşümü, fit/pack ve tek doku tekrar görünümü mevcut. **Add Texture…** slot ve PBR kanalını seçer, gerekirse materyal oluşturur. Texture Preview kanal/karo küçük resimlerini gösterir. **Edit** seçili kaynak ve UV bağlamını Image Editor'a taşır. Desteklenen gömülü GLB görseli UV üstünde gösterilir ve düzenlenebilir kopyası üretilebilir. | `4ce57cb9`, `ebe3b35a`, `3ec5f8c1`, `194da49e`, `85d4f501`. Yerel ve içe aktarılan UV/doku gidiş-dönüş smoke senaryoları. [UV iş akışı](../../src/lib/model3d/uv/WORKFLOW.md) · [Image Editor bağlantısı](image-editor.md) |
 | Material Graph ve atama | Sağdaki sabit **Material Output**, harita girişlerini doğrudan alır. **New Material** bağımsız kaynak açar. **Assign Material** açık materyali seçili model/yuvalara uygular. **Replace Material…** etkin yuvayı değiştirir. **Used By** model ve yuvayı listeler, seçim/izolasyon/freeze işlemlerini açar. Sağdaki **Node Properties**, üstte **Add Node**, bağlama göre sağ tık ve viewport sol altında yakınlaştırma/fit bulunur. İlk wire tıklaması seçer, ikincisi bağlantıyı koparır. Düğüm çift tıklamayla kadraja alınır, X veya Delete/Backspace ile kaldırılır. | `3ec5f8c1`, `364e7d4c`, `85d4f501`. Graph, slot ataması ve bağlantı regresyonları. [Material Graph sözleşmesi](../../src/lib/model3d/material/README.md) |
 | Ortak Auto Layout | Material Graph, 2D/3D Particle Graph ve State Machine kartları akışa göre sıralanır. Bağlantısız kartlar sağda alt alta yerleşir. Sabit Material Output bulunduğu konumu korur. Yerleşim bir Undo adımıdır. Yoğun grafikler ve geri dönüş bağlantıları kesişim oluşturabilir. | `3ec5f8c1`. [Yerleşim algoritması ve kapsamı](../../src/lib/core/graph/README.md) |
@@ -166,6 +166,48 @@ yapıldı. Kayıtlı test ve paket sonuçları ilgili kaynak commit'ine aittir.
 | Pose Driver ilk profili | İçe aktarılan rig'de FK veya iki kemik IK sonrasında referans açı ölçülür. **Teach Pose** tek kemik veya adlandırılmış poz örneklerini kaydeder. **Hold pose** seçili örnek konumuna karışır. Hold alanları Timeline ve 3D Wire üzerinden sürülebilir. Aynı değerlendirici viewport, raster ve Character bake'te kullanılır. | [Kullanım ve sayısal kabul](plans/3d-modular-rig-plan.md#poz-öğret-ve-ik-sonrası-ölçüm) |
 | 3D Wire Parameters | Inspector ve **Graph Editors → Wire Parameters** üzerinden ilk sayısal profil. Yerel/ithal dönüşümler, yerel parametrik ölçüler, kamera ve noktasal/spot/yönlü ışık alanları desteklenir. Sahne bağlantıları ve eski Skeleton Wire aynı bağımlılık sırasıyla değerlendirilir. Tek etkin yazar, döngü tanısı, Undo ve taşınabilir kayıt vardır. | `48342740`. 5.360 test ve paketli Box → Sphere → Light örneğinde 2 → 7 → 14, kaydet/aç. [Kanal ve kabul sözleşmesi](plans/3d-wire-parameters-plan.md) |
 | Simulation | Bağımsız 3D sahnede Particle Graph, viewport emitter yerleştirme, Box/Sphere/Plane ile statik temas, tick ve partikül inceleme, sınırlı JSON/CSV capture ve taşınabilir kaynak. | [Paketli 3D Simulation kabulü ve profil sınırları](plans/v0.6.6-3d-simulation-acceptance.md) · [0.6.0 entegrasyon kaydı](../acceptance/editor-v060-integration.json) |
+
+### 2.2. 3D Modeling ve Animation MCP
+
+`codex/editor-v0.6.0` için mevcut STDIO sunucusu ve masaüstü editör
+bağlantısı kullanılır. `get_capabilities({summary:true})` yanıtındaki
+`model3dAuthoring` alanı araçları listeler. Her yazımdan önce `get_scene`
+ile kaynak revizyonu ve tek kullanımlık okuma yetkisi alınır. Birden çok
+yerel komut `batch_actions` içinde tek Undo adımıyla uygulanabilir.
+
+| Alan | MCP kapsamı | Sınır ve kullanıcı akışı |
+| --- | --- | --- |
+| 3D sahne | `create_model3d_scene` boş sahne açar. `import_asset` üzerindeki `projectSceneName` GLB veya kaynakları gömülü glTF dosyasını bağımsız sahneye alır. Dönen `addedProjectModelSceneIds` ile sonraki işlem adreslenir. | Taşınabilir proje dosyası mevcut save/load yolunu kullanır. |
+| Modeling | `edit_model3d_object` yerel primitive, kamera ve ışık ekler. Primitive segmentleri, parametrik değerler ve dönüşümler düzenlenir. `get_model3d_mesh` sayfalı mantıksal bileşen kimlikleri ve topology fingerprint döndürür. Convert, Edit Poly, Modifier Stack, Attach/Detach, Copy ve Array yerel işlemleriyle aynı komutları kullanır. | Boş veya içe aktarılmış eski bir modelde primitive eklemek için önce yerel Modeling’de kaynak hazırlanır. Yeni MCP proje sahneleri hazır gelir. Viewport kısayolu, seçim bölgesi, snap imleci, UV atlası, Material Graph ve Texture Paint kendi etkileşimlerine sahiptir. |
+| Animation | `get_model3d_animation` özel klipleri, keyable kanalları, tam key kayıtlarını ve yerel zamanda örneklenmiş değerleri verir. `edit_model3d_animation` klip oluşturur, düzenler, etkinleştirir ve siler. Key yazma, kimliğe göre taşıma/silme, toggle, easing ve Sine/Noise/Expression üretimi ortak Timeline/Curve Editor komutlarına gider. | Auto Key’in kırmızı çerçevesi, Ghost, viewport motion-path sürükleme, crossfade önizlemesi ve düzen seçimi oturuma aittir. Dope Sheet içindeki ileri ripple, hold, reverse ve not işlemleri ayrı destek gerektirir. |
+| IK/Rig ve Skin | Çizgi noktalarından unbound kemik zinciri çizilir, eklem taşınır, dal silinir ve yerel mesh’e Skin bağlanır. Bind girdisinin vertex ID’leri, normalize ağırlıklar ve yerel statik poz düzenlenir. İçe aktarılmış modelde mevcut iki kemikli IK aracı sürer. | Boyama fırçası, test bükümü, yüz kontrolü kurulumu, Pose Driver öğretme, ikincil rig zincirleri ve Character Package üretimi masaüstü kapsamındadır. Mevcut kayıtlı yüz ve IK kanalları Timeline kataloğunda bulunuyorsa keylenebilir. |
+| 3D Wire | `get_model3d_wires` mevcut sayısal uçları listeler. `edit_model3d_wire` bağlantı ekler, günceller veya siler. Hedef değeri `multiplier × source + offset` olarak değerlendirilir. | Aynı hedefin Wire, klip veya başka bir kayıtlı sürücü tarafından sahiplenilmesi ve döngüler reddedilir. State Machine’in 2D sahiplik akışı bağımsızdır. |
+| Çıktı ve script | Tek kare `start_model3d_render` proje 3D sahnesinin yerel zamanını ve etkin kamerasını kullanabilir. Girdi mevcut GLB ve Render servis yoluna gider. | Render Queue, kamera sekansı ve Export kompozisyonu masaüstü işlemleridir. QuickJS SceneAPI’nin 3D alt ağacı korunur. 3D yazımları için yukarıdaki tipli MCP komutları kullanılır. |
+
+**Sayısal ve kaynak sınırları.** 3D Teknik El Kitabı v1 §2–3, §5,
+§7.2/7.7 ve §8 (s. 7–9, 16, 24, 27, 30) ile Model Edit ve Modifier
+Teknik El Kitabı v1 E01, P01, O01/O02 ve §9 (s. 8–11) esas alındı.
+Mevcut üretici ve mesh komutları korunur. Taşınan değerler yerel metre,
+açılar kaynak sözleşmesi uyarınca derece, klip zamanı milisaniyedir.
+Altı dörtgenli Box’ın yalnız X segmenti 2 olunca dört yüz ikiye
+bölünür, toplam 10 mantıksal yüz oluşur. 0–1000 ms arasında 0–2 m
+doğrusal konum anahtarları 500 ms’de 1 m verir. 0–800 ms’ye 10 Hz’de
+eklenen 2 m, 1 Hz sinüsün 200 ms örneği
+`0.5 + 2 × sin(0.4π)` m’dir. Test, kaynak yeniden açıldığında
+bu değerleri ve seçilen key kimliğini doğrular.
+
+**7 Aralık 2026 kabulü.** Paketli Electron’da 820 × 560 boyutunda 3D
+çalışma alanından MCP açıldı. Standart STDIO istemcisiyle proje sahnesi ve
+kamera oluşturuldu, ayrı GLB sahnesi içe aktarıldı, 500 ms’de 1 m animasyon
+değeri okundu, kemik ve Wire komutları uygulandı. Undo/Redo ve taşınabilir
+kaydet/aç sonrasında sonuçlar korundu. Yerel Chorono Render servisiyle
+hareket halindeki küpün 64 × 64 PNG çıktısı alındı ve görüntü incelendi.
+5.838 test, MCP ve Electron üretim derlemeleri, masaüstü başlangıç smoke
+akışı geçti.
+
+[MCP kullanım tarifleri](../../skills/chorono/references/tool-choice.md) ·
+[Model kaynak ve Undo komutları](../../src/lib/editor/geometryAuthoring/Model3DContentCommand.ts) ·
+[Kapsam regresyonları](../../src/lib/mcp/__tests__/model3dProjectAuthoring.test.ts).
 
 ## 3. Teslim aşamaları
 

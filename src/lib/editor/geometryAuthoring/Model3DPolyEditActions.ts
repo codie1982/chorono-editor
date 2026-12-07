@@ -37,7 +37,7 @@ export function registerModel3DPolyEditActions(registry: ActionRegistry): void {
   registry.register({ id: 'model3d.editPoly', toolName: 'edit_model3d_poly',
     description: 'Append a typed native 3D Edit Poly operation in vertex, edge, face or border mode. Retains the base and stable operation ID; one Undo. Protected UV ownership, invalid topology, collisions, budgets and stale source reject atomically. Requires a fresh source read.',
     parameters: { type: 'object', properties: {
-      layerId: { type: 'string', description: 'Unlocked source Model3D layer from the latest read.' },
+      layerId: { type: 'string', description: 'Source Model3D layer ID or project 3D scene ID from the latest read.' },
       objectId: { type: 'string', description: 'Visible unfrozen native modeling object ID, scoped to the layer.' },
       edit: { description: 'One typed operation request; logical IDs, explicit component domain and parameters. Attributes remain owned by the evaluated stage.', anyOf: [
         variant('extrude-face', 'polygon', 1, 1, 'One planar convex face.', { distance: metres }),

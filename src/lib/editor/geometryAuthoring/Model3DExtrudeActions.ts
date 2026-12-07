@@ -20,7 +20,7 @@ export function registerModel3DExtrudeActions(registry: ActionRegistry): void {
   registry.register({ id: 'model3d.extrudeFace', toolName: 'extrude_model3d_face',
     description: 'Extrude one planar convex logical face on a native 3D object. Signed distance is object-local metres. Retains the primitive/editable base and records an M48 operation. Zero is a no-op; collision, stale target and unsupported topology fail atomically. One Undo.',
     parameters: { type: 'object', properties: {
-      layerId: { type: 'string', description: 'Source Model3D layer ID from the latest scene read.' },
+      layerId: { type: 'string', description: 'Source Model3D layer ID or project 3D scene ID from the latest read.' },
       objectId: { type: 'string', description: 'Native modeling object ID, scoped within the Model3D layer.' },
       faceId: { type: 'string', description: 'Logical source face ID, such as f0 on a Plane; render triangle ordinals are not accepted.' },
       distanceMeters: { type: 'number', minimum: -1000, maximum: 1000, description: 'Signed local-metre distance along the face normal. One segment, replacement cap, open Plane base.' },

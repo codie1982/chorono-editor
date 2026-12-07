@@ -66,9 +66,10 @@ MeshSnapshot, UVW Map, yüz materyalleri, seçim, Convert ve PrimitiveScene
 segmentlerini alır. Düzenlenmiş UV, yüz materyali, bileşen seçimi, Skin,
 yüz boyaması veya bake ile bağlı kaynaklarda Geometry kontrolü bağlantıyı
 korumak için değişikliğin neden engellendiğini gösterir. Segment sayısı
-yapısal modelleme girdisidir. Timeline, 3D Wire, State Machine, SceneAPI ve
-MCP için yeni bir animasyon veya değişiklik kanalı tanımlanmaz. Proje JSON
-segment sayılarını saklar. GLB değerlendirilen üçgenleri taşır.
+yapısal modelleme girdisidir. MCP `edit_model3d_object` içindeki `set_segments`
+aynı kaynak komutunu çağırır. Sayı değişikliği Timeline, 3D Wire, State Machine
+ve QuickJS SceneAPI üzerinden sürülmez. Proje JSON segment sayılarını saklar.
+GLB değerlendirilen üçgenleri taşır.
 
 Referanslar ana 3D el kitabı §§2.3–2.6 ve §3.1, s. 7–9 ve §8.1, s. 30,
 Model Edit el kitabı §§2–3, s. 4–5, O02, s. 10 ve §9, s. 11. Yerel metre,
