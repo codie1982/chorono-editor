@@ -27,7 +27,8 @@ export async function exerciseStartupPages(application, page, profile, output, s
   assert.equal(await mode('Home').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('dialog').count(), 0)
   await home.getByRole('heading', { name: 'Chorono Editor', exact: true, level: 1 }).waitFor()
-  assert.equal(await home.getByText('Image editing, 2D motion and 3D production in one project.').isVisible(), false)
+  const homeCover = home.getByRole('region', { name: 'Project actions' })
+  assert.match(await homeCover.evaluate(element => getComputedStyle(element).backgroundImage), /home-release-orbit\.jpg/)
 
   for (const [width, height] of [[1440, 900], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
@@ -62,7 +63,10 @@ export async function exerciseStartupPages(application, page, profile, output, s
   ]) {
     const account = social.getByRole('link', { name, exact: true })
     assert.equal(await account.getAttribute('href'), url)
-    await account.locator('svg[aria-hidden="true"]').waitFor()
+    assert.equal(await account.innerText(), '')
+    assert.equal(await account.evaluate(element => getComputedStyle(element).borderTopWidth), '0px')
+    const icon = account.locator('svg[aria-hidden="true"]')
+    assert.ok((await icon.boundingBox()).width >= 24)
   }
   await page.unroute('**/api/editor/home?refresh=1')
 

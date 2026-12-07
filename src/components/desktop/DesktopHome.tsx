@@ -61,9 +61,6 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
           <nav aria-label="Chorono social media" className={styles.social}>
             {socialLinks.map(item => <a href={item.url} key={item.title} target="_blank" rel="noreferrer" aria-label={`${item.title} ${item.handle}`}>
               <svg className={styles.socialIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{item.icon}</svg>
-              <span className={styles.socialAccount}>
-                <span>{item.title}</span><span className={styles.socialHandle}>{item.handle}</span>
-              </span>
             </a>)}
           </nav>
           <button type="button" className={styles.tertiary} disabled={busy} onClick={onContinue}>
@@ -72,24 +69,19 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
         </div>
       </header>
 
-      <section className={styles.hero} aria-label="Chorono Editor" hidden>
-        <div className={styles.heroCopy}>
-          {installed && <span className={styles.build}>Installed <strong>v{installed}</strong></span>}
-          <p>Image editing, 2D motion and 3D production in one project.</p>
+      <section className={styles.cover} aria-label="Project actions">
+        <div className={styles.projectActions}>
+          <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
+            <WelcomeIcon name="plus" size={18} /> New Project…
+          </button>
+          <button type="button" disabled={busy || updates.loading} onClick={() => {
+            onDismissProject()
+            setFeed('Versions')
+            updates.refresh()
+          }}><WelcomeIcon name="refresh" size={17} /> {updates.loading ? 'Checking…' : 'Check for Updates'}</button>
+          {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
         </div>
       </section>
-
-      <div className={styles.projectActions} role="group" aria-label="Project actions">
-        <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
-          <WelcomeIcon name="plus" size={18} /> New Project…
-        </button>
-        <button type="button" disabled={busy || updates.loading} onClick={() => {
-          onDismissProject()
-          setFeed('Versions')
-          updates.refresh()
-        }}><WelcomeIcon name="refresh" size={17} /> {updates.loading ? 'Checking…' : 'Check for Updates'}</button>
-        {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
-      </div>
 
       {onOpenMode && <section aria-label="Workspaces" className={styles.workspaces}>
         {workspaces.map(item => <button type="button" key={item.mode} disabled={busy}

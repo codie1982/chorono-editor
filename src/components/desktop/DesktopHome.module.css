@@ -27,7 +27,7 @@
 .header h1 { font-size: 25px; line-height: 1.15; font-weight: 700; }
 .panel h2 { font-size: 15px; font-weight: 650; }
 
-.headerActions > button, .projectActions > button, .social a {
+.headerActions > button, .projectActions > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,43 +43,34 @@
 }
 
 .headerActions > button.tertiary { border-color: transparent; background: transparent; color: var(--desktop-muted); }
-.social a { justify-content: flex-start; gap: 8px; min-height: 44px; padding-block: 6px; }
-.socialIcon { width: 18px; height: 18px; flex: none; }
-.socialAccount { display: grid; gap: 2px; }
-.socialHandle { font-size: 11px; font-weight: 500; color: var(--desktop-muted); }
-.headerActions > button:not(:disabled):hover, .projectActions > button:not(:disabled):hover,
-.social a:hover { border-color: var(--desktop-focus); background: var(--desktop-raised); color: var(--desktop-text); }
+.social { gap: 2px; }
+.social a { display: grid; place-items: center; width: 44px; height: 44px; color: var(--desktop-text); }
+.socialIcon { width: 26px; height: 26px; }
+.social a:hover .socialIcon { transform: translateY(-1px); }
+.headerActions > button:not(:disabled):hover, .projectActions > button:not(:disabled):hover {
+  border-color: var(--desktop-focus);
+  background: var(--desktop-raised);
+  color: var(--desktop-text);
+}
 .page button:disabled { cursor: default; opacity: .55; }
 .page button:focus-visible, .page a:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
 
-.hero {
-  min-height: 224px;
+.cover {
+  min-height: clamp(144px, 16cqi, 184px);
   display: flex;
   align-items: center;
+  padding: 20px clamp(16px, 3cqi, 32px);
   border: 1px solid var(--desktop-line);
   border-radius: 10px;
   background:
     linear-gradient(90deg, var(--desktop-panel) 3%, #111c2cfa 29%, #111c2cba 48%, transparent 78%),
     url('/desktop/home-release-orbit.jpg') center 49% / cover no-repeat var(--desktop-panel);
 }
-.hero[hidden] { display: none; }
-
-.heroCopy { padding: 24px clamp(20px, 3vw, 32px); max-width: 550px; }
-.build {
-  display: inline-block;
-  font-size: 11px;
-  padding: 3px 7px;
-  border: 1px solid #345a7f;
-  border-radius: 4px;
-  background: #152d48;
-  color: #d9eaff;
-}
-.build strong { margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
-.hero p { margin-top: 9px; font-size: 15px; line-height: 1.5; color: var(--desktop-muted); }
+.projectActions { max-width: 520px; }
 .projectActions > button { min-height: 44px; }
 .projectActions > button:first-child { background: var(--desktop-accent); border-color: #4d7ee4; }
 .projectActions > button:first-child:not(:disabled):hover { background: #1c4bc0; }
-.checked { font-size: 12px; color: var(--desktop-muted); }
+.checked { flex-basis: 100%; font-size: 12px; color: var(--desktop-muted); }
 
 .workspaces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .workspaces button {
@@ -153,5 +144,5 @@
   .workspaces, .columns { grid-template-columns: 1fr; gap: 8px; }
   .workspaces button { min-height: 62px; }
   .headerActions { flex: 1 0 100%; }
-  .hero { background-image: linear-gradient(90deg, #111c2cfd, #111c2c91), url('/desktop/home-release-orbit.jpg'); }
+  .cover { background-image: linear-gradient(90deg, #111c2cfd, #111c2c91), url('/desktop/home-release-orbit.jpg'); }
 }
