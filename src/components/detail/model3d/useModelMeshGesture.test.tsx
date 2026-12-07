@@ -21,7 +21,8 @@ it('resolves mesh chords from the registry without stealing camera and object co
   expect(meshDragForModifiers('edge', { ...shift, button: 1 })).toBeUndefined()
   expect(meshDragForModifiers('polygon', { ...cmd, shiftKey: true })).toBeUndefined()
   const connect = { key: 'C', metaKey: false, shiftKey: true, ctrlKey: false, altKey: false } as KeyboardEvent
-  expect(shortcutRegistry.resolve(connect, 'model3d')).toBe('model3d.mesh.connect')
+  expect(shortcutRegistry.resolve(connect, 'model3dEdge')).toBe('model3d.mesh.connect')
+  expect(shortcutRegistry.resolve(connect, 'model3d')).toBe('model3d.nav.createCamera')
   expect(shortcutRegistry.resolve(connect, 'canvas')).not.toBe('model3d.mesh.connect')
 })
 

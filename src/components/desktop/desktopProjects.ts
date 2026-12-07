@@ -15,6 +15,8 @@ export interface ProjectFile {
   name: string
   path: string
   children?: ProjectFile[]
+  virtual?: boolean
+  renderOutput?: { sceneId: string; jobId: string; firstFrame: number }
   assetLocation?: 'root' | 'entry'
   sceneId?: string
   /** Saved scene document associated with a broker-verified scene folder. */

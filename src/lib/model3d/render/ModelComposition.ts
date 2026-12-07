@@ -322,7 +322,8 @@ export class ModelComposition {
   }
 
   /** Export authored output meshes, lights and the configured active camera.
-   * When supplied, baked particle frames replace all transient particle geometry.
+   * When supplied, baked particle frames replace all transient particle geometry
+   * and the render camera is serialized before any imported cameras.
    * Editor grid, selection and gizmos are excluded. Deep geometry
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
@@ -362,7 +363,9 @@ export class ModelComposition {
       light.lookAt(this.key.target.position)
       light.target.position.set(0, 0, -1); light.add(light.target)
       camera.name = 'Chorono Output'
-      exportScene.add(placement, camera)
+      // Both desktop render backends use the first camera in a captured GLB.
+      if (renderParticleFrames) exportScene.add(camera, placement)
+      else exportScene.add(placement, camera)
       if (this.key.intensity > 0) exportScene.add(light)
       exportScene.add(this.sceneObjects.exportLights())
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')

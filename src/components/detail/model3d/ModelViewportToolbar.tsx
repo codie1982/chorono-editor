@@ -14,10 +14,10 @@ export type ModelViewportMenu = 'add' | 'settings' | 'cameras'
 /** Keep menu triggers and overlays inside their own viewport. The active
  * visible pane supplies the desktop command slots and retains keyboard focus
  * when its popup is dismissed with Escape. */
-export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, saveView, add, settings, cameras, desktopCommands, modelingTools, createSections, viewSections, onFrame, onViewKey }: {
+export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, saveView, add, settings, cameras, cameraShortcut, desktopCommands, modelingTools, createSections, viewSections, onFrame, onViewKey }: {
   menu: ModelViewportMenu | null; onMenu(menu: ModelViewportMenu | null): void
   edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode; saveView?: ReactNode
-  add: ReactNode; settings: ReactNode; cameras?: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS
+  add: ReactNode; settings: ReactNode; cameras?: ReactNode; cameraShortcut: string; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS
   onViewKey(event: ReactKeyboardEvent): boolean
   modelingTools?: readonly ToolbarMenuSection[]; createSections: readonly ToolbarMenuSection[]; viewSections: readonly ToolbarMenuSection[]; onFrame?(): void
 }) {
@@ -58,8 +58,8 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
           <path d="M16 13v6m-3-3h6" stroke="#67e8f9" strokeWidth="1.8" />
         </svg>
       </button>
-      {cameras && <button type="button" ref={cameraTrigger} className={styles.trigger} aria-label="Scene cameras" aria-keyshortcuts="C"
-        title="Scene cameras · C" aria-expanded={menu === 'cameras'} aria-controls={menu === 'cameras' ? id : undefined}
+      {cameras && <button type="button" ref={cameraTrigger} className={styles.trigger} aria-label="Scene cameras"
+        title={`Scene cameras · ${cameraShortcut}`} aria-expanded={menu === 'cameras'} aria-controls={menu === 'cameras' ? id : undefined}
         onClick={() => onMenu(menu === 'cameras' ? null : 'cameras')}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
           <path d="M2.5 5.5h10v9h-10zM12.5 8l5-2.5v9l-5-2.5" />
@@ -81,7 +81,7 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
       <DesktopMenuSlot name="Views" sections={[...viewSections, { label: 'Viewport Setup', items: [
-        ...(cameras ? [{ ...editorMenuAction('Scene Cameras…', () => onMenu('cameras')), shortcut: 'C' }] : []),
+        ...(cameras ? [{ ...editorMenuAction('Scene Cameras…', () => onMenu('cameras')), shortcut: cameraShortcut }] : []),
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
     </>}

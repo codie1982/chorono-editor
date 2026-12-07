@@ -1,5 +1,8 @@
 'use client'
 
+import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import { ModelRenderResultDialog } from '@/components/detail/model3d/ModelRenderResultDialog'
+
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Asset, ChronoScene } from '@/lib/types'
 import { supportsProjectModelAsset, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
@@ -26,10 +29,11 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, imageEditor }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
   onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
+  imageEditor?: EditorStateReturn
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -43,6 +47,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
   const [dropPath, setDropPath] = useState<string>()
   const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
+  const [renderOutput, setRenderOutput] = useState<ProjectTreeRow['renderOutput']>()
   const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
   const raw = tree[0]?.children?.find(node => node.file?.path === 'assets/raw')
   const projectKey = projects.project?.key
@@ -204,7 +209,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const texture = node.asset
       const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
         ? () => onEditTexture(texture) : undefined
-      const openFile = openVersion ?? openTexture
+      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openVersion ?? openTexture
       const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
       const folderPath = file?.assetLocation && file.children ? file.path : undefined
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
@@ -339,6 +344,8 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     }} />
     {folderRequest && <ProjectAssetFolderDialog request={folderRequest} tree={tree} error={projects.error}
       onClose={() => setFolderRequest(undefined)} onSubmit={submitFileOperation} />}
+    {renderOutput && projectKey && <ModelRenderResultDialog scope={[projectKey, renderOutput.sceneId]} jobId={renderOutput.jobId}
+      firstFrame={renderOutput.firstFrame} editor={canManage ? imageEditor : undefined} onClose={() => setRenderOutput(undefined)} />}
     {selectedPath && <footer className="desktop-project-tree-tools">
       <p className="desktop-project-path" aria-label="Project file path" title={selectedPath}>{selectedPath}</p>
     </footer>}

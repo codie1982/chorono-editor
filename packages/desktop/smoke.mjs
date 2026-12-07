@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -115,8 +117,22 @@ async function readCompleteJsonDownload(filename) {
   throw new Error(`The packaged editor did not complete its JSON download: ${basename(filename)}`, { cause: incomplete })
 }
 
+async function openSceneExport(page) {
+  const dialog = page.getByRole('dialog', { name: 'Export 3D file', exact: true })
+  if (!await dialog.isVisible()) await chooseCommand(page, 'File', 'Export 3D file…')
+  await dialog.waitFor()
+  return dialog
+}
+
+async function closeSceneExport(page) {
+  const dialog = page.getByRole('dialog', { name: 'Export 3D file', exact: true })
+  if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+}
+
 /** Read one actual GLB download after its declared binary size is complete. */
 export async function saveModelGlb(application, page, path) {
+  await openSceneExport(page)
   await rm(path, { force: true })
   await application.evaluate(({ BrowserWindow }, path) => {
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
@@ -129,6 +145,7 @@ export async function saveModelGlb(application, page, path) {
       const bytes = await readFile(path)
       if (bytes.length >= 20 && bytes.readUInt32LE(8) === bytes.length) {
         assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
+        await closeSceneExport(page)
         return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString())
       }
     } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -1168,7 +1185,7 @@ async function exerciseModelSimulation(application, page, profile, saveArtifacts
   await openModelWorkspace(workspaces, 'Render')
   const render = page.getByRole('region', { name: 'Chorono Render settings' })
   await render.getByRole('button', { name: 'Add Camera from View', exact: true }).click()
-  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('cpu')
+  await render.getByRole('combobox', { name: 'Render engine', exact: true }).selectOption('cpu-embree')
   await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 192)
   await enterNumber(render.getByRole('textbox', { name: 'Height (px)', exact: true }), 144)
   await enterNumber(render.getByRole('textbox', { name: 'Render time (ms)', exact: true }), 2000)
@@ -2005,7 +2022,7 @@ async function exerciseModelingDesign(application, page, viewport, profile, scre
   await mode.selectOption('object')
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-face-material-wide.png') })
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  await openSceneExport(page)
   const glb = await saveModelGlb(application, page, join(profile, 'face-materials.glb'))
   const box = glb.meshes[glb.nodes.find(node => node.name === 'Box').mesh]
   const accent = box.primitives.filter(primitive => glb.materials[primitive.material]?.name === 'Face Material 1')
@@ -2374,7 +2391,7 @@ async function exerciseImportedSkeletonLoops(application, page, profile, screens
   assert.ok(Math.abs(Number(await tail.getAttribute('cx')) - before) > 1)
   await resizeWindow(application, page, 1280, 800)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-arm-fk.png'), animations: 'disabled' })
-  await go('Export')
+  await openSceneExport(page)
   await page.getByText(/Loop FK is baked into the mesh/).waitFor()
   const glb = await saveModelGlb(application, page, join(profile, 'loop-arm-pose.glb'))
   assert.ok(glb.nodes.some(node => node.name === 'Left_Arm' && node.skin !== undefined)
@@ -2918,10 +2935,11 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
     assert.ok(Number(await playhead.inputValue()) > 0)
   })
 
-  await go('Export')
+  await openSceneExport(page)
   const exporter = page.getByRole('region', { name: '3D export', exact: true })
   const exportButton = exporter.getByRole('button', { name: 'Export GLB', exact: true })
-  await capture('export', 'Inspector', () => exportButton.waitFor())
+  await exportButton.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-export.png') })
   const glb = await saveModelGlb(application, page, join(profile, 'workspace-test.glb'))
   assert.ok(glb.materials.some(entry => {
     const { baseColorFactor: color, baseColorTexture } = entry.pbrMetallicRoughness ?? {}
@@ -3176,7 +3194,7 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-composite-wide.png'), animations: 'disabled' })
   await exerciseMaterialGraphPointerActions(graph)
 
-  await page.getByRole('navigation', { name: '3D workspace · Beta' }).getByRole('button', { name: 'Export', exact: true }).click()
+  await openSceneExport(page)
   const glb = await saveModelGlb(application, page, join(profile, 'texture-graph-doors.glb'))
   const paint = glb.materials.find(material => material.name === 'Terracotta paint').pbrMetallicRoughness
   for (const map of [paint.baseColorTexture, paint.metallicRoughnessTexture]) {
@@ -3309,7 +3327,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
 
   const points = [[12, 12], [52, 12], [12, 52], [52, 52]]
   async function inspectExport(name, expectedAlpha, expectedGreen) {
-    await go('Export')
+    await openSceneExport(page)
     const file = join(profile, `${name}.glb`)
     const glb = await saveModelGlb(application, page, file)
     for (const mesh of glb.meshes) for (const primitive of mesh.primitives)
@@ -3427,7 +3445,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
     if (screenshot) await writeFile(join(desktopOutput, `${name}-report.json`), bytes)
   }
   async function inspectExport(name, bake, check) {
-    await go('Export')
+    await openSceneExport(page)
     await reportFile(name, bake)
     const file = join(profile, `${name}.glb`)
     const glb = await saveModelGlb(application, page, file)
@@ -3491,17 +3509,19 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await add('Noise')
   await connect('Noise Texture on Noise 1', 'Roughness Map on Material Output')
   await connect('Noise Texture on Noise 2', 'Metallic Map on Material Output')
-  await go('Export')
+  await openSceneExport(page)
   const blockers = report.getByRole('list', { name: 'GLB export blockers' })
   await blockers.getByText(/Terracotta paint · Metallic \/ Roughness/).waitFor()
   assert.equal(await exportButton.isDisabled(), true)
   await capture('3d-glb-bake-required')
+  await closeSceneExport(page)
   await go('Material')
   await connect('UV on UV Transform 1', 'UV on Noise 2')
-  await go('Export')
+  await openSceneExport(page)
   await report.getByRole('button', { name: 'Save report', exact: true }).waitFor()
   await blockers.waitFor({ state: 'hidden' })
   assert.equal(await exportButton.isEnabled(), true)
+  await closeSceneExport(page)
   await go('Material')
 
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
@@ -3587,7 +3607,7 @@ async function exerciseMaterialPresets(application, page, profile, screenshot) {
     assert.equal(await colorInput.inputValue(), preset.color)
     if (screenshot && (preset.emission || preset.cutoff))
       await page.screenshot({ path: join(desktopOutput, `3d-preset-${preset.id}.png`), animations: 'disabled' })
-    await go('Export')
+    await openSceneExport(page)
     const output = join(profile, `preset-${preset.id}-doors.glb`)
     const glb = await saveModelGlb(application, page, output)
     for (const material of doorPaintMaterials(glb, 0)) {
@@ -3696,7 +3716,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-editable-uv-compact.png'), animations: 'disabled' })
   await resizeWindow(application, page, 1440, 900)
 
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'editable-uv-plane.glb')
   const glb = await saveModelGlb(application, page, file)
   const binary = await readFile(file)
@@ -3734,7 +3754,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
     await go('Texture Edit')
     await page.screenshot({ path: join(desktopOutput, '3d-texture-group-mask.png'), animations: 'disabled' })
   }
-  await go('Export')
+  await openSceneExport(page)
   const stackPath = join(profile, 'layer-stack-native-mask.glb')
   const stackGlb = await saveModelGlb(application, page, stackPath)
   const plane = stackGlb.meshes[stackGlb.nodes.find(node => node.name === 'Plane').mesh].primitives[0]
@@ -3956,7 +3976,7 @@ async function exerciseImportedUv(application, page, profile, screenshot) {
   assert.equal(await baseUv.inputValue(), detail)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-door-material-binding.png'), animations: 'disabled' })
 
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'two-door-mesh-uv-bindings.glb')
   const glb = await saveModelGlb(application, page, file)
   const bytes = await readFile(file)
@@ -4057,7 +4077,7 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
     await page.screenshot({ path: join(desktopOutput, file), animations: 'disabled' })
   }
   const exportAndCheck = async (kind, expectedFaces, expectedUv) => {
-    await go('Export')
+    await openSceneExport(page)
     const file = join(profile, `${kind}-selected-door-faces.glb`)
     const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
     const a = doorPaintPrimitive(glb, 'Door A'), b = doorPaintPrimitive(glb, 'Door B')
@@ -4230,7 +4250,7 @@ async function exerciseAngularUvProjection(application, page, profile, screensho
     await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
 
     const exportStream = async (filename) => {
-      await go('Export')
+      await openSceneExport(page)
       const file = join(profile, filename)
       const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
       const primitive = glb.meshes[glb.nodes.find(node => node.name === label).mesh].primitives[0]
@@ -4395,7 +4415,7 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   await enterNumber(field('U'), .25)
   await enterNumber(field('V'), .25)
   await uv.getByRole('button', { name: 'Apply UV point', exact: true }).press('Enter')
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'uv-seam-doors.glb')
   const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
   const a = doorPaintPrimitive(glb, 'Door A'), b = doorPaintPrimitive(glb, 'Door B')
@@ -4454,7 +4474,7 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
 
   const exportBox = async filename => {
-    await go('Export')
+    await openSceneExport(page)
     const file = join(profile, filename)
     const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
     const primitive = glb.meshes[glb.nodes.find(node => node.name === 'Box').mesh].primitives[0]
@@ -4623,7 +4643,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   await waitForImage(solved, true)
   await canvas.dispose()
 
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'pinned-lscm-checker.glb')
   const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
   const primitive = glb.meshes[glb.nodes.find(node => node.name === 'Plane').mesh].primitives[0]
@@ -4667,7 +4687,7 @@ async function exerciseImportedUvLscm(application, page, profile, screenshot) {
   await unwrap.getByRole('button', { name: 'Preview unwrap', exact: true }).click()
   await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
   await unwrap.getByRole('button', { name: 'Apply unwrap', exact: true }).click()
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'lscm-selected-door-face.glb')
   const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
   const a = doorPaintPrimitive(glb, 'Door A'), b = doorPaintPrimitive(glb, 'Door B')
@@ -4722,7 +4742,7 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
 
   /** Read the prepared mesh's actual GLB draw stream before or after the edit. */
   const exportPatch = async filename => {
-    await go('Export')
+    await openSceneExport(page)
     const file = join(profile, filename)
     const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
     const primitive = glb.meshes[glb.nodes.find(node => node.name === 'BentPatch').mesh].primitives[0]
@@ -4978,7 +4998,7 @@ async function openUvVerificationPatch(application, page, profile, name, nodeNam
     await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
   }
   const exportPatch = async filename => {
-    await go('Export')
+    await openSceneExport(page)
     const path = join(profile, filename), glb = await saveModelGlb(application, page, path), bytes = await readFile(path)
     const primitive = glb.meshes[glb.nodes.find(node => node.name === nodeName).mesh].primitives[0]
     return { path, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
@@ -7096,7 +7116,7 @@ async function exerciseTextureDocument(application, page, profile, screenshot, p
   await pickDoor('Door B')
   assert.equal(await source.inputValue(), original)
 
-  await go('Export')
+  await openSceneExport(page)
   const path = join(profile, 'texture-mode-two-doors.glb')
   const glb = await saveModelGlb(application, page, path)
   const maps = ['Door A', 'Door B'].map(door =>
@@ -7362,7 +7382,7 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   const painted = await materialCanvas.evaluate(canvas => canvas.toDataURL())
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-stack-material.png'), animations: 'disabled' })
 
-  await go('Export')
+  await openSceneExport(page)
   const outputPath = join(profile, 'two-door-layer-stack.glb')
   const glb = await saveModelGlb(application, page, outputPath)
   const [materialA, materialB] = ['Door A', 'Door B'].map(name =>
@@ -7479,7 +7499,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   const first = await solidTexel()
   await go('Material')
   await connectLayerStackOutput(page)
-  await go('Export')
+  await openSceneExport(page)
   const file = join(profile, 'layer-stack-udim.glb')
   const glb = await saveModelGlb(application, page, file)
   const mesh = glb.meshes[glb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
@@ -7544,7 +7564,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await verifyIdTile('1002', 255)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-face-id-mask.png'), animations: 'disabled' })
 
-  await go('Export')
+  await openSceneExport(page)
   const maskedFile = join(profile, 'layer-stack-face-id-mask.glb')
   const maskedGlb = await saveModelGlb(application, page, maskedFile)
   const maskedMesh = maskedGlb.meshes[maskedGlb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
@@ -7584,7 +7604,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await verifyFill('1002', orange)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-polygon-fill.png'), animations: 'disabled' })
 
-  await go('Export')
+  await openSceneExport(page)
   const fillFile = join(profile, 'layer-stack-polygon-fill.glb')
   const fillGlb = await saveModelGlb(application, page, fillFile)
   const fillMesh = fillGlb.meshes[fillGlb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
@@ -8022,21 +8042,27 @@ async function exerciseTextureReprojection(application, page, profile, screensho
   const editChannel = uvInspector.getByRole('combobox', { name: 'Edit channel', exact: true })
   await editChannel.selectOption('uv_source1')
   await editProjectUvPoint(uvInspector, 'p0', .82, .125)
-  await go('Export')
+  await openSceneExport(page)
   const notices = page.getByRole('list', { name: 'GLB texture notices', exact: true })
   await notices.getByText(/Reproject again/).first().waitFor()
   assert.equal(await notices.getByText(/Reproject again/).count(), 2)
+  await closeSceneExport(page)
   await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await openSceneExport(page)
   await notices.waitFor({ state: 'hidden' })
+  await closeSceneExport(page)
   await go('UV Layout')
   await editChannel.selectOption('uv_source0')
   await editProjectUvPoint(uvInspector, 'p0', .04, 0)
-  await go('Export')
+  await openSceneExport(page)
   await notices.getByText(/Bake again/).waitFor()
   assert.equal(await notices.getByText(/Reproject again/).count(), 2)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-reproject-output-notices.png'), animations: 'disabled' })
+  await closeSceneExport(page)
   await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await openSceneExport(page)
   await notices.waitFor({ state: 'hidden' })
+  await closeSceneExport(page)
   await page.getByRole('button', { name: /Back$/ }).click()
   await mode('2D Graphics & Animation')
   if (screenshot) {
@@ -8977,8 +9003,27 @@ export async function smokePort() {
   return String(port)
 }
 
+/** Create a real folder project in the disposable smoke profile. */
+async function createRenderSmokeFolderProject(application, page, profile) {
+  const folder = join(profile, 'render-projects')
+  await mkdir(folder)
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: 'Home', exact: true }).click()
+  await page.getByRole('region', { name: 'Chorono Home', exact: true }).getByRole('button', { name: 'New Project…', exact: true }).click()
+  const setup = page.getByRole('region', { name: 'New Project', exact: true })
+  await application.evaluate(({ dialog }, folder) => {
+    const show = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => { dialog.showOpenDialog = show; return { canceled: false, filePaths: [folder] } }
+  }, folder)
+  await setup.getByRole('button', { name: 'Choose Folder…', exact: true }).click()
+  await setup.getByRole('textbox', { name: 'Project name', exact: true }).fill('Render Smoke')
+  await setup.getByRole('button', { name: 'Create Project', exact: true }).click()
+  await setup.waitFor({ state: 'hidden' })
+  return join(folder, 'Render Smoke')
+}
+
 /** Exercise native Import, the render queue and Export against one real pose. */
 async function exerciseRenderProduction(application, page, profile) {
+  const projectFolder = await createRenderSmokeFolderProject(application, page, profile)
   const model = join(profile, 'render-triangle.obj')
   await writeFile(model, 'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n')
   await application.evaluate(({ dialog }, filename) => {
@@ -8996,6 +9041,25 @@ async function exerciseRenderProduction(application, page, profile) {
   await workspace.getByRole('button', { name: 'Animation', exact: true }).click()
   await page.getByRole('region', { name: 'Content Timeline', exact: true }).getByRole('button', { name: '+ Clip', exact: true }).click()
   const viewportHost = viewport.getByLabel('3D model view', { exact: true }).locator('..')
+  await chooseCommand(page, 'Window', 'Settings…')
+  const shortcuts = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await shortcuts.getByRole('tab', { name: 'Shortcuts', exact: true }).click()
+  await shortcuts.getByRole('searchbox', { name: 'Search shortcuts' }).fill('View selected camera')
+  const changeCameraKey = shortcuts.getByRole('button', { name: 'Change shortcut for View selected camera or open camera list', exact: true })
+  await changeCameraKey.click()
+  await changeCameraKey.press('y')
+  await shortcuts.getByRole('status').filter({ hasText: 'Shortcut saved.' }).waitFor()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('chorono.keyboardBindings.v1'))['model3d.nav.sceneCameras'].key), 'y')
+  await shortcuts.getByRole('button', { name: 'Done', exact: true }).click()
+  await viewportHost.press('y')
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 1/ }).waitFor()
+  await chooseCommand(page, 'Window', 'Settings…')
+  await shortcuts.getByRole('tab', { name: 'Shortcuts', exact: true }).click()
+  await shortcuts.getByRole('searchbox', { name: 'Search shortcuts' }).fill('View selected camera')
+  assert.equal(await shortcuts.locator('kbd').textContent(), 'Y')
+  await shortcuts.getByRole('button', { name: 'Reset shortcut for View selected camera or open camera list', exact: true }).click()
+  await shortcuts.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.locator('[data-scene-tree-row^="instance:"]').first().click()
   await viewportHost.press('c')
   const cameraMenu = viewport.getByRole('region', { name: '3D scene cameras', exact: true })
   const addCamera = cameraMenu.getByRole('button', { name: 'Add Camera', exact: true })
@@ -9020,11 +9084,47 @@ async function exerciseRenderProduction(application, page, profile) {
   await renderWindowMenu.menu.waitFor()
   assert.equal(await renderWindowMenu.menu.getByText('Open Properties in Window', { exact: true }).count(), 0)
   await page.keyboard.press('Escape')
-  const renderView = page.getByRole('region', { name: 'Render View', exact: true })
-  await renderView.getByLabel('Live preview from Camera 1', { exact: true }).waitFor()
+  const renderView = page.getByRole('group', { name: 'Render view', exact: true }).locator('..')
+  const queue = renderView.getByRole('region', { name: 'Render queue', exact: true })
+  const frameGuide = renderView.getByRole('img', { name: 'Render safe frame', exact: true }).first()
+  await frameGuide.waitFor()
+  await render.getByRole('button', { name: 'Social', exact: true }).click()
+  await render.getByRole('button', { name: /Instagram Story/ }).click()
+  await render.getByRole('button', { name: '0.5×', exact: true }).click()
+  assert.equal(await render.getByRole('textbox', { name: 'Width (px)', exact: true }).inputValue(), '540')
+  assert.equal(await render.getByRole('textbox', { name: 'Height (px)', exact: true }).inputValue(), '960')
+  const ghost = viewport.locator('canvas[data-render-overscan]')
+  await ghost.waitFor()
+  await viewportHost.press('p')
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Perspective/ }).waitFor()
+  await viewport.getByRole('complementary', { name: 'Scene camera previews', exact: true }).getByRole('button', { name: 'View from Camera 1', exact: true }).click()
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 1/ }).waitFor()
+  const renderWidth = render.getByRole('textbox', { name: 'Width (px)', exact: true })
+  await enterNumber(renderWidth, 216)
+  await page.waitForFunction(({ canvas, frame }) => {
+    const width = canvas.width, height = canvas.height
+    const outside = Math.floor((width - frame.getBoundingClientRect().width / canvas.getBoundingClientRect().width * width) / 2)
+    if (outside < 1) return false
+    const alpha = canvas.getContext('2d').getImageData(0, 0, outside, height).data
+    return alpha.some((value, index) => index % 4 === 3 && value > 0)
+  }, { canvas: await ghost.elementHandle(), frame: await frameGuide.elementHandle() })
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-outside-safe-frame.png') })
+  await enterNumber(renderWidth, 540)
+  const portrait = await frameGuide.boundingBox()
+  assert.ok(Math.abs(portrait.width / portrait.height - 9 / 16) < .01)
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-camera-safe-frame.png') })
+  await renderView.getByRole('button', { name: 'Render Queue', exact: true }).click()
+  await queue.getByText('Start a render to see its frames here.', { exact: true }).waitFor()
+  assert.equal(await renderView.locator('canvas').count(), 0)
   await render.getByText('Environment and HDRI', { exact: true }).waitFor()
   assert.equal(await render.getByRole('combobox', { name: 'Format', exact: true }).count(), 0)
-  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('cpu')
+  const engine = render.getByRole('combobox', { name: 'Render engine', exact: true })
+  assert.deepEqual(await engine.getByRole('option').evaluateAll(options => options.map(option => option.value)),
+    ['cpu-embree', 'gpu-webgl2', 'gpu-webgpu-clustered', 'gpu-webgpu-chorono'])
+  await engine.selectOption('gpu-webgpu-chorono')
+  await render.getByText(/Requires opaque front-sided materials/).waitFor()
+  assert.equal(await render.getByRole('combobox', { name: 'Shader', exact: true }).count(), 0)
+  await engine.selectOption('cpu-embree')
   await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 64)
   await enterNumber(render.getByRole('textbox', { name: 'Height (px)', exact: true }), 64)
   await render.locator('summary').filter({ hasText: /^Quality/ }).click()
@@ -9038,21 +9138,26 @@ async function exerciseRenderProduction(application, page, profile) {
     dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
   }, hdr)
   await render.getByText('Environment and HDRI', { exact: true }).click()
+  assert.equal(await render.getByLabel('Sky color', { exact: true }).inputValue(), '#8bbce8')
   await render.getByRole('button', { name: 'Choose HDRI…' }).click()
   await render.getByText('render-environment.hdr', { exact: true }).waitFor()
   if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-settings.png') })
   await render.getByRole('combobox', { name: 'Source range', exact: true }).selectOption('animation')
   await enterNumber(render.getByRole('textbox', { name: 'Frame count', exact: true }), 10)
   await render.getByRole('button', { name: 'Render 10 frames', exact: true }).click()
-  const queue = renderView.getByRole('region', { name: 'Render queue', exact: true })
   await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').waitFor({ timeout: 90_000 })
   assert.equal(await queue.locator('[data-render-state="completed"]').count(), 1, await queue.innerText())
   const result = page.getByRole('region', { name: 'Render result', exact: true })
   await result.getByRole('img', { name: 'Selected rendered frame' }).waitFor()
-  const renderViews = page.getByRole('group', { name: 'Render viewport view' })
-  await renderViews.getByRole('button', { name: 'Live preview', exact: true }).click()
-  await renderView.getByLabel('Live preview from Camera 1', { exact: true }).waitFor()
-  await renderViews.getByRole('button', { name: 'Render queue (1)', exact: true }).click()
+  const outputRoot = join(projectFolder, 'output', 'render')
+  const [outputScope] = await readdir(outputRoot)
+  const temporaryJobs = await readdir(join(outputRoot, outputScope, 'temporary'))
+  assert.equal(temporaryJobs.length, 1)
+  await queue.getByRole('button', { name: /^10 frames Completed/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Save to project', exact: true }).click()
+  await queue.getByText('Completed · Saved', { exact: true }).waitFor()
+  const [savedJob] = temporaryJobs
+  assert.equal(JSON.parse(await readFile(join(outputRoot, outputScope, savedJob, 'render.json'), 'utf8')).id, savedJob)
   const frameSlider = result.getByRole('slider', { name: 'Preview frame', exact: true })
   await frameSlider.press('End')
   assert.equal(await frameSlider.inputValue(), '10')
@@ -9101,7 +9206,8 @@ async function exerciseRenderProduction(application, page, profile) {
   }
   console.log('Application OBJ import, HDRI, CPU sequence and PNG, RAW, MP4, WebP, WebM and ZIP delivery verified.')
   await workspace.getByRole('button', { name: 'Render', exact: true }).click()
-  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('gpu')
+  await render.getByRole('combobox', { name: 'Render engine', exact: true }).selectOption('gpu-webgl2')
+  await render.getByRole('combobox', { name: 'Shader', exact: true }).selectOption('toon')
   await render.getByRole('combobox', { name: 'Source range', exact: true }).selectOption('frame')
   await render.getByRole('button', { name: 'Render frame', exact: true }).click()
   await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').nth(1).waitFor({ timeout: 90_000 })
@@ -9123,7 +9229,241 @@ async function exerciseRenderProduction(application, page, profile) {
     await result.getByRole('img').waitFor()
     await page.screenshot({ path: join(desktopOutput, 'render-queue-compact.png') })
   }
-  console.log('WebGL2 frame and separate queue groups for 10 frames and 1 frame verified.')
+  console.log('WebGL2 Toon frame from OBJ without an authored material and separate queue groups verified.')
+
+  await resizeWindow(application, page, 1440, 900)
+  await engine.selectOption('cpu-embree')
+  await render.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('only')
+  const openExplorer = render.getByRole('button', { name: 'Open Scene Explorer', exact: true })
+  if (await openExplorer.isVisible()) await openExplorer.click()
+  const importedModel = page.locator('[data-scene-tree-row^="instance:"]').first()
+  await importedModel.waitFor().catch(async failure => {
+    if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-layer-selection.png') })
+    throw failure
+  })
+  await importedModel.click()
+  await render.getByRole('button', { name: 'Render frame', exact: true }).click()
+  await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').nth(2).waitFor({ timeout: 90_000 })
+  assert.equal(await queue.locator('[data-render-state="completed"]').count(), 3, await queue.innerText())
+  const isolated = result.getByRole('img', { name: 'Selected rendered frame' })
+  await page.waitForFunction(img => {
+    if (!img.complete || !img.naturalWidth) return false
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const context = canvas.getContext('2d')
+    context.drawImage(img, 0, 0)
+    const alpha = context.getImageData(0, 0, canvas.width, canvas.height).data
+      .filter((_value, index) => index % 4 === 3)
+    return alpha.some(value => value === 0) && alpha.some(value => value > 0)
+  }, await isolated.elementHandle())
+  await result.getByRole('button', { name: 'Open Export', exact: true }).click()
+  const composition = page.getByRole('region', { name: 'Render export composition', exact: true })
+  assert.ok(await composition.evaluate(element => element.clientWidth >= element.parentElement.clientWidth - 2))
+  await composition.getByRole('button', { name: 'Add Scene render to timeline', exact: true }).last().click()
+  await composition.getByRole('button', { name: /^Add (?!Scene render).+ to timeline$/ }).click()
+  const timeline = composition.getByRole('region', { name: 'Composition timeline', exact: true })
+  assert.equal(await timeline.getByRole('button', { name: 'Scene render', exact: true }).count(), 1)
+  const durationField = composition.getByRole('textbox', { name: 'Still duration (frames)', exact: true })
+  assert.equal(await durationField.inputValue(), '60')
+  const resizeStill = timeline.getByRole('button', { name: /^Resize (?!Scene render).+ end$/ })
+  await resizeStill.scrollIntoViewIfNeeded()
+  const edge = await resizeStill.boundingBox()
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('aria-label'),
+    { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 })
+  assert.match(hit ?? '', /^Resize .+ end$/)
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(edge.x + edge.width / 2 + 40, edge.y + edge.height / 2)
+  await page.mouse.up()
+  await page.waitForFunction(input => Number(input.value) > 60, await durationField.elementHandle())
+  await enterNumber(durationField, 10)
+  const canvas = composition.getByRole('img', { name: 'Composited render frame', exact: true })
+  await page.waitForFunction(canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    .some((value, index) => index % 4 === 3 && value > 0), await canvas.elementHandle())
+  const layered = await canvas.evaluate(element => element.toDataURL())
+  const objectVisibility = timeline.getByRole('button', { name: 'Show Object', exact: true })
+  await objectVisibility.click()
+  await page.waitForFunction(({ canvas, layered }) => canvas.toDataURL() !== layered, { canvas: await canvas.elementHandle(), layered })
+  await objectVisibility.click()
+  await page.waitForFunction(({ canvas, layered }) => canvas.toDataURL() === layered, { canvas: await canvas.elementHandle(), layered })
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-layered-export.png') })
+  const delivery = join(profile, 'layered-composition.mp4')
+  await application.evaluate(({ dialog }, filename) => {
+    const save = dialog.showSaveDialog
+    dialog.showSaveDialog = async () => { dialog.showSaveDialog = save; return { canceled: false, filePath: filename } }
+  }, delivery)
+  await composition.getByRole('button', { name: 'Export composition…', exact: true }).click()
+  await composition.getByText('Saved layered-composition.mp4.', { exact: true }).waitFor({ timeout: 60_000 })
+  assert.equal((await readFile(delivery)).toString('ascii', 4, 8), 'ftyp')
+  const ffmpeg = join(desktopOutput, 'mac-arm64/Chorono Editor.app/Contents/Resources/chorono-render/native/ffmpeg')
+  const decoded = execFileSync(ffmpeg, ['-v', 'error', '-i', delivery, '-progress', 'pipe:1', '-f', 'null', '-'], { encoding: 'utf8' })
+  assert.match(decoded, /^frame=10$/m)
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  await timeline.getByRole('button', { name: 'Scene render', exact: true }).waitFor()
+  const glb = await saveModelGlb(application, page, join(profile, 'original-scene.glb'))
+  assert.ok(glb.meshes.length > 0)
+  console.log('Transparent model render, saved timeline, ten-frame layered MP4 and separate GLB delivery verified.')
+
+  const library = composition.getByRole('complementary', { name: 'Render Outputs', exact: true })
+  const libraryView = library.getByRole('combobox', { name: 'Render output view', exact: true })
+  await libraryView.selectOption('list')
+  assert.equal(await library.locator('li img').count(), 0)
+  await libraryView.selectOption('details')
+  await library.getByText(/64 × 64 · 30 fps/).first().waitFor()
+  await libraryView.selectOption('thumbnails')
+  const previewSize = library.getByRole('slider', { name: 'Render preview size', exact: true })
+  const grid = library.locator('[data-output-view="thumbnails"]')
+  await previewSize.press('End')
+  const largeTile = (await grid.locator('li').first().boundingBox()).width
+  await previewSize.press('Home')
+  assert.ok((await grid.locator('li').first().boundingBox()).width < largeTile)
+  await previewSize.press('ArrowRight')
+  const splitter = library.getByRole('separator', { name: 'Resize Render Outputs', exact: true })
+  const narrowLibrary = (await library.boundingBox()).width
+  await splitter.press('Shift+ArrowRight')
+  assert.ok((await library.boundingBox()).width > narrowLibrary)
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-output-library.png') })
+
+  await libraryView.selectOption('details')
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  await engine.selectOption('gpu-webgl2')
+  await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 128)
+  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.waitForFunction(select => select.value === 'details', await libraryView.elementHandle())
+  const archivedSequence = library.locator('li').filter({ hasText: /10 frames/ }).getByRole('button', { name: /^Scene render/ })
+  await archivedSequence.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Rerender…', exact: true }).click()
+  await render.getByText('Render settings restored.', { exact: true }).waitFor()
+  assert.equal(await engine.inputValue(), 'cpu-embree')
+  assert.equal(await render.getByRole('combobox', { name: 'Render camera', exact: true }).locator('option:checked').textContent(), 'Camera 1')
+  assert.equal(await render.getByRole('combobox', { name: 'Source range', exact: true }).inputValue(), 'animation')
+  assert.equal(await render.getByRole('textbox', { name: 'Frame count', exact: true }).inputValue(), '10')
+  assert.equal(await render.getByRole('textbox', { name: 'Frames per second', exact: true }).inputValue(), '30')
+  assert.equal(await render.getByRole('textbox', { name: 'Width (px)', exact: true }).inputValue(), '64')
+  await render.getByText('Environment and HDRI', { exact: true }).click()
+  await render.getByText('render-environment.hdr', { exact: true }).waitFor()
+  assert.equal(await render.getByRole('button', { name: 'Render 10 frames', exact: true }).isEnabled(), true)
+  await renderView.getByRole('button', { name: 'Render Queue', exact: true }).click()
+  assert.equal(await queue.locator('[data-render-state]').count(), 3, 'Recalling settings must not queue a render')
+  const hash = createHash('sha256').update(await readFile(hdr)).digest('hex')
+  const cachedHdr = join(profile, 'render-environments', `chorono-hdr-${hash}.hdr`)
+  await rm(cachedHdr)
+  await render.getByRole('button', { name: 'Render 10 frames', exact: true }).click()
+  await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').nth(3).waitFor({ timeout: 90_000 })
+  assert.equal(await queue.locator('[data-render-state="completed"]').count(), 4, await queue.innerText())
+  assert.deepEqual(await readFile(cachedHdr), await readFile(hdr))
+  console.log('Library display modes, thumbnail slider, panel resizing and archived render settings verified.')
+
+  // A camera cut must select real cameras at capture time and survive the
+  // output archive. Move one camera to the top view so the pixels differ.
+  const protectedOutput = queue.getByRole('button', { name: /^10 frames Completed/ }).first()
+  await protectedOutput.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Move output to Trash', exact: true }).click()
+  await queue.getByRole('alert').filter({ hasText: /Timeline layers/ }).waitFor()
+  const queueButtons = queue.locator('button[data-queue-select]')
+  await queueButtons.first().click()
+  await queueButtons.first().press('Shift+ArrowRight')
+  await queue.getByRole('region', { name: 'Selected render previews', exact: true }).getByRole('button').nth(1).waitFor()
+  await queueButtons.last().click({ modifiers: ['Shift'] })
+  await queue.getByText(/4 selected · .* images/).waitFor()
+  await queueButtons.nth(2).click({ modifiers: ['Meta'] })
+  await queue.getByText(/3 selected · .* images/).waitFor()
+  await queueButtons.nth(2).click({ modifiers: ['Meta'] })
+  await queue.getByText(/4 selected · .* images/).waitFor()
+  await queue.getByText(/Temporary files · [0-9]/).waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-queue-compare.png') })
+  await queue.getByRole('button', { name: 'Move selected to Trash', exact: true }).click()
+  const removal = page.getByRole('dialog', { name: 'Move render outputs to Trash', exact: true })
+  await removal.getByText(/Timeline layers/).first().waitFor()
+  await removal.getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  await queue.getByRole('status').filter({ hasText: '2 moved to Trash.' }).waitFor()
+  await queueButtons.nth(2).waitFor({ state: 'detached' })
+  await renderView.getByRole('button', { name: 'Scene View', exact: true }).click()
+  await viewportHost.press('t')
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Top/ }).waitFor()
+  await viewportHost.press('Shift+c')
+  await render.getByRole('combobox', { name: 'Source range', exact: true }).selectOption('camera-sequence')
+  const range = render.getByRole('region', { name: 'Render range', exact: true })
+  await range.getByRole('textbox', { name: 'Shot 1 start frame', exact: true }).waitFor()
+  await enterNumber(range.getByRole('textbox', { name: 'Shot 1 end frame', exact: true }), 10)
+  await range.getByRole('button', { name: 'Add shot', exact: true }).click()
+  await range.getByRole('combobox', { name: 'Shot 2 camera', exact: true }).selectOption({ label: 'Camera 2' })
+  await enterNumber(range.getByRole('textbox', { name: 'Shot 2 end frame', exact: true }), 20)
+  await range.getByText('21 output frames', { exact: true }).waitFor()
+  await range.getByRole('button', { name: 'Move shot 2 up', exact: true }).click()
+  assert.equal(await range.getByRole('combobox', { name: 'Shot 1 camera', exact: true }).locator('option:checked').textContent(), 'Camera 2')
+  await range.getByRole('button', { name: 'Move shot 1 down', exact: true }).click()
+  const shotPreview = range.getByRole('group', { name: 'Camera sequence preview', exact: true })
+  await shotPreview.getByRole('button', { name: 'Play sequence', exact: true }).click()
+  await shotPreview.getByText(/21\/21 · Camera 2 · Source frame 20/).waitFor()
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 2/ }).waitFor()
+  await shotPreview.getByRole('slider').press('Home')
+  await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 1/ }).waitFor()
+  await shotPreview.getByRole('button', { name: 'Exit preview', exact: true }).click()
+  await render.getByRole('checkbox', { name: 'Save outputs to project automatically', exact: true }).check()
+  await render.getByRole('button', { name: 'Render camera sequence', exact: true }).click()
+  const shotTile = queue.locator('[data-frame-count="21"][data-render-state="completed"]')
+  await shotTile.waitFor({ timeout: 90_000 })
+  await shotTile.getByText('Completed · Saved', { exact: true }).waitFor()
+  const published = await readdir(join(outputRoot, outputScope), { withFileTypes: true })
+  const manifests = await Promise.all(published
+    .filter(entry => entry.isDirectory() && entry.name !== 'temporary')
+    .map(async entry => JSON.parse(await readFile(join(outputRoot, outputScope, entry.name, 'render.json'), 'utf8'))))
+  const savedSequence = manifests.find(state => state.frameCount === 21)
+  assert.ok(savedSequence, 'The completed sequence must be saved into the project')
+  assert.deepEqual(savedSequence.shots.map(({ cameraName, firstFrame, lastFrame, frameCount }) => [cameraName, firstFrame, lastFrame, frameCount]), [
+    ['Camera 1', 0, 10, 10],
+    ['Camera 2', 10, 20, 11],
+  ])
+  assert.notEqual(savedSequence.frames[9].png.sha256, savedSequence.frames[10].png.sha256)
+  await frameSlider.press('Home')
+  for (let i = 0; i < 9; i++) await frameSlider.press('ArrowRight')
+  await result.getByText('Camera 1 · Source frame 9', { exact: true }).waitFor()
+  const pixels = async () => result.getByRole('img').evaluate(async image => {
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    canvas.getContext('2d').drawImage(image, 0, 0)
+    return canvas.toDataURL()
+  })
+  const firstShotFrame = await result.getByRole('img').getAttribute('src')
+  const firstShotPixels = await pixels()
+  await frameSlider.press('ArrowRight')
+  await result.getByText('Camera 2 · Source frame 10', { exact: true }).waitFor()
+  await page.waitForFunction(previous => {
+    const image = document.querySelector('img[alt="Selected rendered frame"]')
+    return image?.complete && image.src !== previous
+  }, firstShotFrame)
+  assert.ok(await pixels() !== firstShotPixels, 'The camera cut must change rendered pixels')
+  await frameSlider.press('End')
+  await result.getByText('Camera 2 · Source frame 20', { exact: true }).waitFor()
+  await shotTile.locator('button[data-queue-select]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Rerender…', exact: true }).click()
+  await range.getByText('21 output frames', { exact: true }).waitFor()
+  await renderView.getByRole('button', { name: 'Render Queue', exact: true }).click()
+  await shotTile.getByRole('button', { name: 'Move 21 frames render to Trash', exact: true }).click()
+  await removal.getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  await shotTile.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const tree = page.getByRole('region', { name: 'Project tree', exact: true })
+  await tree.getByRole('button', { name: 'output', exact: true }).click()
+  await tree.getByRole('button', { name: 'Render Output', exact: true }).click()
+  await tree.getByRole('button', { name: /^render-triangle · / }).click()
+  await tree.getByRole('button', { name: 'Camera 1', exact: true }).click()
+  await tree.getByRole('button', { name: 'Render output · 10 frames', exact: true }).dblclick()
+  const outputDialog = page.getByRole('dialog', { name: 'Render output', exact: true })
+  await outputDialog.getByRole('img', { name: 'Render channel Beauty', exact: true }).waitFor()
+  await outputDialog.getByRole('button', { name: 'Alpha', exact: true }).click()
+  await outputDialog.getByRole('img', { name: 'Render channel Alpha', exact: true }).waitFor()
+  await outputDialog.getByRole('button', { name: 'Send to Image Editor', exact: true }).click()
+  const layers = outputDialog.getByRole('region', { name: 'Texture Mode editor', exact: true }).getByRole('group', { name: 'Layer stack, bottom to top', exact: true })
+  await layers.getByRole('button', { name: 'Beauty', exact: true }).waitFor()
+  await layers.getByRole('button', { name: 'Alpha', exact: true }).waitFor()
+  console.log('Safe Frame, camera cuts and recall, saved project hierarchy, Alpha and Image Editor handoff verified.')
+
 }
 
 /** Exercise the packaged executable with an isolated profile and an actual

@@ -17,6 +17,7 @@ const CONTEXT_LABELS: Record<ShortcutContext, string> = {
   assetLibrary:  'Asset Library',
   preview:       'Preview',
   model3d:       '3D Mode',
+  model3dEdge:   '3D Edge Editing',
   modelUv:       'UV Layout',
 }
 
@@ -31,6 +32,7 @@ const CONTEXT_COLORS: Record<ShortcutContext, string> = {
   assetLibrary: 'bg-teal-600',
   preview:      'bg-rose-600',
   model3d:      'bg-sky-600',
+  model3dEdge:  'bg-sky-600',
   modelUv:      'bg-indigo-600',
 }
 
@@ -63,7 +65,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
   const [mode, setMode] = useState<'2d' | '3d'>(initialMode)
 
   const all = shortcutRegistry.getAll()
-  const visible = all.filter(def => (mode === '3d') === def.contexts.some(context => context === 'model3d' || context === 'modelUv'))
+  const visible = all.filter(def => (mode === '3d') === def.contexts.some(context => context === 'model3d' || context === 'model3dEdge' || context === 'modelUv'))
 
   // Map: plain key → primary context that uses it
   const keyContextMap = useMemo(() => {
@@ -95,7 +97,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
   // Group by first non-global context; global items get their own group
   const groups = useMemo(() => {
     const map = new Map<ShortcutContext, ShortcutDefinition[]>()
-    const order: ShortcutContext[] = mode === '3d' ? ['model3d', 'modelUv'] : ['global', 'canvas', 'timeline', 'graphEditor', 'splineEdit', 'textEdit', 'layerPanel', 'assetLibrary', 'preview']
+    const order: ShortcutContext[] = mode === '3d' ? ['model3d', 'model3dEdge', 'modelUv'] : ['global', 'canvas', 'timeline', 'graphEditor', 'splineEdit', 'textEdit', 'layerPanel', 'assetLibrary', 'preview']
     for (const ctx of order) map.set(ctx, [])
     for (const def of filtered) {
       const ctx = def.contexts.find(c => c !== 'global') ?? 'global'

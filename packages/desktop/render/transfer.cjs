@@ -83,6 +83,25 @@ class SceneTransfer {
 
 const formats = { png: 'png', jpeg: 'jpg', webp: 'webp', raw: 'rgba32f', sequence: 'zip', mp4: 'mp4', webm: 'webm' }
 
+/** Encode a numbered, consecutive PNG sequence through the installed media tools. */
+async function encodeDelivery(vendor, runtime, source, target, format, signal) {
+  const { directory, width, height, fps, frameCount, frame } = source
+  if (format === 'sequence') {
+    const files = []
+    for (let index = 0; index < frameCount; index++) files.push(basename(await frame(index)))
+    return run('/usr/bin/zip', ['-q', '-0', target, ...files], { cwd: directory, signal })
+  }
+  const encoder = await vendor.findVideoEncoder(runtime)
+  if (!encoder.available) throw new Error(encoder.reason)
+  const rate = vendor.frameRate(fps)
+  if (format === 'mp4') return vendor.exportMP4({ target, width, height, fps: rate, frameCount, encoder, signal,
+    frame: async index => readFile(await frame(index)) })
+  for (let index = 0; index < frameCount; index++) await frame(index)
+  return run(encoder.executable, ['-nostdin', '-loglevel', 'error', '-framerate', `${rate.numerator}/${rate.denominator}`,
+    '-start_number', '0', '-i', 'frame_%06d.png', '-frames:v', String(frameCount), '-c:v', 'libvpx-vp9',
+    '-pix_fmt', 'yuv420p', '-crf', '30', '-b:v', '0', target], { cwd: directory, signal })
+}
+
 /** Export a finished job's retained artifacts. Encoding never submits a render. */
 async function exportOutput(window, vendor, runtime, jobs, job, format, frame, signal) {
   if (!Object.hasOwn(formats, format)) throw new Error('Choose a valid output format.')
@@ -90,28 +109,17 @@ async function exportOutput(window, vendor, runtime, jobs, job, format, frame, s
   const extent = formats[format]
   const sequence = format === 'sequence' || format === 'mp4' || format === 'webm'
   const file = sequence ? null : await jobs.artifact(job, frame, format === 'raw')
-  const encoder = format === 'mp4' || format === 'webm' ? await vendor.findVideoEncoder(runtime) : null
-  if (encoder && !encoder.available) throw new Error(encoder.reason)
   if (format === 'mp4' && (state.settings.width % 2 || state.settings.height % 2)) throw new Error('MP4 requires an even width and height.')
   const filename = await saveTarget(window, 'Export rendered output', `Render-${state.id.slice(0, 8)}`, extent)
   if (!filename) return null
   const stage = await mkdtemp(join(dirname(filename), '.chorono-delivery-'))
   const temporary = join(stage, `output.${extent}`)
   try {
-    if (format === 'mp4') await vendor.exportMP4({ target: temporary, width: state.settings.width,
-      height: state.settings.height, fps: vendor.frameRate(state.fps), frameCount: state.frameCount, encoder, signal,
-      frame: async index => readFile(await jobs.artifact(job, index)) })
-    else if (format === 'sequence' || format === 'webm') {
-      const files = []
-      for (let index = 0; index < state.frameCount; index++) files.push(basename(await jobs.artifact(job, index)))
-      if (format === 'sequence') await run('/usr/bin/zip', ['-q', '-0', temporary, ...files], { cwd: job.directory, signal })
-      else {
-        const fps = vendor.frameRate(state.fps)
-        await run(encoder.executable, ['-nostdin', '-loglevel', 'error', '-framerate', `${fps.numerator}/${fps.denominator}`,
-          '-start_number', '0', '-i', 'frame_%06d.png', '-frames:v', String(state.frameCount), '-c:v', 'libvpx-vp9',
-          '-pix_fmt', 'yuv420p', '-crf', '30', '-b:v', '0', temporary], { cwd: job.directory, signal })
-      }
-    } else if (format === 'jpeg') {
+    if (sequence) await encodeDelivery(vendor, runtime, {
+      directory: job.directory, width: state.settings.width, height: state.settings.height,
+      fps: state.fps, frameCount: state.frameCount, frame: index => jobs.artifact(job, index),
+    }, temporary, format, signal)
+    else if (format === 'jpeg') {
       const image = nativeImage.createFromBuffer(await readFile(file))
       if (image.isEmpty()) throw new Error('Unable to decode rendered PNG.')
       await writeFile(temporary, image.toJPEG(95))
@@ -127,10 +135,50 @@ async function exportOutput(window, vendor, runtime, jobs, job, format, frame, s
   } finally { await rm(stage, { recursive: true, force: true }) }
 }
 
+/** Stage composite frames on the destination volume. The destination only
+ * appears after the whole sequence or video succeeds. Main owns all paths. */
+async function beginCompositeDelivery(window, vendor, runtime, request, signal) {
+  const { width, height, fps, frameCount, format, name } = request ?? {}
+  if (![width, height].every(value => Number.isInteger(value) && value >= 32 && value <= 2048) ||
+    !Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isInteger(fps) || fps < 1 || fps > 120 ||
+    width * height * frameCount * 4 > 4 * 1024 ** 3 || !['png', 'sequence', 'mp4', 'webm'].includes(format) ||
+    format === 'png' && frameCount !== 1 || typeof name !== 'string' || name.length > 160)
+    throw new Error('Choose valid output settings within the composition size and duration limits.')
+  if (format === 'mp4' && (width % 2 || height % 2)) throw new Error('MP4 requires an even width and height.')
+  const filename = await saveTarget(window, 'Export composition', name || 'Render composition', formats[format])
+  signal.throwIfAborted()
+  if (!filename) return null
+  const directory = await mkdtemp(join(dirname(filename), '.chorono-composition-'))
+  const frame = index => join(directory, vendor.frameName(index))
+  let count = 0
+  let bytes = 0
+  return {
+    async put(index, png) {
+      signal.throwIfAborted()
+      if (index !== count || index >= frameCount || !(png instanceof Uint8Array) || png.byteLength > 32 * 1024 ** 2 ||
+        bytes + png.byteLength > 4 * 1024 ** 3) throw new Error('Expected the next PNG frame within the export budget.')
+      vendor.checkPNG(Buffer.from(png.buffer, png.byteOffset, png.byteLength), width, height)
+      await writeFile(frame(index), png, { signal, flag: 'wx' })
+      bytes += png.byteLength
+      count++
+    },
+    async finish() {
+      signal.throwIfAborted()
+      if (count !== frameCount) throw new Error('The composition is missing frames.')
+      const target = format === 'png' ? frame(0) : join(directory, `output.${formats[format]}`)
+      if (format !== 'png') await encodeDelivery(vendor, runtime, { width, height, fps, frameCount, frame, directory }, target, format, signal)
+      signal.throwIfAborted()
+      await link(target, filename)
+      return { name: basename(filename) }
+    },
+    dispose: () => rm(directory, { recursive: true, force: true }),
+  }
+}
+
 async function saveTarget(window, title, name, extension) {
   const selected = await dialog.showSaveDialog(window, { title, defaultPath: `${safeName(String(name).slice(0, 160))}.${extension}`,
     filters: [{ name: extension.toUpperCase(), extensions: [extension] }] })
   return selected.canceled ? null : selected.filePath
 }
 
-module.exports = { SceneTransfer, exportOutput }
+module.exports = { SceneTransfer, exportOutput, beginCompositeDelivery }

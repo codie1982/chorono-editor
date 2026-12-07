@@ -78,7 +78,7 @@ function SettingsSection({ title, expanded, onToggle, children }: {
  * LOD is described as status rather than an inert select. */
 export function ModelViewportSettings({ settings, effective, embedded, onProjection, onReset, onOpenSettings, gridMode, gridAvailable, gridShortcut, onGridMode, onChange, disabled, pane, sources, onView,
   layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, safeFrame, safeFrameShortcut, onSafeFrame,
-  clipNear, clipFar, authoredClipping, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, onDisplay }: {
+  clipNear, clipFar, authoredClipping, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, cameraShortcut, onDisplay }: {
   settings: ModelMeasurementSettings; gridMode: ModelGridMode; gridAvailable: boolean; gridShortcut?: string; onGridMode(value: ModelGridMode): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
@@ -88,7 +88,7 @@ export function ModelViewportSettings({ settings, effective, embedded, onProject
   safeFrame: boolean; safeFrameShortcut: string; onSafeFrame(value: boolean): void
   clipNear: number; clipFar: number; authoredClipping?: boolean; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
-  onUseView(): void; onFrameSelection(): void; onSceneCameras?(): void; onDisplay(display: ModelViewportDisplay): void
+  onUseView(): void; onFrameSelection(): void; onSceneCameras?(): void; cameraShortcut?: string; onDisplay(display: ModelViewportDisplay): void
   onProjection(value: Required<ModelViewportDefaults>['projection']): void; onReset(field: keyof ModelViewportDefaults): void
   effective: Required<ModelViewportDefaults>; embedded?: boolean; onOpenSettings?(): void
 }) {
@@ -136,7 +136,7 @@ export function ModelViewportSettings({ settings, effective, embedded, onProject
           <option value="">Scene target</option>
           {AXIS_VIEW_PRESETS.map(key => <option key={key} value={key}>{MODEL_VIEW_LABELS[key]}</option>)}
         </select></label>}
-      {!embedded && <>      {onSceneCameras && <button type="button" className={actionClass} onClick={onSceneCameras}>Scene cameras · C</button>}
+      {!embedded && <>      {onSceneCameras && <button type="button" className={actionClass} onClick={onSceneCameras}>Scene cameras{cameraShortcut && ` · ${cameraShortcut}`}</button>}
       <button type="button" disabled={disabled} className={actionClass} onClick={onUseView}>Use view for output</button>
       <button type="button" className={actionClass} onClick={onFrameSelection}>Frame selection · Z</button></>}
     </>)}

@@ -9,6 +9,7 @@ export type ShortcutContext =
   | 'assetLibrary'
   | 'preview'
   | 'model3d'
+  | 'model3dEdge'
   | 'modelUv'
 
 export interface KeyBinding {

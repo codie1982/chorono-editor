@@ -12,7 +12,7 @@ export const modelMeshShortcutDefinitions: ShortcutDefinition[] = [
   })),
   { id: 'model3d.mesh.ringLoop', label: 'Select Edge Ring or Loop', description: 'Click the second edge after selecting a starting edge.',
     contexts: ['model3d'], binding: { type: 'gesture', gesture: 'click', button: 'left', modifiers: ['shift'] } },
-  { id: 'model3d.mesh.connect', label: 'Connect selected edges', description: 'Edge mode, opposite quad edges or an edge ring.', contexts: ['model3d'], binding: { type: 'keyboard', key: 'c', shift: true } },
+  { id: 'model3d.mesh.connect', label: 'Connect selected edges', description: 'Edge mode, opposite quad edges or an edge ring.', contexts: ['model3dEdge'], binding: { type: 'keyboard', key: 'c', shift: true } },
   { id: 'model3d.mesh.increase', label: 'Increase edge tool value', description: 'With an active edge preview, adjust Connect count, Chamfer width or Fillet segments.', contexts: ['model3d'], binding: { type: 'keyboard', key: 'arrowup' } },
   { id: 'model3d.mesh.decrease', label: 'Decrease edge tool value', description: 'With an active edge preview, adjust Connect count, Chamfer width or Fillet segments.', contexts: ['model3d'], binding: { type: 'keyboard', key: 'arrowdown' } },
   { id: 'model3d.mesh.chamfer', label: 'Chamfer selected edges', description: 'Begin over a selected edge in Edge mode. Elsewhere Command drag orbits.', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'drag', button: 'left', modifiers: ['meta'] } },

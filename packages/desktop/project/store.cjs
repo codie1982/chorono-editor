@@ -8,6 +8,7 @@ const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describePro
 const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
+const { projectRenderOutputs } = require('../render/projectOutputs.cjs')
 const { AutomaticBackups } = require('./automaticBackups.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
@@ -308,6 +309,12 @@ class ProjectStore {
   async tree(key) {
     const root = this.#root(key)
     const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    const outputRoot = tree.find(item => item.path === 'output')
+    const render = outputRoot?.children?.find(item => item.path === 'output/render')
+    if (render) {
+      render.name = 'Render Output'
+      render.children = [...await projectRenderOutputs(root), ...(render.children ?? [])]
+    }
     const versions = tree.find(item => item.path === 'versions')
     const backups = await this.backups.list(root).catch(() => [])
     if (versions) {

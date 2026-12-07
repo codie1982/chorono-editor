@@ -131,6 +131,8 @@ async function listTree(root, manifests) {
     for await (const item of folder) {
       if (item.name.startsWith('.') || item.isSymbolicLink() || (!item.isDirectory() && !item.isFile())) continue
       if (!relative && !manifests.includes(item.name)) continue
+      // Scene render internals are exposed through the published job index.
+      if (relative === 'output/render' && /^[\da-f]{24}$/.test(item.name)) continue
       if (remaining-- <= 0) break
       const child = relative ? relative + '/' + item.name : item.name
       entries.push({ name: item.name, path: child, ...(item.isDirectory() ? { children: await list(child, depth + 1) } : {}) })

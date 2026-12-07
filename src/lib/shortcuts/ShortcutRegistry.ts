@@ -16,6 +16,17 @@ function gestureLabel(binding: GestureBinding, isMac: boolean): string {
 
 export class ShortcutRegistry {
   private shortcuts: Map<string, ShortcutDefinition> = new Map()
+  private overrides: Readonly<Record<string, KeyBinding>> = {}
+  private listeners = new Set<() => void>()
+  private version = 0
+
+  /** Subscribe to binding edits. The version is local to this window. */
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  bindingVersion = () => this.version
 
   register(def: ShortcutDefinition): void {
     this.shortcuts.set(def.id, def)
@@ -44,11 +55,31 @@ export class ShortcutRegistry {
   }
 
   getAll(): ShortcutDefinition[] {
-    return Array.from(this.shortcuts.values())
+    return Array.from(this.shortcuts.keys(), id => this.getById(id)!)
   }
 
   getById(id: string): ShortcutDefinition | undefined {
-    return this.shortcuts.get(id)
+    const item = this.shortcuts.get(id), binding = this.overrides[id]
+    return item && binding ? { ...item, binding } : item
+  }
+
+  /** Replace profile bindings atomically. Defaults in independent contexts
+   * may share keys. Overrides must be unique within overlapping contexts. */
+  replaceBindings(overrides: Readonly<Record<string, KeyBinding>>): void {
+    for (const [id, binding] of Object.entries(overrides)) {
+      const definition = this.shortcuts.get(id)
+      if (definition?.binding.type !== 'keyboard') throw new Error('This shortcut cannot be changed.')
+      for (const other of Array.from(this.shortcuts.values())) {
+        if (other.id === id || !definition.contexts.some(context => context === 'global' || other.contexts.includes('global') || other.contexts.includes(context))) continue
+        const key = overrides[other.id] ?? other.binding
+        if (key.type === 'keyboard' && key.key === binding.key && !!key.meta === !!binding.meta && !!key.shift === !!binding.shift && !!key.alt === !!binding.alt) {
+          throw new Error(`This key is already assigned to ${other.label}.`)
+        }
+      }
+    }
+    this.overrides = { ...overrides }
+    this.version++
+    this.listeners.forEach(listener => listener())
   }
 
   getByContext(context: ShortcutContext): ShortcutDefinition[] {
@@ -90,7 +121,7 @@ export class ShortcutRegistry {
 
   /** Return a human-readable key or pointer chord, or empty text for an unbound ID. */
   displayString(id: string, isMac = false): string {
-    const def = this.shortcuts.get(id)
+    const def = this.getById(id)
     if (!def) return ''
     if (def.binding.type === 'gesture') return gestureLabel(def.binding, isMac)
     const b = def.binding

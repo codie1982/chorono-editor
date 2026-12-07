@@ -14,7 +14,7 @@ const emptySelection: readonly string[] = []
  * owns no queue or clock; document abort releases runtime/capture resources.
  * Node selection belongs to each system, including when Undo changes which
  * system is active, because node IDs are local to their graphs. */
-export function useModelSimulation(model: ModelClipEditor, content: ModelClipDraft, enabled: boolean, editing: boolean) {
+export function useModelSimulation(model: ModelClipEditor, content: ModelClipDraft, enabled: boolean, editing: boolean, inspectionTimeMs?: number) {
   const [selections, setSelections] = useState<ReadonlyMap<string, readonly string[]>>(() => new Map())
   const [pick, setPick] = useState<'point' | ModelEmitterBinding['kind']>()
   const [pickError, setPickError] = useState('')
@@ -65,7 +65,7 @@ export function useModelSimulation(model: ModelClipEditor, content: ModelClipDra
     } catch (failure) { return { scene: { ...physicalScene, layers: [] }, placements, error: String(failure) } }
   }, [enabled, physicalScene, content, model.previewLayer.id])
   const { scene, placements, error } = snapshot
-  const timeMs = model.playback.currentTimeMs
+  const timeMs = inspectionTimeMs ?? model.playback.currentTimeMs
   useEffect(() => {
     session.reconcile(scene)
     for (const layer of scene.layers) if (layer.particleEmitter) session.request(scene, layer, timeMs, true, placements.get(layer.id))

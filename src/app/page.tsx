@@ -2486,7 +2486,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={{ ...scenes2D, create: createDesktop2D }} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
-    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
+    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} imageEditor={detail.session ? undefined : editor} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
   const [modelTransferStatus, setModelTransferStatus] = useState('')

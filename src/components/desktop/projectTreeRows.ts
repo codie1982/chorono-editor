@@ -34,6 +34,7 @@ export interface ProjectTreeRow {
   name: string
   file?: ProjectFile
   children?: ProjectTreeRow[]
+  renderOutput?: ProjectFile['renderOutput']
   sceneId?: string
   scene2D?: boolean
   sceneSource?: ProjectFile
@@ -49,7 +50,8 @@ export interface ProjectTreeRow {
 
 /** Convert broker-owned paths without using labels as identifiers. */
 function fileRow(file: ProjectFile): ProjectTreeRow {
-  return { key: file.path, name: file.path === 'versions/automatic' ? 'Automatic Backups' : file.name, file, children: file.children?.map(fileRow) }
+  return { key: file.path, name: file.path === 'versions/automatic' ? 'Automatic Backups' : file.name,
+    file: file.virtual ? undefined : file, renderOutput: file.renderOutput, children: file.children?.map(fileRow) }
 }
 
 const mediaCategories = { images: 'Images', audio: 'Audio', videos: 'Videos', models: 'Models',

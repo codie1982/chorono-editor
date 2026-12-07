@@ -459,6 +459,9 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
 .desktop-preferences-shortcuts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 6px; border-bottom: 1px solid var(--desktop-line); }
 .desktop-preferences-shortcuts small { display: block; font-size: 12px; }
 .desktop-preferences-shortcuts kbd { white-space: nowrap; color: var(--desktop-muted); }
+.desktop-preferences-shortcuts dd,.desktop-shortcut-edit { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+.desktop-shortcut-edit button { min-height:28px; padding-inline:6px; border:1px solid var(--desktop-line); border-radius:4px; background:var(--desktop-raised); }
+.desktop-shortcut-edit button:focus-visible { outline:2px solid var(--desktop-focus); }
 .desktop-preferences-search { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .desktop-preferences-search input { min-width: 0; padding: 5px 8px; border: 1px solid var(--desktop-line); border-radius: 4px; background: var(--desktop-raised); }
 .desktop-preferences-backup-status:empty { display: none; }
