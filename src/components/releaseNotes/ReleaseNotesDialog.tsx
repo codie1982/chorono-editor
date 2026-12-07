@@ -17,13 +17,13 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
     className="fixed inset-0 m-auto max-h-[min(90dvh,48rem)] w-[min(42rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
     <div className="flex max-h-[min(90dvh,48rem)] flex-col">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-gray-700 px-5 py-4 sm:px-7">
-        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Chorono · v{featuredReleaseNotes.version}</span>
+        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Chorono · v{featuredReleaseNotes.version} Early Access</span>
         <button type="button" aria-label="Close release notes" onClick={onClose}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-xl text-gray-300 hover:bg-gray-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">×</button>
       </header>
       <main className="min-h-0 overflow-y-auto px-5 py-6 sm:px-7 sm:py-7">
         <h2 id="release-notes-title" className="text-2xl font-semibold leading-tight text-white sm:text-3xl">What’s new in Chorono</h2>
-        <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}. A few highlights from this release:</p>
+        <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}. A few highlights from early access.</p>
         <Image src="/desktop/release-v0.6.0.jpg" width={1344} height={448} unoptimized
           alt="A 2D path turns into a sculpted 3D ribbon"
           className="mt-5 h-auto w-full rounded-lg border border-gray-700" />
@@ -45,7 +45,7 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
       <footer className="flex shrink-0 flex-col gap-3 border-t border-gray-700 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <a href={featuredReleaseNotes.url} target="_blank" rel="noopener noreferrer"
-            className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Full release notes</a>
+            className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Early access release notes</a>
           <a href={featuredReleaseNotes.turkishUrl} target="_blank" rel="noopener noreferrer"
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Türkçe</a>
         </div>

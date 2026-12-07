@@ -8,6 +8,12 @@ The SDK caches successful results for one hour. The app resolves startup
 within 3.8 seconds using packaged defaults when offline or unavailable.
 Ordinary web, developer and smoke launches use packaged defaults directly.
 
+Pass the Firebase Web app's `NEXT_PUBLIC_CHORONO_FIREBASE_PROJECT_ID`,
+`NEXT_PUBLIC_CHORONO_FIREBASE_APP_ID` and `NEXT_PUBLIC_CHORONO_FIREBASE_API_KEY`
+to the production desktop build. Without all three values, the editor uses
+packaged defaults. Next.js embeds the client settings in the desktop renderer.
+Use a Firebase client key limited to Firebase Remote Config and Firebase Installations.
+
 | Remote Config key | Purpose |
 | --- | --- |
 | `editor_force_update` | `false` by default. Enable only after publishing the required package. |

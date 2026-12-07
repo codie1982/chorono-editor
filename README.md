@@ -4,7 +4,7 @@
 
 Chorono is a local-first desktop editor for 2D animation, motion graphics, and 3D scenes. Create and refine editable layers, keyframes, and timelines in the Electron app. You can also connect Codex or Claude through MCP to work on the same project.
 
-**v0.6.0** brings the desktop editor, native 3D modeling and animation, 3D particle Bake, and integrated render and export workflows. [Release notes](docs/releases/v0.6.0.md) · [Türkçe sürüm notları](docs/tr/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
+**v0.6.0 Early Access** brings the desktop editor, native 3D modeling and animation, 3D particle Bake, and integrated render and export workflows. [Release notes](docs/releases/v0.6.0.md) · [Türkçe sürüm notları](docs/tr/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
 
 ## Download the desktop app
 
