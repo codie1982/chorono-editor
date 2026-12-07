@@ -5,6 +5,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { basename, join } = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
 const { RenderJobs } = require('./jobs.cjs')
+const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
 
 const COMPOSITION_LIMIT = 256 * 1024
@@ -37,11 +38,11 @@ function validateComposition(value) {
 /** Bridge the editor sandbox to the bundled renderer. Project roots, HDR
  * assets, converter paths and delivery destinations are owned by main. */
 function registerRender({ window, origin, runtime, profile, projects }) {
-  const blender = join(runtime, 'converters/Blender.app/Contents/MacOS/Blender')
+  const blender = blenderTool(runtime)
   if (existsSync(blender)) process.env.CHORONO_BLENDER = blender
-  const assimp = join(runtime, 'native', 'assimp')
+  const assimp = nativeTool(runtime, 'assimp')
   if (existsSync(assimp)) process.env.CHORONO_ASSIMP = assimp
-  const ffmpeg = join(runtime, 'native', 'ffmpeg')
+  const ffmpeg = nativeTool(runtime, 'ffmpeg')
   if (existsSync(ffmpeg)) process.env.CHORONO_FFMPEG_PATH = ffmpeg
   const vendor = require(join(runtime, 'renderVendor.cjs'))
   const transfer = new SceneTransfer(window, vendor, runtime)

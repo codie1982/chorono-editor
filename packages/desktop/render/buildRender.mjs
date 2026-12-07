@@ -1,18 +1,18 @@
 import { execFile } from 'node:child_process'
-import { access, copyFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { access, copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
 import { buildMediaTool } from './buildMediaTool.mjs'
+import toolPaths from './toolPaths.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const run = promisify(execFile)
 const renderRevision = 'a0730fd'
 
-/** Bundle the existing Chorono Render sequence contract and the macOS system
- * encoder adapter. The installed app uses this directory without a checkout,
- * external service, FFmpeg executable or development dependencies. */
+/** Bundle pinned Render workers, native executables and the local encoder.
+ * Builds consume dependencies compiled on the same OS and CPU as Electron. */
 export async function buildIntegratedRender(editorRoot) {
   const { stdout: gitDirectory } = await run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: editorRoot })
   const source = resolve(process.env.CHORONO_RENDER_CHECKOUT ?? join(dirname(gitDirectory.trim()), '..', 'chorono-render'))
@@ -21,6 +21,7 @@ export async function buildIntegratedRender(editorRoot) {
   const { stdout: revision } = await run('git', ['rev-parse', 'HEAD'], { cwd: source })
   const { stdout: changes } = await run('git', ['status', '--porcelain'], { cwd: source })
   if (changes.trim() || !revision.startsWith(renderRevision)) throw new Error(`Use the clean Chorono Render checkout at ${renderRevision}.`)
+  await rm(output, { recursive: true, force: true })
   await mkdir(output, { recursive: true })
   await build({
     entryPoints: [join(here, 'importSequence.mjs')], outfile: join(output, 'importSequence.mjs'),
@@ -28,7 +29,8 @@ export async function buildIntegratedRender(editorRoot) {
     bundle: true, platform: 'node', format: 'esm', mainFields: ['module','main'],
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   })
-  await run('xcrun', ['swiftc', '-module-cache-path', join(editorRoot, 'build/swift-module-cache'), '-O', join(here, 'encodeSequence.swift'), '-o', join(output, 'encodeSequence')])
+  if (process.platform === 'darwin')
+    await run('xcrun', ['swiftc', '-module-cache-path', join(editorRoot, 'build/swift-module-cache'), '-O', join(here, 'encodeSequence.swift'), '-o', join(output, 'encodeSequence')])
   await bundle3D(source, output)
   await writeFile(join(output, 'version.txt'), `${version}\n`)
   await writeFile(join(output, 'revision.txt'), revision)
@@ -49,18 +51,26 @@ async function bundle3D(source, output) {
       alias: { 'chorono-render-source': source }, platform: 'browser', format: 'esm', target: 'chrome140' }),
     ...['gpu.html', 'gpu-preload.cjs'].map(name => copyFile(join(source, 'cli', name), join(output, name))),
     cp(join(source, 'node_modules/@3mfconsortium/lib3mf'), join(output, 'node_modules/@3mfconsortium/lib3mf'), { recursive: true }),
-    copyFile(join(source, 'build/chorono-render'), join(native, 'chorono-render')),
   ])
-  const linked = join(source, 'build/install/lib')
-  for (const filename of await readdir(linked)) if (filename.endsWith('.dylib'))
-    await copyFile(join(linked, filename), join(libraries, filename))
-  await makeNativeRelocatable(join(native, 'chorono-render'))
-  await copyTool(join(source, 'build/scene-assimp/bin/assimp'), join(native, 'assimp'))
+  const install = join(source, 'build', 'install')
+  const renderer = toolPaths.nativeTool(output, 'chorono-render')
+  const installedRenderer = join(install, 'bin', basename(renderer))
+  await copyFile(installedRenderer, renderer)
+  const linked = join(install, process.platform === 'win32' ? 'bin' : 'lib')
+  for (const filename of await readdir(linked)) if (/\.dylib$|\.so(?:\.|$)|\.dll$/i.test(filename))
+    await cp(join(linked, filename), join(process.platform === 'win32' ? native : libraries, filename), { dereference: true })
+  if (process.platform === 'darwin') await makeNativeRelocatable(renderer)
+  const assimp = toolPaths.nativeTool(output, 'assimp')
+  const assimpSource = process.env.CHORONO_PORTABLE_ASSIMP ?? join(source, 'build/scene-assimp/bin', basename(assimp))
+  if (process.platform === 'darwin') await copyTool(assimpSource, assimp)
+  else await copyFile(assimpSource, assimp)
   const blender = process.env.CHORONO_BLENDER_APP ?? '/Applications/Blender.app'
-  const bundledBlender = join(output, 'converters/Blender.app')
-  await access(join(blender, 'Contents/MacOS/Blender'))
+  const bundledBlender = join(output, 'converters', process.platform === 'darwin' ? 'Blender.app' : 'Blender')
+  await access(join(blender, relative(bundledBlender, toolPaths.blenderTool(output))))
   await mkdir(dirname(bundledBlender), { recursive: true })
-  await Promise.all([run('ditto', [blender, bundledBlender]), buildMediaTool(output)])
+  const copyBlender = process.platform === 'darwin' ? run('ditto', [blender, bundledBlender])
+    : cp(blender, bundledBlender, { recursive: true, dereference: true })
+  await Promise.all([copyBlender, buildMediaTool(output)])
 
   function buildNode(entry, filename) {
     return build({ entryPoints: [entry], outfile: join(output, filename), bundle: true, platform: 'node', format: 'cjs', target: 'node24',

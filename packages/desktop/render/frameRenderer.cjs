@@ -3,13 +3,14 @@ const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { promisify } = require('node:util')
 const { captureFrame } = require('./capture.cjs')
+const { nativeTool } = require('./toolPaths.cjs')
 
 const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
 async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, fps, hdr, environment, signal, onLiveDirectory }) {
-  const binary = join(runtime, 'native', 'chorono-render')
+  const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
   const profile = settings.pbrProfile === 'legacy' ? vendor.LEGACY_PBR_PROFILE : vendor.CURRENT_PBR_PROFILE

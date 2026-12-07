@@ -8,10 +8,13 @@ Chorono is a local-first desktop editor for 2D animation, motion graphics, and 3
 
 ## Download the desktop app
 
-1. Download `Chorono-Editor-0.6.0-mac-arm64.zip` from [GitHub Releases](https://github.com/codie1982/chorono-editor/releases/tag/v0.6.0).
-2. Extract the archive, move **Chorono Editor.app** to **Applications**, and open it from Finder.
+Download Chorono Editor 0.6.0 from the [desktop download page](https://www.chorono.com/desktop).
 
-This package targets macOS on Apple silicon. It includes the editor runtime and Chorono Render. Start a new project or open an editable project from the Project Hub.
+- **macOS (Apple silicon or Intel)** — Extract the matching ZIP and move **Chorono Editor.app** to **Applications**. The app is distributed without an Apple Developer ID signature or notarization, so macOS may require you to approve the first launch in **System Settings → Privacy & Security**.
+- **Windows x64** — Extract the entire ZIP and open **Chorono Editor.exe** from the extracted folder.
+- **Ubuntu x64** — Install the downloaded package with `sudo apt install ./Chorono-Editor-0.6.0-ubuntu-x64.deb`.
+
+The desktop packages include the editor runtime and Chorono Render. Start a new project or open an editable project from the Project Hub.
 
 ## Try an editable example
 
@@ -43,7 +46,7 @@ NODE_OPTIONS=--max-old-space-size=6144 npm run desktop:build
 open "build/desktop/mac-arm64/Chorono Editor.app"
 ```
 
-Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. Stop the source checkout’s Next process before building.
+Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. On a supported native host, set `CHORONO_DESKTOP_OUTPUT_ROOT` and use `npm run desktop:build -- --release` to create a distribution file. Stop the source checkout’s Next process before building.
 
 ## ⚡ Headline Feature: GPU-Accelerated Rendering
 
