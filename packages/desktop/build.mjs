@@ -86,6 +86,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
       win: { target: 'zip', artifactName: 'Chorono-Editor-${version}-windows-x64.${ext}', signAndEditExecutable: false },
       linux: { target: 'deb', artifactName: 'Chorono-Editor-${version}-ubuntu-x64.${ext}', category: 'Graphics',
         maintainer: 'Chorono <support@chorono.com>', synopsis: 'Chorono Editor', executableName: 'chorono-editor' },
+      deb: { packageName: 'chorono-editor' },
       extraMetadata: { homepage: 'https://chorono.com', description: 'Chorono Editor', author: 'Chorono <support@chorono.com>' },
     },
   })
