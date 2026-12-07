@@ -39,6 +39,8 @@ interface Props {
   fieldLabel?: string
   /** Authored default for right-click reset, in the field's own units. */
   resetValue?: number
+  /** Prefer reset to the range popover for a bounded field in a native dialog. */
+  resetOnContextMenu?: boolean
   /** Counts and other discrete fields accept complete signed integers. */
   integer?: boolean
   /** Clamp typed values on commit when the field uses interactive saturation. */
@@ -69,7 +71,8 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
  * Invalid characters are rejected at entry. Literal bounds are validated on
  * commit, with opt-in saturation for count fields. Step buttons and range
  * gestures share the field limits. Right-click opens a finite-range slider or
- * resets to the authored default (zero when unspecified).
+ * resets to the authored default (zero when unspecified). Native dialogs may
+ * opt into reset since a page-level popover cannot overlay the top layer.
  * Click-without-drag focuses the decimal text field as usual.
  *
  * Hold SHIFT while dragging for 10× sensitivity; ALT for 0.1× (fine adjust).
@@ -77,7 +80,7 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
 export default function ScrubInput({
   id, value, onChange, onValidDraft, min, max, step = 1,
   sensitivity, className = '',
-  placeholder, disableScrub, commitScrubOnRelease, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
+  placeholder, disableScrub, commitScrubOnRelease, disabled, title, propertyPath, fieldLabel, resetValue, resetOnContextMenu, integer, clampInput,
 }: Props) {
   const candidate = useNumericPropertyInput(propertyPath, fieldLabel)
   const keyProps = keyedPropertyProps(candidate)
@@ -98,13 +101,14 @@ export default function ScrubInput({
   const [rangeAnchor, setRangeAnchor] = useState<HTMLInputElement>()
   const canEdit = !disabled && !saved && !live
   const hasRange = min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && min < max
+  const opensRange = hasRange && !resetOnContextMenu
   const inputLabel = property?.label ?? fieldLabel ?? placeholder ?? 'value'
   const standaloneCalculator = !candidate || !!modifierParameterAddress(candidate.path)
   const hasFormulaControl = !!property || standaloneCalculator
   const formulaDisabled = !!property && formulaControlBlocked(property, 'number', disabled)
   useEffect(() => { if (formulaDisabled) setFormulaEditor(null) }, [formulaDisabled])
   const increment = Number.isFinite(step) && step > 0 ? step : 1
-  useEffect(() => { setRangeAnchor(undefined) }, [canEdit, hasRange, propertyKey])
+  useEffect(() => { setRangeAnchor(undefined) }, [canEdit, opensRange, propertyKey])
   // Internal text state lets the user type "3.5" without React clobbering it
   // mid-edit. We commit on blur / Enter.
   const [text, setText] = useState<string>(String(shownValue))
@@ -160,9 +164,9 @@ export default function ScrubInput({
     commitValue(Number((base + direction * increment).toPrecision(15)))
   }
 
-  /** A bounded field uses its slider, while open ranges reset the literal. */
+  /** Open the field's slider or restore its authored default. */
   const activateSecondaryControl = (anchor: HTMLInputElement) => {
-    if (hasRange) {
+    if (opensRange) {
       dirtyRef.current = false
       setText(String(latest.current.value))
       setError('')
@@ -172,7 +176,7 @@ export default function ScrubInput({
     }
   }
 
-  const secondaryHint = hasRange ? ' · Right-click to open slider' : ' · Right-click to reset'
+  const secondaryHint = opensRange ? ' · Right-click to open slider' : ' · Right-click to reset'
   const hint = 'Drag horizontally to scrub · Shift = 10× · Alt = 0.1×' + (canEdit ? secondaryHint : '')
 
   // Scrubber state
@@ -347,7 +351,7 @@ export default function ScrubInput({
           </button>
         })}
       </span>}
-      {rangeAnchor && canEdit && hasRange && <NumericRangePopover anchor={rangeAnchor} label={inputLabel}
+      {rangeAnchor && canEdit && opensRange && <NumericRangePopover anchor={rangeAnchor} label={inputLabel}
         value={shownValue} min={min} max={max} step={step} onCommit={commitValue} onClose={() => setRangeAnchor(undefined)} />}
       {!live && saved && saved.value !== value && <p className="mt-1 text-[11px] text-amber-300">Source changed; formula was not reapplied.</p>}
       {liveError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{liveError}</p>}

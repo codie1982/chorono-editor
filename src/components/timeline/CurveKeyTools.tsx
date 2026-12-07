@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import ScrubInput from '@/components/inputs/ScrubInput'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import { prepareDopeSheetEdit } from '@/lib/dope-sheet/timeOperations'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
@@ -19,7 +20,19 @@ const valueTools = [['scale-value', 'Scale Value'], ['even-spacing', 'Even Spaci
 const tangentPresets = [['auto', 'Auto'], ['smooth', 'Smooth'], ['linear', 'Linear'], ['step', 'Step'],
   ['slow', 'Slow'], ['fast', 'Fast'], ['tcb', 'TCB']] as const
 type Tool = typeof timeTools[number][0] | CurveKeyTool | 'tangents' | 'simplify'
+type NumberField = { label: string; resetValue: number; step: number; min?: number; max?: number }
 const fieldClass = 'rounded border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100 focus-visible:outline focus-visible:outline-sky-400'
+const offset = { label: 'Offset (ms)', resetValue: 100, step: 1 }
+const scale = { label: 'Scale factor', resetValue: 1, step: .01 }
+const amountFields: Partial<Record<Tool, NumberField>> = {
+  slide: offset,
+  'soft-select': offset,
+  'scale-keys': scale,
+  'scale-value': scale,
+  simplify: { label: 'Maximum value error', resetValue: .01, step: .01, min: Number.MIN_VALUE },
+}
+const radiusField = { label: 'Range (ms)', resetValue: 200, step: 1, min: Number.MIN_VALUE }
+const falloffField = { label: 'Falloff', resetValue: 2, step: .1, min: Number.MIN_VALUE }
 
 /** Preview and commit key edits through the native time and curve commands.
  * Selected targets are resolved from the current source on each preview. */
@@ -37,9 +50,9 @@ export function CurveKeyTools({ editor, options, targets, keys, timelineId, play
   useNativeModal(dialog, 'select')
   const transaction = useCurveCommandPreview(editor)
   const [tool, setTool] = useState<Tool>(initialTool)
-  const [amount, setAmount] = useState(1)
-  const [radius, setRadius] = useState(200)
-  const [falloff, setFalloff] = useState(2)
+  const [amount, setAmount] = useState(() => amountFields[initialTool]?.resetValue ?? 1)
+  const [radius, setRadius] = useState(radiusField.resetValue)
+  const [falloff, setFalloff] = useState(falloffField.resetValue)
   const [tangent, setTangent] = useState<CurveTangentOptions>({
     preset: 'auto', side: 'both', clampOvershoot: true, tension: 0, continuity: 0, bias: 0,
   })
@@ -89,12 +102,15 @@ export function CurveKeyTools({ editor, options, targets, keys, timelineId, play
     try { transaction.commit(); onClose() }
     catch (failure) { discard(); setMessage(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const amountLabel = tool === 'simplify' ? 'Maximum value error' : tool === 'scale-keys' || tool === 'scale-value' ? 'Scale factor' : 'Offset (ms)'
-  const hasAmount = tool === 'scale-keys' || tool === 'scale-value' || tool === 'slide' || tool === 'soft-select' || tool === 'simplify'
-  const numberField = (label: string, value: number, update: (next: number) => void) =>
-    <label key={label} className="flex min-w-0 flex-col gap-1">{label}
-      <input className={fieldClass} type="number" step="any" value={Number.isFinite(value) ? value : ''} onChange={event => mutate(() => update(event.target.valueAsNumber))} />
-    </label>
+  const amountField = amountFields[tool]
+  /** Commit a transient tool setting and discard any preview built from the preceding value. */
+  const numberField = ({ label, ...constraints }: NumberField,
+    value: number, update: (next: number) => void, key = label) =>
+    <div key={key} className="flex min-w-0 flex-col gap-1">
+      <span>{label}</span>
+      <ScrubInput fieldLabel={label} value={value} {...constraints} resetOnContextMenu
+        onChange={next => mutate(() => update(next))} />
+    </div>
   return <dialog ref={dialog} aria-labelledby="curve-key-tools-title" className="w-[420px] max-w-[90vw] rounded border border-slate-600 bg-slate-900 p-4 text-xs text-slate-100 shadow-xl backdrop:bg-black/25"
     onCancel={event => { event.preventDefault(); onClose() }}>
     <h2 id="curve-key-tools-title" className="mb-3 text-sm font-semibold">Curve Key Tools</h2>
@@ -102,7 +118,7 @@ export function CurveKeyTools({ editor, options, targets, keys, timelineId, play
       <select className={fieldClass} value={tool} onChange={event => mutate(() => {
         const selected = event.target.value as Tool
         setTool(selected)
-        setAmount(selected === 'simplify' ? .01 : selected === 'slide' || selected === 'soft-select' ? 100 : 1)
+        setAmount(amountFields[selected]?.resetValue ?? 1)
       })}>
         <optgroup label="Timing">{timeTools.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>
         <optgroup label="Values">{valueTools.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>
@@ -110,9 +126,10 @@ export function CurveKeyTools({ editor, options, targets, keys, timelineId, play
         <option value="simplify">Simplify Linear Keys</option>
       </select>
     </label>
-    {hasAmount && numberField(amountLabel, amount, setAmount)}
+    {amountField && numberField(amountField, amount, setAmount, tool)}
     {tool === 'soft-select' && <div className="mt-2 grid grid-cols-2 gap-2">
-      {numberField('Range (ms)', radius, setRadius)}{numberField('Falloff', falloff, setFalloff)}
+      {numberField(radiusField, radius, setRadius)}
+      {numberField(falloffField, falloff, setFalloff)}
     </div>}
     {tool === 'tangents' && <div className="grid grid-cols-2 gap-2">
       <label className="flex flex-col gap-1">Preset
@@ -128,7 +145,8 @@ export function CurveKeyTools({ editor, options, targets, keys, timelineId, play
       <label className="col-span-2 flex items-center gap-2"><input type="checkbox" checked={tangent.clampOvershoot}
         onChange={event => mutate(() => setTangent({ ...tangent, clampOvershoot: event.target.checked }))} /> Prevent overshoot</label>
       {tangent.preset === 'tcb' && (['tension', 'continuity', 'bias'] as const).map(key => numberField(
-        key[0].toUpperCase() + key.slice(1), tangent[key], value => setTangent({ ...tangent, [key]: value })))}
+        { label: key[0].toUpperCase() + key.slice(1), resetValue: 0, step: .01, min: -1, max: 1 },
+        tangent[key], value => setTangent({ ...tangent, [key]: value })))}
     </div>}
     {report && <p role="status" className="mt-3">{report}</p>}
     {message && <p role="alert" className="mt-3 text-red-300">{message}</p>}
