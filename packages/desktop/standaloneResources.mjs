@@ -2,10 +2,13 @@ import { cp, copyFile, mkdir, readFile, readdir, realpath, rm, stat } from 'node
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 
-/** Do not ship local MCP credentials, audit logs or environment files traced
- * by dynamic filesystem access. Applies to every copied resource path. */
+/** Exclude private local files and the build-time Electron dependency from
+ * the renderer bundle. Electron Builder owns the signed application shell. */
 export function isStandaloneResource(path) {
-  return !path.split(/[\\/]/).some(part => part === '.chorono' || part === '.mcp.json' || part === '.bin' || part === '.env' || part.startsWith('.env.'))
+  const parts = path.split(/[\\/]/)
+  return !parts.some((part, index) =>
+    part === '.chorono' || part === '.mcp.json' || part === '.bin' || part === '.env' || part.startsWith('.env.')
+    || (part === 'electron' && parts[index - 1] === 'node_modules'))
 }
 
 /** Prepare an owned, self-contained npm runtime from Next's standalone tree
@@ -40,7 +43,7 @@ export async function prepareStandaloneResources(root) {
     const marker = `${sep}node_modules${sep}`, index = source.indexOf(marker)
     if (index < 0) return
     const name = source.slice(index + marker.length)
-    if (!isStandaloneResource(name)) return
+    if (!isStandaloneResource(join('node_modules', name))) return
     const destination = resolve(output, 'node_modules', name)
     if (!destination.startsWith(`${output}${sep}node_modules${sep}`)) throw new Error('Standalone dependency escapes the package.')
     const previous = files.get(destination)
