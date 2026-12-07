@@ -29,7 +29,7 @@ npx skills add codie1982/chorono-editor --skill chorono-setup --skill chorono -a
 
 Ask your agent to use **chorono-setup** to open an existing desktop app or build it from source. For MCP, use a matching source checkout to build the local bridge, then choose **MCP → Connect this editor** inside Chorono Editor. The skills install the agent instructions. The app and local bridge have their own setup steps. [Desktop setup and MCP configuration](skills/chorono-setup/SKILL.md#launch-the-desktop-editor)
 
-After connecting, ask your agent to use **chorono** to create a scene, inspect preview frames, and save the editable project. [Agent skill guide](docs/en/agent-skills.md) · [Türkçe](docs/tr/agent-skills.md)
+After connecting, ask your agent to use **chorono** to create a scene, inspect preview frames, and save the editable project.
 
 ## Build the desktop app from source
 
@@ -449,7 +449,7 @@ Technical references: [MCP tools and limits](docs/tr/mcp.md), [CLI and skill dis
 
 ## Development plans
 
-The [v0.6.0 master plan](docs/tr/plans/v0.6.0-master-plan.md) tracks the desktop editor, workspaces, delivery and acceptance. See the [desktop UI plan](docs/tr/plans/v0.6.0-desktop-ui-plan.md) and the [Simulation Studio plan](docs/tr/plans/v0.6.0-simulation-studio-build-plan.md) for those areas.
+See the [3D production roadmap](docs/tr/production-3d-roadmap.md) for modeling, animation and output, and the [v0.6.0 Simulation Studio plan](docs/tr/plans/v0.6.0-simulation-studio-build-plan.md) for particle Bake and Render.
 
 ## Support
 
