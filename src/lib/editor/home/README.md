@@ -8,7 +8,10 @@ Next host. It merges three published sources and returns plain display data.
   published tag history from the Chorono Editor GitHub repository.
 - News links to the Editor release notes published in Chorono Web's
   `sitemap-docs-resources.xml`.
-- Blog reads the structured article list of Chorono Web's `/blog` index.
+- Blog shows the first four published articles from Chorono Web's `/blog` index.
+
+The introductory artwork and copy are temporarily hidden. New Project and
+Check for Updates are available directly below the Home header.
 
 The manual update action checks the platform's stable CMS feed. HTTP 204 means
 the CMS has no published stable package for that target. Past GitHub releases

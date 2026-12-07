@@ -17,9 +17,9 @@ const workspaces = [
 ] as const
 
 const socialLinks = [
-  { title: 'X', url: 'https://x.com/chorono82' },
-  { title: 'YouTube', url: 'https://www.youtube.com/@chorono-z2y' },
-  { title: 'Instagram', url: 'https://www.instagram.com/choronoofficial/' },
+  { title: 'X', handle: '@chorono82', url: 'https://x.com/chorono82' },
+  { title: 'YouTube', handle: '@chorono-z2y', url: 'https://www.youtube.com/@chorono-z2y' },
+  { title: 'Instagram', handle: '@choronoofficial', url: 'https://www.instagram.com/choronoofficial/' },
 ] as const
 
 /** Present the native project center, published notices and a read-only check of
@@ -40,7 +40,7 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
   const updates = useDesktopHomeFeed()
   const installed = version?.replace(/^v/i, '')
   const updateStatus = updates.checked ? releaseStatus(updates.failed ? null : updates.feed?.stable, installed) : null
-  const articles = feed === 'News' ? updates.feed?.news : updates.feed?.blog
+  const articles = feed === 'News' ? updates.feed?.news : updates.feed?.blog?.slice(0, 4)
 
   return <section aria-label="Chorono Home" className={styles.page} onKeyDown={event => event.stopPropagation()}>
     <div className={styles.content}>
@@ -48,7 +48,9 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
         <h1>Home</h1>
         <div className={styles.headerActions}>
           <nav aria-label="Chorono social media" className={styles.social}>
-            {socialLinks.map(item => <a href={item.url} key={item.title} target="_blank" rel="noreferrer">{item.title}</a>)}
+            {socialLinks.map(item => <a href={item.url} key={item.title} target="_blank" rel="noreferrer" aria-label={`${item.title} ${item.handle}`}>
+              <span>{item.title}</span><span className={styles.socialHandle}>{item.handle}</span>
+            </a>)}
           </nav>
           <button type="button" className={styles.tertiary} disabled={busy} onClick={onContinue}>
             Open editor <WelcomeIcon name="arrow" size={17} />
@@ -56,24 +58,25 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
         </div>
       </header>
 
-      <section className={styles.hero} aria-label="Chorono Editor">
+      <section className={styles.hero} aria-label="Chorono Editor" hidden>
         <div className={styles.heroCopy}>
           {installed && <span className={styles.build}>Installed <strong>v{installed}</strong></span>}
           <h2>Chorono Editor</h2>
           <p>Image editing, 2D motion and 3D production in one project.</p>
-          <div className={styles.heroActions}>
-            <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
-              <WelcomeIcon name="plus" size={18} /> New Project…
-            </button>
-            <button type="button" disabled={busy || updates.loading} onClick={() => {
-              onDismissProject()
-              setFeed('Versions')
-              updates.refresh()
-            }}><WelcomeIcon name="refresh" size={17} /> {updates.loading ? 'Checking…' : 'Check for Updates'}</button>
-          </div>
-          {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
         </div>
       </section>
+
+      <div className={styles.projectActions} role="group" aria-label="Project actions">
+        <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
+          <WelcomeIcon name="plus" size={18} /> New Project…
+        </button>
+        <button type="button" disabled={busy || updates.loading} onClick={() => {
+          onDismissProject()
+          setFeed('Versions')
+          updates.refresh()
+        }}><WelcomeIcon name="refresh" size={17} /> {updates.loading ? 'Checking…' : 'Check for Updates'}</button>
+        {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
+      </div>
 
       {onOpenMode && <section aria-label="Workspaces" className={styles.workspaces}>
         {workspaces.map(item => <button type="button" key={item.mode} disabled={busy}
