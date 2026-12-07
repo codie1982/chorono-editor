@@ -14,7 +14,7 @@ import { syncTextLayerSize, textLayoutChanged } from '../text/measureText'
 
 export function makeAddLayerCmd(layer: Layer): EditorCommand {
   return {
-    label: `Add ${layer.type} layer`,
+    label: `Add ${layer.type} layer`, analyticsCommand: 'add_layer',
     execute: (scene) => ({ ...scene, layers: [...scene.layers, layer] }),
     undo:    (scene) => ({ ...scene, layers: scene.layers.filter((l) => l.id !== layer.id) }),
   }
@@ -32,7 +32,7 @@ export function makeDeleteLayersCmd(layerIds: readonly string[], label = 'Delete
   const roots = [...layerIds]
   let snapshot: ChronoScene | undefined
   return {
-    label,
+    label, analyticsCommand: 'delete_layer',
     execute: (scene) => {
       snapshot ??= scene
       const removed = new LayerIndex(scene.layers).subtreeIds(roots)
@@ -72,7 +72,7 @@ export function makeUpdateLayerCmd(
   const next: Layer = reconcileModifierLayerPatch(prevLayer, patch)
   const measureText = next.type === 'text' && textLayoutChanged(prevLayer.text, next.text)
   return {
-    label: 'Update Layer',
+    label: 'Update Layer', analyticsCommand: 'update_layer',
     execute: (scene) => {
       assertModelContentPatch(prevLayer, next, options.contentOwnerId)
       const updated = measureText ? syncTextLayerSize(next, scene.assets) : next
@@ -100,7 +100,7 @@ export function makeMoveLayerCmd(
   }
 
   return {
-    label: 'Reorder Layer',
+    label: 'Reorder Layer', analyticsCommand: 'move_layer',
     execute: (scene) => ({ ...scene, layers: reorder(scene.layers, fromIndex, toIndex) }),
     undo:    (scene) => ({ ...scene, layers: reorder(scene.layers, toIndex, fromIndex) }),
   }
@@ -125,7 +125,7 @@ export function makeMoveLayerToCmd(
   toIndex:     number,
 ): EditorCommand {
   return {
-    label: 'Move Layer',
+    label: 'Move Layer', analyticsCommand: 'move_layer',
     execute(scene: ChronoScene): ChronoScene {
       const fromIdx = scene.layers.findIndex(l => l.id === layerId)
       if (fromIdx < 0) return scene
@@ -171,7 +171,7 @@ export function makeMoveLayerToCmdWithSnapshot(
   const prevParentId = prevLayer.parentId
 
   return {
-    label: 'Move Layer',
+    label: 'Move Layer', analyticsCommand: 'move_layer',
     execute(s: ChronoScene): ChronoScene {
       const fi = s.layers.findIndex(l => l.id === layerId)
       if (fi < 0) return s
@@ -220,7 +220,7 @@ export function makeSplitLayerCmd(
 ): EditorCommand | null {
   // Snapshot captured at command-build for clean undo.
   return {
-    label: 'Split Layer at Playhead',
+    label: 'Split Layer at Playhead', analyticsCommand: 'split_layer',
     execute(scene) {
       const idx = scene.layers.findIndex((l) => l.id === layerId)
       if (idx < 0) return scene
@@ -312,7 +312,7 @@ export function makeShiftLayerCmd(
   }
 
   return {
-    label: 'Move Layer in Time',
+    label: 'Move Layer in Time', analyticsCommand: 'move_layer',
     execute: (scene) => applyToScene(scene, remap,   toStartMs,   toEndMs),
     undo:    (scene) => applyToScene(scene, inverse, fromStartMs, fromEndMs),
   }
@@ -328,7 +328,7 @@ export function makeTrimLayerCmd(
 ): EditorCommand {
   const field = edge === 'start' ? 'startMs' : 'endMs'
   return {
-    label: `Trim ${edge}`,
+    label: `Trim ${edge}`, analyticsCommand: 'trim_layer',
     execute: (scene) => ({
       ...scene,
       layers: scene.layers.map((l) => l.id === layerId ? { ...l, [field]: toMs } : l),
@@ -349,7 +349,7 @@ export function makeToggleLayerCmd(
   field: LayerToggleField,
 ): EditorCommand {
   return {
-    label: `Toggle ${field}`,
+    label: `Toggle ${field}`, analyticsCommand: 'toggle_layer',
     execute: (scene) => ({
       ...scene,
       layers: scene.layers.map((l) => l.id === layerId ? { ...l, [field]: !l[field] } : l),
@@ -371,7 +371,7 @@ export function makeDuplicateLayerCmd(
   const keyIds = new Map<string, string>()
   const copies: NonNullable<import('../types/authoring').AuthoringHints['copies']>[number][] = [{ from: ['layer', original.id], to: ['layer', newLayer.id] }]
   return {
-    label: `Duplicate ${original.name}`,
+    label: `Duplicate ${original.name}`, analyticsCommand: 'duplicate_layer',
     authoring: { copies },
     execute: (scene) => {
       if (original.type !== 'audio' || !newLayer.audio) return { ...scene, layers: [...scene.layers, newLayer] }
@@ -424,7 +424,7 @@ export function makeBulkUpdateLayersCmd<P extends Partial<Layer>>(
   let snapshot: Map<string, Partial<Layer>> | null = null
 
   return {
-    label: label ?? `Update ${idSet.size} layer${idSet.size === 1 ? '' : 's'}`,
+    label: label ?? `Update ${idSet.size} layer${idSet.size === 1 ? '' : 's'}`, analyticsCommand: 'update_layer',
     execute: (scene) => {
       const snap = new Map<string, Partial<Layer>>()
       const layers = scene.layers.map((l) => {

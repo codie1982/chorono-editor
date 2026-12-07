@@ -6,11 +6,12 @@ export const DIAGNOSTIC_MAX_GROUPS = 20
 export const DIAGNOSTIC_MAX_REPORT_BYTES = 16 * 1024
 
 export type DiagnosticErrorCode = 'EDIT_PREVIEW_FAILED' | 'EDIT_COMMIT_FAILED' |
-  'UNEXPECTED_ROLLBACK' | 'UNHANDLED_ERROR' | 'UNHANDLED_REJECTION' | 'RENDER_FAILED'
+  'UNEXPECTED_ROLLBACK' | 'UNHANDLED_ERROR' | 'UNHANDLED_REJECTION' | 'RENDER_FAILED' | 'DESKTOP_PROCESS_FAILED'
 export type DiagnosticViewportTool = 'object-move' | 'object-rotate' | 'object-scale' |
   'object-anchor' | 'object-resize' | 'guide' | 'shape-placement' | 'motion-key'
 export type DiagnosticFailureSite = `viewport.${DiagnosticViewportTool}.${'preview' | 'commit' | 'rollback'}` |
-  'application.unhandled-error' | 'application.unhandled-rejection' | 'application.render-failed'
+  'application.unhandled-error' | 'application.unhandled-rejection' | 'application.render-failed' | DesktopDiagnosticFailureSite
+export type DesktopDiagnosticFailureSite = `desktop.${'renderer-exit' | 'gpu-exit' | 'child-exit' | 'main-error' | 'host-error'}`
 export type DiagnosticOperation = 'move' | 'rotate' | 'scale' | 'anchor' | 'resize' |
   'guide' | 'shape-placement' | 'motion-key' | 'application'
 

@@ -11,13 +11,19 @@ import { Worker } from 'node:worker_threads'
 const maxVideoBytes = 128 * 1024 ** 2
 let active = false
 
+/** Use AVFoundation on macOS and the packaged FFmpeg on Windows and Linux. */
+function encoderPath(directory: string) {
+  return process.platform === 'darwin' ? join(directory, 'encodeSequence')
+    : join(directory, 'native', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+}
+
 /** The Electron launcher supplies the packaged paths; renderer requests cannot
  * choose executables. Probe only packaged files, without using a companion or PATH. */
 export async function integratedRenderCapabilities(directory: string) {
-  await Promise.all([access(join(directory, 'encodeSequence'), constants.X_OK), access(join(directory, 'importSequence.mjs'))])
+  await Promise.all([access(encoderPath(directory), constants.X_OK), access(join(directory, 'importSequence.mjs'))])
   const version = (await readFile(join(directory, 'version.txt'), 'utf8')).trim()
   if (!/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)) throw new Error('Bundled Chorono Render version is invalid.')
-  return { version, encoder: 'AVFoundation H.264' }
+  return { version, encoder: process.platform === 'darwin' ? 'AVFoundation H.264' : 'FFmpeg H.264' }
 }
 
 type Sequence = { width: number; height: number; frameCount: number; directory: string }
@@ -72,8 +78,12 @@ export async function finishIntegratedVideo(runtime: string, body: ReadableStrea
     const asset = await importSequence(runtime, { archive, directory: folder, title, fps }, signal)
     if (asset.width % 2 || asset.height % 2) throw new Error('MP4 requires even dimensions.')
     try {
-      await promisify(execFile)(join(runtime, 'encodeSequence'), [asset.directory, video,
-        String(asset.width), String(asset.height), String(fps), String(asset.frameCount)], { signal, maxBuffer: 16_384 })
+      const args = process.platform === 'darwin' ? [asset.directory, video,
+        String(asset.width), String(asset.height), String(fps), String(asset.frameCount)]
+        : ['-nostdin', '-loglevel', 'error', '-framerate', String(fps), '-start_number', '1',
+          '-i', join(asset.directory, 'frame%03d.png'), '-frames:v', String(asset.frameCount),
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', video]
+      await promisify(execFile)(encoderPath(runtime), args, { signal, maxBuffer: 16_384 })
     } catch (error) {
       signal.throwIfAborted()
       const diagnostics = error instanceof Error && 'stderr' in error ? String(error.stderr).trim() : ''

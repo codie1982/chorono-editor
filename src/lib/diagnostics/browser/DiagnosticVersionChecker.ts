@@ -16,6 +16,7 @@ interface Options {
   withLock<T>(work: () => Promise<T>): Promise<T>
   fetch(input: string, init: RequestInit): Promise<Response>
   canSend(): boolean
+  allowAutomatic?: () => Promise<boolean>
   clock?: () => number
   onChange?: () => void
 }
@@ -52,6 +53,10 @@ export class DiagnosticVersionChecker {
         if (cached && now < cached.checkedAt) return
         if (cached && (now - cached.checkedAt < 60000 || (!force && now - cached.checkedAt < DAY))) {
           this.publish(cached.version, cached.notesUrl); return
+        }
+        if (!force && this.options.allowAutomatic) {
+          const allowed = await this.options.allowAutomatic().catch(() => true)
+          if (!allowed || !this.same(consent) || !this.options.canSend()) return
         }
         this.set({ ...this.snapshot, versionStatus: 'checking' })
         const controller = new AbortController(); this.active = controller

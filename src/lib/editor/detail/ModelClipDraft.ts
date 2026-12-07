@@ -143,7 +143,7 @@ export class ModelClipDraft {
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {
   let before: ChronoScene | undefined
-  return { label, execute(scene) {
+  return { label, analyticsCommand: 'edit_model', execute(scene) {
     const next = change(scene)
     const previous = scene.layers[0]?.model3d
     const layer = next.layers[0]

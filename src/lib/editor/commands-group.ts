@@ -40,6 +40,7 @@ export function makeGroupCmd(layerIds: string[], options: GroupPlacementOptions 
 
   return {
     label:  `Group ${layerIds.length} layer${layerIds.length === 1 ? '' : 's'}`,
+    analyticsCommand: 'group_layers',
     groupId: group.id,
 
     execute(scene: ChronoScene): ChronoScene {
@@ -136,7 +137,7 @@ export function makeUngroupCmd(scene: ChronoScene, groupId: string): EditorComma
   }
 
   return {
-    label: 'Ungroup',
+    label: 'Ungroup', analyticsCommand: 'ungroup_layers',
 
     execute(s: ChronoScene): ChronoScene {
       // ── 1. Update layers: remove group, reparent + bake FULL group transform

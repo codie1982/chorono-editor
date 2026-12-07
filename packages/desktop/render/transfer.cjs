@@ -1,4 +1,6 @@
 const { copyFile, link, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { createReadStream, createWriteStream } = require('node:fs')
+const { pipeline } = require('node:stream/promises')
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const { basename, dirname, extname, join } = require('node:path')
@@ -6,6 +8,7 @@ const { tmpdir } = require('node:os')
 const { dialog, nativeImage } = require('electron')
 const { readBounded, safeName } = require('../project/files.cjs')
 const { captureFrame } = require('./capture.cjs')
+const { nativeTool } = require('./toolPaths.cjs')
 
 const run = promisify(execFile)
 const MAX_GLB = 16 * 1024 ** 2
@@ -16,7 +19,7 @@ class SceneTransfer {
   constructor(window, vendor, runtime) {
     this.window = window
     this.vendor = vendor
-    this.binary = join(runtime, 'native', 'chorono-render')
+    this.binary = nativeTool(runtime, 'chorono-render')
   }
 
   async formats() { return this.vendor.exportFormats() }
@@ -83,14 +86,44 @@ class SceneTransfer {
 
 const formats = { png: 'png', jpeg: 'jpg', webp: 'webp', raw: 'rgba32f', sequence: 'zip', mp4: 'mp4', webm: 'webm' }
 
+/** Stream the stored PNG ZIP into an owned staging path, with bounded memory,
+ * cancellation and a size limit below the ZIP32 maximum. */
+async function archiveFrames(vendor, source, target, signal) {
+  async function* chunks() {
+    let output = []
+    let bytes = 0
+    const zip = new vendor.Zip((error, data) => {
+      if (error) throw error
+      bytes += data.byteLength
+      if (bytes > 0xffffffff) throw new Error('The PNG sequence exceeds the ZIP size limit.')
+      output.push(data)
+    })
+    try {
+      for (let index = 0; index < source.frameCount; index++) {
+        signal.throwIfAborted()
+        const file = await source.frame(index)
+        const entry = new vendor.ZipPassThrough(basename(file))
+        zip.add(entry)
+        for await (const data of createReadStream(file, { signal })) {
+          entry.push(data)
+          yield* output
+          output = []
+        }
+        entry.push(new Uint8Array(), true)
+        yield* output
+        output = []
+      }
+      zip.end()
+      yield* output
+    } finally { zip.terminate() }
+  }
+  await pipeline(chunks(), createWriteStream(target, { flags: 'wx' }), { signal })
+}
+
 /** Encode a numbered, consecutive PNG sequence through the installed media tools. */
 async function encodeDelivery(vendor, runtime, source, target, format, signal) {
   const { directory, width, height, fps, frameCount, frame } = source
-  if (format === 'sequence') {
-    const files = []
-    for (let index = 0; index < frameCount; index++) files.push(basename(await frame(index)))
-    return run('/usr/bin/zip', ['-q', '-0', target, ...files], { cwd: directory, signal })
-  }
+  if (format === 'sequence') return archiveFrames(vendor, source, target, signal)
   const encoder = await vendor.findVideoEncoder(runtime)
   if (!encoder.available) throw new Error(encoder.reason)
   const rate = vendor.frameRate(fps)

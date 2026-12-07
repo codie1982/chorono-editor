@@ -35,6 +35,9 @@ function createCatalogue(): ReadonlyMap<DiagnosticFailureSite, Definition> {
   catalogue.set('application.unhandled-error', definition('UNHANDLED_ERROR', 'application', 'unclassified', 'error', 'application', 'unhandled'))
   catalogue.set('application.unhandled-rejection', definition('UNHANDLED_REJECTION', 'application', 'unclassified', 'error', 'application', 'unhandled'))
   catalogue.set('application.render-failed', definition('RENDER_FAILED', 'application', 'known', 'fatal', 'application', 'render-failed'))
+  for (const process of ['renderer-exit', 'gpu-exit', 'child-exit', 'main-error', 'host-error'] as const) {
+    catalogue.set(`desktop.${process}`, definition('DESKTOP_PROCESS_FAILED', 'application', 'unclassified', 'error', 'application', 'unhandled'))
+  }
   return catalogue
 }
 

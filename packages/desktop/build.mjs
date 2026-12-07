@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build, Platform } from 'electron-builder'
+import { Arch, build, Platform } from 'electron-builder'
 import { retainLatestDesktopBuild } from './desktopBuildRetention.mjs'
 import { buildIntegratedRender } from './render/buildRender.mjs'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
@@ -10,6 +10,12 @@ import { prepareStandaloneResources } from './standaloneResources.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const require = createRequire(import.meta.url)
+const releaseTargets = {
+  'darwin-arm64': [Platform.MAC, Arch.arm64, 'dir'],
+  'darwin-x64': [Platform.MAC, Arch.x64, 'dir'],
+  'win32-x64': [Platform.WINDOWS, Arch.x64, 'zip'],
+  'linux-x64': [Platform.LINUX, Arch.x64, 'deb'],
+}
 
 /** Builds the production renderer and assembles a local macOS ARM64 bundle.
  * The traced server, public assets, and Next static chunks are read-only bundle
@@ -25,7 +31,7 @@ function buildMacApp() {
 
 /** Build the standalone renderer before packaging under the desktop build lock. */
 function buildRenderer() {
-  const next = spawnSync('npm', ['run', 'build'], {
+  const next = spawnSync(process.execPath, [require.resolve('next/dist/bin/next'), 'build'], {
     cwd: root,
     env: {
       ...process.env, CHORONO_DESKTOP_BUILD: '1', NEXT_TELEMETRY_DISABLED: '1',
@@ -50,22 +56,23 @@ function runDesktopBuild(prepare) {
 }
 
 /** Assemble the app in the private staging directory. */
-async function packageInto(output) {
+async function packageInto(output, target = releaseTargets['darwin-arm64']) {
+  const [platform, arch, format] = target
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const render = await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
 
   await build({
     projectDir: here,
-    targets: Platform.MAC.createTarget('dir'),
+    targets: platform.createTarget(format, arch),
     publish: 'never',
     config: {
       appId: 'com.chorono.editor',
       productName: 'Chorono Editor',
       electronVersion: require('electron/package.json').version,
-      electronDist: join(require('electron'), '../../../..'),
+      electronDist: join(dirname(require.resolve('electron')), 'dist'),
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.
@@ -76,8 +83,34 @@ async function packageInto(output) {
         { from: render, to: 'chorono-render' },
       ],
       mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: '-', timestamp: 'none', hardenedRuntime: false, notarize: false },
+      win: { target: 'zip', artifactName: 'Chorono-Editor-${version}-windows-x64.${ext}', signAndEditExecutable: false },
+      linux: { target: 'deb', artifactName: 'Chorono-Editor-${version}-ubuntu-x64.${ext}', category: 'Graphics',
+        maintainer: 'Chorono <support@chorono.com>', synopsis: 'Chorono Editor', executableName: 'chorono-editor' },
+      extraMetadata: { homepage: 'https://chorono.com', description: 'Chorono Editor', author: 'Chorono <support@chorono.com>' },
     },
   })
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await buildMacApp()
+/** Assemble a distribution on its native OS and CPU after building Next there. */
+async function buildRelease() {
+  const target = releaseTargets[`${process.platform}-${process.arch}`]
+  if (!target || !process.env.CHORONO_DESKTOP_OUTPUT_ROOT) throw new Error('Use a supported native host and set CHORONO_DESKTOP_OUTPUT_ROOT.')
+  if (process.platform !== 'darwin') process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+  delete process.env.CSC_LINK
+  delete process.env.WIN_CSC_LINK
+  buildRenderer()
+  const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT)
+  await packageInto(output, target)
+  if (process.platform === 'darwin') {
+    const archive = join(output, `Chorono-Editor-${require('./package.json').version}-mac-${process.arch}.zip`)
+    const bundle = join(output, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Chorono Editor.app')
+    const zip = spawnSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, archive], { stdio: 'inherit' })
+    if (zip.error) throw zip.error
+    if (zip.status !== 0) throw new Error('The macOS release archive could not be created.')
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--release')) await buildRelease()
+  else await buildMacApp()
+}

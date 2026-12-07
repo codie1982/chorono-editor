@@ -84,7 +84,7 @@ export function prepareArrayForest(base: ChronoScene, options: ArrayForestOption
       if (!command) {
         const prepared = prepareCloneForest(base, { sourceIds: roots.map(root => root.id), mode: settings.cloneMode,
           duplicateAnimation: settings.duplicateAnimation, timelineIds: Array.from(timelines), count: newCount }).atPlacements(solved.occurrences.map(occurrence => occurrence.placement))
-        command = { ...prepared, label: owned.mirrorAxes ? 'Mirror selection' : prepared.label, execute: current => { assertCurrent(current); return prepared.execute(current) } }
+        command = { ...prepared, analyticsCommand: 'array_layers', label: owned.mirrorAxes ? 'Mirror selection' : prepared.label, execute: current => { assertCurrent(current); return prepared.execute(current) } }
       }
       return command
     } }

@@ -3,19 +3,26 @@ import { execFile } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import toolPaths from './toolPaths.cjs'
 
 const run = promisify(execFile)
 
-/** Stage a macOS FFmpeg build and its non-system dylibs. Absolute install
- * names are rewritten inside the package, leaving the input tools unchanged. */
+/** Stage a portable FFmpeg and verify the video encoders. On macOS, copy and
+ * relocate non-system dylibs without modifying the input installation. */
 export async function buildMediaTool(output) {
-  const source = await realpath(process.env.CHORONO_PORTABLE_FFMPEG ?? '/opt/homebrew/bin/ffmpeg')
-  const binary = join(output, 'native', 'ffmpeg')
+  const source = await realpath(process.env.CHORONO_PORTABLE_FFMPEG ??
+    (process.arch === 'arm64' ? '/opt/homebrew/bin/ffmpeg' : '/usr/local/bin/ffmpeg'))
+  const binary = toolPaths.nativeTool(output, 'ffmpeg')
   const libraries = join(output, 'media-lib')
-  await mkdir(libraries, { recursive: true })
   const staged = new Map()
   const names = new Map()
-  await stage(source, binary, true)
+  if (process.platform === 'darwin') {
+    await mkdir(libraries, { recursive: true })
+    await stage(source, binary, true)
+  } else {
+    await copyFile(source, binary)
+    await chmod(binary, 0o755)
+  }
   const { stdout } = await run(binary, ['-hide_banner', '-encoders'])
   if (!['libx264', 'libvpx-vp9'].every(codec => new RegExp(`\\b${codec}\\b`).test(stdout)))
     throw new Error('The packaged FFmpeg must provide H.264 and VP9.')

@@ -52,5 +52,5 @@ export function makeApplyImageDocumentCmd(scene:ChronoScene,document:LayeredImag
   const next:ChronoScene={...scene,assets:[...scene.assets.filter(a=>a.id!==asset.id),...dependencies.filter(a=>!dependencyIds.has(a.id)),asset],
     layers:[...scene.layers.map(l=>l===mesh?setMesh2DTexture(l,asset.id):previous&&l.frameSequence?.assetId===previous.id?{...l,frameSequence:{...l.frameSequence,...config(),loop:l.frameSequence.loop,objectFit:l.frameSequence.objectFit}}:l),...(layer?[layer]:[])]}
   const committed=options.targetLayerId ? assignSceneLayerImage(next,options.targetLayerId,asset.id) : next
-  return {assetId:asset.id,layerId:options.targetLayerId ?? mesh?.id ?? layer?.id,command:{label:'Apply layered image',execute:current=>{if(current!==scene)throw new Error('Scene changed before image Apply. Try again.');return committed},undo:()=>scene}}
+  return {assetId:asset.id,layerId:options.targetLayerId ?? mesh?.id ?? layer?.id,command:{label:'Apply layered image',analyticsCommand:'edit_texture',execute:current=>{if(current!==scene)throw new Error('Scene changed before image Apply. Try again.');return committed},undo:()=>scene}}
 }

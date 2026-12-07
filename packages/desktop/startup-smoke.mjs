@@ -26,6 +26,9 @@ export async function exerciseStartupPages(application, page, profile, output, s
   for (const [index, name] of modeNames.entries()) assert.equal(await buttons.nth(index).and(mode(name)).count(), 1)
   assert.equal(await mode('Home').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('dialog').count(), 0)
+  await home.getByRole('heading', { name: 'Chorono Editor', exact: true, level: 1 }).waitFor()
+  const homeCover = home.getByRole('region', { name: 'Project actions' })
+  assert.match(await homeCover.evaluate(element => getComputedStyle(element).backgroundImage), /home-release-orbit\.jpg/)
 
   for (const [width, height] of [[1440, 900], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
@@ -36,20 +39,36 @@ export async function exerciseStartupPages(application, page, profile, output, s
     if (screenshot) await page.screenshot({ path: join(output, `startup-home-${width}.png`) })
   }
 
+  // Keep this navigation suite independent of the real publishers' catalog.
+  await page.route('**/api/editor/home?refresh=1', route => route.fulfill({ json: {
+    stable: { status: 'ready', version: '0.6.1' },
+    releases: [{ version: '0.6.1', preview: false, notes: 'Published release' }],
+    news: [{ title: 'Published release notes', url: 'https://www.chorono.com/docs/releases/0.6.1' }],
+    blog: Array.from({ length: 5 }, (_, index) => ({
+      title: `Published animation guide ${index + 1}`, url: `https://www.chorono.com/blog/guide-${index + 1}`,
+    })),
+  } }))
   await home.getByRole('button', { name: 'Check for Updates', exact: true }).click()
-  await home.getByText('Sample version catalog checked.', { exact: true }).waitFor()
+  await home.getByText('Chorono Editor v0.6.1 is available for this platform.', { exact: true }).waitFor()
   await home.getByRole('button', { name: 'News', exact: true }).click()
-  await home.getByText('A unified place to start', { exact: true }).waitFor()
+  await home.getByRole('link', { name: 'Published release notes', exact: true }).waitFor()
   await home.getByRole('button', { name: 'Blog', exact: true }).click()
-  await home.getByText('Choose the right canvas for motion', { exact: true }).waitFor()
-  await home.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await home.getByRole('button', { name: 'Sign in to demo account', exact: true }).click()
-  await home.getByRole('button', { name: 'My Account', exact: true }).waitFor()
-  const library = home.getByRole('button', { name: 'My Library', exact: true })
-  await library.click()
-  await home.getByRole('button', { name: 'Save Motion Starter Kit', exact: true }).click()
-  await home.getByRole('button', { name: 'Remove Motion Starter Kit', exact: true }).waitFor()
-  await library.click()
+  await home.getByRole('link', { name: 'Published animation guide 4', exact: true }).waitFor()
+  assert.equal(await home.getByRole('region', { name: 'Updates' }).getByRole('link').count(), 4)
+  const social = home.getByRole('navigation', { name: 'Chorono social media' })
+  for (const [name, url] of [
+    ['X @chorono82', 'https://x.com/chorono82'],
+    ['YouTube @chorono-z2y', 'https://www.youtube.com/@chorono-z2y'],
+    ['Instagram @choronoofficial', 'https://www.instagram.com/choronoofficial/'],
+  ]) {
+    const account = social.getByRole('link', { name, exact: true })
+    assert.equal(await account.getAttribute('href'), url)
+    assert.equal(await account.innerText(), '')
+    assert.equal(await account.evaluate(element => getComputedStyle(element).borderTopWidth), '0px')
+    const icon = account.locator('svg[aria-hidden="true"]')
+    assert.ok((await icon.boundingBox()).width >= 24)
+  }
+  await page.unroute('**/api/editor/home?refresh=1')
 
   await home.getByRole('button', { name: 'New Project…', exact: true }).click()
   const folderProject = page.getByRole('region', { name: 'New Project', exact: true })

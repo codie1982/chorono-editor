@@ -1,4 +1,5 @@
 import { ANALYTICS_CONSENT_KEY } from './policy'
+import { analyticsCommands, analyticsWorkspaces, type AnalyticsCommand, type AnalyticsWorkspace } from './events'
 
 export type AnalyticsChoice = 'unknown' | 'allowed' | 'denied' | 'dismissed'
 export type OutputFormat = 'editor-json' | 'runtime-json' | 'legacy-runtime-json' | 'web-player-json' | 'html' | 'clipboard' |
@@ -117,9 +118,17 @@ export class EditorAnalytics {
     this.send('asset_imported', { format: category })
   }
 
-  /** Record user workspace changes only; no per-frame or pointer events. */
-  workspace(mode: string): void {
-    if (['2d', '3d', 'video'].includes(mode)) this.send('workspace_changed', { workspace: mode })
+  /** Record a visible workspace transition, optionally including its known origin. */
+  workspace(mode: AnalyticsWorkspace, previous?: AnalyticsWorkspace): void {
+    if (mode === previous || !analyticsWorkspaces.includes(mode)) return
+    this.send('workspace_changed', { workspace: mode,
+      ...(previous && analyticsWorkspaces.includes(previous) ? { previous_workspace: previous } : {}) })
+  }
+
+  /** Accept only catalogued command and workspace IDs, even at JS call sites. */
+  command(command: AnalyticsCommand, workspace: AnalyticsWorkspace): void {
+    if (analyticsCommands.includes(command) && analyticsWorkspaces.includes(workspace))
+      this.send('editor_command_used', { editor_command: command, workspace })
   }
 
   /** Start one output measurement. The returned idempotent completion records

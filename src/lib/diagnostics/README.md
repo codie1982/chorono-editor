@@ -18,7 +18,8 @@ summary plus a caller-supplied random report UUID. It never sends the DTO.
 
 The only supported sites are the catalogue in `contracts/catalog.ts`: viewport
 move/rotate/scale/anchor/resize/guide/shape-placement/motion-key preview, commit
-or unexpected rollback, plus application render-failure/unhandled categories.
+or unexpected rollback, plus application render-failure/unhandled categories
+and the fixed `desktop.*` process failure sites.
 There is no inference from every `source-cancel`. Normal Escape, blur, below
 threshold, empty clicks and successful edits have no failure signal. Future
 adapters must call a site only after an actual unexpected failure is established.
@@ -65,6 +66,38 @@ No message, stack, name, authored ID/text/position/path, credential, URL, epoch,
 installation identifier or local Interaction history enters the DTO. This is a
 transport-neutral data contract, not a promise of network anonymity: D1/D2 must
 still implement permission, cookies/referrer policy and hosting log controls.
+
+## Electron process failures
+
+A packaged editor listens for unexpected renderer, GPU and other Electron
+child exits, unhandled exceptions observed by the Electron main process,
+and exits of the bundled editor host. Normal closes and intentional kills are
+ignored. Failures before consent is loaded, OS terminations of the main process
+and native faults that leave no surviving observer may be missed.
+
+The authenticated preload bridge mirrors the current diagnostic grant to
+`DesktopCrashSpool` in memory. It writes at most twelve code and receipt pairs
+to a private file in Electron's profile. On a later wake or launch the renderer
+rechecks the grant, queues the codes through `BrowserDiagnosticSession` and
+acknowledges durable admission. Revocation clears the spool. The current
+build and UTC day identify the receiving session, so a code recovered after
+an upgrade can be attributed to the newer build. A crash between enqueue and
+acknowledgement can produce an extra occurrence.
+
+The existing HTTPS diagnostic receiver stores summaries in its private
+file-backed depot. It uses its existing deployment and consent settings.
+The desktop app must be built with `NEXT_PUBLIC_CHORONO_DIAGNOSTICS_ENDPOINT`
+and `NEXT_PUBLIC_CHORONO_DIAGNOSTICS_OPERATOR` for opt-in sending to be available.
+Accepted codes become visible in the receiver's authenticated `/diagnostics`
+view. There is no Firebase database dependency. The feature has no SceneAPI,
+MCP, scene, Player or export contract.
+
+### Desktop release settings
+
+The packaged editor shares its [operational release settings](../editor/releaseSettings/README.md)
+with this module. `editor_auto_version_check=false` pauses background
+version checks when diagnostics are enabled. The manual check and Home's
+release feed stay available.
 
 ## Minimal use (explicit signals, no automatic collection)
 

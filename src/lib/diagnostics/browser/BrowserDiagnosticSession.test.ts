@@ -29,6 +29,26 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-10T00:
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('browser diagnostic ownership', () => {
+  it('moves only approved native fault codes into the durable outbox and clears the native grant on revoke', async () => {
+    const h = setup()
+    const synchronize = vi.fn(async (generation: string | null) => generation ? [
+      { id: 'native1', site: 'desktop.renderer-exit' }, { id: 'native2', site: 'private/stack' },
+    ] : [])
+    const acknowledge = vi.fn(async () => {})
+    Object.assign(h.win, { choronoDiagnosticCrashes: { synchronize, acknowledge } })
+    h.session.start(); await settle()
+    expect(synchronize.mock.calls).toEqual([[null]])
+    h.session.setConsent('allowed'); await settle()
+    expect(h.snapshot().queued).toBe(1)
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'native1')
+    await vi.advanceTimersByTimeAsync(301000)
+    const posted = h.fetch.mock.calls.find(([, init]) => init.method === 'POST')?.[1].body
+    expect(JSON.parse(String(posted))).toMatchObject({ failureSite: 'desktop.renderer-exit', errorCode: 'DESKTOP_PROCESS_FAILED' })
+    expect(String(posted)).not.toContain('native1')
+    h.session.setConsent('denied'); await settle()
+    expect(synchronize).toHaveBeenLastCalledWith(null)
+    h.session.dispose()
+  })
   it('does not send or retain errors before consent and persists denial across reopening', async () => {
     const h = setup(); h.session.start(); h.win.dispatchEvent(new Event('error'))
     reportDiagnosticFailure('viewport.object-move.commit'); await settle()

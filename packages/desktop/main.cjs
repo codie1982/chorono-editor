@@ -1,15 +1,21 @@
 const { join } = require('node:path')
-const { app, BrowserWindow, dialog, Menu, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require('electron')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
+const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
+const { normalizeUpdateSite } = require('./updateSite.cjs')
 
 let host
 let editorWindow
 let quitting = false
 
-/** Only the editor opens blank panel windows. Official guide links are sent
- * to the system browser, and a child cannot navigate or spawn another panel. */
+const officialProfiles = new Set([
+  'https://x.com/chorono82', 'https://www.youtube.com/@chorono-z2y', 'https://www.instagram.com/choronoofficial/',
+])
+
+/** Only the editor opens blank panel windows. Allowlisted official content and
+ * social profiles open in the system browser through Electron's shell. */
 function handleWindowOpen({ url, frameName }, allowPanels) {
   const target = new URL(url)
   if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
@@ -20,8 +26,11 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }
   }
-  if (target.origin === 'https://www.chorono.com' && target.pathname.startsWith('/docs/')) {
-    void shell.openExternal(target.href).catch(error => console.error('Could not open Chorono documentation:', error))
+  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs\/|\/blog(?:\/|$))/.test(target.pathname)
+  const officialRelease = target.origin === 'https://github.com' &&
+    /^\/codie1982\/chorono-editor\/releases\/tag\/v[0-9][a-z0-9.+-]{0,80}$/i.test(target.pathname)
+  if (!target.username && !target.password && (officialPage || officialRelease || officialProfiles.has(target.href))) {
+    void shell.openExternal(target.href).catch(error => console.error('Could not open the official Chorono link:', error))
   }
   return { action: 'deny' }
 }
@@ -33,8 +42,10 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
 async function launchEditor() {
   const partition = session.fromPartition('persist:chorono-editor')
   const profile = app.getPath('userData')
+  const installedProduction = app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT && process.env.CHORONO_DEV_MODE !== '1'
+  const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
   host = startEditorHost(process.resourcesPath, profile, error => {
-    if (editorWindow && !quitting) fail(error)
+    if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
   })
   host.connect(partition)
   await host.ready()
@@ -48,14 +59,24 @@ async function launchEditor() {
     webPreferences: {
       session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: join(__dirname, 'preload.cjs'),
-      additionalArguments: [app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT &&
-        process.env.CHORONO_ANALYTICS_DISABLED !== '1' && process.env.CHORONO_DEV_MODE !== '1'
-        ? '--chorono-analytics-production' : '--chorono-analytics-test'],
+      additionalArguments: [
+        installedProduction ? '--chorono-desktop-production' : '--chorono-desktop-test',
+        installedProduction && process.env.CHORONO_ANALYTICS_DISABLED !== '1'
+          ? '--chorono-analytics-production' : '--chorono-analytics-test',
+      ],
     },
   })
+  if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const allowed = url => new URL(url).origin === host.origin
+  const contents = editorWindow.webContents
+  ipcMain.handle('chorono:open-update-site', async (event, value) => {
+    const frame = event.senderFrame
+    const url = normalizeUpdateSite(value)
+    if (!url || event.sender !== contents || !frame || frame !== contents.mainFrame || !allowed(frame.url)) return false
+    try { await shell.openExternal(url); return true } catch { return false }
+  })
   editorWindow.webContents.on('will-frame-navigate', event => {
     if (!allowed(event.url)) event.preventDefault()
   })

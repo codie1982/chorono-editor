@@ -113,7 +113,9 @@ Wire, State Machine, SceneAPI veya MCP sahne şemasına yeni alan eklenmez.
 
 ## Derleme ve doğrulama
 
-Masaüstü hedefi macOS ARM64’tür. Build, `chorono-render` deposunun `a0730fd` revizyonundaki JS/worker modüllerini kullanır. Aynı checkout’ta derlenmiş CPU/Assimp çıktıları gerekir. Repo yolu gerekirse `CHORONO_RENDER_CHECKOUT` ile verilir. Blender paketi `CHORONO_BLENDER_APP` veya `/Applications/Blender.app` yolundan gelir. FFmpeg, `CHORONO_PORTABLE_FFMPEG` veya `/opt/homebrew/bin/ffmpeg` yolundan alınır ve macOS sistem kitaplıkları dışındaki dinamik bağımlılıkları pakete taşınır. H.264 ve VP9, paketlenmiş ikiliyle sorgulanır. Dağıtımda yeniden dağıtım lisansları ve notarization ayrı sürüm kontrolünden geçer.
+Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
+
+Paketleme, `chorono-render` deposunun temiz `a0730fd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. H.264 ve VP9 desteği paketlenen FFmpeg ile doğrulanır. 2D MP4 çıktısını macOS’ta AVFoundation, Windows ve Ubuntu’da paketlenmiş FFmpeg kodlar.
 
 `npm run desktop:build` sonrasında `npm run desktop:smoke -- --render-3d`
 OBJ içe aktarma, HDRI ile CPU sekansı, WebGL2 Toon kare ve tek modelin CPU

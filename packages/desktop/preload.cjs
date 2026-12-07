@@ -2,9 +2,17 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
+contextBridge.exposeInMainWorld('choronoDesktopEnvironment',
+  process.argv.includes('--chorono-desktop-production') ? 'production' : 'test')
+contextBridge.exposeInMainWorld('choronoOpenUpdateSite', url => ipcRenderer.invoke('chorono:open-update-site', url))
 // Main process marks installed production launches; renderer URL is always loopback.
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
+
+contextBridge.exposeInMainWorld('choronoDiagnosticCrashes', {
+  synchronize: generation => ipcRenderer.invoke('chorono:diagnostic-crashes', generation),
+  acknowledge: (generation, id) => ipcRenderer.invoke('chorono:diagnostic-crashes', generation, id),
+})
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
   'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',

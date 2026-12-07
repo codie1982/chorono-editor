@@ -22,6 +22,7 @@ function startEditorHost(resources, profile, onExit) {
   const lifetime = new AbortController()
   const child = utilityProcess.fork(join(resources, 'editor', 'server.js'), [], {
     env: {
+      ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP } : {}),
       NODE_ENV: 'production', HOSTNAME: local.hostname, PORT: local.port,
       CHORONO_DESKTOP_SESSION: token, CHORONO_DESKTOP_HOST: local.host,
       CHORONO_MCP_ENABLED: '1',
