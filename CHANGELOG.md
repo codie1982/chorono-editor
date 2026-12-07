@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0]
+
+- Electron desktop editor for macOS on Apple silicon, with local project files and bundled Chorono Render.
+- Native 3D Model and Animation workspaces, 3D particle Bake, camera sequences, render jobs, and export.
+- Native 3D model and animation authoring through MCP.
+
+[Release notes](docs/releases/v0.6.0.md) · [Türkçe](docs/tr/releases/v0.6.0.md)
+
 ## [0.4.0] — 2026-11-17
 
 Added editable spline modeling and restored 2D precision workflows.

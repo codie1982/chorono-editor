@@ -25,16 +25,16 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
         <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}. A few highlights from this release:</p>
         <ul className="mt-6 space-y-3">
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Model splines directly</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Offset, Outline, Chamfer and Fillet now have Preview, Apply and Cancel in the Spline Modeling panel.</p>
+            <h3 className="font-semibold text-white">Open projects from your desktop</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Create, open, and save local projects in the Electron app.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Snap with more control</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Move, Rotate and Scale snapping share one menu, with grid and guide options in the same place.</p>
+            <h3 className="font-semibold text-white">Model, animate, and render in 3D</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Work with meshes, rigs, animation clips, and camera sequences. Bake supported 3D particles and review output with the bundled renderer.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Bring an agent into the edit</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Send a selected layer’s context to your connected agent, and keep Motion Keys in its own panel.</p>
+            <h3 className="font-semibold text-white">Connect an agent to Electron</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Use MCP to create and edit scenes, including supported native 3D modeling and animation operations.</p>
           </li>
         </ul>
       </main>
