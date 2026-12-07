@@ -16,18 +16,18 @@
   padding: 24px clamp(16px, 3vw, 40px) 36px;
 }
 
-.header, .headerActions, .sectionHeading, .accountPanel, .heroActions {
+.header, .headerActions, .heroActions, .social {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.header, .sectionHeading, .accountPanel { justify-content: space-between; }
+.header { justify-content: space-between; }
 .header h1 { font-size: 25px; line-height: 1.15; font-weight: 700; }
-.panel h2, .accountPanel h2, .libraryPanel h2 { font-size: 15px; font-weight: 650; }
+.panel h2 { font-size: 15px; font-weight: 650; }
 
-.headerActions > button, .heroActions > button, .accountPanel > button, .libraryPanel button {
+.headerActions > button, .heroActions > button, .social a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,20 +43,10 @@
 }
 
 .headerActions > button.tertiary { border-color: transparent; background: transparent; color: var(--desktop-muted); }
-.headerActions > button:not(:disabled):is(:hover, [aria-expanded='true']), .heroActions > button:not(:disabled):hover,
-.accountPanel > button:hover, .libraryPanel button:hover { border-color: var(--desktop-focus); background: var(--desktop-raised); color: var(--desktop-text); }
+.headerActions > button:not(:disabled):hover, .heroActions > button:not(:disabled):hover,
+.social a:hover { border-color: var(--desktop-focus); background: var(--desktop-raised); color: var(--desktop-text); }
 .page button:disabled { cursor: default; opacity: .55; }
-.page button:focus-visible, .page summary:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
-
-.count, .badge {
-  color: var(--desktop-muted);
-  background: var(--desktop-raised);
-  border: 1px solid var(--desktop-line);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
+.page button:focus-visible, .page a:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
 
 .hero {
   min-height: 224px;
@@ -89,7 +79,7 @@
 .hero p.checked { margin-top: 8px; font-size: 12px; }
 
 .workspaces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.workspaces button, .libraryPanel li {
+.workspaces button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -105,8 +95,8 @@
   border-radius: 8px;
 }
 .workspaces button:not(:disabled):hover { background: var(--desktop-raised); border-color: var(--desktop-focus); }
-.workspaces strong, .libraryPanel strong { display: block; font-size: 14px; line-height: 1.25; font-weight: 640; }
-.workspaces small, .libraryPanel small, .feed small { display: block; margin-top: 4px; color: var(--desktop-muted); font-size: 12px; }
+.workspaces strong { display: block; font-size: 14px; line-height: 1.25; font-weight: 640; }
+.workspaces small { display: block; margin-top: 4px; color: var(--desktop-muted); font-size: 12px; }
 .iconTile {
   display: grid;
   place-items: center;
@@ -120,7 +110,7 @@
 .workspaceArrow { color: var(--desktop-muted); }
 
 .columns { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: start; gap: 16px; }
-.panel, .accountPanel, .libraryPanel {
+.panel {
   min-width: 0;
   border: 1px solid var(--desktop-line);
   border-radius: 8px;
@@ -128,23 +118,19 @@
 }
 .panel :global(.desktop-project-button) { min-height: 32px; }
 .panel :global(.desktop-empty-projects) { margin-bottom: 8px; }
-.accountPanel, .libraryPanel, .feed { padding: 16px 20px; }
-.accountPanel p { margin-top: 4px; font-size: 13px; color: var(--desktop-muted); }
-.libraryPanel ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.libraryPanel li { border: 1px solid var(--desktop-line); border-radius: 6px; padding: 8px; background: var(--desktop-bg); }
+.feed { padding: 16px 20px; }
 
 .filters { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 12px; }
 .filters button { min-height: 33px; padding: 0 10px; border: 1px solid transparent; border-radius: 5px; font-size: 12px; color: var(--desktop-muted); }
 .filters button:is(:hover, [aria-pressed='true']) { color: var(--desktop-text); background: var(--desktop-raised); }
 .filters button[aria-pressed='true'] { border-color: var(--desktop-line); box-shadow: inset 0 -2px var(--desktop-focus); }
 .feedRows { display: grid; gap: 6px; margin-top: 11px; }
-.feedRows details { border: 1px solid var(--desktop-line); border-radius: 5px; background: var(--desktop-bg); }
-.feedRows summary { display: flex; cursor: pointer; align-items: center; gap: 8px; min-height: 40px; padding: 7px 10px; list-style: none; font-size: 12px; }
-.feedRows summary::-webkit-details-marker { display: none; }
-.feedRows summary svg { color: var(--desktop-focus); flex: none; }
-.feedRows summary::after { content: ''; border: solid var(--desktop-muted); border-width: 0 1px 1px 0; width: 5px; height: 5px; transform: rotate(45deg); }
-.feedRows details[open] summary::after { transform: rotate(225deg); }
-.feedRows details p { padding: 0 11px 10px; font-size: 12px; line-height: 1.45; color: var(--desktop-muted); }
+.feedRows li { border: 1px solid var(--desktop-line); border-radius: 5px; background: var(--desktop-bg); }
+.feedRows li a:hover { color: var(--desktop-focus); }
+.feedLink { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 7px 10px; font-size: 12px; }
+.feedLink svg { color: var(--desktop-focus); flex: none; }
+.release p { padding: 0 11px 10px; font-size: 12px; line-height: 1.45; color: var(--desktop-muted); white-space: pre-wrap; }
+.empty { margin-top: 11px; color: var(--desktop-muted); font-size: 12px; }
 .feedMeta { margin-inline-start: auto; color: var(--desktop-muted); font-size: 11px; white-space: nowrap; }
 .channel { padding: 1px 5px; border: 1px solid #345b53; border-radius: 4px; color: #a0e2c5; background: #162b2b; }
 .channel[data-preview='true'] { border-color: #534972; color: #ded0fa; background: #2a233d; }
@@ -157,7 +143,6 @@
 @container (max-width: 840px) {
   .workspaces button { grid-template-columns: auto minmax(0, 1fr); }
   .workspaceArrow { display: none; }
-  .libraryPanel ul { grid-template-columns: 1fr; }
 }
 
 @container (max-width: 690px) {

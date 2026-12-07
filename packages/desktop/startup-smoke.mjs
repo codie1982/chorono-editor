@@ -36,20 +36,28 @@ export async function exerciseStartupPages(application, page, profile, output, s
     if (screenshot) await page.screenshot({ path: join(output, `startup-home-${width}.png`) })
   }
 
+  // Keep this navigation suite independent of the real publishers' catalog.
+  await page.route('**/api/editor/home?refresh=1', route => route.fulfill({ json: {
+    stable: { status: 'ready', version: '0.6.1' },
+    releases: [{ version: '0.6.1', preview: false, notes: 'Published release' }],
+    news: [{ title: 'Published release notes', url: 'https://www.chorono.com/docs/releases/0.6.1' }],
+    blog: [{ title: 'Published animation guide', url: 'https://www.chorono.com/blog/animated-new-year-card' }],
+  } }))
   await home.getByRole('button', { name: 'Check for Updates', exact: true }).click()
-  await home.getByText('Sample version catalog checked.', { exact: true }).waitFor()
+  await home.getByText('Chorono Editor v0.6.1 is available for this platform.', { exact: true }).waitFor()
   await home.getByRole('button', { name: 'News', exact: true }).click()
-  await home.getByText('A unified place to start', { exact: true }).waitFor()
+  await home.getByRole('link', { name: 'Published release notes', exact: true }).waitFor()
   await home.getByRole('button', { name: 'Blog', exact: true }).click()
-  await home.getByText('Choose the right canvas for motion', { exact: true }).waitFor()
-  await home.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await home.getByRole('button', { name: 'Sign in to demo account', exact: true }).click()
-  await home.getByRole('button', { name: 'My Account', exact: true }).waitFor()
-  const library = home.getByRole('button', { name: 'My Library', exact: true })
-  await library.click()
-  await home.getByRole('button', { name: 'Save Motion Starter Kit', exact: true }).click()
-  await home.getByRole('button', { name: 'Remove Motion Starter Kit', exact: true }).waitFor()
-  await library.click()
+  await home.getByRole('link', { name: 'Published animation guide', exact: true }).waitFor()
+  const social = home.getByRole('navigation', { name: 'Chorono social media' })
+  for (const [name, url] of [
+    ['X', 'https://x.com/chorono82'],
+    ['YouTube', 'https://www.youtube.com/@chorono-z2y'],
+    ['Instagram', 'https://www.instagram.com/choronoofficial/'],
+  ]) {
+    assert.equal(await social.getByRole('link', { name, exact: true }).getAttribute('href'), url)
+  }
+  await page.unroute('**/api/editor/home?refresh=1')
 
   await home.getByRole('button', { name: 'New Project…', exact: true }).click()
   const folderProject = page.getByRole('region', { name: 'New Project', exact: true })

@@ -65,7 +65,7 @@ async function packageInto(output) {
       electronVersion: require('electron/package.json').version,
       electronDist: join(require('electron'), '../../../..'),
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.

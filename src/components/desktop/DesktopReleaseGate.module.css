@@ -1,0 +1,28 @@
+.page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background: #0b1220;
+  color: #e5edf8;
+}
+
+.panel {
+  width: min(100%, 470px);
+  padding: 28px;
+  border: 1px solid #344760;
+  border-radius: 12px;
+  background: #122035;
+}
+
+.panel h1 { font-size: 24px; font-weight: 650; }
+.panel p { margin-block: 12px; color: #b7c7dc; overflow-wrap: anywhere; }
+.panel button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #245bd3;
+  color: #fff;
+}
+.panel button:hover { background: #306cea; }
+.panel button:focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }

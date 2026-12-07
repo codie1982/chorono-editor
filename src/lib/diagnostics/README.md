@@ -92,6 +92,13 @@ Accepted codes become visible in the receiver's authenticated `/diagnostics`
 view. There is no Firebase database dependency. The feature has no SceneAPI,
 MCP, scene, Player or export contract.
 
+### Desktop release settings
+
+The packaged editor shares its [operational release settings](../editor/releaseSettings/README.md)
+with this module. `editor_auto_version_check=false` pauses background
+version checks when diagnostics are enabled. The manual check and Home's
+release feed stay available.
+
 ## Minimal use (explicit signals, no automatic collection)
 
 ```ts

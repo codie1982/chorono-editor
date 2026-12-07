@@ -6,6 +6,8 @@ import type { DiagnosticSharingConfiguration } from '../consent/configuration'
 import type { DiagnosticFailureSite } from '../contracts/types'
 import { diagnosticFailureAt } from '../contracts/catalog'
 import { DiagnosticVersionChecker } from './DiagnosticVersionChecker'
+import { loadDesktopReleaseSettings } from '@/lib/editor/releaseSettings/firebaseReleaseSettings'
+import { releaseFlags } from '@/lib/editor/releaseSettings/policy'
 import { subscribeDiagnosticFailures } from './failureSignals'
 import { EMPTY_DIAGNOSTIC_SHARING, type DiagnosticSharingSnapshot } from './types'
 
@@ -65,7 +67,8 @@ export class BrowserDiagnosticSession {
           onChange: () => { this.update(); this.schedule() } }
         this.delivery = new DiagnosticDelivery({ ...shared, build: applicationBuildInfo,
           endpoint: this.configuration.endpoint, randomId: () => crypto.randomUUID() })
-        this.version = new DiagnosticVersionChecker({ ...shared, currentVersion: applicationBuildInfo.appVersion })
+        this.version = new DiagnosticVersionChecker({ ...shared, currentVersion: applicationBuildInfo.appVersion,
+          allowAutomatic: async () => (await loadDesktopReleaseSettings())[releaseFlags.background] !== 'false' })
       }
       window.addEventListener('storage', this.onStorage)
       window.addEventListener('online', this.onWake)

@@ -288,6 +288,7 @@ import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
 import { DesktopSceneCreation } from '@/components/desktop/DesktopSceneCreation'
+import { DesktopReleaseGate } from '@/components/desktop/DesktopReleaseGate'
 import { applicationBuildInfo } from '@/lib/version/applicationBuildInfo'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
 import { desktopCreateSections, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
@@ -307,7 +308,7 @@ const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 const ENABLE_LAYER_MASK_CONTROLS = false
 
 export default function BuilderPage() {
-  return <EditorDisplayBoundary><EditorSessionBoundary>{session => <SessionOutputProvider sessionId={session.id}><BuilderWorkspace session={session} /></SessionOutputProvider>}</EditorSessionBoundary></EditorDisplayBoundary>
+  return <DesktopReleaseGate><EditorDisplayBoundary><EditorSessionBoundary>{session => <SessionOutputProvider sessionId={session.id}><BuilderWorkspace session={session} /></SessionOutputProvider>}</EditorSessionBoundary></EditorDisplayBoundary></DesktopReleaseGate>
 }
 
 /** Source/editor owners mount only after the local recovery barrier completes. */
