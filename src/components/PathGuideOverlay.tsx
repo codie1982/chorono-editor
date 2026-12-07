@@ -8,11 +8,17 @@
 
 'use client'
 
-import type { ChronoScene, Layer } from '@/lib/types'
-import { bezierPathToNormalized } from '@/lib/registry/definitions/path/BezierPathDefinition'
+import type { ChronoScene } from '@/lib/types'
+import type { OverrideMap } from '@/lib/evaluator'
+import { createLayerWorldMatrixResolver } from '@/lib/geometry/resolveLayerWorldMatrix'
+import { pathToSvgString, transformPathDefinition } from '@/lib/geometry'
+import { layerRegistry } from '@/lib/registry'
+import { materializeLayerOverrides } from '@/lib/render/materializeOverrides'
 
 interface PathGuideOverlayProps {
   scene: ChronoScene
+  timeMs: number
+  overrides?: OverrideMap
   zoom: number
   /** When set, ALL path layers are shown as clickable pick candidates. */
   pathPickMode: { targetLayerId: string } | null
@@ -24,30 +30,16 @@ interface PathGuideOverlayProps {
   showMotionGuides?: boolean
 }
 
-/** Build an SVG path "d" string from a Layer's BezierPath at the given zoom. */
-function layerPathToSvgD(layer: Layer, zoom: number): string {
-  if (!layer.path || layer.path.anchors.length === 0) return ''
-  const def = bezierPathToNormalized(layer)
-  const tx = layer.transform.x
-  const ty = layer.transform.y
-  let d = ''
-  for (const c of def.commands) {
-    if (c.type === 'M') d += `M ${(tx + c.x) * zoom} ${(ty + c.y) * zoom} `
-    else if (c.type === 'L') d += `L ${(tx + c.x) * zoom} ${(ty + c.y) * zoom} `
-    else if (c.type === 'C') d += `C ${(tx + c.x1) * zoom} ${(ty + c.y1) * zoom} ${(tx + c.x2) * zoom} ${(ty + c.y2) * zoom} ${(tx + c.x) * zoom} ${(ty + c.y) * zoom} `
-    else if (c.type === 'Z') d += 'Z '
-  }
-  return d.trim()
-}
-
 export default function PathGuideOverlay({
-  scene, zoom, pathPickMode, hoveredPickPathId, onHoverPickPath, onAssignPath,
+  scene, timeMs, overrides, zoom, pathPickMode, hoveredPickPathId, onHoverPickPath, onAssignPath,
   showMotionGuides = true,
 }: PathGuideOverlayProps) {
   const pathLayers = scene.layers.filter(
-    (l) => l.type === 'path' && l.path && l.path.anchors.length >= 2 && !l.hidden,
+    layer => !layer.hidden && (layer.type === 'path' && (layer.path?.anchors.length ?? 0) >= 2 ||
+      !!pathPickMode && layer.type === 'spline' && !!layer.spline),
   )
-  if (pathLayers.length === 0) return null
+  if (!pathLayers.length) return null
+  const worldFor = createLayerWorldMatrixResolver(scene, timeMs, overrides)
 
   return (
     <svg
@@ -58,14 +50,19 @@ export default function PathGuideOverlay({
         const isMotionGuide = layer.pathRole === 'motion'
         const pickable = !!pathPickMode && layer.id !== pathPickMode.targetLayerId
         if (!pickable && !(isMotionGuide && showMotionGuides)) return null
-        const d = layerPathToSvgD(layer, zoom)
-        if (!d) return null
+        const matrix = worldFor(layer)
+        if (Math.abs(matrix.determinant()) < 1e-9) return null
+        const source = overrides ? materializeLayerOverrides(layer, overrides) : layer
+        const path = layerRegistry.findForLayer(source)?.toPath?.(source)
+        if (!path || !path.commands.some(command => command.type !== 'M' && command.type !== 'Z')) return null
+        const d = pathToSvgString(transformPathDefinition(path, matrix))
         const hovered = hoveredPickPathId === layer.id
         const stroke = hovered ? '#F59E0B' : pickable ? '#60A5FA' : '#F59E0B'
         return (
           <path
             key={layer.id}
-            d={d}
+            d={d} transform={`scale(${zoom})`} vectorEffect="non-scaling-stroke"
+            data-motion-path={layer.id}
             fill="none"
             stroke={stroke}
             strokeWidth={hovered ? 3 : 2}

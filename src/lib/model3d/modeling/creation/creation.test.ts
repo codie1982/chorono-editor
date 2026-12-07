@@ -8,8 +8,8 @@ import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
 import { copyModelObjects } from '../object-tools/copyModelObjects'
 import { modelPlacementMatrix } from '../object-tools/modelPlacementMatrix'
-import { constructionFrame, constructionPoint, constructionRay, constructionHeight, type ConstructionView } from './constructionGeometry'
-import { commitCreation, type CreationDraft, type ModelCreationKind } from './creationSource'
+import { constructionFrame, constructionPoint, constructionRay, constructionHeight, rectangularCreationBase, type ConstructionView } from './constructionGeometry'
+import { commitCreation, creationDimensionGuides, type CreationDraft, type ModelCreationKind } from './creationSource'
 import { nativeShapeProfileSnapshot } from './nativeShapeSnapshot'
 import { nativeShapeCurve, SHAPE_SELECTION_INSTANCE } from './nativeShapeSource'
 import { Curve3DSampler } from '../spline/Curve3DSampler'
@@ -52,6 +52,36 @@ describe('native mouse creation source', () => {
       expect(new Curve3DSampler(curve).length).toBeGreaterThan(1)
       expect(shape.kind).toBe(kind)
     }
+  })
+  it('draws square or centered bases independently and combines them around the same press point', () => {
+    const anchor = { x: 2, y: 0, z: -1 }, cursor = { x: -1, y: 0, z: 0 }
+    expect(rectangularCreationBase('xz', anchor, cursor, false, false)).toEqual({ start: anchor, end: cursor })
+    expect(rectangularCreationBase('xz', anchor, cursor, true, false)).toEqual({ start: anchor, end: { x: -1, y: 0, z: 2 } })
+    expect(rectangularCreationBase('xz', anchor, cursor, false, true)).toEqual({ start: { x: 5, y: 0, z: -2 }, end: cursor })
+    const corners = rectangularCreationBase('xz', anchor, cursor, true, true)
+    expect(corners).toEqual({ start: { x: 5, y: 0, z: -4 }, end: { x: -1, y: 0, z: 2 } })
+    const [box] = commitCreation(base, inventory, { ...draft('box', 'xz'), ...corners }).modeling!.objects
+    expect(box.geometry).toEqual({ kind: 'box', width: 6, depth: 6, height: 3 })
+    expect(box.position).toEqual({ x: 2, y: 1.5, z: -1 })
+    const same = { x: 0, y: 2, z: 3 }
+    expect(rectangularCreationBase('yz', same, same, true, true)).toEqual({ start: same, end: same })
+  })
+  it('uses signed construction segments and the active stage for live viewport measurements', () => {
+    const box = draft('box', 'xz', -1, -1, -1)
+    const guides = creationDimensionGuides(box, 'base')
+    expect(guides.map(({ label, metres }) => [label, metres])).toEqual([['W', 1], ['L', 2]])
+    expect(guides.map(({ to }) => to.toArray())).toEqual([[-1, 0, 0], [0, 0, 2]])
+    const [height] = creationDimensionGuides(box, 'secondary')
+    expect(height.label).toBe('H')
+    expect(height.metres).toBe(3)
+    expect(height.to.clone().sub(height.from).toArray()).toEqual([0, -3, 0])
+    const [radius] = creationDimensionGuides(draft('cylinder'), 'base')
+    expect(radius.label).toBe('R'); expect(radius.metres).toBeCloseTo(Math.sqrt(5))
+    const ellipse = draft('ellipse', 'yz')
+    const [axis] = creationDimensionGuides(ellipse, 'base'), [minor] = creationDimensionGuides(ellipse, 'secondary')
+    expect(minor.label).toBe('R₂')
+    expect(minor.to.dot(axis.to)).toBeCloseTo(0)
+    expect(minor.to.distanceTo(minor.from)).toBeCloseTo(.7)
   })
   it('rejects zero and excessive dimensions before changing source', () => {
     expect(() => commitCreation(base, inventory, { ...draft('box'), height: 0 })).toThrow()

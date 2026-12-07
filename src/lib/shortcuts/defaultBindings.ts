@@ -1,8 +1,13 @@
 import type { ShortcutDefinition } from './ShortcutDefinition'
 import { model3dShortcutDefinitions } from '../model3d/inspection/viewShortcuts'
+import { modelMeshShortcutDefinitions } from '../model3d/modeling/poly/meshToolShortcuts'
+
+import { modelUvShortcutDefinitions } from '../model3d/uv/uvAtlasShortcuts'
 
 export const defaultBindings: ShortcutDefinition[] = [
   ...model3dShortcutDefinitions,
+  ...modelMeshShortcutDefinitions,
+  ...modelUvShortcutDefinitions,
   // ── Global ──────────────────────────────────────────────────────────────
   { id: 'global.undo',   label: 'Undo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true } },
   { id: 'global.redo',   label: 'Redo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true, shift: true } },
@@ -42,8 +47,9 @@ export const defaultBindings: ShortcutDefinition[] = [
   { id: 'canvas.select.clear', label: 'Clear Layer Selection', contexts: ['canvas'], binding: { type: 'keyboard', key: 'escape' }, description: 'Clear layer selection after active drawing/drag tools have cancelled' },
   { id: 'canvas.select.duplicate',  label: 'Duplicate Layer',    contexts: ['canvas'], binding: { type: 'keyboard', key: 'd', meta: true } },
   { id: 'canvas.select.cloneQuick', label: 'Clone Quick',        contexts: ['canvas'], binding: { type: 'keyboard', key: 'd', meta: true, alt: true }, description: 'Clone with animation tracks copied' },
-  { id: 'canvas.select.copy',       label: 'Copy Keyframes',     contexts: ['canvas', 'timeline'], binding: { type: 'keyboard', key: 'c', meta: true } },
-  { id: 'canvas.select.paste',      label: 'Paste Keyframes',    contexts: ['canvas', 'timeline'], binding: { type: 'keyboard', key: 'v', meta: true } },
+  { id: 'canvas.select.cut',        label: 'Cut Layers',        contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: 'x', meta: true } },
+  { id: 'canvas.select.copy',       label: 'Copy Selection',     contexts: ['canvas', 'layerPanel', 'timeline'], binding: { type: 'keyboard', key: 'c', meta: true } },
+  { id: 'canvas.select.paste',      label: 'Paste Selection',    contexts: ['canvas', 'layerPanel', 'timeline'], binding: { type: 'keyboard', key: 'v', meta: true } },
   { id: 'canvas.select.group',      label: 'Group',              contexts: ['canvas'], binding: { type: 'keyboard', key: 'g', meta: true } },
   { id: 'canvas.select.ungroup',    label: 'Ungroup',            contexts: ['canvas'], binding: { type: 'keyboard', key: 'g', meta: true, shift: true } },
   { id: 'canvas.select.array',      label: 'Open Array Dialog',  contexts: ['canvas'], binding: { type: 'keyboard', key: 'a', meta: true, shift: true } },
@@ -67,6 +73,11 @@ export const defaultBindings: ShortcutDefinition[] = [
   { id: 'canvas.edit.point', label: 'Edit Point mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '1' }, description: 'Enter Point editing for the selected Spline or Mesh' },
   { id: 'canvas.edit.edge', label: 'Edit Edge mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '2' }, description: 'Enter Edge editing for the selected Spline or Mesh' },
   { id: 'canvas.edit.object', label: 'Edit Object / Face mode', contexts: ['canvas', 'splineEdit', 'layerPanel'], binding: { type: 'keyboard', key: '3' }, description: 'Enter Spline Object or Mesh Face editing; the stable shortcut ID is retained' },
+  { id: 'canvas.edit.meshBorder', label: 'Edit Mesh Border mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '4' }, description: 'Enter Border editing for the selected Mesh' },
+  { id: 'canvas.edit.meshObject', label: 'Edit Mesh Object mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '5' }, description: 'Enter whole-geometry editing for the selected Mesh' },
+
+  { id: 'canvas.edit.meshBorder', label: 'Edit Mesh Border mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '4' }, description: 'Enter Border editing for the selected Mesh' },
+  { id: 'canvas.edit.meshObject', label: 'Edit Mesh Object mode', contexts: ['canvas', 'layerPanel'], binding: { type: 'keyboard', key: '5' }, description: 'Enter whole-geometry editing for the selected Mesh' },
 
   // ── Playback ─────────────────────────────────────────────────────────────
   { id: 'global.playback.toggle',        label: 'Play / Pause',           contexts: ['global'],   binding: { type: 'keyboard', key: ' ' } },

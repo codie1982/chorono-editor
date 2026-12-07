@@ -1,6 +1,6 @@
 import type { Track } from '@/lib/types'
 import type { RigidBodyBakeRecipe } from '@/lib/types/physics'
-import { fractureVisibilityPlan, rigidBakeTrackTargets } from './RigidPoseTrackCompiler'
+import { appliedFractureHoldUntil, fractureVisibilityPlan, rigidBakeDynamicPoseBodies, rigidBakeTrackTargets } from './RigidPoseTrackCompiler'
 
 const TIME_EPSILON_MS = 1e-7
 const TRANSFORM_CHANNELS = ['x', 'y', 'rotationDeg'] as const
@@ -32,16 +32,18 @@ export function assertRigidBakeTracks(
 
   const clipStartMs = recipe.startTimeMs
   const clipEndMs = recipe.startTimeMs + recipe.durationMs
-  for (const body of recipe.bodies.filter(candidate => candidate.motionType === 'dynamic')) {
+  for (const body of rigidBakeDynamicPoseBodies(recipe)) {
     const bodyTracks = TRANSFORM_CHANNELS.map(channel => requiredTrack(
       byTarget,
       `layers.${body.layerId}.transform.${channel}`,
     ))
-    bodyTracks.forEach(track => validateTransformTrack(track, clipStartMs, clipEndMs))
+    const holdUntilMs = appliedFractureHoldUntil(recipe, body)
+    bodyTracks.forEach(track => validateTransformTrack(track, clipStartMs, clipEndMs, holdUntilMs))
     const referenceTimes = bodyTracks[0].keyframes.map(key => key.timeMs)
     bodyTracks.slice(1).forEach(track => assertSameTimes(referenceTimes, track))
     for (const event of recipe.fractureEvents ?? []) {
-      if (event.sourceBodyId === body.bodyId || event.fragmentBodyIds.includes(body.bodyId)) {
+      if (!event.outcome && (event.sourceBodyId === body.bodyId || event.fragmentBodyIds.includes(body.bodyId)
+        || (recipe.appliedFracture && event.realization?.contactBodyId === body.bodyId))) {
         const eventTimeMs = recipe.startTimeMs + event.timeMs
         if (!referenceTimes.some(timeMs => sameTime(timeMs, eventTimeMs))) {
           throw new Error(`Rigid bake track omitted fracture event time: ${trackLabel(bodyTracks[0])}`)
@@ -53,14 +55,15 @@ export function assertRigidBakeTracks(
   for (const plan of fractureVisibilityPlan(recipe)) validateVisibility(byTarget, plan.body.layerId, plan.values)
 }
 
-function validateTransformTrack(track: Track, startTimeMs: number, endTimeMs: number): void {
+function validateTransformTrack(track: Track, startTimeMs: number, endTimeMs: number, holdUntilMs?: number): void {
   if (track.controller !== undefined || track.keyframes.length < 2) {
     throw new Error(`Rigid bake transform track is incomplete: ${trackLabel(track)}`)
   }
   validateNumericKeys(track)
   if (!sameTime(track.keyframes[0].timeMs, startTimeMs)
     || !sameTime(track.keyframes[track.keyframes.length - 1].timeMs, endTimeMs)
-    || track.keyframes.some(key => key.easing?.type !== 'linear')) {
+    || track.keyframes.some((key, index) => key.easing?.type !== (holdUntilMs !== undefined
+      && sameTime(track.keyframes[index + 1]?.timeMs ?? Infinity, holdUntilMs) ? 'hold' : 'linear'))) {
     throw new Error(`Rigid bake transform track has invalid boundaries or interpolation: ${trackLabel(track)}`)
   }
 }

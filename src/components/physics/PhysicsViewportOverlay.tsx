@@ -2,10 +2,13 @@
 
 import { useMemo } from 'react'
 import type { OverrideMap } from '@/lib/evaluator'
-import { FractureOverlayGeometryResolver } from '@/lib/fracture/FractureOverlayGeometryResolver'
-import { FractureBondOverlayResolver } from '@/lib/fracture/FractureBondOverlayResolver'
+import { FractureOverlayGeometryResolver, type FractureOverlayFrame } from '@/lib/fracture/FractureOverlayGeometryResolver'
+import { FractureBondOverlayResolver, type FractureBondOverlayFrame } from '@/lib/fracture/FractureBondOverlayResolver'
 import { FractureRenderColliderAnalyzer } from '@/lib/fracture/FractureRenderColliderAnalyzer'
+import { fractureFragmentColor } from '@/lib/fracture/AppliedFractureOverlay'
+import type { FracturePoint2D } from '@/lib/types/fracture'
 import type { ChronoScene } from '@/lib/types'
+import { fractureRingsPath } from '../destruction/fractureRingsPath'
 import type { PhysicsViewportOverlaySettings } from './PhysicsViewportOverlayState'
 
 const geometryResolver = new FractureOverlayGeometryResolver()
@@ -29,13 +32,16 @@ export function PhysicsViewportOverlay({ scene, timeMs, overrides, settings, onB
   const result = useMemo(() => {
     if (!settings.enabled) return null
     const frame = geometryResolver.resolve(scene, settings.recordId, timeMs, overrides)
-    return frame ? {
+    if (!frame) return null
+    const bondFrame = settings.bonds || settings.clusterColors
+      ? bondResolver.resolve(scene, frame.recordId, timeMs, overrides)
+      : null
+    return {
       frame,
       colliderAnalysis: renderColliderAnalyzer.analyzeFrame(frame),
-      bondFrame: settings.bonds || settings.clusterColors
-        ? bondResolver.resolve(scene, settings.recordId, timeMs, overrides)
-        : null,
-    } : null
+      bondFrame,
+      clusterPaths: settings.clusterColors && bondFrame ? clusterFragmentPaths(frame, bondFrame.components) : [],
+    }
   }, [overrides, scene, settings.bonds, settings.clusterColors, settings.enabled, settings.recordId, timeMs])
   const frame = result?.frame
   if (!frame) return null
@@ -49,14 +55,9 @@ export function PhysicsViewportOverlay({ scene, timeMs, overrides, settings, onB
     viewBox={`0 0 ${scene.composition.width} ${scene.composition.height}`}
     className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible"
   >
-    {settings.clusterColors && result.bondFrame && <g data-overlay="cluster-colors" stroke="none" fillOpacity={0.16}>
-      {frame.fragments.map(fragment => {
-        const componentIndex = result.bondFrame!.components.findIndex(component => component.fragmentIds.some(id => (
-          fragment.id === id || fragment.id.startsWith(`${id}:ring-`)
-        )))
-        return componentIndex < 0 ? null : <polygon key={`${fragment.id}:cluster-color`}
-          points={points(fragment.points)} fill={CLUSTER_COLORS[componentIndex % CLUSTER_COLORS.length]} />
-      })}
+    {!!result.clusterPaths.length && <g data-overlay="cluster-colors" stroke="none" fillOpacity={0.16}>
+      {result.clusterPaths.map(({ id, d, color }) => <path key={id} data-cluster-fragment={id}
+        d={d} fill={color} fillRule="evenodd" />)}
     </g>}
     {settings.fragments && <g data-overlay="fragments" fill="none" stroke="#22d3ee" strokeWidth={1.25} vectorEffect="non-scaling-stroke">
       {frame.fragments.map(fragment => <polygon key={fragment.id} points={points(fragment.points)} />)}
@@ -103,9 +104,10 @@ export function PhysicsViewportOverlay({ scene, timeMs, overrides, settings, onB
       </g>)}
     </g>}
     {settings.topologyEvent && <DiagnosticBadge y={12}
-      primary={frame.atEvent ? `Topology event · tick ${frame.eventTick}`
-        : frame.phase === 'source' ? 'Before event · source topology' : 'After event · fragment topology'}
-      secondary={`${formatNumber(frame.eventTimeMs)} ms · ${frame.renderPolygons.length} visible ${frame.renderPolygons.length === 1 ? 'body' : 'bodies'}`} />}
+      primary={frame.missedImpact ? 'Impact threshold was not reached' : frame.atEvent ? `Topology event · tick ${frame.eventTick}`
+        : frame.phase === 'source' ? (frame.appliedGeometry ? 'Before event · intact group' : 'Before event · source topology')
+          : 'After event · fragment topology'}
+      secondary={`${frame.missedImpact ? '' : formatNumber(frame.eventTimeMs) + ' ms · '}${frame.renderPolygons.length} visible ${frame.renderPolygons.length === 1 ? 'body' : 'bodies'}`} />}
     {settings.colliderDelta && <DiagnosticBadge y={settings.topologyEvent ? 62 : 12}
       primary={colliderAnalysis.status === 'unavailable' ? 'Collider delta unavailable'
         : colliderAnalysis.status === 'pass' ? 'Collider delta · aligned' : 'Collider delta · review'}
@@ -114,7 +116,25 @@ export function PhysicsViewportOverlay({ scene, timeMs, overrides, settings, onB
   </svg>
 }
 
-const CLUSTER_COLORS = ['#22d3ee', '#a78bfa', '#34d399', '#f59e0b', '#f472b6', '#60a5fa']
+/** Keep all boundary rings of one legacy fragment in a single parity path.
+ * Color identity follows the owner's realized component, regardless of order. */
+function clusterFragmentPaths(frame: FractureOverlayFrame, components: FractureBondOverlayFrame['components']) {
+  const componentByFragment = new Map<string, string>()
+  for (const component of components) {
+    for (const fragmentId of component.fragmentIds) componentByFragment.set(fragmentId, component.componentId)
+  }
+  const ringsByFragment = new Map<string, (readonly FracturePoint2D[])[]>()
+  for (const polygon of frame.fragments) {
+    const id = componentByFragment.has(polygon.id) ? polygon.id : polygon.id.replace(/:ring-\d+$/, '')
+    if (!componentByFragment.has(id)) continue
+    const rings = ringsByFragment.get(id)
+    if (rings) rings.push(polygon.points)
+    else ringsByFragment.set(id, [polygon.points])
+  }
+  return Array.from(ringsByFragment, ([id, rings]) => ({
+    id, d: fractureRingsPath(rings), color: fractureFragmentColor(frame.generationId, id, componentByFragment.get(id)),
+  }))
+}
 
 function DiagnosticBadge({ y, primary, secondary }: { readonly y: number; readonly primary: string; readonly secondary: string }) {
   return <g data-overlay="topology-status" transform={`translate(12 ${y})`}>

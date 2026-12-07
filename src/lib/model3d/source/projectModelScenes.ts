@@ -3,6 +3,7 @@ import type { Model3DData } from '../types'
 import { assertModelClipOwnership } from '../animation/modelClipOwnership'
 import { modelAssetIds } from '../content/modelContent'
 import { assertModelTextureImages, modelTextureAssetIds } from '../texture/modelTextureSets'
+import { modelParticlePlaybackAssetIds } from '../simulation/modelSimulation'
 import { newModelLayer, validateModel } from './modelDefaults'
 
 /** Project-owned 3D source. It shares the asset library and preserves its
@@ -17,15 +18,34 @@ export interface ProjectModelScene {
 
 export const PROJECT_MODEL_ASSET_GROUPS = { models: 'Models', textures: 'Textures', images: 'Images' } as const
 export type ProjectModelAssetGroup = keyof typeof PROJECT_MODEL_ASSET_GROUPS
+const NAME_LENGTH = 80
+const NAME_CONTROLS = /[\x00-\x1f\x7f-\x9f]/
+
+/** Fold scene names for comparisons while preserving their display case. */
+function projectModelNameKey(name: string): string {
+  return name.normalize('NFC').trim().toLowerCase()
+}
 
 /** Normalize a display name before authoring. Folder and clip identities use IDs. */
 export function validateProjectModelName(source: ChronoScene, value: string, exceptId?: string): string {
   const name = value.normalize('NFC').trim()
-  if (!name || name.length > 80 || /[\x00-\x1f\x7f-\x9f]/.test(name))
-    throw new Error('Enter a scene name between 1 and 80 characters.')
-  if (source.projectModelScenes?.some(model => model.id !== exceptId && model.name.normalize('NFC').trim().toLowerCase() === name.toLowerCase()))
+  if (!name || name.length > NAME_LENGTH || NAME_CONTROLS.test(name))
+    throw new Error(`Enter a scene name between 1 and ${NAME_LENGTH} characters.`)
+  if (source.projectModelScenes?.some(model => model.id !== exceptId && projectModelNameKey(model.name) === name.toLowerCase()))
     throw new Error('A 3D scene already uses this name.')
   return name
+}
+
+/** Pick an unused, valid copy name including for old imported filenames. */
+export function projectModelCopyName(models: readonly ProjectModelScene[], name: string): string {
+  const names = new Set(models.map(model => projectModelNameKey(model.name)))
+  const base = name.normalize('NFC').replace(new RegExp(NAME_CONTROLS.source, 'g'), '').trim() || '3D Scene'
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? ' Copy' : ` Copy ${number}`
+    const prefix = base.slice(0, NAME_LENGTH - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+    const candidate = prefix + suffix
+    if (!names.has(projectModelNameKey(candidate))) return candidate
+  }
 }
 
 /** The organizer admits assets that match their selected group. Texture assets
@@ -40,6 +60,15 @@ export function projectModelGroupAssets(model: ProjectModelScene, group: Project
   const attached = model.assetGroups?.[group] ?? []
   const dependencies = group === 'models' ? modelAssetIds(model.model3d) : group === 'textures' ? modelTextureAssetIds(model.model3d) : []
   return Array.from(new Set([...dependencies, ...attached]))
+}
+
+/** Get asset IDs required by a standalone model and its organizer. Playback
+ * assets follow the model through workspace switches independently of folders. */
+export function projectModelAssetIds(model: ProjectModelScene): string[] {
+  return Array.from(new Set([
+    ...projectModelGroupAssets(model, 'models'), ...projectModelGroupAssets(model, 'textures'),
+    ...projectModelGroupAssets(model, 'images'), ...modelParticlePlaybackAssetIds(model.model3d),
+  ]))
 }
 
 /** Borrow a standalone model as a temporary owner for the existing draft editor. */
@@ -79,9 +108,7 @@ export function assertProjectModelScenes(scene: ChronoScene): void {
 
 /** Return whether deleting an asset would break a standalone 3D scene. */
 export function isProjectModelAsset(scene: ChronoScene, assetId: string): boolean {
-  return scene.projectModelScenes?.some(model => modelAssetIds(model.model3d).includes(assetId)
-    || modelTextureAssetIds(model.model3d).includes(assetId)
-    || Object.values(model.assetGroups ?? {}).some(ids => ids.includes(assetId))) ?? false
+  return scene.projectModelScenes?.some(model => projectModelAssetIds(model).includes(assetId)) ?? false
 }
 
 /** Drop independent authoring records from 2D playback documents. Assets stay

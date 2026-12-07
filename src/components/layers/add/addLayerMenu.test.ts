@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
-import { buildAddLayerMenu } from './buildAddLayerMenu'
+import { buildAddLayerMenu, helperKindForAddItem } from './buildAddLayerMenu'
 import { activateAddLayerItem } from './activateAddLayerItem'
 import { openDocumentFilePicker } from '@/components/import/DocumentFilePicker'
 import { buildCanvasMenu } from '@/components/canvas/buildCanvasMenu'
@@ -8,6 +8,19 @@ import { newRectLayer } from '@/lib/defaults'
 vi.mock('@/components/import/DocumentFilePicker', () => ({ openDocumentFilePicker: vi.fn() }))
 
 describe('one Add definition and activation policy across menus', () => {
+  it('routes each Helpers menu entry as an editor-only placement kind', () => {
+    const route = vi.fn(), [root] = buildAddLayerMenu(route)
+    if (root.kind !== 'submenu') throw new Error('Expected Add submenu')
+    const group = root.items.find(item => item.kind === 'submenu' && item.label === 'Helpers')
+    if (group?.kind !== 'submenu') throw new Error('Expected Helpers submenu')
+    for (const item of group.items) if (item.kind === 'action') item.onSelect()
+    expect(route.mock.calls.map(([item]) => helperKindForAddItem(item))).toEqual([
+      'point', 'box', 'circle', 'distance', 'radius', 'diameter', 'angle', 'guideLine', 'tangent',
+      'ground', 'collider', 'gravity', 'wind',
+    ])
+    expect(helperKindForAddItem('circle')).toBeUndefined()
+    expect(helperKindForAddItem('helper:toString')).toBeUndefined()
+  })
   it('offers grouping only for multiple selection and ungrouping for a group target', () => {
     const layer = newRectLayer(), handlers = { group: vi.fn(), ungroup: vi.fn() }
     const labels = (multiCount: number, canUngroup: boolean) => buildCanvasMenu({ layer, handlers, multiCount, canUngroup, canPaste: false })

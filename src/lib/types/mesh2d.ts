@@ -126,6 +126,9 @@ export interface Mesh2DGeometry {
   readonly positions: readonly number[]
   readonly uvs: readonly number[]
   readonly topology: Mesh2DTopology
+  /** Repeat the image in evaluated source UV space. Omission keeps legacy
+   * sampling, with transparent pixels outside the assigned image. */
+  readonly textureWrap?: 'repeat'
   /**
    * Local rectangle addressed by normalized UVs before texture placement.
    * Absence preserves the historical contract where the geometry bounds are
@@ -211,10 +214,14 @@ export interface Mesh2DDeformationBinding {
   readonly startTimeMs: number
   readonly playbackRate: number
   readonly loop: boolean
+  /** Optional owning simulation source identity for authored deformation bakes. */
+  readonly sourceRecipeHash?: string
 }
 
 /** Versioned source payload stored by a future `mesh2d` layer. */
 export interface Mesh2DData {
+  /** Evaluated UV mask consumers, in Dynamic Mesh modifier order. */
+  readonly dynamicMasks?: readonly import('../mesh2d/surfaceMask/dynamicMask').DynamicMeshBinding[]
   /** Explicit XYZ attributes/recipes consumed only by the independent 2.5D adapter. */
   readonly spatial?: import('../mesh2d/spatial25d/types').MeshVertexDepth25D
   readonly spatialOperations?: readonly import('../mesh2d/spatial25d/types').MeshSpatialOperation[]

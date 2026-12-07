@@ -17,7 +17,12 @@ afterEach(() => { dispose?.(); vi.unstubAllGlobals() })
 class InputBoundary {
   value = '0'
   onBlur = () => {}
-  closest(selector: string) { return selector === '[data-model-command-preview]' ? this : null }
+  inDialog = false
+  closest(selector: string) {
+    const inPreview = selector === '[data-model-command-preview]'
+    const inDialog = this.inDialog && selector.includes('[role="dialog"]')
+    return inPreview || inDialog ? this : null
+  }
   blur() { this.onBlur() }
 }
 
@@ -68,6 +73,19 @@ it('cancels a numeric preview with Escape and retains the source/history', () =>
   expect(host.state()).toMatchObject({ active: true, history: 0, settings: { translation: { y: 0 } } })
   host.key('Escape')
   expect(host.state()).toMatchObject({ active: false, history: 0, settings: { translation: { y: 0 } } })
+})
+
+it('lets a focused slider dialog consume Enter and Escape during a modifier preview', () => {
+  const host = mount()
+  host.input.value = '3'
+  act(() => host.input.blur())
+  host.input.inDialog = true
+  host.key('Escape')
+  host.key('Enter')
+  expect(host.state()).toMatchObject({ active: true, history: 0 })
+  host.input.inDialog = false
+  host.key('Enter')
+  expect(host.state()).toMatchObject({ active: false, history: 1, settings: { translation: { y: 3 } } })
 })
 
 it('retains the last good source and blocks Commit for a singular preview', () => {

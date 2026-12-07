@@ -14,7 +14,7 @@ it('advertises native stack types and gates structural edits on a fresh source r
   expect((await getToolCatalog()).some(tool => tool.name === 'edit_model3d_modifier_stack')).toBe(true)
   const capabilities = await getCapabilities()
   if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
-  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform', 'mirror', 'subdivision', 'shell', 'bevel', 'array', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform', 'skin'] })
+  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform', 'mirror', 'subdivision', 'shell', 'bevel', 'array', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform', 'skin', 'uvwMap'] })
   const focused = await getCapabilities('standard', { toolName: 'edit_model3d_modifier_stack' })
   expect('model3dModifierStack' in focused && focused.model3dModifierStack?.mirror).toMatchObject({ axis: 'x', axes: ['x', 'y', 'z'], keepOriginal: true, weld: 'boundary counterparts only', bisect: true })
   expect('model3dModifierStack' in focused && focused.model3dModifierStack?.subdivision).toMatchObject({ algorithm: 'Catmull-Clark', maxLevels: 4, sharedViewportRenderLevel: false, surfaces: ['cage', 'limit vertices'], nonManifold: 'reject' })
@@ -22,6 +22,20 @@ it('advertises native stack types and gates structural edits on a fresh source r
   const call = { layerId: 'model', objectId: 'shape', edit: { kind: 'add', type: 'xform', id: 'xf' } }
   await expect(validateToolCall('edit_model3d_modifier_stack', call)).rejects.toThrow()
   await expect(validateToolCall('edit_model3d_modifier_stack', { ...call, expectedRevision: 1, readToken: 'read', edit: { kind: 'toggle', id: 'xf' } })).rejects.toThrow()
+})
+
+it('publishes the recovered native Edit Poly operations and validates their options', async () => {
+  const capabilities = await getCapabilities()
+  if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
+  expect(capabilities.boxed3D.modeling.editPoly.operations).toContain('fillet-edges')
+
+  const context = { layerId: 'model', objectId: 'shape', expectedRevision: 1, readToken: 'a'.repeat(64) }
+  const connect = { kind: 'connect-edges', mode: 'edge', selectionIds: ['a', 'b'] }
+  const fillet = { kind: 'fillet-edges', mode: 'edge', selectionIds: ['a'] }
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: {} } })).resolves.toBeDefined()
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: { count: 2 } } })).resolves.toBeDefined()
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: { count: 9 } } })).rejects.toThrow('Invalid arguments')
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...fillet, parameters: { radius: .1, segments: 3 } } })).resolves.toBeDefined()
 })
 
 it('dispatches the shared stack command and preserves exact Undo/Redo and portable output', () => {

@@ -10,6 +10,8 @@
  * CSS usage:  background-position: -Xpx -Ypx
  */
 
+import { helperLabels, type HelperKind } from '@/lib/geometry/guides/ViewportMeasurement'
+
 export const CELL_SIZE = 30
 
 export interface IconPosition {
@@ -172,6 +174,12 @@ export interface AddLayerGroup {
   items: AddLayerItem[]
 }
 
+const helperIcons: Record<HelperKind, string> = {
+  point: 'pointControl', box: 'rectangle', circle: 'circle', distance: 'line', radius: 'arc', diameter: 'ring',
+  angle: 'triangle', guideLine: 'line', tangent: 'bezierPath',
+  ground: 'rectangle', collider: 'box3d', gravity: 'arrow', wind: 'motionPath',
+}
+
 export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
   {
     title: 'Basic Shapes',
@@ -200,6 +208,10 @@ export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
       { label: 'Empty 3D Scene', type: 'empty3dScene', icon: 'group', available: true },
       { label: 'Import GLB / glTF', type: 'model3d', icon: 'group', available: true },
     ],
+  },
+  {
+    title: 'Rigging',
+    items: [{ label: 'Bone', type: 'bone2d', icon: 'line', available: true }],
   },
   {
     title: 'Path & Vector',
@@ -256,6 +268,12 @@ export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
     items: [
       { label: 'Particle Emitter', type: 'particleEmitter', icon: 'noise', available: true },
     ],
+  },
+  {
+    title: 'Helpers',
+    items: (Object.keys(helperIcons) as HelperKind[]).map(kind => ({
+      label: kind === 'distance' ? 'Distance / Ruler' : helperLabels[kind], type: 'helper:' + kind, icon: helperIcons[kind], available: true,
+    })),
   },
   // Effects / Groups / Masks / Interaction were removed from the Layer Add menu
   // because they aren't created here in practice:

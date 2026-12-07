@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import type { NativeSkinSource, CorrectiveMorph, BoneTransform } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import { resolveNativeBone } from '@/lib/model3d/modeling/organic/nativeRigState'
@@ -9,20 +9,26 @@ import { fromModelMeters, toModelMeters, type ModelMeasurementSettings } from '@
 import type { ModelAnimationTask } from '../ModelAnimationTasks'
 import { ModelWeightBrushControls, type WeightPaintControls } from './ModelWeightBrushControls'
 import { ModelNumber } from '../ModelNumber'
+import { ModelSkinTestPose } from './ModelSkinTestPose'
+import type { NativeSkinTestPoseControls } from './useNativeSkinTestPose'
 const button = 'min-h-8 rounded border border-[var(--desktop-line,#32445d)] px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40'
 const select = 'block w-full min-h-8 rounded border border-[var(--desktop-line,#32445d)] bg-[var(--desktop-raised,#19283c)] px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
 /** Native Skin inspector shared by Animation tasks. All source changes
  * enter the same stack preview lease; selection/mode are runtime-only. Rest
  * changes require explicit Rebind (resets pose). Numeric weights normalize≤4
  * influences. Paint and numeric controls share the same source weights and locks. */
-export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange, boneId, onBone, weightPaint }: {
+export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange, boneId, onBone, weightPaint, testPose }: {
   source: NativeSkinSource; mesh: MeshSnapshot; measure: ModelMeasurementSettings; task: Exclude<ModelAnimationTask, 'motion'>
   weightPaint?: WeightPaintControls
+  testPose?: NativeSkinTestPoseControls
   onChange(next: NativeSkinSource): void; boneId: string; onBone(id: string): void
 }) {
   const mode = task === 'skeleton' ? 'rest' : 'pose'
   const [vertexId, setVertexId] = useState(''), [morphId, setMorphId] = useState(''), [error, setError] = useState('')
   const bone = resolveNativeBone(source, boneId), vertex = mesh.vertices.find(v => v.id === vertexId) ?? mesh.vertices[0]
+  const [showUnweighted, setShowUnweighted] = useState(false)
+  const unweighted = useMemo(() => task === 'weights' ? mesh.vertices.filter(vertex => !source.weights[vertex.id]?.length) : [],
+    [task, mesh.vertices, source.weights])
   const locks = new Set(source.lockedBoneIds)
   const locked = locks.has(bone.id), vertexHasLocks = (source.weights[vertex.id] ?? []).some(item => locks.has(item.boneId))
   const target = source.morphs.find(m => m.id === morphId) ?? source.morphs.at(-1), current = source.weights[vertex.id] ?? []
@@ -52,11 +58,21 @@ export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange,
         const child = { id, name: `Bone ${source.bones.length + 1}`, parentId: bone.id, restLocal: { position: { x: 0, y: bone.displayLength, z: 0 }, rotation: { x: 0, y: 0, z: 0 } }, poseDelta: zeroBoneTransform(), displayLength: bone.displayLength, deform: true }
         onBone(id); return rebindNativeSkin(mesh, { ...source, bones: [...source.bones, child] })
       })}>Add child &amp; bind Rest</button></div>}
+    {task === 'weights' && testPose && <ModelSkinTestPose controls={testPose} boneId={bone.id} bones={source.bones} />}
     {task === 'weights' && weightPaint && <ModelWeightBrushControls controls={weightPaint}
       bone={bone.name} locked={locked} deform={bone.deform} />}
     {task === 'weights' && <div className="space-y-2">
       {pickVertex}
-      <p>{current.length ? current.map(w => `${source.bones.find(b => b.id === w.boneId)?.name}: ${w.weight.toFixed(3)}`).join(' · ') : 'Unweighted · keeps rest/morphed position'}</p>
+      <p>{current.length ? current.map(w => `${source.bones.find(b => b.id === w.boneId)?.name}: ${(w.weight * 100).toFixed(1)}%`).join(' · ') : 'Unweighted · keeps rest/morphed position'}</p>
+      {unweighted.length > 0 && <details onToggle={event => setShowUnweighted(event.currentTarget.open)}>
+        <summary className="cursor-pointer">Unweighted vertices ({unweighted.length})</summary>
+        {showUnweighted && <select aria-label="Find unweighted vertex" className={select}
+          value={unweighted.some(item => item.id === vertex.id) ? vertex.id : ''}
+          onChange={event => { if (event.target.value) setVertexId(event.target.value) }}>
+          <option value="" disabled>Choose a source vertex</option>
+          {unweighted.map(item => <option key={item.id}>{item.id}</option>)}
+        </select>}
+      </details>}
       <ModelNumber label={`Weight ${bone.name}`} min={0} max={1} step={.05} disabled={locked || !bone.deform} value={current.find(w => w.boneId === bone.id)?.weight ?? 0}
         onChange={value => attempt(() => ({ ...source, weights: { ...source.weights, [vertex.id]: setNativeInfluence(current, source.bones, bone.id, value, locks) } }))} />
       <button type="button" className={button} disabled={vertexHasLocks} onClick={() => onChange({ ...source, weights: Object.fromEntries(Object.entries(source.weights).filter(([id]) => id !== vertex.id)) })}>Unbind this vertex</button>

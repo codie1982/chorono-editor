@@ -2,6 +2,7 @@ import type { ChronoScene } from '../../types'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import { prepareSplineSourceOperation } from '../../editor/spline/operations/sourceOperation'
 import type { SplineOperation } from '../../editor/spline/operations/types'
+import { splineEditFrameScene, type SplineEditFrameOptions } from '../../editor/spline/operations/editFrameScene'
 import { prepareSplineOutline } from '../../editor/spline/outline/outlinePlan'
 import { prepareSplineChamfer } from '../../editor/spline/chamfer/chamferPlan'
 import { prepareSplineFillet } from '../../editor/spline/fillet/filletPlan'
@@ -16,7 +17,7 @@ import { commandAuthoringHints } from '../../editor/authoring/AuthoringCommand'
 
 export interface SplineExecutors { outline: OutlineExecutor; chamfer: ChamferExecutor; fillet: FilletExecutor; boolean: BooleanExecutor }
 const defaults: SplineExecutors = { outline: new OutlineWorkerClient(), chamfer: new ChamferWorkerClient(), fillet: new FilletWorkerClient(), boolean: new BooleanWorkerClient() }
-export interface SplineWorkload { layerId?: string; operation: SplineOperation; timeMs?: number; timelineIds?: string[] }
+export interface SplineWorkload extends SplineEditFrameOptions { layerId?: string; operation: SplineOperation }
 /** Prepare an ordinary source draft using the same native planners/worker
  * adapters as editor UI. No history, panel selection, viewport or playback
  * writes. Abort/stale source ownership belongs to the host before reply/Apply.
@@ -26,10 +27,7 @@ export async function prepareSplineWorkload(scene: ChronoScene, input: SplineWor
   const { operation: op, layerId } = input, timeMs = input.timeMs ?? 0
   assertSplineOperation(op)
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
-  if (!Number.isFinite(timeMs) || timeMs < 0) throw new Error('Spline evaluation time must be nonnegative milliseconds.')
-  if (input.timelineIds && (!input.timelineIds.length || input.timelineIds.some(id => !scene.timelines.some(t => t.id === id)))) throw new Error('Choose existing nonempty timelineIds.')
-  const evaluatedScene = input.timelineIds ? { ...scene, timelines: scene.timelines.filter(t => input.timelineIds!.includes(t.id)), stateMachines: [] } : scene
-  if (scene.stateMachines?.length && !input.timelineIds) throw new Error('Specify timelineIds for deterministic spline edits in a state-machine scene.')
+  const evaluatedScene = splineEditFrameScene(scene, input)
   const frame = evaluateSceneFrame(evaluatedScene, timeMs)
   let command, result: unknown
   if (op.kind === 'boolean') {
@@ -53,5 +51,5 @@ export async function prepareSplineWorkload(scene: ChronoScene, input: SplineWor
   }
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
   const draft = command ? command.execute(scene) : scene
-  return { scene: draft, result, timeMs, commandCount: command ? 1 : 0, authoringHints: command ? commandAuthoringHints(command) : {}, frame: evaluateSceneFrame(input.timelineIds ? { ...draft, timelines: draft.timelines.filter(t => input.timelineIds!.includes(t.id)), stateMachines: [] } : draft, timeMs) }
+  return { scene: draft, result, timeMs, commandCount: command ? 1 : 0, authoringHints: command ? commandAuthoringHints(command) : {}, frame: evaluateSceneFrame(splineEditFrameScene(draft, input), timeMs) }
 }

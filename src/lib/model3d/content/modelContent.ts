@@ -8,6 +8,7 @@ import { measureJson } from '../../format/json'
 import { validPbrSurface } from '../material/pbrSurface'
 import { assertImportedUvSource } from '../uv/importedUvChannels'
 import { assertModelRigSource } from '../rig/modelRigSource'
+import { assertModelPoseDriver } from '../rig/modelPoseDriver'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
 import { authoredMaterialId, importedMaterialId } from '../material/importedMaterialBindings'
 const safe = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/
@@ -62,6 +63,7 @@ export function assertModelContent(c: ModelContent): void {
       || !Array.isArray(n.channels) || n.channels.length > 8192 || n.channels.some(c => !/^n\d+$/.test(c.nodeId) || !['position', 'rotation', 'scale', 'weights'].includes(c.field)) || !['play', 'scrub'].includes(n.mode) || !finite(n.timeMs, 0, n.outMs))) throw new Error('Invalid native 3D clip range/playback.')
     assertModelFaceSource(i)
     assertModelCharacterSource(i)
+    assertModelPoseDriver(i)
   }
   if (!['perspective', 'orthographic'].includes(c.view?.projection) || !finite(c.view.orthoHeight, .01, 10000) || !vector(c.light?.position) || !color(c.light.color) || typeof c.light.shadows !== 'boolean'
     || !color(c.environment?.color) || !finite(c.environment.intensity, 0, 20) || !finite(c.environment.exposure, .01, 20) || typeof c.turntable?.enabled !== 'boolean' || !finite(c.turntable.speed, -3600, 3600)
@@ -86,7 +88,8 @@ function assertMaterialBindingSource(instance: ModelContentInstance): void {
   const { materials, materialAssets, materialBindings } = instance
   for (const [id, asset] of Object.entries(materialAssets ?? {}))
     if (!authoredMaterialId.test(id) || !materials[id] || !asset || typeof asset.name !== 'string' || !asset.name.trim() || asset.name.length > 120
-      || asset.sourceId !== undefined && !importedMaterialId.test(asset.sourceId)) throw new Error('Invalid authored 3D material.')
+      || asset.sourceId !== undefined && !importedMaterialId.test(asset.sourceId)
+      || asset.copiedFrom !== undefined && (typeof asset.copiedFrom !== 'string' || asset.copiedFrom.length > 200)) throw new Error('Invalid authored 3D material.')
   for (const [nodeId, slots] of Object.entries(materialBindings ?? {})) {
     if (!/^n\d+$/.test(nodeId) || !instance.nodes[nodeId] || !slots || typeof slots !== 'object' || Array.isArray(slots))
       throw new Error('Invalid 3D material owner.')

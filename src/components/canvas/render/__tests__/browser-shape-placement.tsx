@@ -183,6 +183,104 @@ async function creationChecks(mount: () => Promise<void>) {
   record('Persistent drawing creates unique objects without reopening Add and gives each one undo', { first: template.id, second: second.id })
 }
 
+
+/** C6 acceptance: Scene blend retains its existing compositing boundary. */
+async function sceneBlendChecks(mount: (initial?: ChronoScene) => Promise<void>) {
+  const scene = source()
+  const bottom = { ...scene.layers[0], style: { fill: { type: 'solid' as const, color: '#8040FF', opacity: 100 } } }
+  const top = { ...bottom, id: 'overlap', name: 'Overlap', blendMode: 'multiply' as const,
+    transform: { ...bottom.transform, x: 490 }, style: { fill: { type: 'solid' as const, color: '#FF8040', opacity: 100 } } }
+  scene.layers = [bottom, top]
+  const resources = new OutputResources()
+  try {
+    const portable = await acquirePortableScene(scene, { resources })
+    let reopened: ChronoScene
+    try { reopened = JSON.parse(JSON.stringify(portable.value)) as ChronoScene }
+    finally { portable.release() }
+    assert(reopened.layers[1].blendMode === 'multiply', 'Portable scene changed the stored blend mode')
+    await mount(reopened)
+    const { data } = canvas().getContext('2d')!.getImageData(500, 301, 1, 1)
+    const expected = [128, 32, 64, 255]
+    equal(Array.from(data), expected, 'Editor canvas multiply must composite against the layer below')
+    const lease = await acquireRasterImage(reopened, new Map(), { format: 'png' }, { resources })
+    try {
+      const bitmap = await createImageBitmap(lease.value.blob)
+      try {
+        const target = document.createElement('canvas')
+        target.width = bitmap.width; target.height = bitmap.height
+        const ctx = target.getContext('2d')!
+        ctx.drawImage(bitmap, 0, 0)
+        equal(Array.from(ctx.getImageData(500, 301, 1, 1).data), expected, 'PNG and editor blend outputs differ')
+      } finally { bitmap.close() }
+    } finally { lease.release() }
+    record('Existing Geometry Blend Mode survives portable reload and matches the PNG composite', { multiply: expected, position: [500, 301] })
+  } finally { resources.dispose() }
+}
+
+/** Native grid menu, real drag preview and editable local geometry. */
+async function gridPlacementChecks(mount: () => Promise<void>) {
+  const armGrid = async () => {
+    if (!findControl('Add Structured Grid')) {
+      if (!findControl('Mesh & Surface')) await click('Add Layer')
+      await click('Mesh & Surface')
+    }
+    await click('Add Structured Grid')
+    const template = live().template
+    assert(template?.mesh2d?.source.kind === 'structuredGrid', 'Grid Add did not arm a native mesh template')
+    assertActivePalette('Structured Grid')
+    return template
+  }
+  await mount()
+  const before = structuredClone(live().editor.getScene()), template = await armGrid()
+  equal(live().editor.getScene(), before, 'Grid Add inserted default geometry before drawing')
+  pointer(canvas(), 'pointerdown', client({ x: 324, y: 192 })); await frames()
+  equal(live().editor.getScene(), before, 'Grid pointer-down flashed default geometry')
+  pointer(window, 'pointermove', client({ x: 155, y: 84 })); await frames(4)
+  const draft = placed(template.id)
+  close(draft.size!.width, 169, 'Grid preview width')
+  close(draft.size!.height, 108, 'Grid preview height')
+  assert(live().editor.isTransactionActive() && !live().editor.canUndo, 'Grid preview prematurely committed history')
+  const rgbaAt = (x: number, y: number) => Array.from(canvas().getContext('2d')!.getImageData(x, y, 1, 1).data)
+  equal(rgbaAt(240, 130), [59, 130, 246, 255], 'Mesh preview did not render inside the dragged bounds')
+  equal(rgbaAt(110, 130), [255, 255, 255, 255], 'Mesh preview painted past the dragged bounds')
+
+  pointer(window, 'pointerup', client({ x: 124, y: 72 })); await frames(4)
+  const grid = placed(template.id), after = structuredClone(live().editor.getScene())
+  const mesh = grid.mesh2d
+  assert(mesh?.source.kind === 'structuredGrid', 'Committed geometry lost native grid source')
+  close(grid.transform.x, 124, 'Reverse grid x'); close(grid.transform.y, 72, 'Reverse grid y')
+  close(mesh.source.width, 200, 'Final grid width'); close(mesh.source.height, 120, 'Final grid height')
+  close(grid.transform.anchorX, 100, 'Grid pivot X'); close(grid.transform.anchorY, 60, 'Grid pivot Y')
+  equal([mesh.source.columns, mesh.source.rows], [1, 1], 'New grid did not begin with one cell')
+  equal(mesh.geometry.topology.vertexIds, ['grid:0:0', 'grid:0:1', 'grid:1:0', 'grid:1:1'], 'Grid placement changed stable IDs')
+  equal(mesh.geometry.uvs, [0, 0, 1, 0, 0, 1, 1, 1], 'Grid placement changed source UV')
+  assert(mesh.geometry.topology.quadIndices?.length === 4 && mesh.geometry.topology.triangleIndices.length === 6, 'Grid lost logical quad metadata')
+  assert(live().selected === template.id && !live().editor.isTransactionActive(), 'Grid release did not select its new layer')
+  await undoOnce(before, after)
+  const resources = new OutputResources(), lease = await acquirePortableScene(after, { resources })
+  try {
+    const loaded = JSON.parse(JSON.stringify(lease.value)) as ChronoScene
+    equal(loaded.layers.find(layer => layer.id === grid.id)?.mesh2d, mesh, 'Portable output changed placed Mesh2D data')
+  } finally { lease.release(); resources.dispose() }
+  record('Structured Grid Add previews real mesh pixels, commits a 200 × 120 px grid on release, and preserves IDs/UV through Undo and portable output',
+    { width: mesh.source.width, height: mesh.source.height, pixels: [rgbaAt(200, 130), rgbaAt(110, 130)] })
+
+  await mount()
+  const cancelBase = structuredClone(live().editor.getScene()), cancelTemplate = await armGrid()
+  pointer(canvas(), 'pointerdown', client({ x: 105, y: 81 }))
+  pointer(window, 'pointermove', client({ x: 196, y: 147 }), true); await frames()
+  const square = placed(cancelTemplate.id)
+  close(square.size!.width, 91, 'Shift grid preview width')
+  close(square.size!.height, 91, 'Shift grid preview height')
+  flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))); await frames()
+  equal(live().editor.getScene(), cancelBase, 'Escape left a placed grid or changed source')
+  assert(!live().editor.canUndo && !live().editor.isTransactionActive() && !live().template, 'Escape left grid history or placement active')
+  const clickTemplate = await armGrid()
+  await draw({ x: 114, y: 80 }, { x: 114, y: 80 })
+  equal(placed(clickTemplate.id).size, { width: 240, height: 160 }, 'A grid click did not use factory dimensions')
+  record('Structured Grid Shift preview, Escape rollback and click sizing share native placement history', { square: 91, click: [240, 160] })
+}
+
 /** Direction, default-click and modifier cases independently mount clean
  * history so an accidental accumulated command cannot satisfy assertions. */
 async function geometryChecks(mount: () => Promise<void>) {
@@ -282,7 +380,9 @@ async function contextMenuChecks(mount: () => Promise<void>) {
   assert(live().template && !live().editor.canUndo, 'Context Add did not arm without a source command')
   equal(live().editor.getScene(), source, 'Context Add created default geometry before drawing')
   const hint = host.querySelector<HTMLElement>('[data-testid="placement-start-reference"]')
-  assert(hint?.dataset.x === '200' && hint.dataset.y === '350', 'Original right-click position was not marked')
+  assert(hint, 'Original right-click position was not marked')
+  close(Number(hint.dataset.x), 200, 'Original right-click X')
+  close(Number(hint.dataset.y), 350, 'Original right-click Y')
   const template = live().template!
   await draw({ x: 200, y: 350 }, { x: 300, y: 410 })
   const contextShape = placed(template.id)
@@ -490,7 +590,8 @@ async function resizeAndInitialKeyChecks(mount: (initial?: ChronoScene) => Promi
     const after = structuredClone(live().editor.getScene()), layer = after.layers.find(value => value.id === 'existing')!
     close(layer.size!.width, item.w, 'Released resize width'); close(layer.size!.height, item.h, 'Released resize height')
     close(layer.transform.x, item.x, 'Released resize X'); close(layer.transform.y, item.y, 'Released resize Y')
-    close(layer.transform.anchorX, 40, 'Resize changed pivot X'); close(layer.transform.anchorY, 30, 'Resize changed pivot Y')
+    close(layer.transform.anchorX, item.w / 2, 'Centered pivot X did not follow resized primitive')
+    close(layer.transform.anchorY, item.h / 2, 'Centered pivot Y did not follow resized primitive')
     assert(!live().editor.isTransactionActive() && !host.querySelector('[data-testid="geometry-snap-point"]'), 'Release left stale snap feedback/session')
     await undoOnce(before, after)
     record(`Resize ${item.handle} acquires the displayed grid handle, retains its pinned edge and commits final mouse-up once`, item)
@@ -523,7 +624,7 @@ async function main() {
   run.onclick = async () => { run.disabled = inspect.disabled = true; checks.length = 0; document.getElementById('checks')!.textContent = ''; const start = performance.now(); let manifest: unknown
     try { document.getElementById('status')!.textContent = 'Running production placement controls…'; const data = await (await fetch('shape-placement-sources.json')).json()
       manifest = { sourceManifest: 'shape-placement-sources.json', bundleSha256: data.bundleSha256, sourceFiles: data.sources.length }
-      await creationChecks(mount); await geometryChecks(mount); await lifecycleChecks(mount); await panToCreationChecks(mount); await contextMenuChecks(mount); await viewportGridChecks(mount); await snappingChecks(mount); await resizeAndInitialKeyChecks(mount)
+      await creationChecks(mount); await gridPlacementChecks(mount); await geometryChecks(mount); await lifecycleChecks(mount); await panToCreationChecks(mount); await contextMenuChecks(mount); await viewportGridChecks(mount); await snappingChecks(mount); await resizeAndInitialKeyChecks(mount); await sceneBlendChecks(mount)
       document.getElementById('status')!.textContent = `PASS · ${checks.length} checks`; document.getElementById('report')!.textContent = JSON.stringify({ passed: true, checks, manifest, elapsedMs: performance.now() - start, dpr: devicePixelRatio, userAgent: navigator.userAgent }, null, 2)
     } catch (error) { document.getElementById('status')!.textContent = 'FAIL'; document.getElementById('report')!.textContent = JSON.stringify({ passed: false, error: String(error), checks, manifest }, null, 2) }
     finally { run.disabled = inspect.disabled = false }

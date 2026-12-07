@@ -18,6 +18,7 @@ import { snapRect as resolveTargets } from './AlignmentGuides'
 import { validGridSpacing, gridSnappingEnabled } from './gridSettings'
 import { nearestSplineVertex } from './splineVertexSnap'
 import { snapIncrement as snapToStep } from './snapIncrement'
+import { nearestHelperCurvePoint } from '../geometry/guides/ViewportMeasurement'
 
 export const DEFAULT_SNAP_RADIUS_PX = 12
 
@@ -112,13 +113,31 @@ export class SnapEngine {
     return delta
   }
 
-  /** Point acquisition prefers the nearest complete spline anchor within the
-   * CSS-pixel radius, then falls back to ordinary per-axis targets. This keeps
-   * vertex identity/coordinates together even when grid/pixel are also on.
+  /** Point acquisition prefers the nearest complete spline anchor or helper
+   * point/curve within the CSS-pixel radius, then falls back to per-axis
+   * targets. Exact ties preserve complete vertex or fixed helper anchors.
    * Rectangle movement retains its old bounds-only contract. No cursor warp. */
   resolvePoint(point: Vec2, context: CanvasSnapContext): SnapResult {
     const vertex = this.settings.enabled && this.settings.targets.vertex
       ? nearestSplineVertex(context.splineVertices ?? [], point, this.radiusWorld(context.zoom)) : undefined
+    const radius = this.radiusWorld(context.zoom)
+    let distance = vertex ? Math.hypot(vertex.x - point.x, vertex.y - point.y) : radius
+    let helper: NonNullable<CanvasSnapContext['helperTargets']>[number] | undefined
+    if (this.settings.enabled && this.settings.targets.guides) {
+      for (const target of context.helperTargets ?? []) {
+        const delta = Math.hypot(target.point.x - point.x, target.point.y - point.y)
+        if (delta < distance) { helper = target; distance = delta }
+      }
+      for (const curve of context.helperCurves ?? []) {
+        const projected = nearestHelperCurvePoint(curve, point)
+        if (!projected) continue
+        const delta = Math.hypot(projected.x - point.x, projected.y - point.y)
+        if (delta < distance) { helper = { point: projected, kind: curve.kind }; distance = delta }
+      }
+    }
+    if (helper) return { snapped: true, point: helper.point, delta: { x: helper.point.x - point.x, y: helper.point.y - point.y },
+      guides: [], candidate: { type: helper.kind === 'tangent' ? 'pathTangent' : 'guide', point: helper.point,
+        priority: 1, label: helper.kind === 'tangent' ? 'Tangent contact' : 'Viewport helper' } }
     if (vertex) return { snapped: true, point: { x: vertex.x, y: vertex.y }, delta: { x: vertex.x - point.x, y: vertex.y - point.y }, guides: [],
       candidate: { type: 'vertex', point: { x: vertex.x, y: vertex.y }, priority: 1, label: 'Spline vertex', sourceLayerId: vertex.layerId, vertex } }
     return this.snapRect({ ...point, width: 0, height: 0 }, context)
@@ -127,7 +146,7 @@ export class SnapEngine {
   /**
    * With a prepared context, use the same vertex/axis acquisition contract.
    * Legacy context-free callers retain their unconditional grid/pixel policy.
-   * Segment projection is reserved; no segment snap is advertised here.
+   * Guide curves are projected only in prepared composition contexts.
    */
   snapPoint(p: Vec2, context?: CanvasSnapContext): Vec2 {
     if (context) return this.resolvePoint(p, context).point

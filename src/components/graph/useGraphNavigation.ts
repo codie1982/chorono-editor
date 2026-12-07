@@ -91,14 +91,14 @@ export function useGraphNavigation(memory: Map<string, GraphCamera>, key: string
     }, () => { change(origin); setPanning(false) })
   }
 
-  /** Center all node rectangles with a fixed screen-space margin. A large graph
-   * may fit below the manual zoom floor and can immediately be zoomed back in. */
-  const fit = (cards: readonly GraphRect[]) => {
+  /** Center graph-space rectangles with a fixed screen-space margin. Focus may
+   * raise the zoom cap above the full-graph default of 100%. */
+  const fit = (cards: readonly GraphRect[], zoomCap = 1) => {
     const host = viewport.current
     if (!host || !cards.length || gesture.current) return
     const left = Math.min(...cards.map(card => card.x)), top = Math.min(...cards.map(card => card.y))
     const right = Math.max(...cards.map(card => card.x + card.width)), bottom = Math.max(...cards.map(card => card.y + card.height))
-    const zoom = Math.min(1, Math.max(1, host.clientWidth - 28) / Math.max(1, right - left), Math.max(1, host.clientHeight - 28) / Math.max(1, bottom - top))
+    const zoom = Math.min(zoomCap, maximumZoom, Math.max(1, host.clientWidth - 28) / Math.max(1, right - left), Math.max(1, host.clientHeight - 28) / Math.max(1, bottom - top))
     change({ x: (host.clientWidth - (left + right) * zoom) / 2, y: (host.clientHeight - (top + bottom) * zoom) / 2, zoom })
   }
 

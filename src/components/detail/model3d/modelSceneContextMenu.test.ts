@@ -56,4 +56,16 @@ describe('3D object context menu', () => {
     if (active?.kind === 'action') active.onSelect()
     expect(onEditMode).toHaveBeenCalledOnce()
   })
+
+  it('creates a material from an implicit surface, and offers assignment and editing only for an assigned slot', () => {
+    const options = { ...actions(), selectionCount: 1, selectableCount: 1, removableCount: 1, isolationActive: false, sourceDisabled: false }
+    const material = { implicit: true, onCreateAndAssign: vi.fn(), onAssign: vi.fn(), onEdit: vi.fn() }
+    const entries = (implicit: boolean) => buildModelSceneContextMenu({ ...options, material: { ...material, implicit } })
+      .filter(item => item.kind === 'action' && item.label.includes('Material'))
+    const [create] = entries(true)
+    expect(entries(true).map(item => item.kind === 'action' && item.label)).toEqual(['Create & Assign Material'])
+    if (create.kind === 'action') create.onSelect()
+    expect(material.onCreateAndAssign).toHaveBeenCalledOnce()
+    expect(entries(false).map(item => item.kind === 'action' && item.label)).toEqual(['Assign Material…', 'Edit Material'])
+  })
 })

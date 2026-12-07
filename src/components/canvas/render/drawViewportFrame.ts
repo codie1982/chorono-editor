@@ -18,7 +18,7 @@ import { renderWorkMonitor } from '@/lib/resources/performance/RenderWorkMonitor
 export function drawViewportFrame(canvas: HTMLCanvasElement, opts: CanvasRendererOptions): void {
   const {
     scene, timeMs, selectedLayerId, selectedLayerIds, assets, viewportRef, viewportScale,
-    snapEnabled, snapToGridOn, gridSize, gridVisible, gridInFront, meshTrianglesVisible, overrides, paramValues, dragOverrides,
+    snapEnabled, snapToGridOn, gridSize, gridVisible, gridInFront, gridColor, meshTrianglesVisible, meshUVCheckerLayerId, overrides, paramValues, dragOverrides,
     ghostSettings, selectedTimeline, hideEditorUI,
   } = opts
   const ctx = canvas.getContext('2d')
@@ -45,7 +45,7 @@ export function drawViewportFrame(canvas: HTMLCanvasElement, opts: CanvasRendere
     {
       // New hosts separate visibility from snapping. Preserve old isolated
       // consumers that have not supplied an explicit visual preference.
-      grid: (gridVisible ?? (snapEnabled && snapToGridOn)) ? { size: gridSize, inFront: gridInFront } : undefined,
+      grid: (gridVisible ?? (snapEnabled && snapToGridOn)) ? { size: gridSize, inFront: gridInFront, color: gridColor } : undefined,
       overrides:   mergedOverrides,
       paramValues,
       visibleArea,
@@ -53,7 +53,7 @@ export function drawViewportFrame(canvas: HTMLCanvasElement, opts: CanvasRendere
       mediaPrefetchMs: 500,
       lod: viewportScale !== undefined && !ghostSettings?.enabled ? { zoom: viewportScale } : undefined,
       selectedLayerIds,
-      editorOverlays: { meshTriangles: !!meshTrianglesVisible },
+      editorOverlays: { meshTriangles: !!meshTrianglesVisible, meshUVCheckerLayerId },
       // SceneCanvas draws the single editable DOM frame for every selection.
       selectionOutline: false,
       // BL-66 — playback / preview → 'preview' (clean frame); else 'editor'.

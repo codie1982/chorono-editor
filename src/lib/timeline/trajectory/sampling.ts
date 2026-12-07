@@ -25,19 +25,21 @@ function sampleBreaks(context: TrajectoryContext, budget: number): { cuts: numbe
         const key = sorted[i]
         if (!Number.isFinite(key.timeMs) || key.timeMs < 0) continue
         if (key.timeMs <= duration) keys.add(key.timeMs)
-        if (!i || sorted[i - 1].easing?.type !== 'hold' || sorted[i - 1].tangentMode === 'linear'
-            || sorted[i - 1].value === key.value) continue
-        if (timeline.id === context.timeline.id) { if (key.timeMs > 0 && key.timeMs < duration) cuts.add(key.timeMs); continue }
+        const leading = sorted[i - 1]
+        if (!leading || leading.easing?.type !== 'hold' || leading.tangentMode === 'linear' || leading.value === key.value) continue
+        const right = leading.easing.holdSide === 'right', boundary = right ? leading.timeMs : key.timeMs
+        if (timeline.id === context.timeline.id) { if (boundary > 0 && boundary < duration) cuts.add(boundary); continue }
         if (!(timeline.durationMs > 0)) continue
         const cycles = Math.min(budget, Math.ceil(duration / timeline.durationMs))
         if (cycles < Math.ceil(duration / timeline.durationMs)) truncated = true
         for (let cycle = 0; cycle < cycles; cycle++) {
-          for (const time of [cycle * timeline.durationMs + key.timeMs, (cycle + 1) * timeline.durationMs - key.timeMs]) {
+          for (const time of [cycle * timeline.durationMs + boundary, (cycle + 1) * timeline.durationMs - boundary]) {
             if (++probes > budget * 4) { truncated = true; break scan }
             if (time <= 0 || time >= duration) continue
             const epsilon = Math.max(1e-6, Math.abs(time) * Number.EPSILON * 8)
             const before = computeLocalTime(timeline, time - epsilon), at = computeLocalTime(timeline, time), after = computeLocalTime(timeline, time + epsilon)
-            if ((before < key.timeMs && at >= key.timeMs) || (after < key.timeMs && at >= key.timeMs)) cuts.add(time)
+            const onHold = (ms: number) => right ? ms > boundary : ms >= boundary
+            if (onHold(before) !== onHold(at) || onHold(after) !== onHold(at)) cuts.add(time)
           }
         }
       }

@@ -1,3 +1,5 @@
+import { needsTypedWirePlayback } from '../wiring/helpers'
+import { hasDynamicMeshPlayback } from '../mesh2d/surfaceMask/dynamicMask'
 import { hasSpatialMesh,assertSceneSpatialMeshes } from '../mesh2d/spatial25d/validation'
 import { assertSceneStrands } from '../rig2d/strand2d/validation'
 import { assertSceneSurfaceInk } from '../animation/surfaceInk2d'
@@ -38,6 +40,7 @@ export class RuntimeValidator {
     try{assertSceneStrands(scene)}catch(error){errors.push({code:'INVALID_STRAND',message:String(error)})}
     if(scene.layers.some(l=>l.strand2d?.enabled))warnings.push({code:'REQUIRES_STRAND',message:'Automatic strands require the updated editor evaluator. Use raster output or bake bone motion for older players.'})
     try{assertSceneSurfaceInk(scene)}catch(error){errors.push({code:'INVALID_SURFACE_INK',message:String(error)})}
+    if(scene.layers.some(l=>l.surfaceMask2d?.enabled||hasDynamicMeshPlayback(l)))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Baked Mesh2D surface masks require the flat raster renderer.'})
     if(scene.layers.some(l=>l.surfaceInk2d?.enabled))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Dynamic surface coverage requires the editor raster renderer; older players and SVG output are unsupported.'})
     try{assertSceneContacts(scene)}catch(error){errors.push({code:'INVALID_FOOT_CONTACT',message:String(error)})}
     if(scene.layers.some(l=>l.footContact2d?.plants.length))warnings.push({code:'REQUIRES_FOOT_CONTACT',message:'Foot contacts require the updated scene evaluator; use raster output or a validated motion bake for older players.'})
@@ -53,6 +56,11 @@ export class RuntimeValidator {
     try { assertScenePaint(scene) } catch (error) {
       errors.push({ code: 'INVALID_PAINT', message: error instanceof Error ? error.message : String(error) })
     }
+
+    if (scene.parameterWires?.some(needsTypedWirePlayback)) warnings.push({
+      code: 'REQUIRES_TYPED_WIRES',
+      message: 'Typed Wires and stable-ID effect slots require the updated editor evaluator. Use raster output for published Player and SDK versions.',
+    })
 
     // ── Composition sanity ──────────────────────────────────────────────────
     if (!scene.composition || scene.composition.width <= 0 || scene.composition.height <= 0) {
@@ -81,6 +89,8 @@ export class RuntimeValidator {
         message: 'Live property expressions require the current Chorono Web runtime. Bake to keyframes for basic/native players or animated SVG.',
       })
       if (layer.particleEmitter?.mode === 'simulation') errors.push({ code: 'UNSUPPORTED_PARTICLE_SIMULATION', layerId: layer.id, message: 'This basic runtime does not support the stateful SI particle profile; use portable editor source or prepared raster output.' })
+      if (layer.fluidPlayback) errors.push({ code: 'UNSUPPORTED_LIQUID_PLAYBACK', layerId: layer.id, message: 'This basic runtime does not support Liquid playback. Use portable editor source or prepared raster output.' })
+      if (layer.gasPlayback) errors.push({ code: 'UNSUPPORTED_GAS_PLAYBACK', layerId: layer.id, message: 'This basic runtime does not support Smoke playback. Use portable editor source or prepared raster output.' })
       if (layer.type === 'model3d') errors.push({ code: 'UNSUPPORTED_3D', layerId: layer.id, message: 'Boxed 3D requires the editor raster pipeline; basic runtime export is unsupported.' })
       const refs: { kind: string; id?: string }[] = [
         { kind: 'model3d', id: layer.model3d?.assetId },
@@ -90,6 +100,8 @@ export class RuntimeValidator {
         { kind: 'audio', id: layer.audio?.assetId },
         { kind: 'sprite sheet', id: layer.frameSequence?.assetId },
         { kind: 'particle playback', id: layer.particleEmitter?.playback?.assetId },
+        { kind: 'Liquid playback', id: layer.fluidPlayback?.assetId },
+        { kind: 'Smoke playback', id: layer.gasPlayback?.assetId },
         { kind: 'mesh deformation', id: layer.mesh2d?.deformation?.assetId },
       ]
       for (const r of refs) {

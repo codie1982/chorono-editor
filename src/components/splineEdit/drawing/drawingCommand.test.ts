@@ -54,3 +54,19 @@ describe('drawn open endpoint connections', () => {
     expect(() => splineDrawingCommand(scene, layer.id, createPolylineSpline(points, false), { x: 0, y: 0 }, false, 'Join', 0, undefined, start, false, start)).toThrow('different')
   })
 })
+
+it('creates a hidden but editable open guide with the usual single native draw command', () => {
+  const scene = emptyScene(), origin = { x: 100, y: 45 }
+  const data = createPolylineSpline([{ x: -20, y: 0 }, { x: 0, y: 10 }, { x: 20, y: 0 }], false)
+  const guide = splineDrawingCommand(scene, null, data, origin, true, 'Line Spline', 0,
+    undefined, undefined, false, undefined, 'fractureGuide')
+  const placed = guide.command!.execute(scene)
+  const layer = placed.layers.find(item => item.id === guide.result.layerId)!
+  expect(layer).toMatchObject({ name: 'Fracture Guide', type: 'spline', hidden: true, transform: origin, spline: data })
+  expect(Object.values(layer.spline!.contours).map(contour => contour.closed)).toEqual([false])
+  expect(guide.command!.undo(placed)).toEqual(scene)
+  const ordinary = splineDrawingCommand(scene, null, data, origin, true, 'Line Spline', 0)
+  const regularLayer = ordinary.command!.execute(scene).layers[0]
+  expect(regularLayer).toMatchObject({ name: 'Line Spline', spline: data })
+  expect(regularLayer.hidden).toBeUndefined()
+})

@@ -4,9 +4,14 @@ import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { buildRigCommand, readRigDiagnostics, type DisplayedRig } from './rig2d/editorRig'
 import { prepareEditorSplineReply } from './spline/prepareEditorSplineReply'
 import type { SplineExecutors } from './spline/prepareSplineWorkload'
+import { INSPECT_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE, PREPARE_FRACTURE } from './fracture/tools'
+import { inspectFractureManifest } from '../fracture/manifestInspection'
+import { prepareEditorFractureReply, type FracturePlanInput, type FracturePreviewPreparer } from './fracture/prepareEditorFractureReply'
+import type { AppliedFractureBakeInput } from '../physics/AppliedFractureBakeCompiler'
 import { AuthoringHintCollector } from '../editor/authoring/AuthoringHints'
 import { commandAuthoringHints } from '../editor/authoring/AuthoringCommand'
 import type { AuthoringHints } from '../types/authoring'
+import type { Depth25DView } from '../depth25d'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { AssetElementMap } from '../renderer'
 import type { ChronoScene } from '../types'
@@ -39,6 +44,7 @@ import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
 import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
+import { startMCPDynamicMeshBake, controlMCPDynamicMeshBake, isMCPDynamicMeshBake } from './bake/MCPDynamicMeshBake'
 import {editorDocumentEpoch, assertEditorSourceAuthorization} from './source/EditorSourceIdentity'
 import {isSourceMutation} from './source/ToolSourcePolicy'
 import {SourceAccessError} from './source/SourceAccessError'
@@ -54,6 +60,7 @@ import {
   type MCPVoronoiBakeInput,
 } from './bake/MCPRigidBake'
 import { mcpPhysicsBakeJobs } from './bake/MCPPhysicsBakeJobManager'
+import { controlMCPSimulationFamilyBake, isMCPSimulationFamilyBake, startMCPSimulationFamilyBake, type SimulationFamilyBakeHost } from './bake/MCPSimulationFamilyBake'
 import { makeClearRigidBakeCmd } from '../editor/commands-rigid-bake-lifecycle'
 import { RigidBakeOwnershipInspector } from '../physics/RigidBakeOwnership'
 import { FractureRenderColliderAnalyzer } from '../fracture/FractureRenderColliderAnalyzer'
@@ -61,6 +68,8 @@ import { FractureRenderColliderAnalyzer } from '../fracture/FractureRenderCollid
 export interface MCPHost {
   /** Optional platform adapters; production uses the native bounded workers. */
   splineExecutors?: SplineExecutors
+  fracturePreparer?: FracturePreviewPreparer
+  simulationFamilyBake?: SimulationFamilyBakeHost
   editor: EditorStateReturn
   assets: AssetElementMap
   selectedTimelineId: string
@@ -118,20 +127,27 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     assertEditorSourceAuthorization(job.sourceAuthorization, { documentEpoch: editorDocumentEpoch(editor), revision: editor.getRevision(), transactionActive: editor.isTransactionActive() })
     if (args.expectedRevision !== job.sourceAuthorization!.expectedRevision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
   }
-  if (isSourceMutation(method)) ensureWritable()
+  const boundParticleRequest = !!job.sourceAuthorization && (method === 'inspect_particle_simulation' || method === 'measure_particle_geometry' || method === 'control_particle_capture')
+  if (isSourceMutation(method) || boundParticleRequest) ensureWritable()
   return assetSourcePool.withAssets(before.assets, async () => {
     const snapshot = (): Snapshot => ({ scene: before, revision, documentEpoch, transactionActive, selectedTimelineId: host.selectedTimelineId, currentTimeMs: host.currentTimeMs, selected })
-    const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}) => {
+    const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}, viewportProjection?: Depth25DView) => {
       ensureWritable()
       if (editor.getRevision() !== revision) throw new Error('Scene changed while preparing the operation; read and retry')
       assertScene(next)
-      editor.dispatchCommand({ label, execute: () => next, undo: () => before, authoring: { ...hints,
+      editor.dispatchCommand({ label, viewportProjection, execute: () => next, undo: () => before, authoring: { ...hints,
         mode: job.sourceAuthorization?.sourceMode ?? hints.mode, stamp: job.sourceAuthorization?.authoring } })
       if (!next.timelines.some(t => t.id === host.selectedTimelineId)) host.selectTimeline(next.timelines[0]?.id ?? '')
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next),
         addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id) }
     }
-    if (PARTICLE_TOOLS.some(tool => tool.name === method)) return executeParticleTool(method, args, host, scope, command => commit(command.execute(editor.getScene()), command.label, commandAuthoringHints(command)), signal)
+    if (PARTICLE_TOOLS.some(tool => tool.name === method)) {
+      const result = await executeParticleTool(method, args, host, scope,
+        command => commit(command.execute(editor.getScene()), command.label, commandAuthoringHints(command)),
+        signal, boundParticleRequest ? ensureWritable : undefined)
+      if (boundParticleRequest) ensureWritable()
+      return result
+    }
     if (method === 'snapshot') return snapshot()
     if (method === 'get_handoff_context') {
       if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
@@ -171,6 +187,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return { revision, documentEpoch, ...await prepareEditorSplineReply(before,
         { ...args, operation: args.operation, timeMs: args.timeMs ?? host.currentTimeMs }, scope, ensureWritable, editor.getDocumentSignal(), signal, host.splineExecutors) }
     }
+    if (method === PREPARE_FRACTURE) return { revision, documentEpoch, ...await prepareEditorFractureReply(before,
+      args as unknown as FracturePlanInput, scope, ensureWritable, editor.getDocumentSignal(), signal, host.fracturePreparer) }
+    if (method === INSPECT_FRACTURE) return { revision, fracture: inspectFractureManifest(before, {
+      generationId: args.generationId, offset: args.offset, limit: args.limit,
+    }) }
     if (method === 'undo' || method === 'redo') {
       ensureWritable(); editor[method](); const next = editor.getScene()
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next) }
@@ -327,6 +348,39 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         extension: '.zip', data: (await outputBlobBase64(scope, exported.blob, 24 * 1024 ** 2, signal)).value,
         warnings: [...exported.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
     }
+    if (method === 'prepare_dynamic_mesh_bake') {
+      ensureWritable()
+      return { revision, bakeJob: startMCPDynamicMeshBake(editor, { layerId: args.layerId, modifierId: args.modifierId }) }
+    }
+    if (method === 'prepare_physics_simulation_bake') {
+      ensureWritable()
+      if (!host.simulationFamilyBake) throw new Error('This editor has no simulation family bake controller.')
+      return { revision, bakeJob: startMCPSimulationFamilyBake(host.simulationFamilyBake, editor.getDocumentSignal(),
+        { family: args.family, id: args.id }) }
+    }
+    if (['get_bake_job', 'preview_bake_job', 'commit_bake_job', 'cancel_bake_job', 'discard_bake_job'].includes(method)
+        && isMCPSimulationFamilyBake(args.jobId)) {
+      if (!host.simulationFamilyBake) throw new Error('This editor has no simulation family bake controller.')
+      let applied: ReturnType<typeof commit> | undefined
+      const result = await controlMCPSimulationFamilyBake(host.simulationFamilyBake, editor.getDocumentSignal(), args.jobId, method, args.timeMs ?? 0,
+        command => { applied = commit(command.execute(before), command.label, commandAuthoringHints(command)) })
+      return { revision, ...result, ...applied }
+    }
+    if (['get_bake_job', 'preview_bake_job', 'commit_bake_job', 'cancel_bake_job', 'discard_bake_job'].includes(method)
+        && isMCPDynamicMeshBake(args.jobId)) {
+      let applied: ReturnType<typeof commit> | undefined
+      const result = await controlMCPDynamicMeshBake(editor, args.jobId, method, args.timeMs ?? host.currentTimeMs,
+        command => { applied = commit(command.execute(before), command.label, commandAuthoringHints(command)) })
+      return { revision, ...result, ...applied }
+    }
+    if (method === 'prepare_physics_world_bake') {
+      ensureWritable()
+      return { revision, bakeJob: mcpPhysicsBakeJobs.startWorld(editor) }
+    }
+    if (method === PREPARE_APPLIED_FRACTURE_BAKE) {
+      ensureWritable()
+      return { revision, bakeJob: mcpPhysicsBakeJobs.startAppliedFracture(editor, args as unknown as AppliedFractureBakeInput) }
+    }
     if (method === 'prepare_rigid_body_bake' || method === 'prepare_voronoi_fracture_bake') {
       ensureWritable()
       const bakeJob = method === 'prepare_rigid_body_bake'
@@ -372,6 +426,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           localTimeMs: fractureEvent.timeMs,
           absoluteTimeMs: inspection.record.recipe.startTimeMs + fractureEvent.timeMs,
           tick: fractureEvent.tick,
+          ...(fractureEvent.outcome ? { outcome: fractureEvent.outcome } : {}),
+          ...(fractureEvent.realization ? { realization: fractureEvent.realization } : {}),
         }, topologyEvents: fractureEvents.map(event => ({
           eventId: event.id,
           sourceBodyId: event.sourceBodyId,
@@ -456,6 +512,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     ensureWritable()
     const calls = method === 'batch_actions' ? args.actions : [{ name: method, arguments: args }]
     let working = before
+    let viewportProjection: Depth25DView | undefined
     const authoring = new AuthoringHintCollector()
     for (const call of calls) {
       await validateToolCall(call.name, call.arguments, { withinBatch: true })
@@ -466,15 +523,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const tl = working.timelines.find(t => t.id === call.arguments.timelineId)
         if (tl && tl.durationMs * (call.arguments.fps ?? 60) / 1000 > LIMITS.keyframes) throw new Error('Bake sample limit exceeded')
       }
-      if (implementation === 'clone_layer' || implementation === 'array_layer') {
-        const options = call.arguments
-        assertCloneBudget(working, options.layerId, implementation === 'array_layer' && options.pattern === 'grid' ? (options.rows ?? 3) * (options.columns ?? 3) : (options.count ?? (implementation === 'clone_layer' ? 1 : 10)))
-      }
+      if (implementation === 'clone_layer') assertCloneBudget(working, call.arguments.layerId, call.arguments.count ?? 1)
       const command = action.toCommand(nativeToolArguments(call.arguments), working)
       if (command?.label.startsWith('AI ERROR')) throw new Error(command.label)
-      if (command) { working = command.execute(working); authoring.add(commandAuthoringHints(command)) }
+      if (command) {
+        working = command.execute(working)
+        authoring.add(commandAuthoringHints(command))
+        viewportProjection = command.viewportProjection ?? viewportProjection
+      }
       assertScene(working)
     }
-    return commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints)
+    return commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints, viewportProjection)
   })
 }

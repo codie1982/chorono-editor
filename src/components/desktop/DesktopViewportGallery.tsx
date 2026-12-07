@@ -2,6 +2,7 @@
 
 import { useId } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { DesktopGalleryCard } from './DesktopGalleryCard'
 import { useSavedViewportPreview, type ViewportKind } from './viewportPreviews'
 
 /** Card layout is a presentation preference for the 2D workspace. */
@@ -19,24 +20,29 @@ export type ViewportGalleryProps = {
   recent?: boolean
   busy?: boolean
   createDisabled?: boolean
+  removeDisabled?: boolean
   onOpen(id: string): void
   onRename?(id: string): void
+  onDuplicate?(id: string): void
+  onRemove?(id: string): void
   onNew?(): void
 }
 
-/** A card uses the newest local capture, then its saved image, then a
- * dimension-specific placeholder. Card activation opens the named scene. */
+/** Show the latest scene capture and open the scene on activation. Editable
+ * galleries also offer scene actions from the card's context menu. */
 function ViewportTile({ scene, gallery }: { scene: ViewportCard; gallery: ViewportGalleryProps }) {
-  const { kind, images, projectKey, savedPaths, busy, onOpen, onRename } = gallery
+  const { kind, images, projectKey, savedPaths, busy, onOpen, onRename, onDuplicate, onRemove } = gallery
   const captured = images.get(kind + ':' + scene.id)
   const saved = useSavedViewportPreview(captured ? undefined : projectKey, savedPaths.get(scene.id), gallery.recent)
   const image = captured ?? saved.url
   const sizeId = useId()
-  return <li className="desktop-viewport-card" data-active={scene.active || undefined}>
-    <button type="button" className="desktop-viewport-open" disabled={busy} aria-current={scene.active ? 'true' : undefined}
-      title={scene.name} aria-label={scene.name} aria-describedby={sizeId} onClick={() => onOpen(scene.id)} onKeyDown={event => {
-        if (onRename && event.key === 'F2') { event.preventDefault(); onRename(scene.id) }
-      }}>
+  return <DesktopGalleryCard name={scene.name} descriptionId={sizeId} active={scene.active} disabled={busy}
+    onOpen={() => onOpen(scene.id)} onRename={onRename && (() => onRename(scene.id))}
+    removeLabel={kind === '2d' ? 'Delete…' : 'Remove…'}
+    actions={onRename && onDuplicate && onRemove ? {
+      rename: () => onRename(scene.id), duplicate: () => onDuplicate(scene.id), remove: () => onRemove(scene.id),
+      duplicateDisabled: gallery.createDisabled, removeDisabled: gallery.removeDisabled,
+    } : undefined}>
       <span ref={saved.ref} className="desktop-viewport-image"
         style={gallery.layout === 'mosaic' ? { aspectRatio: `${scene.size.width} / ${scene.size.height}` } : undefined}>
         {image ? <img src={image} alt="" /> : <WelcomeIcon name={kind === '2d' ? 'viewport' : 'box'} size={34} />}
@@ -45,10 +51,7 @@ function ViewportTile({ scene, gallery }: { scene: ViewportCard; gallery: Viewpo
         <span>{scene.name}</span>
         <small id={sizeId}>{scene.size.width} × {scene.size.height}</small>
       </span>
-    </button>
-    {onRename && <button type="button" className="desktop-viewport-rename desktop-menu-trigger" aria-label={`Rename ${scene.name}`}
-      title="Rename viewport (F2)" disabled={busy} onClick={() => onRename(scene.id)}><WelcomeIcon name="edit" size={14} /></button>}
-  </li>
+  </DesktopGalleryCard>
 }
 
 /** Shared keyboard-operable scene cards. The 2D workspace can use columns

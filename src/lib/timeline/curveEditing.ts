@@ -5,6 +5,7 @@ import type { ChronoScene, Keyframe, Track, EasingDefinition } from '../types'
 import type { EditorCommand } from '../editor/commands-keyframe'
 import type { BezierTuple } from '../animation/timeWarp/types'
 import { solveBezierParameter } from '../animation/bezierEasing'
+import { KEY_TIME_EPSILON_MS } from './authoring/keyTimePolicy'
 import { snapValue, type CurveViewport } from './curveMath'
 
 export interface CurveKeyframeChange {
@@ -91,7 +92,10 @@ function splitSegment(a: Keyframe, b: Keyframe, ms: number, id: string): { leadi
   const vA = a.value as number, vB = b.value as number
   const type = a.tangentMode === 'linear' ? 'linear' : a.easing?.type ?? 'linear'
   const make = (value: number, easing: EasingDefinition) => ({ id, timeMs: ms, value, easing, tangentMode: 'broken' as const })
-  if (type === 'hold') return { leading: a, inserted: make(vA, { type: 'hold' }) }
+  if (type === 'hold') {
+    // A right hold has a jump just after a; its inserted key samples the trailing value.
+    return { leading: a, inserted: make(a.easing.holdSide === 'right' ? vB : vA, { type: 'hold' }) }
+  }
   if (type === 'linear' || vA === vB) return { leading: { ...a, easing: { type: 'linear' } }, inserted: make(lerp(vA, vB, t), { type: 'linear' }) }
   const bezier: BezierTuple | undefined = type === 'easeIn' ? { cx1: 1 / 3, cy1: 0, cx2: 2 / 3, cy2: 0 }
     : type === 'easeOut' ? { cx1: 1 / 3, cy1: 1, cx2: 2 / 3, cy2: 1 }
@@ -115,9 +119,10 @@ function splitSegment(a: Keyframe, b: Keyframe, ms: number, id: string): { leadi
  * authoring may set it false; near-key/support-key collisions still refuse
  * insertion rather than shifting or replacing an existing key. idForTime may
  * reserve stable IDs for repeated previews; it receives each actual inserted
- * time, including an easing midpoint. Without it, nextId retains ownership. */
+ * time, including an easing midpoint. Without it, nextId retains ownership.
+ * Exact source commands can use the authored time epsilon instead of the legacy 1 ms proximity threshold. */
 export function insertCurveKeyframe(track: Track, timeMs: number, nextId: () => string,
-  options: { roundTimeMs?: boolean; idForTime?: (timeMs: number) => string } = {}): InsertionResult {
+  options: { roundTimeMs?: boolean; idForTime?: (timeMs: number) => string; exactTimeTolerance?: boolean } = {}): InsertionResult {
   if (!Number.isFinite(timeMs)) return { ok: false, reason: 'Keyframe time must be finite.' }
   if (track.controller && track.controller.type !== 'keyframe') return { ok: false, reason: 'Bake the procedural controller before inserting a curve keyframe.' }
   if (track.easeCurve || track.timeWarp || track.multiplierCurve || track.modifiers?.some(mod => mod.enabled)
@@ -127,7 +132,8 @@ export function insertCurveKeyframe(track: Track, timeMs: number, nextId: () => 
   const keys = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs)
   if (!keys.length || keys.some(key => typeof key.value !== 'number' || !Number.isFinite(key.value))) return { ok: false, reason: 'This curve has no numeric keyframes to split.' }
   const ms = Math.max(0, options.roundTimeMs === false ? timeMs : Math.round(timeMs))
-  const existing = keys.find(key => Math.abs(key.timeMs - ms) <= 1)
+  const tolerance = options.exactTimeTolerance ? KEY_TIME_EPSILON_MS : 1
+  const existing = keys.find(key => Math.abs(key.timeMs - ms) <= tolerance)
   if (existing) return { ok: false, reason: 'A keyframe already exists at this time.', existingId: existing.id }
   const index = keys.findIndex(key => key.timeMs > ms)
   if (index === 0 || index === -1) {
@@ -149,9 +155,9 @@ export function insertCurveKeyframe(track: Track, timeMs: number, nextId: () => 
     keys[index - 1] = a
     keys.splice(index, 0, mid)
     insertedIds.push(mid.id)
-    if (options.roundTimeMs === false ? ms === midpoint : Math.abs(ms - midpoint) <= 1) return { ok: true, track: { ...track, keyframes: keys }, insertedIds }
-    if (options.roundTimeMs === false && Math.abs(ms - midpoint) <= 1) {
-      return { ok: false, reason: 'An easing support key would collide with this exact time. Insert at the segment midpoint or choose a time more than 1 ms away.' }
+    if (options.roundTimeMs === false ? ms === midpoint : Math.abs(ms - midpoint) <= tolerance) return { ok: true, track: { ...track, keyframes: keys }, insertedIds }
+    if (options.roundTimeMs === false && Math.abs(ms - midpoint) <= tolerance) {
+      return { ok: false, reason: 'An easing support key would collide with this exact time. Insert at the segment midpoint or choose a time farther away.' }
     }
     if (ms < midpoint) b = mid
     else a = mid

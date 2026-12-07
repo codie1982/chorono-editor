@@ -46,6 +46,8 @@ export interface TrackNode {
   isParent: boolean
   /** Owning layer, absent on structural property groups and the Scene root. */
   layerId?: string
+  /** In-scope audio layer row with a clip source. */
+  audioClip?: boolean
 }
 
 export interface DopeSheetRow {

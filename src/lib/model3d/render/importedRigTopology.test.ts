@@ -8,7 +8,7 @@ import { closedEdgeLoops, edgeLoopCentroid } from '../modeling/poly/closedEdgeLo
 import { importedLoopChain } from '../modeling/organic/importedLoopChain'
 import { assignNativeFkHelpers, rotateNativeFkHelper } from '../modeling/organic/nativeFkHelpers'
 import { nativeBoneMatrices } from '../modeling/organic/nativeSkinSource'
-import { withImportedSkin } from '../modeling/organic/importedSkinSource'
+import { previewImportedSkinTransforms, withImportedSkin } from '../modeling/organic/importedSkinSource'
 import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
 import { newModelLayer, validateModel } from '../source/modelDefaults'
 import { contentInstance, withModelContent } from '../content/modelContent'
@@ -52,6 +52,14 @@ describe('imported GLB loop rigs', () => {
     expect(() => assertModelWebPlaybackExport({ layers: [layer] })).toThrow(/imported Loop FK/)
     expect(() => withImportedSkin(data, { ...address, meshId: 'g9' }, prepared.inventory, topology.mesh, source)).toThrow(/missing primitive/)
     expect(() => importedLoopChain(topology.mesh, sections, ['arm_two', 'forearm_two'], source)).toThrow(/overlaps/)
+    const before = layer.model3d!
+    const posed = { ...source, bones: source.bones.map(bone => bone.id === 'arm'
+      ? { ...bone, poseDelta: { ...bone.poseDelta, position: { x: .05, y: 0, z: 0 } } } : bone) }
+    const preview = previewImportedSkinTransforms(before, address, posed)
+    expect(preview).toEqual(withImportedSkin(before, address, prepared.inventory, topology.mesh, posed))
+    expect(before.content?.instances.primary.meshSkins?.n0.g0).toBe(source)
+    expect(preview.content?.instances.primary.nodes).toBe(before.content?.instances.primary.nodes)
+    expect(withImportedSkin(before, address, prepared.inventory, topology.mesh, null)).toEqual(data)
   })
 
   it('allows a curved imported joint guide without relaxing the native contour or changing the saved bind graph', async () => {

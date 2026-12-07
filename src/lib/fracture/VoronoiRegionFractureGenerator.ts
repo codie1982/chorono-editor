@@ -6,16 +6,18 @@ import type {
   FractureRegionGeneration,
   FractureSeedPoint,
 } from '@/lib/types/fracture'
+import { NonConvexFracturePolygonError } from './ConvexPolygon2D'
 import { FractureFragmentAdjacencyBuilder } from './FractureFragmentAdjacencyBuilder'
-import { hashFractureRegionGeneration, hashFractureRegionSource } from './FractureManifestHash'
+import { hashFractureRegionGeneration } from './FractureManifestHash'
 import { FractureRegionClipper } from './FractureRegionClipper'
-import type { FractureSourceRegion } from './FractureSourceRegionCompiler'
+import { snapshotFractureRegionSource, type FractureSourceRegion } from './FractureSourceRegionCompiler'
+import { FRACTURE_MAX_SITE_COUNT, FRACTURE_MIN_SITE_COUNT, type FractureVariableSeedSampler } from './FractureVariableDistribution'
+import { boundedVoronoiHalfPlaneCell } from './FractureVoronoiCells'
 import { SeededRandom } from './SeededRandom'
 
-const MIN_FRAGMENT_COUNT = 2
-const MAX_FRAGMENT_COUNT = 100
 const MAX_SEED_DRAWS_PER_POINT = 4096
 const MAX_GENERATION_ID_LENGTH = 110
+export const DEFAULT_FRACTURE_MINIMUM_AREA_RATIO = 0.005
 
 export interface VoronoiRegionFractureInput {
   readonly generationId: string
@@ -26,6 +28,8 @@ export interface VoronoiRegionFractureInput {
   readonly seed: number
   /** Minimum connected-component area as a fraction of mean cell area. */
   readonly minimumAreaRatio?: number
+  readonly geometryAuthoring?: FractureRegionGeneration['geometryAuthoring']
+  readonly variableSampler?: FractureVariableSeedSampler
   readonly maxGenerationAttempts?: number
 }
 
@@ -48,14 +52,17 @@ export class VoronoiRegionFractureGenerator {
   /** Creates generation zero in source-local composition pixels. */
   generate(input: VoronoiRegionFractureInput): FractureRegionGeneration {
     validateInput(input)
-    const minimumAreaRatio = input.minimumAreaRatio ?? 0.005
+    const minimumAreaRatio = input.minimumAreaRatio ?? DEFAULT_FRACTURE_MINIMUM_AREA_RATIO
     const maxAttempts = input.maxGenerationAttempts ?? 24
     const meanArea = input.sourceRegion.areaPx2 / input.fragmentCount
-    const sourceRevision = hashFractureRegionSource(input.sourceOwnerId, input.sourceRegion.geometry)
+    const source = snapshotFractureRegionSource(input.sourceOwnerId, input.sourceRegion)
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const seeds = createSeeds(input, mixSeed(input.seed, attempt))
-      const fragments = this.createFragments(input, seeds)
+      const mixedSeed = mixSeed(input.seed, attempt)
+      const seeds = input.variableSampler ? input.variableSampler.seedPoints(input.fragmentCount, mixedSeed)
+        .map((point, index) => Object.freeze({ id: `${input.generationId}-seed-${index}`, ...point }))
+        : createSeeds(input, mixedSeed)
+      const fragments = this.clipSeedCells(input, seeds)
       if (!fragments || fragments.some(fragment => fragment.areaPx2 < meanArea * minimumAreaRatio)) continue
       assertAreaPreserved(input.sourceRegion.areaPx2, fragments)
       const withoutHash: Omit<FractureRegionGeneration, 'topologyHash'> = {
@@ -64,22 +71,10 @@ export class VoronoiRegionFractureGenerator {
         generationIndex: 0,
         parentId: input.sourceOwnerId,
         rootSeed: input.seed,
+        ...(input.geometryAuthoring ? { geometryAuthoring: Object.freeze({ ...input.geometryAuthoring }) } : {}),
         generationAttempt: attempt,
         requestedFragmentCount: input.fragmentCount,
-        source: Object.freeze({
-          ownerId: input.sourceOwnerId,
-          revision: sourceRevision,
-          topologyHash: input.sourceRegion.geometry.topology.topologyHash,
-          rings: Object.freeze(input.sourceRegion.rings.map(ring => Object.freeze({
-            points: ring.points,
-            signedDoubleArea: ring.signedDoubleArea,
-            parentIndex: ring.parentIndex,
-            depth: ring.depth,
-            role: ring.role,
-          }))),
-          areaPx2: input.sourceRegion.areaPx2,
-          boundsPx: Object.freeze({ ...input.sourceRegion.boundsPx }),
-        }),
+        source,
         algorithm: Object.freeze({ id: 'd3-delaunay-region', version: '6.0.4', compilerVersion: 1 }),
         seeds: Object.freeze(seeds),
         fragments: Object.freeze(fragments),
@@ -90,7 +85,12 @@ export class VoronoiRegionFractureGenerator {
     throw new Error(`Voronoi region fracture could not satisfy minimum component area after ${maxAttempts} attempts`)
   }
 
-  private createFragments(
+  /**
+   * Preserve D3 geometry when its shells pass the clip contract. If a D3
+   * shell is numerically nonconvex, rebuild this attempt from the same seed
+   * sites so that both sides of every shared boundary use the exact bisector.
+   */
+  private clipSeedCells(
     input: VoronoiRegionFractureInput,
     seeds: readonly FractureSeedPoint[],
   ): FractureRegionFragmentGeometry[] | undefined {
@@ -98,16 +98,30 @@ export class VoronoiRegionFractureGenerator {
     const voronoi = Delaunay.from(seeds.map(seed => [seed.x, seed.y] as [number, number])).voronoi([
       bounds.minX, bounds.minY, bounds.maxX, bounds.maxY,
     ])
+    try {
+      return this.createFragments(input, seeds, index => voronoi.cellPolygon(index)?.map(([x, y]) => ({ x, y })))
+    } catch (error) {
+      if (!(error instanceof NonConvexFracturePolygonError)) throw error
+      return this.createFragments(input, seeds, index => boundedVoronoiHalfPlaneCell(bounds, seeds, index))
+    }
+  }
+
+  /** Clip one attempt's cell stream, adopting existing source UVs and stable component order. */
+  private createFragments(
+    input: VoronoiRegionFractureInput,
+    seeds: readonly FractureSeedPoint[],
+    cellPolygon: (index: number) => readonly FracturePoint2D[] | undefined,
+  ): FractureRegionFragmentGeometry[] | undefined {
     const fragments: FractureRegionFragmentGeometry[] = []
     seeds.forEach((seed, cellIndex) => {
-      const cell = voronoi.cellPolygon(cellIndex)
-      if (!cell) return
-      const polygon = cell.map(([x, y]) => ({ x, y }))
+      const polygon = cellPolygon(cellIndex)
+      if (!polygon) return
       const components = this.clipper.clip(input.sourceRegion.geometry, polygon, `${input.generationId}-cell-${cellIndex}`)
       components.forEach((component, componentIndex) => {
         const fragmentIndex = fragments.length
         const geometry = Object.freeze({
           ...component.geometry,
+          ...(input.sourceRegion.geometry.textureWrap ? { textureWrap: input.sourceRegion.geometry.textureWrap } : {}),
           ...(input.sourceRegion.geometry.textureReferenceBounds
             ? { textureReferenceBounds: Object.freeze({ ...input.sourceRegion.geometry.textureReferenceBounds }) }
             : {}),
@@ -141,14 +155,14 @@ function validateInput(input: VoronoiRegionFractureInput): void {
     throw new Error(`Fracture generation id must be 1–${MAX_GENERATION_ID_LENGTH} portable characters`)
   }
   if (!/^[\w-]{1,128}$/.test(input.sourceOwnerId)) throw new Error('Fracture source owner id is not portable')
-  if (!Number.isSafeInteger(input.fragmentCount) || input.fragmentCount < MIN_FRAGMENT_COUNT
-    || input.fragmentCount > MAX_FRAGMENT_COUNT) {
-    throw new RangeError(`Fracture fragment count must be ${MIN_FRAGMENT_COUNT}–${MAX_FRAGMENT_COUNT}`)
+  if (!Number.isSafeInteger(input.fragmentCount) || input.fragmentCount < FRACTURE_MIN_SITE_COUNT
+    || input.fragmentCount > FRACTURE_MAX_SITE_COUNT) {
+    throw new RangeError(`Fracture fragment count must be ${FRACTURE_MIN_SITE_COUNT}–${FRACTURE_MAX_SITE_COUNT}`)
   }
   if (!Number.isSafeInteger(input.seed) || input.seed < 0 || input.seed > 0xffffffff) {
     throw new RangeError('Fracture seed must be an unsigned 32-bit integer')
   }
-  const minimumAreaRatio = input.minimumAreaRatio ?? 0.005
+  const minimumAreaRatio = input.minimumAreaRatio ?? DEFAULT_FRACTURE_MINIMUM_AREA_RATIO
   if (!Number.isFinite(minimumAreaRatio) || minimumAreaRatio < 0 || minimumAreaRatio >= 1) {
     throw new RangeError('Fracture minimum area ratio must be in [0, 1)')
   }

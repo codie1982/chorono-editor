@@ -14,6 +14,19 @@ export function nativeSkinInputMesh(object: PrimitiveObject) {
   return evaluatePolyObject(object, row ? records.indexOf(row) : undefined).mesh
 }
 
+/** Overlay temporary joint poses on the current viewport frame. The caller
+ * has validated the original Skin and only changes finite pose coordinates.
+ * Keep authored bindings, stack outputs and structural validation untouched. */
+export function previewNativeSkinTransforms(data: Model3DData, objectId: string, source: NativeSkinSource): Model3DData {
+  return updatePrimitive(data, objectId, object => {
+    const row = nativeSkinRecord(object)
+    const stack = object.modifierStack
+    if (!row || !stack) return object
+    return { ...object, modifierStack: { ...stack, modifiers: stack.modifiers.map(modifier =>
+      modifier === row ? { ...row, settings: { ...row.settings, source } } : modifier) } }
+  })
+}
+
 /** Write or remove the last active Skin without replacing adjacent modifiers.
  * Evaluates both quality profiles before returning, including dependent rows
  * that must still match their bind or selection domain. */

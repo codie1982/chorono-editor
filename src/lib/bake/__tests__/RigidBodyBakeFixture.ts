@@ -1,5 +1,7 @@
 import { emptyScene, newRectLayer } from '@/lib/defaults'
-import { RigidBodySceneCompiler } from '@/lib/physics/RigidBodySceneCompiler'
+import { PhysicsBakeRecipeFactory } from '@/lib/physics/PhysicsBakeRecipeFactory'
+import type { RigidBodySolverEvent } from '@/lib/physics/PhysicsBackend'
+import { hashRigidBodyBakeRecipe, RigidBodySceneCompiler } from '@/lib/physics/RigidBodySceneCompiler'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { RigidBodyAuthoring, RigidBodyBakeRecipe } from '@/lib/types/physics'
 
@@ -25,4 +27,45 @@ export function rigidBakeFixture(): { scene: ChronoScene; box: Layer; floor: Lay
     bodies: [authored('box', 'dynamic'), authored('floor', 'static')],
   })
   return { scene, box, floor, recipe }
+}
+
+/** 100 Hz fixed ticks, 20 fps regular samples. Simulated transitions at
+ * ticks 2 and 7 test distinct inserted rows; a fracture and a bond break
+ * share tick 2. The same valid body/bond descriptors serve the Worker tests. */
+export function rigidAppliedFractureScheduleFixture(): {
+  recipe: RigidBodyBakeRecipe; events: readonly RigidBodySolverEvent[]
+} {
+  const fixture = rigidBakeFixture()
+  const scene = { ...fixture.scene, layers: fixture.scene.layers.map(layer => layer.id === 'box'
+    ? { ...layer, style: { ...layer.style, cornerRadius: 0 } } : layer) }
+  const prepared = new PhysicsBakeRecipeFactory().compileVoronoi(scene, {
+    sourceLayerId: 'box', timelineId: 'main', durationMs: 100, fractureTimeMs: 20,
+    generationId: 'pose-schedule', fragmentCount: 3, seed: 42, stepHz: 100, sampleFps: 20, cluster: {},
+  })
+  const { recipeHash: _priorHash, ...source } = prepared.recipe
+  const profile: Omit<RigidBodyBakeRecipe, 'recipeHash'> = {
+    ...source, appliedFracture: {
+      schemaVersion: 1, worldId: 'fixture-world', generationId: prepared.generation.generationId,
+      topologyHash: prepared.generation.topologyHash, groupLayerId: prepared.generation.generationId + '-group',
+      worldToGroup: [1, 0, 0, 1, 0, 0], groupAngleDeg: 0,
+    },
+    fractureEvents: source.fractureEvents?.map(event => ({ ...event, waitForTrigger: true })),
+  }
+  const recipe = { ...profile, recipeHash: hashRigidBodyBakeRecipe(profile) }
+  const fracture = recipe.fractureEvents![0]
+  const graph = recipe.fractureClusters![0].graph
+  const bondEvents = [2, 7].map((tick, index): RigidBodySolverEvent => {
+    const { bondId, fragmentAId, fragmentBId } = graph.bonds[index]
+    const bodyIds = [fragmentAId, fragmentBId].map(layerId => recipe.bodies.find(body => body.layerId === layerId)!.bodyId).sort()
+    return {
+      kind: 'bond-break', tick, timeMs: tick * 10, bodyIds,
+      bondBreak: { graphId: graph.graphId, bondId, load: 1, accumulatedDamage: 1, reason: 'impulse', componentIds: ['fixture-component'] },
+    }
+  })
+  return { recipe, events: [
+    { kind: 'fracture', tick: 2, timeMs: 20, bodyIds: [fracture.sourceBodyId], fracture: { eventId: fracture.id, triggerKind: 'time' } },
+    bondEvents[0],
+    { kind: 'sleep-start', tick: 3, timeMs: 30, bodyIds: [fracture.sourceBodyId] },
+    bondEvents[1],
+  ] }
 }

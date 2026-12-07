@@ -77,10 +77,19 @@ export function captureImageSelection(document:LayeredImageDocument,layer:string
       try{
         new ImageDocumentRenderer().renderRasterCel(source.context,document,layer,frame,images)
         crop.context.translate(-rect.x,-rect.y)
-        clipImageRegion(crop.context,selection.path)
+        if (!selection.coverage) clipImageRegion(crop.context,selection.path)
         imageLayerMatrix(document,layer).applyToCanvas(crop.context)
         crop.context.drawImage(source.canvas,0,0)
       }finally{source.release()}
+      if (selection.coverage) {
+        const captured = crop.context.getImageData(0, 0, rect.width, rect.height)
+        const { values, width } = selection.coverage
+        for (let y = 0; y < rect.height; y++) for (let x = 0; x < rect.width; x++) {
+          const alpha = (y * rect.width + x) * 4 + 3
+          captured.data[alpha] = Math.round(captured.data[alpha] * values[(rect.y + y) * width + rect.x + x])
+        }
+        crop.context.putImageData(captured, 0, 0)
+      }
       const encoded=await encodeOutputCanvas(scope,crop.canvas,'png',1,native,16*1024**2)
       return {assetId:imageId(),rect,blob:encoded.value}
     }finally{crop.release()}

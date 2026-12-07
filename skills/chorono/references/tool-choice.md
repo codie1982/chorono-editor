@@ -19,6 +19,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 | Change an ordinary exposed layer field | `update_layer` | Uses flat named fields such as `fillColor`; preserve other data. It is not a generic recursive object patch. |
 | Edit a boxed 3D model | `update_model3d` | Deep-merges static pose/camera/light fields and optional 2D box size on an imported source model. Import bytes through `import_asset`. |
 | Add or update typed keys | `upsert_keyframes` | Takes explicit `timelineId`, `layerId`, `property` and `keyframes`; legacy name is `set_keyframes`. It does not replace the entire track. |
+| Discover Wire sources and targets | `list_wire_parameters` | Returns typed stable addresses. QuickJS: `scene.wireParameters(layerId)`. |
 | Verify evaluated values | `evaluate_frame` | Includes bindings, parameter wires and runtime inputs. Legacy `evaluate_at_time` / `evaluate_timeline_values` is timeline-only. |
 | Verify pixels | `render_preview` | Produces actual PNG content; evaluated values alone do not prove appearance. |
 | Start a deliberately empty editable scene | `clear_scene` | Clears layers and timelines together with dependent physics, runtime and authoring records in one undo step. It preserves composition settings, assets, asset collections and editor guides. |
@@ -123,7 +124,17 @@ not require changing local configuration.
 
 For Point/Edge/Object source edits and native spline CPU solvers, use the single prepare_spline_edit → inspect PNG/changeSummary → apply_spline_edit or discard_spline_edit workflow. It is not a mutation batch. Simple procedural source edits may use layer.spline.edit; asynchronous solvers are not synchronous script calls. Read [spline-editing.md](spline-editing.md) for exact boundaries.
 
-For 2D jointed parts use standalone pivot and IK tools at the paused playhead.
+To build an editable 2D bone chain, use `add_rig_bone_2d` with `start` and
+`end` in composition pixels. For an extension add `driverId`; the start snaps
+to the evaluated driver tip. Use `add_rig_ik_target_2d({boneIds:[id,id]})` for two
+consecutive bones. It creates and binds the lower-tip goal in one Undo. Both
+tools sample authored composition `timeMs` (default 0), work in native batches,
+and return the new layer ID in `addedLayerIds`. Use an isolated script when
+later steps need generated IDs, via `scene.addRigBone(options)` and
+`scene.addRigIKTarget(options)`. The returned Layer handles expose the detached
+bone record through `get('bone2d')`. [Example](domains.md#2d-bone-chains)
+
+For manual joint setup use standalone pivot and IK tools at the paused playhead.
 Link the lower to the upper with `link_layer_pivots_2d`, then call
 `bind_two_bone_ik_2d` with a separate sibling target at the tip.
 Animate that target using `upsert_keyframes`. Use `set_ik2d_joint_limits`
@@ -140,7 +151,7 @@ For one convex native 3D face, use `extrude_model3d_face` after a fresh scene re
 The signed `distanceMeters` is object-local and the operation retains its base.
 
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
-XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array and ordered stack row operations. This targets a native modeling object
+XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
 inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.
 
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
@@ -156,12 +167,39 @@ is read-only runtime data; count1 creates no new occurrences.
 
 
 Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
+Use the native editor or MCP for these operations. QuickJS `layer.geometry2d()`
+accepts registered 2D geometry actions.
 After a fresh scene read, pass exactly one version1 request:
 `{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
 `{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
-or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+`{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
+`{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
+Connect accepts two or more distinct logical edges in a compatible planar convex
+quad strip or ring, using optional `parameters.count` for 1–8 evenly spaced
+cuts per matched quad. The default is one midpoint cut. Incident faces share
+the new vertices and interpolate corner UVs independently. Crossing or
+unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+Component Edit Poly offers single-strip `chamfer-edges` and circular-profile
+`fillet-edges` on disjoint sharp edges in a closed convex mesh. Fillet takes
+local-metre `radius` and 2–8 `segments`. It also offers
+`extrude-boundary` in Edge/Border mode with
+signed local-metre distance and normal or local-axis direction,
+single-face `bevel-face` with signed height (`distance`), planar `inset`,
+and optional uniform `capScale` about the cap centroid (0.01–10, default 1),
+`cap-border` on one complete planar loop and `bridge` for two open edges,
+two equal-arity interior faces or two complete matching boundary loops.
+Bridge uses integer `twist` steps for face and border loops. Get current logical
+IDs and use the published tool schema.
+
+Use `transfer_model3d_mesh({layerId,objectId,edit})` for static native meshes.
+`{kind:'attach-object',sourceId}` consumes the source mesh, preserving its
+evaluated placement, UV and materials as elements of the target.
+`{kind:'detach-element',faceIds}` moves whole connected elements to a new
+object and leaves at least one behind. Both bake evaluated modifier stacks
+and publish a single Undo. Resolve external object bindings first.

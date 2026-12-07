@@ -1,5 +1,6 @@
 'use client'
 import { useMemo, useRef } from 'react'
+import { MAX_TIMELINE_ZOOM } from '@/lib/timeline/viewport'
 import type { Timeline } from '@/lib/types'
 
 /**
@@ -11,7 +12,7 @@ import type { Timeline } from '@/lib/types'
  *   - The playhead position as a red tick
  *
  * Click anywhere to recenter the viewport at that time.
- * Drag the viewport rect to pan.
+ * Drag the viewport rect to pan or its two handles to resize the time range.
  */
 interface Props {
   durationMs:     number
@@ -24,6 +25,8 @@ interface Props {
   setScrollLeftPx: (px: number) => void
   /** Optional seek on minimap click (defaults to scroll only). */
   onSeek?:        (ms: number) => void
+  labelColWidth?: number
+  setVisibleRange?: (start: number, end: number) => void
 }
 
 const HEIGHT = 24
@@ -31,10 +34,10 @@ const HEIGHT = 24
 export default function TimelineMinimap({
   durationMs, currentTimeMs, timeline,
   scrollLeftPx, totalContentPx, trackWidth,
-  setScrollLeftPx, onSeek,
+  setScrollLeftPx, onSeek, labelColWidth = 240, setVisibleRange,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ startClientX: number; startScroll: number } | null>(null)
+  const dragRef = useRef<{ startClientX: number; startScroll: number; start: number; end: number; width: number; edge?: 'start' | 'end' } | null>(null)
 
   // Density buckets — one count per ~3px so we can render a sparse strip.
   const densityBuckets = useMemo(() => {
@@ -64,13 +67,16 @@ export default function TimelineMinimap({
     e.preventDefault()
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
     const rect = ref.current.getBoundingClientRect()
-    const clickFrac = (e.clientX - rect.left) / rect.width
+    if (rect.width <= 0) return
+    const clickFrac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+    const edge = (e.target as HTMLElement).closest<HTMLElement>('[data-minimap-edge]')?.dataset.minimapEdge as 'start' | 'end' | undefined
     const clickMs   = clickFrac * durationMs
 
     // Hit the viewport rect → start a pan drag. Otherwise → recenter immediately.
     const inViewport = clickFrac >= viewStartFrac && clickFrac <= viewEndFrac
-    if (inViewport) {
-      dragRef.current = { startClientX: e.clientX, startScroll: scrollLeftPx }
+    if (inViewport || edge) {
+      dragRef.current = { startClientX: e.clientX, startScroll: scrollLeftPx,
+        start: viewStartFrac, end: viewEndFrac, width: rect.width, edge }
     } else {
       // Center the viewport on the clicked point.
       const newScroll = Math.max(0, Math.min(
@@ -85,17 +91,16 @@ export default function TimelineMinimap({
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current
     if (!d || !ref.current) return
-    const rect = ref.current.getBoundingClientRect()
-    const pxPerMs = rect.width / Math.max(1, durationMs)
-    const msPerMinipx = 1 / pxPerMs
-    // Convert client delta (minimap px) to MAIN-track px via the ratio
-    // (totalContentPx / minimapWidth-as-ms). Simpler: convert to ms then to track px.
-    const deltaMs = (e.clientX - d.startClientX) * msPerMinipx
-    const totalDurationMs = durationMs
-    const deltaTrackPx = (deltaMs / totalDurationMs) * totalContentPx
+    const delta = (e.clientX - d.startClientX) / d.width
+    if (d.edge && setVisibleRange) {
+      const minSpan = 1 / MAX_TIMELINE_ZOOM
+      const start = d.edge === 'start' ? Math.max(0, Math.min(d.end - minSpan, d.start + delta)) : d.start
+      const end = d.edge === 'end' ? Math.min(1, Math.max(d.start + minSpan, d.end + delta)) : d.end
+      setVisibleRange(start, end)
+      return
+    }
     setScrollLeftPx(Math.max(0, Math.min(
-      Math.max(0, totalContentPx - trackWidth),
-      d.startScroll + deltaTrackPx,
+      Math.max(0, totalContentPx - trackWidth), d.startScroll + delta * totalContentPx,
     )))
   }
 
@@ -103,12 +108,13 @@ export default function TimelineMinimap({
 
   return (
     <div className="flex border-t border-gray-800 shrink-0 bg-gray-950/70" style={{ height: HEIGHT }}>
-      <div className="w-60 shrink-0 border-r border-gray-800 flex items-center px-2">
+      <div className="shrink-0 border-r border-gray-800 flex items-center px-2" style={{ width: labelColWidth }}>
         <span className="text-[9px] uppercase tracking-wider text-gray-600 font-semibold">Mini</span>
       </div>
       <div
         ref={ref}
-        className="flex-1 relative cursor-pointer select-none"
+        className="flex-1 min-w-0 relative overflow-hidden cursor-pointer select-none"
+        aria-label="Timeline overview"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -134,14 +140,35 @@ export default function TimelineMinimap({
                      pointer-events-none rounded-sm"
           style={{
             left:  `${viewStartFrac * 100}%`,
-            width: `${Math.max(2, (viewEndFrac - viewStartFrac) * 100)}%`,
+            width: `${(viewEndFrac - viewStartFrac) * 100}%`,
           }}
         />
+        {setVisibleRange && (['start', 'end'] as const).map(edge => <div
+          key={edge} role="slider" tabIndex={0} aria-label={`Resize timeline view ${edge}`}
+          aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={100 * (edge === 'start' ? viewStartFrac : viewEndFrac)}
+          data-minimap-edge={edge}
+          className="absolute top-0 bottom-0 cursor-ew-resize z-10 hover:bg-blue-400/40 focus-visible:bg-blue-400/40"
+          style={{
+            left: `${100 * (edge === 'start' ? viewStartFrac : viewEndFrac)}%`,
+            width: `min(12px, ${(viewEndFrac - viewStartFrac) * 100 / 3}%)`,
+            transform: edge === 'end' ? 'translateX(-100%)' : undefined,
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            const delta = (event.key === 'ArrowRight' ? 1 : -1) * .01
+            const start = edge === 'start' ? Math.max(0, Math.min(viewEndFrac - 1 / MAX_TIMELINE_ZOOM, viewStartFrac + delta)) : viewStartFrac
+            const end = edge === 'end' ? Math.min(1, Math.max(viewStartFrac + 1 / MAX_TIMELINE_ZOOM, viewEndFrac + delta)) : viewEndFrac
+            setVisibleRange(start, end)
+          }}
+        />)}
         {/* Playhead */}
-        <div
+        {playFrac >= 0 && playFrac <= 1 && <div
+          data-minimap-playhead=""
           className="absolute top-0 bottom-0 w-px bg-red-500 pointer-events-none"
-          style={{ left: `${playFrac * 100}%` }}
-        />
+          style={{ left: `min(calc(100% - 1px), ${playFrac * 100}%)` }}
+        />}
       </div>
     </div>
   )

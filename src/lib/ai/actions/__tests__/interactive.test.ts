@@ -43,6 +43,7 @@ describe('AI interactive actions', () => {
   it('adds a parameter wire whose expression evaluates correctly', () => {
     let scene = emptyScene()
     scene = run(reg, scene, 'add_parameter', { id: 'angle', type: 'number', defaultValue: '0.5' })
+    scene.layers = [stubLayer('box')]
     scene = run(reg, scene, 'add_parameter_wire', {
       sourceProperty: 'angle',
       targetLayerId: 'box', targetProperty: 'transform.rotationDeg',
@@ -57,8 +58,10 @@ describe('AI interactive actions', () => {
   })
 
   it('applies an output clamp when clampMin/Max given', () => {
-    const scene = run(reg, emptyScene(), 'add_parameter_wire', {
-      sourceProperty: 'p', targetProperty: 'q', expression: 'source', clampMin: 0, clampMax: 100,
+    const base = { ...emptyScene(), layers: [stubLayer('box')] }
+    const scene = run(reg, base, 'add_parameter_wire', {
+      sourceLayerId: 'box', sourceProperty: 'transform.x', targetLayerId: 'box',
+      targetProperty: 'transform.y', expression: 'source', clampMin: 0, clampMax: 100,
     })
     expect(scene.parameterWires![0].clamp).toEqual({ enabled: true, min: 0, max: 100 })
   })

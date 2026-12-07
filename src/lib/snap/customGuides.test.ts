@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SnapEngine, type SnapEngineSettings } from './SnapEngine'
+import { emptyScene } from '@/lib/defaults'
+import { prepareSceneSnapContext } from './prepareSceneSnapContext'
 
 const settings: SnapEngineSettings = { enabled: true, radiusPx: 6, targets: { grid: false, objects: false, points: false, guides: true, pixel: false, vertex: false, segment: false },
   grid: { sizePx: 20 }, angle: { enabled: false, stepDeg: 15 }, scale: { enabled: false, stepPercent: 5 } }
@@ -17,5 +19,20 @@ describe('custom guide snap policy', () => {
     expect(new SnapEngine(settings).snapRect({ x: 222, y: 100, width: 80, height: 50 }, context).point.x).toBe(222)
     const engine = new SnapEngine({ ...settings, targets: { ...settings.targets, guides: false } })
     expect(engine.snapRect({ x: 222, y: 100, width: 80, height: 50 }, { ...context, customGuides: [{ ...context.customGuides[0], hidden: false }] }).point.x).toBe(222)
+  })
+  it('uses finite guide and circle projections with a screen-pixel cutoff at any zoom', () => {
+    const scene = emptyScene()
+    scene.editorGuides = { version: 1, guides: [], helpers: [
+      { id: 'diagonal', kind: 'guideLine', points: [{ x: 0, y: 0 }, { x: 40, y: 40 }], locked: true },
+      { id: 'ring', kind: 'circle', points: [{ x: 200, y: 200 }, { x: 250, y: 200 }] },
+      { id: 'hidden-line', kind: 'guideLine', points: [{ x: 40, y: 102 }, { x: 80, y: 102 }], hidden: true },
+    ] }
+    const ctx = prepareSceneSnapContext(scene, 0)
+    const engine = new SnapEngine(settings)
+    expect(engine.resolvePoint({ x: 23, y: 21 }, { ...ctx, zoom: 2 }).point).toEqual({ x: 22, y: 22 })
+    expect(engine.resolvePoint({ x: 50, y: 50 }, ctx).point).toEqual({ x: 50, y: 50 })
+    expect(engine.resolvePoint({ x: 200, y: 248 }, { ...ctx, zoom: 2 }).point).toEqual({ x: 200, y: 250 })
+    expect(engine.resolvePoint({ x: 200, y: 246 }, { ...ctx, zoom: 2 }).point).toEqual({ x: 200, y: 246 })
+    expect(engine.resolvePoint({ x: 60, y: 100 }, ctx).point).toEqual({ x: 60, y: 100 })
   })
 })

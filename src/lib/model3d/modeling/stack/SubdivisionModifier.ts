@@ -19,6 +19,12 @@ export interface SubdivisionSettings extends Readonly<Record<string, unknown>> {
   readonly inputFingerprint: string
 }
 
+/** Shared source and Inspector bounds for the M16 viewport/render profiles. */
+export const subdivisionFieldLimits = {
+  levels: { min: 0, max: 4, step: 1, integer: true },
+  crease: { min: 0, max: 10, step: .25 },
+} as const
+
 /** Absent renderLevels preserves the historical shared level. Render may refine
  * further from the same control mesh; surface limit projects final vertices. Uniform crease
  * sharpness applies only to explicitly captured input edges; 10 is infinite.
@@ -36,18 +42,18 @@ export const defaultSubdivisionSettings: SubdivisionSettings = { levels: 1, boun
  * and manifold/simple-quad validity fail atomically before publication. */
 export class SubdivisionModifier extends PolyModifier {
   readonly descriptor = { type: 'subdivision', label: 'Subdivision', category: 'Modeling', fields: [
-    { key: 'levels', label: 'Levels', kind: 'number', min: 0, max: 4, step: 1 },
+    { key: 'levels', label: 'Levels', kind: 'number', ...subdivisionFieldLimits.levels },
     { key: 'boundary', label: 'Boundary', kind: 'select', options: [{ value: 'edgeOnly', label: 'Smooth boundary' }, { value: 'edgeAndCorner', label: 'Keep boundary corners' }] },
-    { key: 'crease', label: 'Crease sharpness', kind: 'number', min: 0, max: 10, step: .25 },
+    { key: 'crease', label: 'Crease sharpness', kind: 'number', ...subdivisionFieldLimits.crease },
   ], addable: true } as const
 
   validate(): void {
     const { levels, renderLevels, surface, boundary, crease, edgeIds, inputFingerprint } = this.settings
     if (Object.keys(this.settings).some(key => !['levels', 'renderLevels', 'surface', 'boundary', 'crease', 'edgeIds', 'inputFingerprint'].includes(key))
-      || typeof levels !== 'number' || !Number.isInteger(levels) || levels < 0 || levels > 4 || boundary !== 'edgeOnly' && boundary !== 'edgeAndCorner'
-      || renderLevels !== undefined && (typeof renderLevels !== 'number' || !Number.isInteger(renderLevels) || renderLevels < (levels as number) || renderLevels > 4)
+      || typeof levels !== 'number' || !Number.isInteger(levels) || levels < subdivisionFieldLimits.levels.min || levels > subdivisionFieldLimits.levels.max || boundary !== 'edgeOnly' && boundary !== 'edgeAndCorner'
+      || renderLevels !== undefined && (typeof renderLevels !== 'number' || !Number.isInteger(renderLevels) || renderLevels < (levels as number) || renderLevels > subdivisionFieldLimits.levels.max)
       || surface !== undefined && surface !== 'cage' && surface !== 'limit'
-      || typeof crease !== 'number' || !Number.isFinite(crease) || crease < 0 || crease > 10
+      || typeof crease !== 'number' || !Number.isFinite(crease) || crease < subdivisionFieldLimits.crease.min || crease > subdivisionFieldLimits.crease.max
       || !Array.isArray(edgeIds) || edgeIds.length > 16384 || edgeIds.some(id => typeof id !== 'string' || !id.length || id.length > 160) || new Set(edgeIds).size !== edgeIds.length
       || typeof inputFingerprint !== 'string' || inputFingerprint.length > 2_000_000) throw new Error('Subdivision requires integer Levels 0–4, render Levels ≥ viewport Levels, a cage/limit surface, boundary rule, crease sharpness 0–10 and explicit input edge IDs.')
   }

@@ -10,7 +10,12 @@ export type OutOfRangeType =
   | 'linear'
   | 'relativeRepeat'
 
+const modes: readonly OutOfRangeType[] = ['constant', 'cycle', 'loop', 'pingPong', 'linear', 'relativeRepeat']
+
 export interface OutOfRangeSettings {
+  /** Omitted preserves the legacy time-only remap. Version 2 evaluates
+   * signed repeats, boundary slopes and loop seams in the authored range. */
+  version?: 2
   /** Behavior before first keyframe (default: 'constant') */
   before: OutOfRangeType
 
@@ -42,4 +47,17 @@ export interface OutOfRangeResolution {
 
   /** Offset to add to evaluated value (for relativeRepeat) */
   relativeOffset: number
+}
+
+/** Verify version-2 range settings at a source boundary in local milliseconds.
+ * Duration is optional for standalone Track operations outside a clip owner. */
+export function assertCurveRange(settings: OutOfRangeSettings, durationMs = Infinity): void {
+  const { before, after, rangeStartMs, rangeEndMs, loopBlendMs, relativeMode } = settings
+  if (settings.version !== 2 || !modes.includes(before) || !modes.includes(after)
+    || [rangeStartMs, rangeEndMs, loopBlendMs].some(value => value !== undefined
+      && (!Number.isFinite(value) || value < 0 || value > durationMs))
+    || rangeStartMs !== undefined && rangeEndMs !== undefined && rangeEndMs <= rangeStartMs
+    || relativeMode !== undefined && relativeMode !== 'valueDelta' && relativeMode !== 'velocityDelta') {
+    throw new Error('Choose valid before/after behavior and a positive range within the clip.')
+  }
 }

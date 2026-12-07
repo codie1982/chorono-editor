@@ -1,0 +1,2 @@
+/** CSS cursor hotspot is the nib tip in image pixels. */
+export const splinePenCursor = 'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2724%27 height=%2724%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M3 21l3-10 9-4 4 4-4 9Z%27 fill=%27white%27 stroke=%27%230F172A%27 stroke-width=%271.5%27 stroke-linejoin=%27round%27/%3E%3Cpath d=%27m15 7 4-4 4 4-4 4M3 21l8-8%27 fill=%27none%27 stroke=%27%230F172A%27 stroke-width=%271.5%27/%3E%3Ccircle cx=%2711%27 cy=%2713%27 r=%271.7%27 fill=%27%230F172A%27/%3E%3C/svg%3E") 3 21, crosshair'

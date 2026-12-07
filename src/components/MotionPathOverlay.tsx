@@ -1,4 +1,5 @@
 'use client'
+import ContextMenu from './ui/ContextMenu'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -80,7 +81,7 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     if (props.showPassivePath && (layer.followPath || layer.motionPath || scene.timelines.find(item => item.id === timelineId)?.tracks.some(track =>
       (track.target === `layers.${layer.id}.transform.x` || track.target === `layers.${layer.id}.transform.y`)
         && (track.keyframes.length || track.controller)))) {
-      return buildTrajectoryModel(scene, timelineId, layer.id, { maxNodes: 1, maxSamples: 96 })
+      return buildTrajectoryModel(scene, timelineId, layer.id, { maxNodes: 128, maxSamples: 96 })
     }
     const prepared = prepareTrajectoryContext(scene, timelineId, layer.id)
     return { context: prepared.ok ? prepared.context : null, timelineId, layerId: layer.id,
@@ -98,6 +99,7 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     props.onSelectKeyframes?.(ids)
   }, [props.selectedKeyframeIds, props.onSelectKeyframes])
   const curves = useMotionCurveEditing({ model, editor, canvasRef, zoom, enabled: mode === 'select' && !props.interactionDisabled && model.capability.editable,
+    passiveHost: mode === 'off' && props.showPassivePath && !props.interactionDisabled && model.capability.editable ? props.controlsHostRef : undefined,
     onSelect: select, onSeek: props.onSeek, onWarning: setWarning })
   const editingCallback = useRef(props.onEditingChange); editingCallback.current = props.onEditingChange
   useEffect(() => {
@@ -150,6 +152,8 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     } catch (error) { setWarning(error instanceof Error ? error.message : String(error)) }
   }
   const active = mode !== 'off', editable = model.capability.editable && !!canvasRef?.current && !props.interactionDisabled
+  const passiveNodes = !active && !!props.showPassivePath && model.capability.editable && model.nodes.length > 0
+  const canPickNodes = (mode === 'select' || passiveNodes) && !props.interactionDisabled
   const diagnostics = model.capability.diagnostics.map(item => item.message)
   const lines = preview?.segments ?? model.segments
   const movingLines = !active && props.showPassivePath ? lines.filter(samples => samples.some(sample =>
@@ -192,26 +196,29 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     </div>
   return <>
     {active && (targetHost ? createPortal(controls, targetHost) : !docked ? controls : null)}
+    {!active && curves.menu && <ContextMenu x={curves.menu.x} y={curves.menu.y} items={curves.items}
+      onClose={curves.closeMenu} label="Motion path" />}
+    {!active && warning && <div role="status" className="pointer-events-none absolute left-2 top-2 z-40 rounded bg-slate-900 px-2 py-1 text-xs text-amber-300">{warning}</div>}
     {!!movingLines.length && <svg aria-hidden="true" data-testid="motion-path-preview"
       className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
       {movingLines.map((samples, index) => <polyline key={index} points={samples.map(({ world }) => `${world.x * zoom},${world.y * zoom}`).join(' ')}
         fill="none" stroke="#2681f4" strokeWidth={2} strokeLinejoin="round" />)}
     </svg>}
-    {active && <svg className="absolute inset-0 z-40 overflow-visible" style={{ width: '100%', height: '100%',
+    {(active || passiveNodes) && <svg className="absolute inset-0 z-40 overflow-visible" style={{ width: '100%', height: '100%',
       pointerEvents: !props.interactionDisabled && (mode === 'add' || mode === 'draw') ? 'auto' : 'none', cursor: !props.interactionDisabled && (mode === 'add' || mode === 'draw') ? 'crosshair' : undefined }}
       aria-label="Motion trajectory" data-testid="motion-input-surface" onPointerDown={place}>
-      {lines.map((samples, index) => <polyline key={index} points={samples.map(sample => `${sample.world.x * zoom},${sample.world.y * zoom}`).join(' ')}
+      {active && lines.map((samples, index) => <polyline key={index} points={samples.map(sample => `${sample.world.x * zoom},${sample.world.y * zoom}`).join(' ')}
         fill="none" stroke={preview ? '#fbbf24' : '#7dd3fc'} strokeWidth={2} strokeDasharray={preview ? '5 3' : undefined} pointerEvents="none" />)}
       {drawing.points.map((point, index) => <circle key={`draft-${index}`} cx={point.x * zoom} cy={point.y * zoom} r={4} fill="#fbbf24" pointerEvents="none" />)}
       {mode === 'select' && <MotionCurveControls model={model} lines={lines} selected={selectedNodes} zoom={zoom}
         enabled={!props.interactionDisabled && model.capability.editable} editing={curves} />}
       {model.nodes.map(node => <g key={node.id} data-motion-node-id={node.id} data-motion-time-ms={node.timeMs}
-        transform={`translate(${node.world.x * zoom} ${node.world.y * zoom})`} role="button" tabIndex={mode === 'select' && !props.interactionDisabled ? 0 : -1}
+        transform={`translate(${node.world.x * zoom} ${node.world.y * zoom})`} role="button" tabIndex={canPickNodes ? 0 : -1}
         aria-label={`Motion key ${node.timeMs.toFixed(2)} milliseconds`} aria-pressed={isMotionNodeSelected(node, selection)}
         onContextMenu={event => curves.context(event, node)}
         aria-disabled={props.interactionDisabled || undefined}
-        style={{ pointerEvents: mode === 'select' && !props.interactionDisabled ? 'all' : 'none', cursor: model.capability.editable ? 'grab' : 'pointer' }}
-        onPointerDown={beginNode(node)} onKeyDown={event => { if (!props.interactionDisabled && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); pick(node, event.shiftKey) } }}>
+        style={{ pointerEvents: canPickNodes ? 'all' : 'none', cursor: model.capability.editable ? 'grab' : 'pointer' }}
+        onPointerDown={beginNode(node)} onKeyDown={event => { if (!props.interactionDisabled && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); pick(node, event.shiftKey); if (passiveNodes) changeMode('select') } }}>
         <title>{node.timeMs.toFixed(2)} ms · world {node.world.x.toFixed(2)}, {node.world.y.toFixed(2)}</title>
         <circle r={12} fill="transparent" />
         <rect x={isMotionNodeSelected(node, selection) ? -6 : -5} y={isMotionNodeSelected(node, selection) ? -6 : -5}

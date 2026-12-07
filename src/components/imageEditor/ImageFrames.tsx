@@ -1,25 +1,48 @@
-import { useEffect,useRef } from 'react'
-import { ImageDocumentRenderer,type LayeredImageDocument,type ImageEdit } from '@/lib/asset/imageDocument'
+import type { LayeredImageDocument, ImageEdit } from '@/lib/asset/imageDocument'
 import styles from './imageEditor.module.css'
-/** Small native thumbnail borrows decoded sources; compositor/budgets are the
- * same as main paint/export. Only nearby frames mount thumbnails. */
-function Thumbnail({document,frame,images}:{document:LayeredImageDocument;frame:string;images:ReadonlyMap<string,CanvasImageSource>}){
-  const ref=useRef<HTMLCanvasElement>(null)
-  useEffect(()=>{const c=ref.current!.getContext('2d')!;c.clearRect(0,0,64,48);c.save();try{const scale=Math.min(64/document.width,48/document.height);c.scale(scale,scale);new ImageDocumentRenderer().render(c,document,frame,images)}catch{/* Source decode status belongs to the workspace. */}finally{c.restore()}},[document,frame,images])
-  return <canvas ref={ref} width={64} height={48} aria-hidden="true"/>
-}
-/** Fixed-canvas cel order; frame registration and source history remain stable
- * when selecting/playing. Duplicate creates independently editable recipe IDs. */
-export function ImageFrames({document,frame,onFrame,images,disabled,run}:{document:LayeredImageDocument;frame:string;onFrame:(id:string)=>void;images:ReadonlyMap<string,CanvasImageSource>;disabled:boolean;run:(edit:ImageEdit)=>void}){
-  const at=document.frames.indexOf(frame)
+
+/** Each cell selects native frame and layer IDs without creating a cel or
+ * changing the source history. */
+export function ImageFrames({ document, frame, selected, onFrame, onLayer, disabled, run }: {
+  document: LayeredImageDocument
+  frame: string
+  selected: string
+  onFrame(id: string): void
+  onLayer(id: string): void
+  disabled: boolean
+  run(edit: ImageEdit): void
+}) {
+  const at = document.frames.indexOf(frame)
+  const layers = document.layers.filter(layer => layer.kind === 'raster')
   return <div className={styles.frames} aria-label="Sprite frames">
-    {document.frames.map((id,i)=><button key={id} aria-label={`Frame ${i+1}`} aria-pressed={frame===id} disabled={disabled} onClick={()=>onFrame(id)}>
-      {Math.abs(i-at)<=2&&<Thumbnail document={document} frame={id} images={images}/>}<span>{i+1}</span>
-    </button>)}
-    <button disabled={disabled} onClick={()=>run({kind:'addFrame'})}>+ Blank</button>
-    <button disabled={disabled} onClick={()=>run({kind:'addFrame',from:frame})}>Duplicate frame</button>
-    <button disabled={disabled||document.frames.length===1} onClick={()=>run({kind:'removeFrame',id:frame})}>Delete frame</button>
-    <button aria-label="Move frame earlier" disabled={disabled||at===0} onClick={()=>run({kind:'moveFrame',id:frame,direction:-1})}>Earlier</button>
-    <button aria-label="Move frame later" disabled={disabled||at===document.frames.length-1} onClick={()=>run({kind:'moveFrame',id:frame,direction:1})}>Later</button>
+    <table className={styles.frameMatrix} style={{ minWidth: 154 + document.frames.length * 52 }}>
+      <thead>
+        <tr><th scope="col">Katman / Cel</th><th className={styles.frameRange} colSpan={document.frames.length}>
+          <span>{document.name}</span><span>1–{document.frames.length} · {document.fps} FPS</span>
+        </th></tr>
+        <tr><th scope="col"><div className={styles.frameOrder}>
+          <button type="button" aria-label="Move frame earlier" title="Move frame earlier" disabled={disabled || at === 0}
+            onClick={() => run({ kind: 'moveFrame', id: frame, direction: -1 })}>←</button>
+          <button type="button" aria-label="Move frame later" title="Move frame later" disabled={disabled || at === document.frames.length - 1}
+            onClick={() => run({ kind: 'moveFrame', id: frame, direction: 1 })}>→</button>
+        </div></th>
+        {document.frames.map((id, index) => <th key={id} scope="col">
+          <button type="button" aria-label={`Frame ${index + 1}`} aria-pressed={frame === id} disabled={disabled}
+            onClick={() => onFrame(id)}><span>{index + 1}</span><small>{(1000 / document.fps).toFixed(1)} ms</small></button>
+        </th>)}</tr>
+      </thead>
+      <tbody>
+        {layers.map(layer => <tr key={layer.id}>
+          <th scope="row"><button type="button" disabled={disabled} aria-pressed={selected === layer.id}
+            onClick={() => onLayer(layer.id)} title={layer.name}>{layer.name}</button></th>
+          {document.frames.map((id, index) => {
+            const populated = !!layer.cels[id]?.operations.length
+            return <td key={id}><button type="button" disabled={disabled} aria-pressed={selected === layer.id && frame === id}
+              aria-label={`${layer.name} · Frame ${index + 1} · ${populated ? 'Has pixels' : 'Empty'}`}
+              onClick={() => { onLayer(layer.id); onFrame(id) }}>{populated ? '●' : '—'}</button></td>
+          })}
+        </tr>)}
+      </tbody>
+    </table>
   </div>
 }

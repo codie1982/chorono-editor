@@ -73,6 +73,35 @@ describe('bounded fixed-step particle runtime', () => {
     expect(budget.getSnapshot().chargedBytes).toBe(0)
   })
 
+  it('births a centered 10×10 grid at one time with stable row-major identities', () => {
+    const source = burst()
+    const grid: ParticleSimulationSource = { ...source, settings: { ...source.settings, maxParticles: 100 },
+      asset: { ...source.asset, parameters: { ...source.asset.parameters,
+        emit: { ...source.asset.parameters.emit, shape: 'grid', timeSeconds: .25, position: [3, 6],
+          gridColumns: 10, gridRows: 10, gridSpacingX: .5, gridSpacingY: 1 },
+        initialize: { ...source.asset.parameters.initialize, velocity: [0, 0] } } } }
+    const program = new ParticleProgramCompiler().compile(grid)
+    const runtime = new ParticleSimulationRuntime(program, { ...environment(),
+      toWorld: (value, _time, point) => point ? [value[0] + 8, value[1] - 2] : value }, new ResourceBudget({ maxBytes: 8 * 1024 ** 2 }))
+    try {
+      expect(runtime.advanceToTick(2).particles).toHaveLength(0)
+      const frame = runtime.step()
+      const placements = new Map(frame.particles.map(particle => [particle.particleId, particle.position]))
+      expect(placements.size).toBe(100)
+      expect(new Set(Array.from(placements.values(), position => position.join(','))).size).toBe(100)
+      expect(placements.get('1')).toEqual([8.75, -.5])
+      expect(placements.get('2')).toEqual([9.25, -.5])
+      expect(placements.get('10')).toEqual([13.25, -.5])
+      expect(placements.get('11')).toEqual([8.75, .5])
+      expect(placements.get('100')).toEqual([13.25, 8.5])
+      expect(frame.events).toHaveLength(100)
+      frame.events.forEach(event => expect([event.type, event.timeSeconds]).toEqual(['birth', .25]))
+      const later = runtime.advanceToTick(10)
+      expect(later.events).toHaveLength(0)
+      expect(later.particles.map(particle => particle.position)).toEqual(frame.particles.map(particle => particle.position))
+    } finally { runtime.dispose() }
+  })
+
   it('matches independently expected contact time, normal, target and restitution', () => {
     const budget = new ResourceBudget({ maxBytes: 8 * 1024 ** 2 })
     const runtime = new ParticleSimulationRuntime(new ParticleProgramCompiler().compile(collisionSource()), environment([wall]), budget)

@@ -8,13 +8,14 @@ import { BASE_UV_TILE } from '../uv/uvTiles'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
-import { MAX_TEXTURE_PREVIEW_EDGE, textureStackAtlasLayout } from '../texture/textureStackAtlas'
+import { fitTexturePreview, MAX_TEXTURE_PREVIEW_EDGE, textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
 import { modelTextureInputImage } from '../texture/modelTextureSets'
 import { activeMeshBakeRecords, type ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import type { ModelReprojectedImage } from './modelReprojectionBinding'
 import { modelTextureImage } from './modelTextureImage'
 import { attachSparseTexturePages } from './modelSparseTexturePages'
+import type { ModelUvTexturePreview } from '../inspection/types'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
 
@@ -29,6 +30,7 @@ export class ModelGraphTextures {
   private readonly staged = new Set<string>()
   private readonly sampled = new Map<ModelTextureStackBinding | undefined, WeakMap<MaterialTextureSample, Map<string, Texture>>>()
   private readonly stackSources = new WeakMap<object, number>()
+  private readonly previewRevisions = new WeakMap<Texture, number>()
   private nextStackId = 0
 
   constructor(private readonly sources: readonly Texture[]) {}
@@ -67,6 +69,36 @@ export class ModelGraphTextures {
         ? `Texture UV reprojection · mip ${record.mip.level} · ${record.mip.requiredBorder} px padding`
         : 'Texture UV reprojection'
     })
+  }
+
+  /** Borrow a live color canvas when it fits the existing preview bounds.
+   * Oversized input is resampled into owned staging pixels. Keep one sampler
+   * per live image and UV set, refreshing its upload on revision changes. */
+  resolveUvTexturePreview({ image, revision }: ModelUvTexturePreview, uvSet: number): Texture {
+    const { width, height } = image
+    const [previewWidth, previewHeight] = fitTexturePreview([width, height])
+    const resized = previewWidth !== width || previewHeight !== height
+    const key = JSON.stringify(['uvTexturePreview', this.stackId(image), uvSet, width, height])
+    const bytes = previewWidth * previewHeight * 4 * (resized ? 2 : 1)
+    const texture = this.acquire(key, undefined, bytes, result => {
+      result.source = new Source(resized ? imageCanvas(previewWidth, previewHeight).canvas : image)
+      result.channel = uvSet
+      result.flipY = false
+      result.colorSpace = SRGBColorSpace
+      result.generateMipmaps = false
+      result.minFilter = LinearFilter
+    })
+    if (this.previewRevisions.get(texture) !== revision) {
+      if (resized) {
+        const canvas = texture.image as HTMLCanvasElement | OffscreenCanvas
+        const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+        context.clearRect(0, 0, previewWidth, previewHeight)
+        context.drawImage(image, 0, 0, previewWidth, previewHeight)
+      }
+      this.previewRevisions.set(texture, revision)
+      texture.needsUpdate = true
+    }
+    return texture
   }
 
   /** Borrow the sampled image in an assignment-local sampler. Keep the

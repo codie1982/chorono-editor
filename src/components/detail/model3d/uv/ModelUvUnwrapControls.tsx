@@ -1,42 +1,29 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import type { ModelUvChannel, ModelUvEdit, UvPin } from '@/lib/model3d/uv/modelUvChannels'
-import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { useState } from 'react'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { ModelNumber } from '../ModelNumber'
 import { ModelUvLivePinInput } from './ModelUvLivePinInput'
+import { ModelUvAction } from './ModelUvAction'
+import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Author exact or weighted targets for selected UV copies and run the selected unwrap
  * job in the same private preview lifecycle as the projection controls. */
-export function ModelUvUnwrapControls({ topology, channel, selection, projection, disabled, onEdit }: {
-  topology: UvTopology
-  channel: ModelUvChannel
+export function ModelUvUnwrapControls({ selection, projection, disabled, actions }: {
   selection: ReturnType<typeof useModelUvSelection>
   projection: ReturnType<typeof useModelUvProjection>
   disabled: boolean
-  onEdit(edit: ModelUvEdit): void
+  actions: ModelUvAtlasActions
 }) {
-  const [soft, setSoft] = useState(false), [weight, setWeight] = useState(10)
+  const { pinKind, setPinKind, pinWeight, setPinWeight, pin, canPin, canUnpin } = actions
   const { unwrap, data, live } = projection
   const [pinId, setPinId] = useState('')
   const locked = disabled || !!data || projection.blocked
   const handle = live.handles.find(item => item.id === (live.state?.handle.id ?? pinId)) ?? live.handles[0]
   const target = live.state?.target ?? handle?.target
   const pinMoveDisabled = disabled || !live.state && projection.blocked || !!live.state?.busy
-  const points = useMemo(() => {
-    if (selection.mode !== 'point') return []
-    const selected = new Set(selection.atlas)
-    return Array.from(topology.faces.values()).flatMap(face => face.corners.filter(corner => selected.has(corner.pointId)))
-  }, [topology, selection.mode, selection.atlas])
-  /** Pin to the currently displayed UV samples. Repeating Pin updates targets. */
-  const edit = (remove: boolean) => {
-    const values: Record<string, UvPin | null> = {}
-    for (const { id, uv } of points) values[id] = remove ? null : soft ? { uv, weight } : { uv }
-    onEdit({ kind: 'pins', channelId: channel.id, values })
-  }
   return <section aria-label="UV Unwrap" className={styles.section}>
     <h3>UV Unwrap</h3>
     <label className={styles.field}>Unwrap method
@@ -54,15 +41,16 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
     <details open={selection.mode === 'point'}>
       <summary className={styles.muted}>Pins</summary>
       <label className={styles.field}>UV pin constraint
-        <select value={soft ? 'soft' : 'hard'} disabled={locked} onChange={event => setSoft(event.target.value === 'soft')}>
+        <select value={pinKind} disabled={locked} onChange={event => setPinKind(event.target.value === 'soft' ? 'soft' : 'hard')}>
           <option value="hard">Hard</option><option value="soft">Soft</option>
         </select>
       </label>
-      {soft && <ModelNumber label="UV pin weight" value={weight} step={1} min={.0001} max={10000} disabled={locked} onChange={setWeight} />}
+      {pinKind === 'soft' && <ModelNumber label="UV pin weight" value={pinWeight} step={1} min={.0001} max={10000} disabled={locked} onChange={setPinWeight} />}
       <div className={styles.uvActions}>
-        <button type="button" className={styles.listButton} disabled={locked || !points.length} onClick={() => edit(false)}>Pin selected UVs</button>
-        <button type="button" className={styles.listButton} disabled={locked || !points.some(point => channel.pins?.[point.id])}
-          onClick={() => edit(true)}>Unpin selected UVs</button>
+        <ModelUvAction label="Pin selected UVs" icon="pin" hint="Add the active pin constraint to selected UV vertices."
+          disabled={!canPin} onClick={() => pin()} />
+        <ModelUvAction label="Unpin selected UVs" icon="unpin" hint="Remove pin constraints from selected UV vertices."
+          disabled={!canUnpin} onClick={() => pin(true)} />
       </div>
     </details>
     <label className="flex items-center gap-2"><input type="checkbox" checked={live.enabled}
@@ -94,14 +82,14 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
     </div>}
     <div className={styles.uvActions}>
       {live.state ? <>
-        <button type="button" className={styles.primary} disabled={!live.state.canApply} onClick={projection.apply}>Apply pin move</button>
-        <button type="button" className={styles.listButton} onClick={live.cancel}>Cancel pin move</button>
+        <ModelUvAction label="Apply pin move" icon="apply" hint="Commit the pin and its latest valid unwrap." disabled={!live.state.canApply} onClick={projection.apply} />
+        <ModelUvAction label="Cancel pin move" icon="cancel" hint="Discard the preview and keep the current pin targets." onClick={live.cancel} />
       </> : unwrap.result ? <>
-        <button type="button" className={styles.primary} onClick={projection.apply}>Apply unwrap</button>
-        <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel unwrap</button>
-      </> : unwrap.solving ? <button type="button" className={styles.listButton} onClick={unwrap.stop}>Stop unwrap</button>
-        : <button type="button" className={styles.primary} disabled={locked || !projection.selected.size}
-          onClick={unwrap.preview}>Preview unwrap</button>}
+        <ModelUvAction label="Apply unwrap" icon="apply" hint="Commit the unwrapped UV layout." onClick={projection.apply} />
+        <ModelUvAction label="Cancel unwrap" icon="cancel" hint="Discard the unwrap preview." onClick={projection.cancel} />
+      </> : unwrap.solving ? <ModelUvAction label="Stop unwrap" icon="stop" hint="Stop the current unwrap solve." onClick={unwrap.stop} />
+        : <ModelUvAction label="Preview unwrap" icon="eye" hint="Preview new UVs for the current selection." disabled={locked || !projection.selected.size}
+          onClick={unwrap.preview} />}
     </div>
   </section>
 }

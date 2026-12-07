@@ -8,6 +8,9 @@ import { embedAssetSourcesInScope } from '../../export/portable/PortableSceneOut
 import { ImageDocumentRenderer } from './ImageDocumentRenderer'
 import { BoundedTextReader } from '../../resources/io'
 import { editorResourceBudget } from '../../resources/budget'
+import { renderSurfacePool } from '../../render/resources/CanvasSurfacePool'
+import { withFloatImage } from './f1/FloatImagePresentation'
+import { encodeImagePng } from './f1/encodeImagePng'
 
 /** Fixed-grid atlas dimensions compatible with the existing frameSequence
  * runtime. No variable durations/trimmed packing are silently approximated. */
@@ -34,14 +37,29 @@ export function acquireImageDocumentRaster(document:LayeredImageDocument,assets:
     const sources=await acquireImageDocumentSources(document,assets,signal)
     try{
       const layout=options.sheet?imageSheetLayout(document):{width:document.width,height:document.height,columns:1,rows:1}
+      const frames=options.sheet?document.frames:[options.frame??document.frames[0]]
+      if(document.schemaVersion===5&&(!options.format||options.format==='png')){
+        const atlas=scope.own(layout.width*layout.height*4,()=>new Uint8ClampedArray(layout.width*layout.height*4))
+        try{
+          for(let i=0;i<frames.length;i++){
+            const x=i%layout.columns*document.width,y=Math.floor(i/layout.columns)*document.height
+            await withFloatImage(document,frames[i],sources.images,renderSurfacePool,{kind:'composite'},pixels=>{
+              const stride=document.width*4
+              for(let row=0;row<document.height;row++){
+                atlas.value.set(pixels.subarray(row*stride,(row+1)*stride),((y+row)*layout.width+x)*4)
+              }
+            },signal)
+          }
+          return {blob:encodeImagePng(scope,atlas.value,layout.width,layout.height,signal),...layout}
+        }finally{atlas.release()}
+      }
       const output=acquireOutputCanvas(scope,layout.width,layout.height),renderer=new ImageDocumentRenderer()
       try{
-        const frames=options.sheet?document.frames:[options.frame??document.frames[0]]
-        frames.forEach((frame,i)=>{scope.check(signal);output.context.save();try{
+        for(let i=0;i<frames.length;i++){const frame=frames[i];scope.check(signal);output.context.save();try{
           output.context.translate(i%layout.columns*document.width,Math.floor(i/layout.columns)*document.height)
           output.context.beginPath();output.context.rect(0,0,document.width,document.height);output.context.clip()
-          renderer.render(output.context,document,frame,sources.images)
-        }finally{output.context.restore()}})
+          await renderer.renderAsync(output.context,document,frame,sources.images,undefined,signal)
+        }finally{output.context.restore()}}
         const blob=await encodeOutputCanvas(scope,output.canvas,options.format??'png',.95,signal)
         return {blob:blob.value,...layout}
       }finally{output.release()}

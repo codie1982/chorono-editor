@@ -4,7 +4,8 @@ import type { ParticleMeasurementFrame } from '../inspection'
 import type { PathBounds } from '@/lib/geometry/computePathBounds'
 import { projectParticlePosition } from './ParticleProjection'
 
-/** Nearest displayed live particle in local pixels; stable serial tie follows complete frame order. Read-only, no selection/RNG mutation. */
+/** Nearest live physical sample in local pixels even when its art is skipped by display density.
+ * Stable serial tie follows complete frame order. No selection/RNG mutation. */
 export function pickParticle(frame: ParticleMeasurementFrame | undefined, layer: Layer, worldToLocal: Matrix2D, point: Vec2): string | undefined {
   const source = layer.particleEmitter?.simulation
   if (!frame || !source) return undefined
@@ -19,7 +20,8 @@ export function pickParticle(frame: ParticleMeasurementFrame | undefined, layer:
   return id
 }
 
-/** Enclose all displayed live particles in the requested affine space. Visual size is separate from physical collision radius. */
+/** Enclose all live particles in the requested affine space, independently of display density.
+ * Visual size is separate from physical collision radius. */
 export function particleFrameBounds(frame: ParticleMeasurementFrame | undefined, layer: Layer, world: Matrix2D, localToSpace: Matrix2D): PathBounds | null {
   const source = layer.particleEmitter?.simulation
   if (!frame || !source || Math.abs(world.determinant()) < 1e-9) return null

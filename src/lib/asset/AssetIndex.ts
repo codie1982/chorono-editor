@@ -12,6 +12,7 @@ import { layerPaintStyles } from '../paint/paintSource'
 
 import { modifierAssetIds } from '../modifiers/assetReferences'
 import { modelAssetIds } from '../model3d/content/modelContent'
+import { modelParticlePlaybackAssetIds } from '../model3d/simulation/modelSimulation'
 import type { Composition, Layer }  from '../types/core'
 import type { Asset }  from './types'
 import type { AssetUsage } from './types'
@@ -143,20 +144,30 @@ export class AssetIndex {
   private extractAssetIds(layer: Layer): string[] {
     const ids: string[] = []
     ids.push(...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d), ...modifierAssetIds(layer))
+    ids.push(...modelParticlePlaybackAssetIds(layer.model3d))
     if (layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video') ids.push(layer.model3d.boxView.assetId)
     const styles = [...layerPaintStyles(layer), ...Object.values(layer.modifierStack?.source.kind === 'spline' ? layer.modifierStack.source.spline.subShapes : {}).flatMap(o => o.paint?.style ? [o.paint.style] : [])]
     for (const style of styles) {
       if (style.fill?.image?.assetId) ids.push(style.fill.image.assetId)
       if (style.stroke?.image?.assetId) ids.push(style.stroke.image.assetId)
     }
+    if (layer.text?.textureAssetId) ids.push(layer.text.textureAssetId)
     if (layer.image?.assetId)  ids.push(layer.image.assetId)
     if (layer.video?.assetId)  ids.push(layer.video.assetId)
     if (layer.audio?.assetId)  ids.push(layer.audio.assetId)
     if (layer.frameSequence?.assetId) ids.push(layer.frameSequence.assetId)
+    const prototype = layer.particleEmitter?.rendering?.prototype
+    if (prototype?.kind === 'image') ids.push(prototype.assetId)
+    if (layer.surfaceMask2d) {
+      ids.push(layer.surfaceMask2d.assetId)
+      if (layer.surfaceMask2d.look.textureAssetId) ids.push(layer.surfaceMask2d.look.textureAssetId)
+    }
     if (layer.mesh2d?.appearance?.kind === 'texture' && layer.mesh2d.appearance.textureAssetId) {
       ids.push(layer.mesh2d.appearance.textureAssetId)
     }
     if (layer.mesh2d?.deformation?.assetId) ids.push(layer.mesh2d.deformation.assetId)
+    if (layer.fluidPlayback) ids.push(layer.fluidPlayback.assetId)
+    if (layer.gasPlayback) ids.push(layer.gasPlayback.assetId)
     return ids
   }
 }

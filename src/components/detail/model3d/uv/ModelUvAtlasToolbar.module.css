@@ -1,0 +1,51 @@
+.toolbar {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+}
+.group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.group + .group {
+  border-inline-start: 1px solid var(--desktop-line, #32445d);
+  padding-inline-start: 6px;
+}
+.toolbar button {
+  width: 29px;
+  height: 29px;
+  min-width: 29px;
+  min-height: 29px;
+  border-color: var(--desktop-line, #32445d);
+  background: var(--desktop-raised, #19283c);
+  color: var(--desktop-text, #f1f5fa);
+}
+.toolbar button:enabled:hover {
+  border-color: var(--desktop-focus, #84c1ff);
+}
+.toolbar button[aria-pressed='true'] {
+  background: var(--desktop-panel, #111c2c);
+  border-color: var(--desktop-focus, #84c1ff);
+  color: var(--desktop-focus, #84c1ff);
+}
+.transformGizmo {
+  color: var(--desktop-focus, #84c1ff);
+  pointer-events: none;
+}
+.transformFrame { stroke: currentColor; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.transformU { stroke: var(--uv-axis-u, #fda96c); }
+.transformV { stroke: var(--uv-axis-v, #8bddab); }
+.transformULabel { fill: var(--uv-axis-u, #fda96c); }
+.transformVLabel { fill: var(--uv-axis-v, #8bddab); }
+.transformPivot { fill: currentColor; }
+.transformHandle { cursor: grab; outline: none; }
+.transformHandle[aria-disabled='true'] { cursor: default; }
+.transformHandle > :last-child { fill: var(--desktop-panel, #111c2c); stroke: currentColor; stroke-width: 1.5; }
+.transformHandle[data-axis='u'] { color: var(--uv-axis-u, #fda96c); }
+.transformHandle[data-axis='v'] { color: var(--uv-axis-v, #8bddab); }
+.transformHandle:hover > :last-child,
+.transformHandle:focus-visible > :last-child { fill: currentColor; }

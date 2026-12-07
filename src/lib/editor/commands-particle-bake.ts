@@ -20,7 +20,8 @@ export function makeApplyParticleBakeCmd(recipe: ParticleBakeRecipe, asset: Asse
         if (layer.id !== recipe.layerId) return layer
         before = layer.particleEmitter!.playback
         return { ...layer, particleEmitter: { ...layer.particleEmitter!, playback: { version: 1, assetId: asset.id, generationId, enabled: true,
-          sourceHash: recipe.sourceHash, dependencyHash: recipe.dependencyHash } } }
+          sourceHash: recipe.sourceHash, dependencyHash: recipe.dependencyHash,
+          ...(recipe.parameterTimelineHash ? { parameterTimelineHash: recipe.parameterTimelineHash } : {}) } } }
       }) }
     },
     undo(scene) { return { ...scene, assets: beforeAssets ?? scene.assets.filter(candidate => candidate.id !== asset.id), layers: scene.layers.map(layer => layer.id === recipe.layerId

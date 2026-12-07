@@ -107,6 +107,8 @@ export type EasingType =
 
 export interface EasingDefinition {
   type: EasingType
+  /** Hold normally uses the leading value. Right holds use the next value strictly after the leading key. */
+  holdSide?: 'right'
   /** Only used when type === 'customBezier' */
   bezier?: { cx1: number; cy1: number; cx2: number; cy2: number }
 }
@@ -283,6 +285,8 @@ export interface Transform {
 //   UI: right-click layer → "Add Modifier ▶" submenu in LayerPanel.
 
 export interface Layer {
+  /** Editor-only shape of an ordinary skeletal control. IK and skin remain native layer relationships. */
+  bone2d?: import('../rig2d/types').BoneGuide2D
   /** Separate from planar Transform: additive local Z for the optional 2.5D view. */
   depth25d?: import('../depth25d/types').Depth25DLayer
   /** Nonvisual camera component on an independent empty group; never a 3D camera. */
@@ -353,6 +357,7 @@ export interface Layer {
   effectsChain?: PluginEffect[]
   /** Temporal trail effect driven by layer velocity. See renderMotionBlurTrails. */
   motionBlur?: MotionBlurConfig
+  /** Authoring segment measured from the anchor of an independent Group. */
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
   /** Explicit planar support and deterministic foot stance source. */
@@ -361,6 +366,7 @@ export interface Layer {
   footContact2d?: import('../rig2d/contact2d/types').FootContact2D
   /** Receiver-owned time-replayed planar coverage, separate from shared art. */
   surfaceInk2d?: import('../animation/surfaceInk2d/types').SurfaceInk2D
+  surfaceMask2d?: import('../mesh2d/surfaceMask/types').SurfaceMaskBinding
   motionPath?: MotionPath
   /** Drives layer position from another path layer's geometry. */
   followPath?: FollowPath
@@ -385,6 +391,12 @@ export interface Layer {
   // ── Particle Emitter (BL-13) ─────────────────────────────────────────────
   /** Particle emitter config — only used when type === 'particleEmitter'. */
   particleEmitter?: import('../particles/types').ParticleEmitterData
+  /** Physics Scene liquid output uses packed, independently versioned playback. */
+  simulationOutput?: 'liquid' | 'gas'
+  fluidPlayback?: import('../simulation/fluid/PhysicsFluidAuthoring').FluidPlaybackBinding
+  fluidSurface?: import('../simulation/fluid/surface/FluidSurfaceSettings').FluidSurfaceSettings
+  gasPlayback?: import('../simulation/gas/PhysicsGasAuthoring').GasPlaybackBinding
+  gasLook?: import('../simulation/gas/PhysicsGasAuthoring').GasLook
 
   // ── Interactive runtime ──────────────────────────────────────────────────
   /** When true, runtime hit-testing will fire 'click' triggers on this layer. */

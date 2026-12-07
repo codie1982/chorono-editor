@@ -33,6 +33,7 @@ export const particleNodePresentation = {
   'data.vector': ['Vector Value', 'Data', 'Build a vector from components in the selected coordinate space.'],
   'data.sampleCurve': ['Sample Curve', 'Data', 'Evaluate a numeric curve at a time.'],
   'data.transform': ['Transform Space', 'Data', 'Convert a vector between emitter and world coordinates.'],
+  'output.distanceToPoint': ['Distance to Point', 'Output', 'Scale particle appearance in a 2D composition.'],
   'output.particles': ['Particle Output', 'Output', 'Publish the final particle set to supported views.'],
   'output.debug': ['Debug Output', 'Output', 'Make particles and events available for inspection.'],
 } as const satisfies Record<ParticleNodeKind, readonly [string, NodeGroup, string]>

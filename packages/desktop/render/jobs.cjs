@@ -1,7 +1,8 @@
 const { createHash, randomUUID } = require('node:crypto')
-const { mkdir, mkdtemp, readdir, rm, copyFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readdir, rm, copyFile, rename, lstat, realpath } = require('node:fs/promises')
+const { existsSync } = require('node:fs')
 const { join } = require('node:path')
-const { readBounded, writeAtomic, projectPath } = require('../project/files.cjs')
+const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
 const manifest = 'render.json'
@@ -16,28 +17,56 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 class RenderJobs {
   #active = new Map()
   #queue = Promise.resolve()
+  #removing = new Set()
 
-  constructor(vendor, runtime) {
+  constructor(vendor, runtime, onSaved = () => {}) {
     this.vendor = vendor
     this.runtime = runtime
+    this.onSaved = onSaved
   }
 
-  async begin(root, request, environmentFile) {
+  async begin(root, request, environmentFile, project) {
     if (this.#active.size >= MAX_ACTIVE_JOBS) throw new Error('The render queue is full.')
-    const { settings, renderer, frameCount, fps, startMs, revision, environment } = request ?? {}
+    const { settings, renderer, frameCount, fps, startMs, revision, environment, target, cameraId, range, shots } = request ?? {}
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })
     this.vendor.frameRate(fps)
+    const isLabel = value => typeof value === 'string' && value.length > 0 && value.length <= 512
+    if (cameraId !== undefined && !isLabel(cameraId)) throw new Error('Invalid render camera.')
+    if (range !== undefined && (!['frame', 'animation', 'camera-sequence'].includes(range) || range === 'frame' && frameCount !== 1))
+      throw new Error('Invalid render range.')
+    const sequence = range === 'camera-sequence'
+    if (sequence ? !Array.isArray(shots) || !shots.length || shots.length > 64 ||
+      shots.some(shot => !shot || !isLabel(shot.cameraId) || !isLabel(shot.cameraName) ||
+        !Number.isSafeInteger(shot.firstFrame) || !Number.isSafeInteger(shot.lastFrame) ||
+        shot.firstFrame < 0 || shot.lastFrame < shot.firstFrame || shot.lastFrame > 1_000_000 ||
+        !Number.isInteger(shot.frameCount) || shot.frameCount < 1 ||
+        ![shot.lastFrame - shot.firstFrame, shot.lastFrame - shot.firstFrame + 1].includes(shot.frameCount)) ||
+      shots.reduce((count, shot) => count + shot.frameCount, 0) !== frameCount : shots !== undefined) {
+      throw new Error('Invalid camera sequence.')
+    }
+
+    if (target !== undefined && (!target || !['only', 'exclude'].includes(target.mode) ||
+      !isLabel(target.instanceId) || !isLabel(target.nodeId) || !isLabel(target.name))) throw new Error('Invalid render model.')
+    if (target?.mode === 'only' && renderer !== 'cpu-embree') throw new Error('Transparent model output requires CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
     if (settings.width * settings.height * frameCount * (settings.device === 'cpu' ? 20 : 4) > MAX_OUTPUT_BYTES)
       throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
-    const directory = join(root, id)
+    if (project) await ensureProjectDirectory(root, 'temporary')
+    const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
     const state = { version: 1, id, state: 'preparing', createdAt: new Date().toISOString(),
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
-      environment: environment ? this.vendor.validateEnvironment(environment) : null, sourceHashes: [], frames: [], warnings: [] }
-    const active = { directory, state, next: 0, bytes: 0, controller: new AbortController(), writing: false }
+      environment: environment ? this.vendor.validateEnvironment(environment) : null,
+      target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,
+      cameraId, range, sceneId: project?.sceneId,
+      projectOutput: !!project, autoSave: project?.autoSave ?? false,
+      name: isLabel(request.name) ? request.name : undefined,
+      cameraName: isLabel(request.cameraName) ? request.cameraName : undefined,
+      shots: shots?.map(({ cameraId, cameraName, firstFrame, lastFrame, frameCount }) => ({ cameraId, cameraName, firstFrame, lastFrame, frameCount })),
+      sourceHashes: [], frames: [], warnings: [] }
+    const active = { root, directory, state, next: 0, bytes: 0, controller: new AbortController(), writing: false }
     this.#active.set(id, active)
     try {
       await mkdir(directory, { mode: 0o700 })
@@ -80,12 +109,48 @@ class RenderJobs {
 
   async list(root) {
     const entries = await readdir(root, { withFileTypes: true })
-    const records = await Promise.all(entries.filter(entry => entry.isDirectory() && uuid.test(entry.name)).map(async entry => {
-      try { return (await this.#read(root, entry.name)).state } catch { return null }
+    if (existsSync(join(root, 'temporary'))) entries.push(...await readdir(projectPath(root, 'temporary'), { withFileTypes: true }))
+    const ids = new Set(entries.filter(entry => entry.isDirectory() && uuid.test(entry.name)).map(entry => entry.name))
+    const records = await Promise.all([...ids].map(async id => {
+      try {
+        const job = await this.#read(root, id)
+        return { ...job.state, savedToProject: job.directory === join(root, id) }
+      } catch { return null }
     }))
     return records.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ sourceHashes, frames, ...job }) => ({
       ...job, completed: frames.length, raw: frames.length > 0 && frames.every(frame => frame.raw),
+      imageBytes: frames.reduce((total, frame) => total + (frame.png?.byteLength || 0) + (frame.raw?.byteLength || 0), 0),
     }))
+  }
+
+  /** Sum local file lengths for temporary jobs in this scope. A render may
+   * replace files during traversal. Skip those that disappear between reads. */
+  async temporarySize(root, project) {
+    const staging = join(root, 'temporary')
+    let size = 0
+    const visit = async (relative, depth) => {
+      let entries
+      const directory = join(root, relative)
+      try {
+        // Internal .frame-* directories are included. Reject linked paths,
+        // including a directory replaced while frames are being written.
+        if (await realpath(directory) !== directory) return
+        entries = await readdir(directory, { withFileTypes: true })
+      }
+      catch (error) { if (error.code === 'ENOENT') return; throw error }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue
+        const child = relative ? `${relative}/${entry.name}` : entry.name
+        if (entry.isDirectory() && (depth === 0 ? uuid.test(entry.name) : depth < 8)) await visit(child, depth + 1)
+        else if (entry.isFile() && depth > 0) {
+          const file = await lstat(join(root, child)).catch(error => { if (error.code !== 'ENOENT') throw error })
+          if (file?.isFile()) size += file.size
+        }
+      }
+    }
+    if (existsSync(staging)) await visit('temporary', 0)
+    if (!project) await visit('', 0)
+    return size
   }
 
   async cancel(root, id) {
@@ -98,19 +163,87 @@ class RenderJobs {
   }
 
   async retry(root, id) {
-    if (this.#active.size >= MAX_ACTIVE_JOBS || this.#active.has(id)) throw new Error('This job is active or the queue is full.')
+    if (this.#active.size >= MAX_ACTIVE_JOBS || this.#active.has(id) || this.#removing.has(id)) throw new Error('This job is active or the queue is full.')
     const job = await this.#read(root, id)
     if (!['interrupted', 'failed', 'cancelled'].includes(job.state.state)) throw new Error('This job cannot be resumed.')
     for (let i = 0; i < job.state.frameCount; i++) projectPath(job.directory, this.vendor.frameName(i, 'glb'))
+    if (this.#active.has(id) || this.#removing.has(id)) throw new Error('This render job is busy.')
     job.controller = new AbortController()
     this.#active.set(id, job)
     await this.#enqueue(job)
+  }
+
+  /** Release a finished job as one directory. The UI supplies the platform
+   * Trash operation, preserving an OS recovery path for the captured files. */
+  async remove(root, id, trash) {
+    if (this.#active.has(id) || this.#removing.has(id)) throw new Error('Finish or cancel the render before removing it.')
+    this.#removing.add(id)
+    try {
+      const job = await this.#read(root, id)
+      await trash(job.directory)
+    } finally { this.#removing.delete(id) }
+  }
+
+  /** Move a completed staging directory into the project's published output
+   * root. Its ID and frame manifests remain valid for timeline references. */
+  async save(root, id) {
+    if (this.#active.has(id) || this.#removing.has(id)) throw new Error('This render job is busy.')
+    this.#removing.add(id)
+    try {
+      const job = await this.completed(root, id)
+      if (!job.state.projectOutput) throw new Error('Open a folder project to save this output.')
+      await this.#publish(job)
+    } finally { this.#removing.delete(id) }
+  }
+
+  /** Publish the whole job on the same volume, without copying or rewriting frames. */
+  async #publish(job) {
+    const destination = projectPath(job.root, job.state.id, true)
+    if (job.directory === destination) return
+    if (existsSync(destination)) throw new Error('A saved render already exists at this destination.')
+    await rename(job.directory, destination)
+    job.directory = destination
+    this.onSaved()
   }
 
   async completed(root, id) {
     const job = await this.#read(root, id)
     if (job.state.state !== 'completed') throw new Error('Finish rendering before exporting this output.')
     return job
+  }
+
+  /** Recover only the verified HDR bytes owned by this scene's completed job. */
+  async savedEnvironment(root, id, hash) {
+    const job = await this.completed(root, id)
+    if (job.state.environment?.hdrHash !== hash) return undefined
+    const bytes = await readBounded(projectPath(job.directory, 'environment.hdr'), 64 * 1024 ** 2)
+    if (createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error('The saved HDRI has changed on disk.')
+    return bytes
+  }
+
+  /** Read only a matched image/metadata pair for the CPU frame in flight.
+   * Writers can replace either file during polling. Retry on the next poll. */
+  async live(root, id, after) {
+    const job = this.#active.get(id)
+    const current = job?.root === root && job.live
+    if (!current) return null
+    const { width, height } = job.state.settings
+    try {
+      const meta = JSON.parse(await readBounded(projectPath(current.directory, 'live.json'), 512 * 1024))
+      const { sha256, byteLength, completedTiles, totalTiles, regions } = meta
+      if (meta.width !== width || meta.height !== height || !/^[\da-f]{64}$/.test(sha256)
+        || !Number.isSafeInteger(totalTiles) || totalTiles < 1 || !Number.isSafeInteger(completedTiles)
+        || completedTiles < 1 || completedTiles > totalTiles || !Array.isArray(regions) || regions.length > 4096) return null
+      const key = `${current.index}:${completedTiles}:${sha256}`
+      if (key === after) return null
+      const png = await readBounded(projectPath(current.directory, 'live.png'), 32 * 1024 ** 2)
+      if (png.length !== byteLength || createHash('sha256').update(png).digest('hex') !== sha256
+        || job.live !== current) return null
+      const boxes = regions.filter(box => box && [box.x, box.y, box.width, box.height].every(Number.isInteger)
+        && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height
+        && box.width > 0 && box.height > 0)
+      return { key, index: current.index, width, height, completedTiles, totalTiles, regions: boxes, png: new Uint8Array(png) }
+    } catch { return null }
   }
 
   /** Resolve a verified frame from the rendered prefix of a scoped job. */
@@ -139,22 +272,23 @@ class RenderJobs {
   #owned(root, id) {
     if (typeof id !== 'string' || !uuid.test(id)) throw new Error('Invalid render job ID.')
     const job = this.#active.get(id)
-    if (!job || job.directory !== join(root, id)) throw new Error('This render job is unavailable.')
+    if (!job || job.root !== root) throw new Error('This render job is unavailable.')
     return job
   }
 
   async #read(root, id) {
     if (typeof id !== 'string' || !uuid.test(id)) throw new Error('Invalid render job ID.')
-    const directory = projectPath(root, id)
     const active = this.#active.get(id)
-    if (active?.directory === directory) return active
+    if (active?.root === root) return active
+    const location = existsSync(join(root, id)) ? id : `temporary/${id}`
+    const directory = projectPath(root, location)
     const state = JSON.parse(await readBounded(projectPath(directory, manifest), 2 * 1024 ** 2))
     if (state.version !== 1 || state.id !== id || !Array.isArray(state.frames) || !Array.isArray(state.sourceHashes)) throw new Error('Invalid render manifest.')
     const { renderer, ...settings } = state.settings
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })
     if (['queued', 'rendering', 'preparing'].includes(state.state)) state.state = 'interrupted'
-    return { directory, state }
+    return { root, directory, state }
   }
 
   async #enqueue(job) {
@@ -189,13 +323,22 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
-            temporary, output: directory, index, settings: state.settings, fps: state.fps, hdr, environment: state.environment, signal })
+            temporary, output: directory, index, settings: state.settings, fps: state.fps, hdr, environment: state.environment, signal,
+            onLiveDirectory: directory => { job.live = { directory, index } } })
           state.frames.push(files)
           state.warnings = [...new Set([...state.warnings, ...warnings])].slice(0, 32)
           await this.#save(job)
-        } finally { await rm(temporary, { recursive: true, force: true }) }
+        } finally { job.live = undefined; await rm(temporary, { recursive: true, force: true }) }
       }
       state.state = 'completed'
+      if (state.autoSave) {
+        try {
+          await this.#save(job)
+          await this.#publish(job)
+        } catch (error) {
+          state.warnings = [...state.warnings.slice(0, 31), `Could not save to project: ${error.message}`]
+        }
+      }
     } catch (error) {
       state.state = signal.aborted ? 'cancelled' : 'failed'
       state.error = String(error.message).slice(0, 3000)

@@ -21,10 +21,12 @@ export function canvasPickTarget(hitId: string | null, layers: LayerLookup, deep
 
 /** Body gestures retain the already selected subtree under a hit, including a
  * selected parent of a deeper painted child. Otherwise normal/deep pick policy
- * applies. This avoids promoting a selected child to an unrelated outer group
- * when Alt/Cmd is held before mouse-down. No parent or selection is mutated. */
+ * applies. An opted-in inspection may target a topmost body directly even
+ * while its ancestor group is selected. Only the caller's existing hit can be
+ * promoted to an inspection target. No parent or selection is mutated. */
 export function canvasSelectionPickTarget(hitId: string | null, layers: LayerLookup,
-  selectedIds: ReadonlySet<string>, deep = false): string | null {
+  selectedIds: ReadonlySet<string>, deep = false, directHitIds?: ReadonlySet<string>): string | null {
+  if (hitId && directHitIds?.has(hitId) && layers.get(hitId)) return hitId
   let current = hitId ? layers.get(hitId) : undefined
   const seen = new Set<string>()
   while (current) {

@@ -125,9 +125,17 @@ Yukarıdaki waveform `160 + 12*sin(2*tSec)` üretir; frekans Hz, phase radyandı
 
 `timeline.bake(target,60,0.005,{startMs:0,endMs:1000})` ve native `bake_track` optional `startMs`/`endMs` timeline-local ms kullanır; bounds atlanırsa tam timeline seçilir. FPS pozitif ve en fazla 240, örnek sayısı en fazla 20.000, tolerance 0..1 örneklerde normalize dikey sadeleştirme hatasıdır. Pencere dışı eski key'ler ve ilgisiz metadata korunur; controller/OOR/modifier/time remapping global olarak kaldırılır. Dışarıda kalan key'ler/constant uçlar çalışır. Örnekleme hatası FPS'e bağlıdır; tolerance sürekli matematiksel eşlik garantisi değildir. Geçersiz/non-finite/stale kaynak reddedilir; Cancel source değiştirmez.
 
-Wire önizlemesi ve runtime aynı güvenli parser/evaluator'ı kullanır. `source`/`s` o anki pre-wire evaluated input'tur; örtük zaman/çarpma yoktur. `2+3`, scientific notation ve açık çarpma çalışır; `^` sağdan birleşir ve unary işaretten önceliklidir (`-2^2=-4`, `(-2)^2=4`). Yanlış argüman sayısı, bilinmeyen isim, non-finite/domain hatası ve çevrim açıklanır; hedefin pre-wire değeri korunur. Wires aynı input frame'i okur; iterative feedback yapmaz. Katman kaynakları numeric scalar, scene parametreleri legacy boolean/numeric-string dönüşümü kullanır. Sınırlar 4096 karakter, 1024 token/node ve 64 nesting seviyesidir. Serbest zaman expression controller'ı ayrı özelliktir.
+Wire önizlemesi ve runtime aynı güvenli parser/evaluator'ı kullanır. `source`/`s` o anki pre-wire evaluated input'tur; örtük zaman/çarpma yoktur. `2+3`, scientific notation ve açık çarpma çalışır; `^` sağdan birleşir ve unary işaretten önceliklidir (`-2^2=-4`, `(-2)^2=4`). Yanlış argüman sayısı, bilinmeyen isim, non-finite/domain hatası ve çevrim açıklanır; hedefin pre-wire değeri korunur. Wires aynı input frame'i okur; iterative feedback yapmaz. Kanal tipi kayıtlı kaynaktan belirlenir. Eski sayısal Wire’larda Boolean ve sayısal scene string dönüşümü korunur. Sınırlar 4096 karakter, 1024 token/node ve 64 nesting seviyesidir. Serbest zaman expression controller'ı ayrı özelliktir.
 
 ## 2D geometri ve Link & IK
+
+`scene.addRigBone` kompozisyon pikselinde başlangıç ve bitiş noktalarını alır ve düzenlenebilir bir katman döndürür. Uçtan zincir uzatmak için `driverId` ver. `scene.addRigIKTarget` iki ardışık kemiğin kimliğini alıp alt uçta IK hedefini yaratır ve hedef katmanını döndürür. `timelineId` ve `timeMs` isteğe bağlıdır. Geçerli timeline varsayılan olarak seçilir ve yerel zamanda örneklenir. Bir timeline bulunmuyorsa zaman kompozisyon milisaniyesidir. `layer.get('bone2d')` kaynak uzunluğunu yerel pikselde okur.
+
+```javascript
+const upper = scene.addRigBone({start:{x:80,y:100}, end:{x:160,y:100}});
+const lower = scene.addRigBone({start:{x:160,y:100}, end:{x:210,y:145}, driverId:upper.id});
+const target = scene.addRigIKTarget({boneIds:[upper.id, lower.id]});
+```
 
 `layer.geometry2d(toolName, options?)` aynı adlı MCP komutunun seçeneklerini alır. Katman kimliğini receiver sağlar. Dönüş değeri etkilenen katman kimliğidir. `create_mesh2d_from_source` bağımsız bir katman üretip onun kimliğini döndürür. Örneğin `layer.geometry2d('convert_layer_to_mesh2d')` aynı katmanı dönüştürür. Ardından `layer.geometry2d('edit_2d_modifier_stack',{operation:{kind:'add',type:'meshSmooth'}})` Smooth ekler. Satır kimliği `layer.data.modifierStack.modifiers` üzerinden okunur.
 
@@ -168,3 +176,37 @@ Katman `z/tiltXDeg/tiltYDeg`, kamera `cameraZ/cameraX/cameraY` ve
 anahtarlanır. `depth25d`/`camera25d` planar `transform` alanından ayrıdır;
 `transform.z` yoktur. Mevcut kamera grubu XY/TRS alanları optik değildir.
 [Kullanım, sürüm geçişi, örnek ve açık sınırlar](depth25d.md).
+
+## Masaüstü 2D araçları
+
+MCP yazma komutlarından önce `get_scene` ile güncel `expectedRevision` ve `readToken` alın. `get_capabilities({toolName})` komutun güncel şemasını verir. QuickJS örneğindeki `hero`, `guide`, `mask` ve `assetId` mevcut sahne referanslarıdır.
+
+```javascript
+hero.followPath(guide.id, { seedIfEmpty: true, timelineId: "main" });
+hero.editEffect({ kind: "add", id: "soften", type: "blur", params: { radius: 6 } });
+hero.editMask({ kind: "add", id: "cutout", maskLayerId: mask.id, mode: "subtract" });
+hero.assignImage(assetId);
+const copies = scene.array([hero.id], { pattern: "path", pathLayerId: guide.id, count: 4, orientation: "normal" });
+const mirrored = scene.mirror([hero.id], [{ axis: "x", x: 240, y: 0 }]);
+const result = scene.measure({ kind: "distance", points: [{ x: 0, y: 0 }, { x: 30, y: 40 }] });
+```
+
+| İşlem | MCP | QuickJS |
+| --- | --- | --- |
+| Motion Path bağla | `assign_motion_path` | `layer.followPath(pathId, options)` |
+| Görüntü efekti ve siluet maskesi | `edit_2d_effect_stack`, `edit_2d_masks` | `layer.editEffect(operation)`, `layer.editMask(operation)` |
+| Geometri modifier | `edit_2d_modifier_stack` | `layer.geometry2d('edit_2d_modifier_stack', settings)` |
+| Çoklu Clone, Array, Mirror | `clone_layers`, `array_layer`, `mirror_layers` | `scene.cloneLayers(ids, options)`, `scene.array(ids, layout, options)`, `scene.mirror(ids, axes, options)` |
+| Image ve gradient | `assign_layer_image`, `replace_layer_fields` | `layer.assignImage(assetId)`, `layer.patch({style: ...})` |
+| Ölçüm ve yardımcı nesneler | `measure_2d`, `edit_viewport_helpers` | `scene.measure(query)`, `scene.editViewportHelpers(operation)` |
+| Spline boyutu | `set_spline_dimension` | `layer.setSplineDimension({dimension, value, unit?, segmentId?, timeMs?})` |
+
+Motion Path tekrar bağlanırken mevcut progress keyframe’leri ve belirtilmeyen ayarlar korunur. `seedIfEmpty` yalnızca belirtilen veya varsayılan timeline’da boş progress kanalını doldurur. Efekt ve maskeler kalıcı satır kimliği kullanır. Mevcut indeks tabanlı animasyon adreslerini kaydıracak yığın düzenlemeleri hata verir. Geometri modifier komutları Basic Shape, Spline ve Mesh2D üzerinde kaynağa uygun modifier’ları gösterir.
+
+Path Array’in varsayılan `count` değeri yeni kopyaları sayar. Linear ve Radial’da sayı kaynağı içerir. Grid’de toplam `columns × rows` yerleşim vardır. `sourcePolicy` bu varsayılanı değiştirir. Path yönü `fixed`, `tangent` veya `normal` olabilir. Çoklu seçim komutları varsayılan olarak tüm timeline’ları kopyalar. `timelineIds` bu kapsamı daraltır. `timeMs` yerleşim hesabında kompozisyon zamanıdır. Mirror’da `x` düşey doğru üzerinden X koordinatını, `y` yatay doğru üzerinden Y koordinatını yansıtır.
+
+Image ataması mevcut ve paylaşılabilir asset kimliği kullanır. Gradient duraklarının `offset` değeri 0–1, `opacity` değeri 0–100 ve isteğe bağlı `midpoint` değeri 0 ile 1 arasındadır. MCP’de `replace_layer_fields` iç içe kayıtları bütün olarak değiştirir. Aynı `style` içindeki diğer alanları gönderdiğiniz kayda dahil edin.
+
+Yardımcı nesne noktaları kompozisyon pikseliyle saklanır. Kalibrasyon fiziksel inç başına piksel cinsindendir ve ölçüm çıktısı piksel ile seçilen px/cm/in değerini verir. Tek noktalı teğet sorgusu hedef katman kimliğiyle birlikte kullanılır. Spline ölçüsü ayarlarken `segmentLength` sabit segment kimliği ister. Yay uzunluğu mevcut Bézier toleransını kullanır. Dekoratif yuvarlatılmış köşelerin tek eksende ölçeklenmesi eğriyi düzenlenebilir geometriye dönüştürür.
+
+Tipli kaynakları ve hedefleri `scene.wireParameters(layerId)` ile okuyun. MCP’de karşılığı `list_wire_parameters` aracıdır. [Wire Parameters](../../src/lib/wiring/README.md)

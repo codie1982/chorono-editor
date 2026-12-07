@@ -38,6 +38,7 @@ export const handleEasingSchema = {
     { type: 'string', enum: [...SIMPLE_EASING_TYPES, 'customBezier'] },
     { type: 'object', required: ['type'], properties: {
       type: { type: 'string', enum: [...SIMPLE_EASING_TYPES, 'customBezier'], description: 'Existing easing family.' },
+      holdSide: { type: 'string', enum: ['right'], description: 'For hold only. Use the next key value strictly after the leading key.' },
       bezier: { type: 'object', properties: Object.fromEntries(['cx1', 'cy1', 'cx2', 'cy2'].map(key => [key,
         { type: 'number', description: `Unitless cubic Bezier ${key} control coordinate.` }])) },
     } },

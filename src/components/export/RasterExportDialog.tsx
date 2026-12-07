@@ -78,6 +78,7 @@ export default function RasterExportDialog({
       title="Export Image"
       helpTopic="export/images"
       onClose={onClose}
+      embeddedBusy={busy}
       maxWidth="max-w-md"
       footer={
         <>

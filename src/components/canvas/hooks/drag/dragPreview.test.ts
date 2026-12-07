@@ -162,7 +162,7 @@ describe('geometry-local pointer edits', () => {
     expect(preview.scene.layers[0].transform).toBe(original.transform)
   })
 
-  it('resizes rotated geometry while pinning the opposite corner and preserving negative scale', () => {
+  it('keeps the center and opposite corner when resizing rotated and reflected geometry', () => {
     const original = layer('box', { size: { width: 100, height: 60 }, transform: { ...transform, x: 120, y: 70,
       rotationDeg: 35, scaleX: -2, scaleY: 1.5, anchorX: 50, anchorY: 30 } })
     const base = scene([original]), world = resolveLayerWorldMatrix(original, base)
@@ -176,8 +176,10 @@ describe('geometry-local pointer edits', () => {
     expect(afterCorner.y).toBeCloseTo(beforeCorner.y)
     expect(next.size).toEqual({ width: 80, height: 50 })
     expect(next.transform.scaleX).toBe(-2)
-    expect(next.transform.anchorX).toBe(original.transform.anchorX)
-    expect(next.transform.anchorY).toBe(original.transform.anchorY)
+    expect(next.transform.anchorX).toBe(40)
+    expect(next.transform.anchorY).toBe(25)
+    expect(matrix.applyToPoint({ x: 40, y: 25 }).x)
+      .toBeCloseTo((world.applyToPoint({ x: 20, y: 10 }).x + beforeCorner.x) / 2)
   })
 
   it('keeps the source pivot and other translation key endpoints when resizing an animated pose', () => {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { assignModelUvTexture } from './assignModelUvTexture'
+import { assignModelBaseColor } from './assignModelBaseColor'
+import { linkModelBaseColorImage, linkModelTextureInput } from '../material/modelBaseColorGraph'
+import { evaluateMaterialTextureGraph } from '../material/evaluateMaterialTextureGraph'
+import { DEFAULT_MATERIAL_CHECKER, type MaterialGraph } from '../material/materialGraph'
 import type { Asset } from '../../asset/types'
 import { withModelContent } from '../content/modelContent'
-import { bindActiveMeshBakes, bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
+import { bindActiveMeshBakes, bindModelTextureStack, modelExplicitBaseColorReady, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
 import { editImportedUv, importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
@@ -9,7 +14,7 @@ import type { TextureBrushPreset } from './textureBrushPresets'
 import { modelDefaults } from '../source/modelDefaults'
 import { removeModelSceneObjects } from '../source/modelSceneDeletion'
 import { assertModelTextureImages, assertModelTextureSets, assertTextureSetInventory, modelTextureAssetIds,
-  modelTextureSet, remapModelTextureImages, writeModelTextureSet, type ModelTextureSet } from './modelTextureSets'
+  modelTextureInputImage, modelTextureSet, remapModelTextureImages, withModelTextureInputImage, writeModelTextureSet, type ModelTextureSet } from './modelTextureSets'
 
 /** Two slots borrow one material but use independent decoded mesh addresses. */
 function doors() {
@@ -66,6 +71,91 @@ describe('portable model Texture Sets', () => {
     const remap = remapModelTextureImages(edit, new Map([['scarlet', 'red']]))
     expect(modelTextureSet(remap, a.assignment)).toEqual({ ...a, images: { map: 'red' } })
     expect(modelTextureAssetIds(remap)).toEqual(['red', 'jade'])
+  })
+
+  it('publishes/remaps a static Base Color override on one material assignment', () => {
+    const { data, inventory, a, b } = doors()
+    const source = writeModelTextureSet(data, b.assignment, b)
+    const image: Asset = { id: 'photo', type: 'image', name: 'Photo', url: 'blob:photo', width: 32, height: 16 }
+    const result = assignModelBaseColor(source, a.assignment, image, inventory, 'uv_source1')
+    const linked = modelTextureSet(result, a.assignment)!
+    expect(result.content).toBe(source.content)
+    expect(modelTextureSet(result, b.assignment)).toBe(b)
+    expect(linked).toMatchObject({ uvChannelId: 'uv_source1', resolution: [32, 16], baseColorAsset: image.id })
+    expect(linked.baseColorDocument).toBeUndefined()
+    expect(modelTextureInputImage(linked, 'map')).toBe(image.id)
+    const sampler = bindModelTextureStack(linked, importedUvChannels(inventory.uvMeshes!.n0[0]),
+      () => ({ naturalWidth: 32, naturalHeight: 16 } as HTMLImageElement))
+    expect(modelExplicitBaseColorReady(sampler)).toBe(true)
+    const reopened = JSON.parse(JSON.stringify(result)) as typeof result
+    assertModelTextureImages(reopened, [image, { ...image, id: 'jade' }])
+    const remapped = remapModelTextureImages(reopened, new Map([['photo', 'photo-copy']]))
+    expect(modelTextureSet(remapped, a.assignment)?.baseColorAsset).toBe('photo-copy')
+    const removed = assignModelBaseColor(result, a.assignment, undefined, inventory)
+    expect(modelTextureAssetIds(removed)).toEqual(['jade'])
+  })
+
+  it('links project images through a typed shared graph without replacing other slots’ maps', () => {
+    const { data, inventory, a, b } = doors()
+    const graph: MaterialGraph = { version: 2, nodes: [{ id: 'checker', kind: 'checker', ...DEFAULT_MATERIAL_CHECKER }],
+      links: [{ from: { node: 'checker', port: 'image' }, to: { node: 'output', port: 'map' } }] }
+    const surface = { color: '#ffffff', roughness: .5, metalness: 0, opacity: 1, map: -1,
+      normalMap: -1, roughnessMap: -1, metalnessMap: -1, graph }
+    const instance = data.content!.instances.primary
+    const source = { ...data, content: { ...data.content!, instances: {
+      primary: { ...instance, materials: { m0: surface } },
+    } } }
+    const image: Asset = { id: 'linked', type: 'image', name: 'Linked', url: 'blob:linked', width: 32, height: 16 }
+    const assigned = assignModelBaseColor(source, a.assignment, image, inventory, 'uv_source1')
+    const linked = linkModelBaseColorImage(assigned, a.assignment, inventory)
+    expect(linkModelBaseColorImage(linked, a.assignment, inventory)).toBe(linked)
+    const saved = JSON.parse(JSON.stringify(linked)) as typeof linked
+    const set = modelTextureSet(saved, a.assignment)!
+    const savedGraph = saved.content!.instances.primary.materials.m0.graph!
+    const graphInput = savedGraph.links.find(link => link.to.node === 'output' && link.to.port === 'map')!
+    expect(savedGraph.nodes.find(node => node.id === graphInput.from.node)?.kind).toBe('projectImage')
+    expect(savedGraph.links).toContainEqual({ from: { node: 'checker', port: 'image' }, to: { node: graphInput.from.node, port: 'fallback' } })
+    expect(set).toMatchObject({ baseColorAsset: image.id, baseColorFromGraph: true, uvChannelId: 'uv_source1' })
+    const bind = bindModelTextureStack(set, importedUvChannels(inventory.uvMeshes!.n0[0]),
+      () => ({ naturalWidth: 32, naturalHeight: 16 } as HTMLImageElement))
+    expect(modelExplicitBaseColorReady(bind)).toBe(false)
+    expect(evaluateMaterialTextureGraph(savedGraph, undefined, undefined, () => modelExplicitBaseColorReady(bind, true)).output.map)
+      .toEqual({ layerStack: 'map' })
+    expect(evaluateMaterialTextureGraph(savedGraph).output.map).toEqual(evaluateMaterialTextureGraph(graph).output.map)
+    expect(modelTextureSet(saved, b.assignment)).toBeUndefined()
+    expect(assertModelTextureImages(saved, [image])).toBeUndefined()
+  })
+
+  it('uses each typed image only on its material assignment and restores the previous map elsewhere', () => {
+    const { data, inventory, a, b } = doors()
+    const graph: MaterialGraph = {
+      version: 2,
+      nodes: [{ kind: 'bitmap', id: 'bitmap', image: 0 },
+        { kind: 'channelExtract', id: 'channel', channel: 'g' }],
+      links: [
+        { from: { node: 'bitmap', port: 'data' }, to: { node: 'channel', port: 'data' } },
+        { from: { node: 'channel', port: 'scalar' }, to: { node: 'output', port: 'roughnessMap' } },
+      ],
+    }
+    const surface = { color: '#fffaff', roughness: .5, metalness: 0, opacity: 1, map: -1,
+      normalMap: -1, roughnessMap: -1, metalnessMap: -1, graph }
+    const instance = data.content!.instances.primary
+    const source = { ...data, content: { ...data.content!, instances: { primary: { ...instance, materials: { m0: surface } } } } }
+    const image = { id: 'surface-data', type: 'image' as const }
+    const channel = importedUvChannels(inventory.uvMeshes!.n0[0])[0]
+    const linked = assignModelUvTexture(writeModelTextureSet(source, a.assignment, a), a.assignment, 'roughnessMap', channel, image, inventory)
+    const updated = modelTextureSet(linked, a.assignment)!
+    expect(() => assignModelUvTexture(linked, a.assignment, 'roughnessMap', { ...channel, id: 'uv_source1' }, image, inventory))
+      .toThrow('uses another UV channel')
+    expect(linkModelTextureInput(linked, a.assignment, 'roughnessMap', inventory)).toBe(linked)
+    const reopened = JSON.parse(JSON.stringify(linked)) as typeof linked
+    const saved = reopened.content!.instances.primary.materials.m0.graph!
+    expect(modelTextureInputImage(modelTextureSet(reopened, a.assignment)!, 'roughnessMap')).toBe(image.id)
+    expect(modelTextureSet(reopened, b.assignment)).toBeUndefined()
+    expect(evaluateMaterialTextureGraph(saved, undefined, port => port === 'roughnessMap').output.roughnessMap)
+      .toEqual({ layerStack: 'roughnessMap' })
+    expect(evaluateMaterialTextureGraph(saved, undefined, () => false).output.roughnessMap).toEqual({ image: 0, channel: 'g' })
+    expect(modelTextureInputImage(withModelTextureInputImage(updated, 'roughnessMap'), 'map')).toBe('copper')
   })
 
   it('rejects duplicate ownership, a missing UV set and non-image references', () => {

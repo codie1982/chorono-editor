@@ -21,5 +21,5 @@ export function useFaceExtrude(draft: EditorStateReturn, model: ModelClipEditor,
     })
   return { ...tool, distance: tool.value?.distance ?? 0,
     start: () => tool.start({ operationId: `ext_${crypto.randomUUID().replaceAll('-', '')}`, distance: 0 }),
-    update: (distance: number) => { if (tool.value) tool.update({ ...tool.value, distance }) } }
+    update: (distance: number) => tool.updateActive(value => ({ ...value, distance })) }
 }

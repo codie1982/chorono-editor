@@ -1,4 +1,4 @@
-import { MATERIAL_TEXTURE_PORTS, type MaterialCheckerSettings, type MaterialNoiseSettings, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
+import { MATERIAL_TEXTURE_PORTS, materialStackFallbackPort, type MaterialCheckerSettings, type MaterialNoiseSettings, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
 import type { evaluateMaterialGraph } from './evaluateMaterialGraph'
 import type { LinearMaterialRgba, MaterialImageOperation } from './materialImageBlend'
 
@@ -39,7 +39,7 @@ const black: LinearMaterialRgba = [0, 0, 0, 1], white: LinearMaterialRgba = [1, 
  * allocating native handles or changing uniform surface evaluation. A
  * disconnected bitmap or channel leaves its destination's base binding active. */
 export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: ReturnType<typeof evaluateMaterialGraph>['input'],
-  availableStack?: (port: MaterialTexturePortId) => boolean) {
+  availableStack?: (port: MaterialTexturePortId) => boolean, availableProjectImage?: () => boolean) {
   const output: Partial<Record<MaterialTexturePortId, MaterialTextureSample>> = {}
   const nodes = new Map(graph?.version === 2 ? graph.nodes.map(node => [node.id, node]) : [])
   const links = new Map(graph?.version === 2 ? graph.links.map(link => [`${link.to.node}.${link.to.port}`, link.from]) : [])
@@ -51,9 +51,14 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     const uv = uvNode?.kind === 'uvTransform' ? uvNode.transform : undefined
     if (node?.kind === 'bitmap' && node.image >= 0)
       return { image: node.image, ...(uv ? { uv } : {}), ...(port === 'alpha' ? { channel: 'a' } : {}) }
+    if (node?.kind === 'projectImage') {
+      if (availableProjectImage?.()) return { layerStack: 'map' }
+      return result(links.get(`${id}.fallback`))
+    }
     if (node?.kind === 'layerStack') {
       const channel = MATERIAL_TEXTURE_PORTS.find(({ id }) => id === (port || 'map'))?.id
-      if (channel && (!availableStack || availableStack(channel))) return { layerStack: channel }
+      if (channel) return !availableStack || availableStack(channel)
+        ? { layerStack: channel } : result(links.get(`${id}.${materialStackFallbackPort(channel)}`))
     }
     if (node?.kind === 'checker')
       return { pattern: 'checker', uv, colorA: node.colorA, colorB: node.colorB, tilesU: node.tilesU, tilesV: node.tilesV }

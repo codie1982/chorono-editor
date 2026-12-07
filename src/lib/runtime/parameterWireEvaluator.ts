@@ -1,3 +1,4 @@
+import { inspectParticleWireAt } from '../particles/adapters/ParticleWireInputs'
 // ── Parameter Wire Evaluator (BL-05) ──────────────────────────────────────────
 // Expression-driven parameter wiring. Reads a source value, runs it through
 // a whitelist-safe expression like "map(source, 0, 1, 0, 360)", writes the
@@ -67,6 +68,7 @@ export function evaluateParameterWiresVerbose(
   overrides: OverrideMap,
   paramValues: ParamValueMap,
   scene: Pick<ChronoScene, 'layers'>,
+  clock?: { readonly scene: ChronoScene; readonly timeMs: number },
 ): WireEvaluationResult {
   const brokenWireIds   = new Set<string>()
   const runtimeErrorIds = new Set<string>()
@@ -82,26 +84,20 @@ export function evaluateParameterWiresVerbose(
     if (!wire.enabled) continue
     if (cycleWireIds.has(wire.id)) { errors.set(wire.id, 'Wire is cyclic or depends on a cycle; keeping the pre-wire value.'); continue }
 
-    const sourceVal = readWireSource(wire.source, overrides, paramValues, scene.layers)
-    if (sourceVal == null) {
-      brokenWireIds.add(wire.id); errors.set(wire.id, 'Source has no finite numeric value; keeping the pre-wire value.')
-      continue
-    }
-
-    let result: number | boolean
+    let result: ReturnType<typeof evaluateWireExpression>
     try {
-      result = evaluateWireExpression(wire, sourceVal)
+      const particle = clock && inspectParticleWireAt(clock.scene, wire, clock.timeMs)
+      const sourceVal = particle?.source ?? readWireSource(wire, overrides, paramValues, scene.layers)
+      if (sourceVal == null) {
+        brokenWireIds.add(wire.id); errors.set(wire.id, 'Source has no valid value for this Wire; keeping the pre-wire value.')
+        continue
+      }
+      result = particle?.value ?? evaluateWireExpression(wire, sourceVal)
     } catch (error) {
       errors.set(wire.id, error instanceof Error ? error.message : String(error))
       runtimeErrorIds.add(wire.id)
       continue
     }
-
-    if (typeof result !== 'boolean' && !Number.isFinite(result)) {
-      runtimeErrorIds.add(wire.id)
-      continue
-    }
-
 
     if (!cloned) { next = new Map(overrides); cloned = true }
     next.set(paramRefKey(wire.target), result)

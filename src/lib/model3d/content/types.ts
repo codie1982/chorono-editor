@@ -33,7 +33,7 @@ export interface ModelContentInstance {
   position: ModelVector; rotation: ModelVector; scale: number
   nodes: Record<string, ModelNodePose>; materials: Record<string, ModelMaterial>
   /** Authored material identities. sourceId borrows the original glTF shading defaults and images. */
-  materialAssets?: Record<string, { name: string; sourceId?: string }>
+  materialAssets?: Record<string, { name: string; sourceId?: string; copiedFrom?: string }>
   /** Overrides keyed by owning glTF node and revision-bound primitive slot. */
   materialBindings?: Record<string, Record<string, string>>
   /** UV edits belong to one node and its decoded mesh of this exact revision. */
@@ -49,6 +49,8 @@ export interface ModelContentInstance {
   face?: import('../face/modelFaceSource').ModelFaceSource
   jointRotations?: Readonly<Record<string, import('../../geometry/UnitQuaternion').UnitQuaternion>>
   poseLibrary?: readonly import('../animation/modelCharacterPose').SavedModelCharacterPose[]
+  /** Revision-bound scalar response to the solved arm direction. */
+  poseDriver?: import('../rig/modelPoseDriver').ModelPoseDriver
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean
@@ -77,6 +79,8 @@ export interface ModelInventory {
   materials: Readonly<Record<string, ModelMaterial>>; textures: readonly string[]; textureColorSpaces: readonly ('srgb' | 'linear')[]
   /** Display names supplied by the import. Stable revision-bound IDs still identify the material. */
   materialNames?: Readonly<Record<string, string>>
+  /** Revision-bound template for glTF primitives with no explicit material. */
+  implicitMaterialId?: string
   /** Direct geometry slots by owning glTF node, in decoded primitive order. */
   materialSlots?: Readonly<Record<string, readonly ModelImportedMaterialSlot[]>>
   uvMeshes?: Readonly<Record<string, readonly ImportedUvMesh[]>>

@@ -18,6 +18,7 @@ export function assertRigidFractureEvents(
 ): void {
   const events = recipe.fractureEvents ?? []
   if (events.length > 32) throw new RangeError('Rigid fracture event budget exceeded')
+  if (recipe.appliedFracture) assertAppliedBinding(recipe)
   const clock = new SimulationClock(recipe)
   const bodyById = new Map(recipe.bodies.map(body => [body.bodyId, body]))
   const eventIds = new Set<string>(), ownedFragments = new Set<string>()
@@ -29,7 +30,9 @@ export function assertRigidFractureEvents(
     eventIds.add(event.id)
     const unresolvedImpact = event.trigger?.kind === 'impact' && event.tick === 0
       && event.timeMs === 0 && !event.realization
-    if (options.requireRealized && unresolvedImpact) {
+    const missed = event.outcome === 'not-triggered' && !!recipe.appliedFracture && unresolvedImpact
+    if (event.outcome !== undefined && !missed) throw new Error(`Fracture event ${event.id} has an invalid outcome`)
+    if (options.requireRealized && unresolvedImpact && !missed) {
       throw new Error(`Impact fracture event ${event.id} was not realized by the simulation`)
     }
     if (!unresolvedImpact && (!Number.isSafeInteger(event.tick) || event.tick <= previousTick || event.tick > clock.totalTicks
@@ -43,8 +46,9 @@ export function assertRigidFractureEvents(
       throw new Error(`Rigid fracture source is invalid: ${event.sourceBodyId}`)
     }
     consumedSources.add(source.bodyId)
-    assertTrigger(event, bodyById, source.bodyId, unresolvedImpact)
+    assertTrigger(event, bodyById, source.bodyId, unresolvedImpact, !!recipe.appliedFracture)
     assertExplosion(event)
+    assertAppliedImpulse(event, !!recipe.appliedFracture)
     if (event.fragmentBodyIds.length < 2 || event.fragmentBodyIds.length > 256
       || new Set(event.fragmentBodyIds).size !== event.fragmentBodyIds.length) {
       throw new Error(`Rigid fracture event ${event.id} has an invalid fragment set`)
@@ -67,6 +71,31 @@ export function assertRigidFractureEvents(
   })
   assertClusters(recipe, events)
   assertBondBreakEvents(recipe)
+}
+
+/** Keep the applied profile explicitly scoped to one complete generation
+ * and an invertible, positive-uniform borrowing frame. */
+function assertAppliedBinding(recipe: RigidBodyBakeRecipe): void {
+  const binding = recipe.appliedFracture!
+  const event = recipe.fractureEvents?.[0]
+  if (binding.schemaVersion !== 1 || typeof binding.worldId !== 'string' || !binding.worldId || binding.worldId.length > 256
+    || typeof binding.generationId !== 'string' || !/^[\w-]{1,110}$/.test(binding.generationId)
+    || typeof binding.topologyHash !== 'string' || !/^[0-9a-f]{16}$/.test(binding.topologyHash)
+    || binding.groupLayerId !== binding.generationId + '-group' || !event || recipe.fractureEvents?.length !== 1
+    || recipe.bodies.length > 512
+    || event.id !== binding.generationId + ':event' || !event.trigger || event.explosion
+    || recipe.fractureAppearance || recipe.fractureHierarchy || typeof event.waitForTrigger !== 'boolean'
+    || !Number.isFinite(binding.groupAngleDeg) || !Array.isArray(binding.worldToGroup)
+    || binding.worldToGroup.length !== 6 || !binding.worldToGroup.every(Number.isFinite)) {
+    throw new Error('Invalid applied fracture recipe binding')
+  }
+  const [a, b, c, d] = binding.worldToGroup
+  const scale = Math.hypot(a, b)
+  const angle = -binding.groupAngleDeg * Math.PI / 180
+  if (!(scale > 0) || Math.abs(d - a) > scale * 1e-7 || Math.abs(c + b) > scale * 1e-7
+    || Math.abs(a / scale - Math.cos(angle)) > 1e-7 || Math.abs(b / scale - Math.sin(angle)) > 1e-7) {
+    throw new Error('Applied fracture frame must be positive and uniformly scaled')
+  }
 }
 
 function assertClusters(
@@ -111,12 +140,14 @@ function assertBondBreakEvents(recipe: RigidBodyBakeRecipe): void {
   let previousTick = 0
   realized.forEach(event => {
     const cluster = recipe.fractureClusters?.find(candidate => candidate.graph.graphId === event.graphId)
+    const activation = recipe.appliedFracture ? recipe.fractureEvents?.find(candidate => candidate.id === cluster?.eventId) : undefined
     const bond = cluster?.graph.bonds.find(candidate => candidate.bondId === event.bondId)
     const expectedBodyIds = bond ? [bond.fragmentAId, bond.fragmentBId].map(layerId => (
       recipe.bodies.find(body => body.layerId === layerId)?.bodyId
     )).sort() : []
     if (!bond || seen.has(event.bondId) || !Number.isSafeInteger(event.tick)
       || event.tick < previousTick || event.tick < 1 || event.tick > clock.totalTicks
+      || (activation && (activation.outcome === 'not-triggered' || event.tick < activation.tick))
       || Math.abs(clock.timeMsForTick(event.tick) - event.timeMs) > 1e-7
       || event.fragmentBodyIds.length !== 2 || event.fragmentBodyIds.some(id => !bodyIds.has(id))
       || JSON.stringify(event.fragmentBodyIds) !== JSON.stringify(expectedBodyIds)
@@ -136,6 +167,7 @@ function assertTrigger(
   bodyById: ReadonlyMap<string, RigidBodyBakeRecipe['bodies'][number]>,
   sourceBodyId: string,
   unresolvedImpact: boolean,
+  applied: boolean,
 ): void {
   if (!event.trigger || event.trigger.kind === 'time') {
     if (event.realization) throw new Error(`Timed fracture event ${event.id} has impact evidence`)
@@ -146,7 +178,10 @@ function assertTrigger(
     || trigger.minimumRelativeNormalSpeedPxPerSecond <= 0
     || !trigger.colliderBodyIds.length
     || new Set(trigger.colliderBodyIds).size !== trigger.colliderBodyIds.length
-    || trigger.colliderBodyIds.some(bodyId => bodyId === sourceBodyId || bodyById.get(bodyId)?.motionType !== 'static')) {
+    || trigger.colliderBodyIds.some(bodyId => {
+      const body = bodyById.get(bodyId)
+      return bodyId === sourceBodyId || !body || !!body.activation || (applied ? body.motionType === 'static' : body.motionType !== 'static')
+    })) {
     throw new Error(`Impact fracture event ${event.id} has an invalid trigger`)
   }
   if (unresolvedImpact) return
@@ -156,6 +191,20 @@ function assertTrigger(
     || realization.relativeNormalSpeedPxPerSecond + 1e-7 < trigger.minimumRelativeNormalSpeedPxPerSecond
     || !finitePoint(realization.contactPointPx) || !finitePoint(realization.contactNormal)) {
     throw new Error(`Impact fracture event ${event.id} has invalid realization evidence`)
+  }
+}
+
+/** Validate the bounded, unit-bearing impulse profile and initial hold flag. */
+function assertAppliedImpulse(event: NonNullable<RigidBodyBakeRecipe['fractureEvents']>[number], applied: boolean): void {
+  const value = event.radialImpulse
+  if (!applied && (event.waitForTrigger !== undefined || value)) {
+    throw new Error('Held or radial fracture settings require applied geometry')
+  }
+  if (value && (!value.centerWorldPx || !finitePoint(value.centerWorldPx)
+    || !Number.isFinite(value.radiusPx) || value.radiusPx <= 0
+    || !Number.isFinite(value.impulseNewtonSeconds) || value.impulseNewtonSeconds <= 0
+    || !Number.isFinite(value.falloff) || value.falloff <= 0)) {
+    throw new Error(`Fracture radial impulse ${event.id} is invalid`)
   }
 }
 

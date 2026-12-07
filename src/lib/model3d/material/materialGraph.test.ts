@@ -1,7 +1,7 @@
 import { MeshPhysicalMaterial, MeshStandardMaterial, Texture } from 'three'
 import { describe, expect, it } from 'vitest'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
-import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, MATERIAL_GRAPH_POSITION_LIMIT, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
+import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, MATERIAL_GRAPH_POSITION_LIMIT, SURFACE_PORTS, materialGraphForEditing, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { applyPbrSurface, cloneMaterialForPose, validPbrSurface } from './pbrSurface'
 
 const base = { color: '#404040', roughness: .37, metalness: .2, opacity: 1 }
@@ -28,8 +28,23 @@ describe('typed material graph', () => {
     expect(evaluateMaterialGraph({ ...base, graph }).output).toEqual({ color: '#bc00bc', roughness: .37, metalness: .2, specular: .35 })
   })
 
+  it('exposes map inputs immediately and omits only redundant Base Material wires in the editor', () => {
+    const legacy: MaterialGraph = { ...DEFAULT_MATERIAL_GRAPH,
+      links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })) }
+    const meaningful = { from: { node: 'base', port: 'roughness' }, to: { node: 'output', port: 'metalness' } }
+    const saved = connectMaterialPorts(legacy, meaningful.from, meaningful.to)!
+    const editable = materialGraphForEditing(saved)
+    expect(materialGraphForEditing()).toMatchObject({ version: 2, nodes: [], links: [] })
+    expect(materialGraphPorts('output', 'input', editable.version).map(port => port.id)).toContain('map')
+    expect(editable.links).toEqual([meaningful])
+    expect(saved.links).toHaveLength(SURFACE_PORTS.length)
+    expect(validMaterialGraph(editable)).toBe(true)
+    expect(evaluateMaterialGraph({ ...base, graph: editable }).output).toEqual(evaluateMaterialGraph({ ...base, graph: saved }).output)
+  })
+
   it('allows fan-out and rejects mismatched sockets and cycles', () => {
-    const first = connectMaterialPorts(graph, { node: 'base', port: 'color' }, { node: 'blend', port: 'color1' })!
+    const legacy = { ...graph, links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })) }
+    const first = connectMaterialPorts(legacy, { node: 'base', port: 'color' }, { node: 'blend', port: 'color1' })!
     expect(first.links.filter(link => link.from.node === 'base' && link.from.port === 'color')).toHaveLength(2)
     expect(connectMaterialPorts(first, { node: 'base', port: 'specular' }, { node: 'blend', port: 'color2' })).toBeUndefined()
     expect(connectMaterialPorts(first, { node: 'blend', port: 'color' }, { node: 'blend', port: 'color2' })).toBeUndefined()

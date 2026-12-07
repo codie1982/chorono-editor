@@ -2,24 +2,35 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo } from '../content/types'
 import type { ModelResourceLookup, ModelSelection } from './types'
-import { modelSelectionKey } from './modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionKey } from './modelSelection'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
-import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
+import { hasModelSceneTarget, SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 import { boundMaterialId } from '../material/importedMaterialBindings'
 
-export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
+export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'target' | 'geometry' | 'material' | 'placeholder'
 export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
-export interface ModelSceneTreeItem {
-  id: string; name: string; kind: ModelSceneTreeKind
-  detail?: string; selection?: ModelSelection; inspect?: 'material'
-  visibility?: ModelTreeVisibility; children: ModelSceneTreeItem[]
+/** Target rows identify a pivot on an owner. They carry no source-object
+ * selection or visibility controls and cannot enter object-level commands. */
+export type ModelSceneTreeItem = { id: string; name: string; children: ModelSceneTreeItem[] } & (
+  | { kind: 'target'; pivot: 'target'; ownerKey: string; detail: string; selection?: never; visibility?: never; inspect?: never }
+  | { kind: Exclude<ModelSceneTreeKind, 'target'>; pivot?: never; ownerKey?: never
+      detail?: string; selection?: ModelSelection; inspect?: 'material'; visibility?: ModelTreeVisibility }
+)
+
+/** Resolve visible model members of a tree collection. Stop at a selectable
+ * owner so imported instances retain their subtree and mesh helper rows never
+ * introduce duplicated selection addresses. */
+export function rigSceneGroupSelection(group: ModelSceneTreeItem): ModelSelection[] {
+  if (group.visibility?.visible === false || group.visibility?.frozen) return []
+  if (group.selection) return group.selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? [] : [group.selection]
+  return group.kind === 'collection' ? group.children.flatMap(rigSceneGroupSelection) : []
 }
 
 /** Build a view-only hierarchy from every imported instance and authored
  * primitive. Imported parent IDs determine nesting; corrupt/cyclic ancestry is
  * bounded and remaining nodes are still reachable. Collections are generated
- * only for types present in source. Legacy output-camera and lighting settings
- * are not presented as invented rows. */
+ * only for types present in source. Target children expose the editable pivot
+ * already owned by an authored camera or light. */
 export function buildModelSceneTree(name: string, data: Model3DData, primary: Model3DResource | undefined,
   lookup: ModelResourceLookup, isolatedKeys?: ReadonlySet<string>): ModelSceneTreeItem {
   const children: ModelSceneTreeItem[] = [], models: ModelSceneTreeItem[] = []
@@ -28,7 +39,7 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
   for (const [id, instance] of instances) {
     const inventory = (id === 'primary' ? primary : lookup(instance?.assetId ?? ''))?.inventory
     if (id === 'primary' && (primary?.isExplicitEmptyScene || !data.assetId)) continue
-    const first = inventory?.nodes[0], selection = first && { instanceId: id, nodeId: first.id }
+    const selection = inventory && { instanceId: id, nodeId: MODEL_INSTANCE_NODE_ID }
     models.push({ id: `instance:${id}`, name: instance?.name ?? 'Model', kind: 'instance', selection,
       detail: inventory ? `${inventory.nodes.length} nodes` : 'Preparing 3D model',
       visibility: { kind: 'instance', instanceId: id, visible: instance?.visible !== false, frozen: instance?.frozen === true, renderable: instance?.renderable !== false },
@@ -57,12 +68,18 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
   for (const kind of ['camera', 'light'] as const) {
     const objects = (data.sceneObjects?.objects ?? []).filter(object => object.kind === kind)
     if (objects.length) children.push({ id: `group:${kind}s`, name: kind === 'camera' ? 'Cameras' : 'Lights', kind: 'collection',
-      children: objects.map(object => ({ id: `${kind}:${object.id}`, name: object.name, kind,
-        detail: kind === 'camera' && data.sceneObjects?.activeCameraId === object.id ? 'Active render camera'
-          : kind === 'light' && object.kind === 'light' ? object.lightType : undefined,
-        selection: { instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.id },
-        visibility: { kind, instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.id,
-          visible: object.visible !== false, frozen: object.frozen === true, renderable: object.renderable !== false }, children: [] })) })
+      children: objects.map(object => {
+        const id = `${kind}:${object.id}`, selection = { instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.id }
+        const targets: ModelSceneTreeItem[] = hasModelSceneTarget(object) ? [{
+          id: `${id}:target`, name: 'Target', detail: `${object.name} Target`, kind: 'target', pivot: 'target',
+          ownerKey: modelSelectionKey(selection), children: [],
+        }] : []
+        return { id, name: object.name, kind, selection, children: targets,
+          detail: kind === 'camera' && data.sceneObjects?.activeCameraId === object.id ? 'Active render camera'
+            : kind === 'light' && object.kind === 'light' ? object.lightType : undefined,
+          visibility: { kind, ...selection, visible: object.visible !== false,
+            frozen: object.frozen === true, renderable: object.renderable !== false } }
+      }) })
   }
   const root: ModelSceneTreeItem = { id: 'scene', name: 'Scene Collection', kind: 'scene', children: [
     { id: 'collection', name, kind: 'collection', children },
@@ -72,9 +89,8 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
 
 /** A selected object keeps its subtree; otherwise retain only selected
  * descendants and their generated type groups. */
-function filterIsolated(item: ModelSceneTreeItem, keys: ReadonlySet<string>, ancestorSelected = false): ModelSceneTreeItem | null {
-  const selected = ancestorSelected || item.kind !== 'instance' && !!item.selection && keys.has(modelSelectionKey(item.selection))
-  if (selected) return item
+function filterIsolated(item: ModelSceneTreeItem, keys: ReadonlySet<string>): ModelSceneTreeItem | null {
+  if (item.selection && keys.has(modelSelectionKey(item.selection))) return item
   const children = item.children.map(child => filterIsolated(child, keys)).filter((child): child is ModelSceneTreeItem => !!child)
   return children.length || item.kind === 'scene' || item.id === 'collection' ? { ...item, children } : null
 }

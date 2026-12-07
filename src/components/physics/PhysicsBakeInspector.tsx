@@ -18,6 +18,7 @@ const fractureRenderColliderAnalyzer = new FractureRenderColliderAnalyzer()
 interface Props {
   readonly scene: ChronoScene
   readonly controller: PhysicsBakeController
+  readonly bakeMode?: 'rigid' | 'fracture' | 'applied-fracture'
   onRebakeStarted(inspection: RigidBakeOwnershipInspection): void
 }
 
@@ -28,15 +29,20 @@ interface Props {
  * own only transient confirmation/error state; scene mutation remains in the
  * shared controller and normal editor command history.
  */
-export default function PhysicsBakeInspector({ scene, controller, onRebakeStarted }: Props) {
-  const records = scene.physics?.rigidBakes ?? []
+export default function PhysicsBakeInspector({ scene, controller, bakeMode, onRebakeStarted }: Props) {
+  const records = useMemo(() => (scene.physics?.rigidBakes ?? []).filter(record => {
+    if (!bakeMode) return true
+    if (bakeMode === 'applied-fracture') return !!record.recipe.appliedFracture
+    if (bakeMode === 'fracture') return !record.recipe.appliedFracture && !!record.recipe.fractureEvents?.length
+    return !record.recipe.fractureEvents?.length
+  }), [scene.physics?.rigidBakes, bakeMode])
   const generations = scene.physics?.fractureGenerations ?? []
   const [confirmRecordId, setConfirmRecordId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
   const fractureAppearanceQuality = useMemo(() => {
     const analyses = new Map<string, ReturnType<FractureAppearanceQualityAnalyzer['analyze']>>()
     for (const record of records) {
-      if (record.recipe.fractureEvents?.length) {
+      if (!record.recipe.appliedFracture && record.recipe.fractureEvents?.length) {
         analyses.set(record.id, fractureAppearanceQualityAnalyzer.analyze(scene, record.id))
       }
     }
@@ -45,7 +51,7 @@ export default function PhysicsBakeInspector({ scene, controller, onRebakeStarte
   const fractureRenderColliderQuality = useMemo(() => {
     const analyses = new Map<string, ReturnType<FractureRenderColliderAnalyzer['analyzeCommittedEvent']>>()
     for (const record of records) {
-      if (record.recipe.fractureEvents?.length) {
+      if (!record.recipe.appliedFracture && record.recipe.fractureEvents?.length) {
         analyses.set(record.id, fractureRenderColliderAnalyzer.analyzeCommittedEvent(scene, record.id))
       }
     }
@@ -84,7 +90,9 @@ export default function PhysicsBakeInspector({ scene, controller, onRebakeStarte
       className="rounded border border-red-800 bg-red-950/30 p-2 text-[10px] leading-4 text-red-200">
       {actionError}
     </p>}
-    {!records.length ? <InlineNotice>No rigid or fracture bake has been applied to this scene.</InlineNotice>
+    {!records.length ? <InlineNotice>{bakeMode === 'rigid' ? 'No rigid bake has been applied to this scene.'
+      : bakeMode === 'fracture' ? 'No legacy fracture bake is available.'
+        : bakeMode === 'applied-fracture' ? 'No fracture physics bake has been applied.' : 'No physics bake has been applied to this scene.'}</InlineNotice>
       : records.slice().reverse().map(record => {
         let inspection: RigidBakeOwnershipInspection
         try {
@@ -99,13 +107,13 @@ export default function PhysicsBakeInspector({ scene, controller, onRebakeStarte
         const ambiguous = inspection.issues.some(issue => issue.kind === 'duplicate-track'
           || issue.kind === 'duplicate-generated-layer')
         const cannotRebake = inspection.sourceState === 'unavailable'
-          || (inspection.mode === 'fracture' && !inspection.generation)
+          || (inspection.mode === 'fracture' && !inspection.generation && !record.recipe.appliedFracture)
         return <article key={record.id} aria-labelledby={`${record.id}-title`}
           className="rounded border border-gray-700 bg-gray-950/50 p-3">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="min-w-0">
               <h4 id={`${record.id}-title`} className="truncate font-medium text-gray-200">
-                {inspection.mode === 'fracture' ? 'Voronoi fracture' : 'Rigid body'}
+                {record.recipe.appliedFracture ? 'Fracture physics' : inspection.mode === 'fracture' ? 'Voronoi fracture' : 'Rigid body'}
               </h4>
               <p title={record.id} className="mt-1 truncate font-mono text-[9px] text-gray-500">{record.id}</p>
             </div>
@@ -122,9 +130,9 @@ export default function PhysicsBakeInspector({ scene, controller, onRebakeStarte
           {record.recipe.fractureEvents?.map(event => <FractureEventSummary key={event.id} event={event} />)}
           <FractureHierarchyCard recipe={record.recipe} />
           <FractureBondedClusterCard recipe={record.recipe} />
-          {inspection.mode === 'fracture' && <FractureAppearanceQualityCard
+          {inspection.mode === 'fracture' && !record.recipe.appliedFracture && <FractureAppearanceQualityCard
             analysis={fractureAppearanceQuality.get(record.id)!} />}
-          {inspection.mode === 'fracture' && <FractureTopologyColliderCard
+          {inspection.mode === 'fracture' && !record.recipe.appliedFracture && <FractureTopologyColliderCard
             analysis={fractureRenderColliderQuality.get(record.id)!} />}
           {inspection.issues.length > 0 && <div className="mt-3 rounded border border-amber-800/70 bg-amber-950/20 p-2">
             <p className="text-[10px] font-medium text-amber-200">
@@ -161,7 +169,8 @@ export default function PhysicsBakeInspector({ scene, controller, onRebakeStarte
         </article>
       })}
     <p className="text-[10px] leading-4 text-gray-500">
-      {generations.length} fracture generation manifest{generations.length === 1 ? '' : 's'} · Clear and Re-bake are single undoable edits.
+      {bakeMode !== 'rigid' && <>{generations.length} fracture generation manifest{generations.length === 1 ? '' : 's'} · </>}
+      Clear and Re-bake are single undoable edits.
     </p>
   </section>
 }

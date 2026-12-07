@@ -1,0 +1,192 @@
+{
+  "formatVersion": "1.0.0",
+  "mode": "2danimation",
+  "composition": {
+    "id": "3D Particle Simulation",
+    "width": 1920,
+    "height": 1080,
+    "durationMs": 10000,
+    "frameRate": 60,
+    "backgroundColor": "#0b1220"
+  },
+  "assets": [
+    {
+      "id": "asset_empty_model",
+      "name": "Empty 3D Scene.gltf",
+      "type": "model3d",
+      "url": "data:model/gltf+json;base64,eyJhc3NldCI6eyJ2ZXJzaW9uIjoiMi4wIiwiZ2VuZXJhdG9yIjoiQ2hvcm9ubyJ9LCJzY2VuZSI6MCwic2NlbmVzIjpbeyJuYW1lIjoiRW1wdHkgM0QgU2NlbmUiLCJub2RlcyI6W10sImV4dHJhcyI6eyJjaG9yb25vRW1wdHlTY2VuZSI6dHJ1ZX19XSwibm9kZXMiOltdfQ==",
+      "storage": {"mode":"embedded","originalFileName":"Empty 3D Scene.gltf"},
+      "metadata": {"filesize":154}
+    }
+  ],
+  "layers": [],
+  "timelines": [],
+  "triggers": [],
+  "bindings": [],
+  "parameters": [],
+  "initialState": {},
+  "projectModelScenes": [
+    {
+      "id": "model3d_bounce_and_hit_sparks",
+      "name": "3D Simulation — Bounce and Hit Sparks",
+      "model3d": {
+        "version": 4,
+        "assetId": "asset_empty_model",
+        "position": {"x":0,"y":0,"z":0},
+        "rotation": {"x":0,"y":0,"z":0},
+        "scale": 1,
+        "camera": {
+          "yaw": 30,
+          "pitch": 15,
+          "roll": 0,
+          "distance": 3.5,
+          "targetX": 0,
+          "targetY": 0,
+          "targetZ": 0,
+          "fov": 45
+        },
+        "lighting": {"ambient":1.5,"key":3},
+        "content": {
+          "version": 1,
+          "instances": {
+            "primary": {
+              "assetId": "asset_empty_model",
+              "revision": "7650cd72431b20176e1c12d9b7e49c4bed9b4eaf91daae7db0a3eb881d233321",
+              "name": "Model",
+              "position": {"x":0,"y":0,"z":0},
+              "rotation": {"x":0,"y":0,"z":0},
+              "scale": 1,
+              "nodes": {},
+              "materials": {}
+            }
+          },
+          "view": {"projection":"perspective","orthoHeight":2.8},
+          "light": {"position":{"x":3,"y":5,"z":4},"color":"#ffffff","shadows":false},
+          "environment": {"color":"#ffffff","intensity":1,"exposure":1},
+          "turntable": {"enabled":false,"speed":30},
+          "explode": 0,
+          "parameters": {}
+        },
+        "render": {
+          "device": "gpu",
+          "shader": "pbr",
+          "antiAliasing": "standard",
+          "width": 1080,
+          "height": 1080,
+          "format": "png",
+          "samples": 32,
+          "threads": 0,
+          "pbrProfile": "balanced",
+          "pbrExposure": -0.35,
+          "pbrAmbient": 0.5,
+          "pbrDirectional": 0.9,
+          "pbrEnvironment": 0.3,
+          "toonProfile": "ramp"
+        },
+        "measurement": {"unit":"cm","pixelsPerInch":96,"gridBaseMeters":0.1,"subdivisions":5},
+        "modeling": {
+          "version": 1,
+          "objects": [
+            {
+              "id": "collision_floor",
+              "name": "Collision floor",
+              "visible": true,
+              "geometry": {"kind":"box","width":6,"depth":6,"height":0.2},
+              "position": {"x":0,"y":-0.1,"z":0},
+              "rotation": {"x":0,"y":0,"z":0},
+              "scale": 1,
+              "color": "#334155"
+            }
+          ]
+        },
+        "simulation": {
+          "version": 1,
+          "systems": [
+            {
+              "id": "bounce_and_hit_sparks",
+              "name": "Bounce and hit sparks",
+              "source": {
+                "version": 1,
+                "profile": "cpu-reference-v1",
+                "asset": {
+                  "version": 1,
+                  "id": "bounce_and_hit_sparks",
+                  "topology": {
+                    "version": 1,
+                    "spatialMode": "world3d",
+                    "nodes": [
+                      {"id":"emit","kind":"source.emitRate"},
+                      {"id":"initialize","kind":"state.initialize"},
+                      {"id":"gravity","kind":"field.gravity"},
+                      {"id":"integrate","kind":"solve.integrate"},
+                      {"id":"lifetime","kind":"state.ageAndKill"},
+                      {"id":"particles","kind":"output.particles"},
+                      {"id":"query","kind":"solve.queryCollision"},
+                      {"id":"resolve","kind":"solve.resolveCollision"},
+                      {"id":"hits","kind":"event.filter"},
+                      {"id":"sparks","kind":"event.spawn"}
+                    ],
+                    "links": [
+                      {"from":{"node":"emit","port":"particles"},"to":{"node":"initialize","port":"particles"}},
+                      {"from":{"node":"initialize","port":"particles"},"to":{"node":"integrate","port":"particles"}},
+                      {"from":{"node":"gravity","port":"acceleration"},"to":{"node":"integrate","port":"acceleration"}},
+                      {"from":{"node":"lifetime","port":"particles"},"to":{"node":"particles","port":"particles"}},
+                      {"from":{"node":"integrate","port":"particles"},"to":{"node":"query","port":"particles"}},
+                      {"from":{"node":"integrate","port":"particles"},"to":{"node":"resolve","port":"particles"}},
+                      {"from":{"node":"query","port":"events"},"to":{"node":"resolve","port":"events"}},
+                      {"from":{"node":"resolve","port":"particles"},"to":{"node":"lifetime","port":"particles"}},
+                      {"from":{"node":"query","port":"events"},"to":{"node":"hits","port":"events"}},
+                      {"from":{"node":"hits","port":"events"},"to":{"node":"sparks","port":"events"}}
+                    ]
+                  },
+                  "parameters": {
+                    "emit": {"rate":12,"shape":"box","position":[0,2.5,0],"extent":[2,0.1,2]},
+                    "initialize": {"velocity":[0.3,0,0.2],"velocityJitter":[0.5,0.1,0.5],"radiusMeters":0.07,"lifetimeSeconds":5},
+                    "gravity": {"acceleration":[0,-9.81,0]},
+                    "integrate": {"fieldCombine":"force-then-drag"},
+                    "lifetime": {},
+                    "particles": {},
+                    "query": {},
+                    "resolve": {"restitution":0.65,"friction":0.1},
+                    "hits": {"eventTypes":["hit"]},
+                    "sparks": {
+                      "count": 3,
+                      "maxDepth": 1,
+                      "cooldownTicks": 3,
+                      "velocity": [0,2,0],
+                      "lifetimeSeconds": 0.6,
+                      "radiusMeters": 0.035
+                    }
+                  },
+                  "positions": {
+                    "emit": {"x":0,"y":40},
+                    "initialize": {"x":300,"y":40},
+                    "gravity": {"x":600,"y":260},
+                    "integrate": {"x":900,"y":40},
+                    "lifetime": {"x":1200,"y":40},
+                    "particles": {"x":1500,"y":40},
+                    "query": {"x":1200,"y":350},
+                    "resolve": {"x":1500,"y":350},
+                    "hits": {"x":1500,"y":650},
+                    "sparks": {"x":1800,"y":650}
+                  }
+                },
+                "instance": {"id":"bounce_and_hit_sparks","assetId":"bounce_and_hit_sparks","seed":1,"generation":0},
+                "settings": {"stepHz":60,"durationSeconds":10,"metersPerPixel":0.01,"maxParticles":512,"maxEventsPerTick":4096},
+                "colliders": [
+                  {
+                    "id": "collision_floor",
+                    "objectId": "collision_floor",
+                    "profile": "box3d",
+                    "enabled": true,
+                    "thicknessMeters": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

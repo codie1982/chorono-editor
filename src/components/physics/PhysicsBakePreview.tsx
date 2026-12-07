@@ -26,8 +26,9 @@ export default function PhysicsBakePreview({ scene, preview }: {
     index,
     pose: preview.clip.sample(body.bodyId, timeMs),
   })), [preview, timeMs])
-  const step = 1000 / preview.recipe.sampleFps
-  return <section aria-label="Physics simulation preview" className="rounded border border-gray-700 bg-gray-950/60 p-2">
+  const step = preview.recipe.appliedFracture ? 'any' : 1000 / preview.recipe.sampleFps
+  return <section aria-label="Physics simulation preview" data-physics-preview-time={timeMs}
+    className="rounded border border-gray-700 bg-gray-950/60 p-2">
     <div className="mb-2 flex items-center justify-between gap-2 text-[10px]">
       <span className="font-medium text-gray-300">Simulation cache</span>
       <span className="font-mono tabular-nums text-gray-400">{Math.round(timeMs)} ms</span>
@@ -56,8 +57,9 @@ function BodyShape({ body, index, transform }: {
   readonly transform: string
 }) {
   const staticBody = body.motionType === 'static'
-  const fill = staticBody ? '#64748b' : fragmentColor(index)
-  const common = { fill, fillOpacity: staticBody ? 0.72 : 0.82, stroke: staticBody ? '#cbd5e1' : '#f8fafc', strokeWidth: 1.5 }
+  const fill = staticBody ? '#64748b' : body.motionType === 'kinematic' ? '#0891b2' : fragmentColor(index)
+  const common = { fill, fillOpacity: staticBody ? 0.72 : 0.82, stroke: staticBody ? '#cbd5e1' : '#f8fafc', strokeWidth: 1.5,
+    'data-physics-body-id': body.bodyId, 'aria-label': `${body.layerId} · ${body.motionType}` }
   if (body.colliderPartsPx?.length) {
     return <g transform={transform}>{body.colliderPartsPx.map((part, partIndex) => (
       <polygon key={partIndex} points={part.map(point => `${point.x},${point.y}`).join(' ')} {...common} />
@@ -66,6 +68,7 @@ function BodyShape({ body, index, transform }: {
   if (body.colliderVerticesPx?.length) {
     return <polygon transform={transform} points={body.colliderVerticesPx.map(point => `${point.x},${point.y}`).join(' ')} {...common} />
   }
+  if (body.collider === 'circle') return <circle transform={transform} r={body.widthPx / 2} {...common} />
   return <rect transform={transform} x={-body.widthPx / 2} y={-body.heightPx / 2}
     width={body.widthPx} height={body.heightPx} rx={staticBody ? 0 : 2} {...common} />
 }

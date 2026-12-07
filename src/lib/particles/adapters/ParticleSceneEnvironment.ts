@@ -17,6 +17,13 @@ import { sceneSourceData } from '@/lib/format/scene/sceneSourceData'
 import { ParticleLayerGeometry } from './ParticleLayerGeometry'
 import { particleModelProxy } from './ParticleModelProxyAdapter'
 import { particleSceneDependencyHash, particleSceneReadSet } from './ParticleSceneDependencies'
+import { particleColliderLayerId, resolveParticleSceneHelpers } from './ParticleSceneHelpers'
+import { environmentAccelerationContains2D, type SceneEnvironment2D } from '@/lib/simulation/SceneEnvironment2D'
+import { bindParticleOutline } from './ParticleOutlineBinding'
+import { ParticleSplineOutline } from './ParticleSplineOutline'
+import { particleEmissionInputs, particleGeometrySourceIds, ParticleRecordedSources } from './ParticleRecordedSources'
+import { particleWireInputs } from './ParticleWireInputs'
+import { particleParameterTimelineHash, particleParameterTimelines, prepareParticleParameterSampler } from './ParticleParameterSampling'
 
 interface PreparedFrame { timeMs: number; scene: ChronoScene; matrix(layer: Layer): Matrix2D }
 
@@ -27,22 +34,40 @@ interface PreparedFrame { timeMs: number; scene: ChronoScene; matrix(layer: Laye
  * of 2D box placement. Model-root proxies remain real world primitives.
  * Two prepared scene frames are retained; geometry and deformation leases
  * have explicit ownership. dispose cancels no unrelated jobs or font cache.
+ * Inspection owns a separate one-target environment that only samples exact
+ * ticks. Query-only layers infer material/outline and have no solver motion.
  */
 export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
   readonly dependencyHash: string
   readonly originTimeMs: number
+  readonly sampleParameters: ParticleSimulationEnvironment['sampleParameters']
   private readonly geometry: ParticleLayerGeometry
+  private readonly splineOutline: ParticleSplineOutline
   private readonly readSet: readonly Layer[]
   private readonly frames = new Map<number, PreparedFrame>()
   private readonly clips = new Map<string, MeshDeformationLease>()
   private readonly reservation: ResourceReservation
   private disposed = false
   private readonly scene: ChronoScene
+  private readonly helpers: SceneEnvironment2D
+  private readonly pointSources: ReadonlyMap<string, ParticleVector>
+  private readonly recordings: ParticleRecordedSources
+  private readonly staticHelperMotions = new Map<string, ParticleColliderMotion>()
+  private readonly helperFields = new Map<string, (position: ParticleVector) => ParticleVector>()
 
-  constructor(scene: ChronoScene, private readonly emitterId: string, private readonly source: ParticleSimulationSource, budget: ResourceAllocator, readonly emitterPlacement?: ParticleEmissionPlacement) {
+  constructor(scene: ChronoScene, private readonly emitterId: string, private readonly source: ParticleSimulationSource, budget: ResourceAllocator,
+    readonly emitterPlacement?: ParticleEmissionPlacement, private readonly inspection?: 'layer' | 'collider') {
     this.originTimeMs = scene.layers.find(layer => layer.id === emitterId)?.startMs ?? 0
-    this.readSet = particleSceneReadSet(scene, source, emitterId)
-    this.dependencyHash = particleSceneDependencyHash(scene, source, emitterId, emitterPlacement?.signature)
+    this.helpers = resolveParticleSceneHelpers(scene, source)
+    const emission = particleEmissionInputs(scene, source, emitterId)
+    this.pointSources = emission.points
+    this.recordings = new ParticleRecordedSources(emission.recordings, this.originTimeMs)
+    this.splineOutline = new ParticleSplineOutline(budget)
+    this.readSet = particleSceneReadSet(scene, source, emitterId, false, this.helpers)
+    const parameterTimelines = particleParameterTimelines(scene, source, emitterId)
+    this.sampleParameters = prepareParticleParameterSampler(parameterTimelines, source, this.originTimeMs, particleWireInputs(scene, source, emitterId))
+    this.dependencyHash = particleSceneDependencyHash(scene, source, emitterId, emitterPlacement?.signature, inspection ? 'instantaneous' : 'sweep',
+      particleParameterTimelineHash(parameterTimelines) ?? null)
     const ids = new Set(this.readSet.map(layer => layer.id))
     const portable = sceneSourceData(scene)
     this.scene = { ...portable, layers: [...this.readSet], assets: portable.assets.filter(asset => asset.type === 'font' || this.readSet.some(layer => layer.mesh2d?.deformation?.assetId === asset.id)),
@@ -51,17 +76,36 @@ export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
     const ticket = budget.reserve('preview', Math.max(65536, scene.layers.length * 2048))
     if (!ticket) throw new Error('Particle scene snapshot admission refused')
     this.reservation = ticket; ticket.commit()
-    try { this.geometry = new ParticleLayerGeometry(budget) } catch (error) { ticket.release(); throw error }
+    let geometry: ParticleLayerGeometry | undefined
+    try {
+      this.geometry = geometry = new ParticleLayerGeometry(budget)
+      for (const binding of source.colliders) {
+        const helper = binding.enabled && binding.sourceKind === 'helper' && this.helpers.colliders.find(item => item.id === binding.objectId)
+        if (!helper || helper.source !== 'rectangle') continue
+        const { min, max } = helper.boundsMeters
+        const geometry = { kind: 'contours2d' as const, solid: binding.profile === 'solid2d', contours: [{ closed: true,
+          points: [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }] }] }
+        this.staticHelperMotions.set(binding.id, { id: binding.id, objectId: helper.id, start: geometry, end: geometry, thicknessMeters: binding.thicknessMeters })
+      }
+      for (const field of this.helpers.accelerations) {
+        const value = [field.acceleration.x, field.acceleration.y] as const, zero = [0, 0] as const
+        this.helperFields.set(field.id, position => environmentAccelerationContains2D(field, position[0], position[1]) ? value : zero)
+      }
+    } catch (error) { geometry?.dispose(); ticket.release(); throw error }
   }
 
   /** Prepare bound text/deformation through existing media owners; cancellation never publishes partial source. */
   async prepare(signal?: AbortSignal): Promise<void> {
     try {
       if (this.emitterPlacement?.error) throw new Error(this.emitterPlacement.error)
-      const geometryIds = new Set([...this.source.colliders.filter(binding => binding.enabled).map(binding => binding.objectId),
-        ...Object.values(this.source.asset.parameters).flatMap(parameters => parameters.sourceLayerId ? [parameters.sourceLayerId] : [])])
+      const geometryIds = new Set([...this.source.colliders.filter(binding => binding.enabled).flatMap(binding => {
+        const id = particleColliderLayerId(binding, this.helpers)
+        return id ? [id] : []
+      }),
+        ...particleGeometrySourceIds(this.source)])
       const geometryLayers = this.readSet.filter(layer => geometryIds.has(layer.id)).map(layer => resolveInstanceLayer(layer, this.scene.layers) ?? layer)
       await this.geometry.prepareText(this.scene, geometryLayers, signal)
+      await this.recordings.prepare(signal)
       for (const layer of geometryLayers) {
         const id = layer.mesh2d?.deformation?.assetId
         if (!id || this.clips.has(id)) continue
@@ -71,7 +115,7 @@ export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
         if (this.disposed || signal?.aborted) { lease.release(); throw new Error('Particle scene preparation cancelled') }
         const binding = layer.mesh2d!.deformation!
         const origin = this.scene.layers.find(item => item.id === this.emitterId)?.startMs ?? 0
-        const colliderInput = particleSceneReadSet(this.scene, this.source, this.emitterId, true).some(item => item.id === layer.id)
+        const colliderInput = !this.inspection && particleSceneReadSet(this.scene, this.source, this.emitterId, true, this.helpers).some(item => item.id === layer.id)
         if (colliderInput && (binding.loop || Array.from(lease.value.sampleTimes()).some(time => {
           const tick = (binding.startTimeMs + time / binding.playbackRate - origin) / 1000 * this.source.settings.stepHz
           return Math.abs(tick - Math.round(tick)) > 1e-8
@@ -111,51 +155,87 @@ export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
   sampleLayer(id: string, boundary: 'outline' | 'fill', u: number, v: number, time: number): ParticleVector {
     if (this.source.asset.topology.spatialMode !== 'plane2d') throw new Error('General 3D mesh emission is a Phase 2 capability')
     const frame = this.frame(time), layer = this.layer(frame, id), matrix = frame.matrix(layer), units = this.source.settings.metersPerPixel
-    let local: { x: number; y: number }
-    if (boundary === 'fill') local = this.geometry.sampleFill(layer, u, v)
-    else {
-      const contours = this.geometry.get(layer).contours, edges: { a: { x: number; y: number }; b: { x: number; y: number }; length: number }[] = []
-      let total = 0
-      for (const ring of contours) for (let i = 0; i < (ring.closed ? ring.points.length : ring.points.length - 1); i++) {
-        const a = ring.points[i], b = ring.points[(i + 1) % ring.points.length], delta = matrix.applyToVector({ x: b.x - a.x, y: b.y - a.y }), length = Math.hypot(delta.x, delta.y)
-        edges.push({ a, b, length }); total += length
-      }
-      if (!total) throw new Error(`Particle source ${id}: zero outline length`)
-      let distance = u * total
-      const edge = edges.find(edge => { if (distance < edge.length) return true; distance -= edge.length; return false }) ?? edges[edges.length - 1]
-      const t = distance / edge.length
-      local = { x: edge.a.x + (edge.b.x - edge.a.x) * t, y: edge.a.y + (edge.b.y - edge.a.y) * t }
-    }
+    const local = boundary === 'fill' ? this.geometry.sampleFill(layer, u, v) : bindParticleOutline(this.geometry.get(layer), matrix, u).local
     const world = matrix.applyToPoint(local)
     return [world.x * units, world.y * units]
   }
 
+  /** Capture a material coordinate and evaluate it through the same timeline,
+   * deformation and parent affine in exact source-relative seconds. */
+  bindLayerSurface(id: string, boundary: 'outline' | 'fill', u: number, v: number, seconds: number) {
+    if (this.source.asset.topology.spatialMode !== 'plane2d') throw new Error('Follow Surface requires a 2D source')
+    const first = this.frame(seconds), layer = this.layer(first, id), matrix = first.matrix(layer)
+    const evaluate = boundary === 'fill' ? this.geometry.bindFill(layer, u, v)
+      : layer.type === 'spline' ? this.splineOutline.bind(layer, matrix, u) : this.bindFlattenedOutline(layer, matrix, u)
+    const at = (time: number): ParticleVector => {
+      const frame = this.frame(time), next = this.layer(frame, id)
+      const local = evaluate(next)
+      const world = frame.matrix(next).applyToPoint(local), units = this.source.settings.metersPerPixel
+      return [world.x * units, world.y * units]
+    }
+    return { position: at(seconds), at }
+  }
+
+  /** Legacy paths and mesh outlines use their existing polyline material coordinate. */
+  private bindFlattenedOutline(layer: Layer, matrix: Matrix2D, u: number) {
+    const outline = bindParticleOutline(this.geometry.get(layer), matrix, u)
+    return (next: Layer) => outline.evaluate(this.geometry.get(next))
+  }
+
+  /** Editor point guides are authored in composition px and are never rendered. */
+  samplePointHelper(id: string): ParticleVector {
+    const point = this.pointSources.get(id)
+    if (!point) throw new Error(`Particle Point Helper is unbound: ${id}`)
+    return point
+  }
+
+  /** Exact source event from an applied readable recording. */
+  recordedEvent(nodeId: string) { return this.recordings.event(nodeId) }
+
+  /** Recorded input position in the current composition scale, with no source solver. */
+  recordedPosition(nodeId: string, timeSeconds: number) { return this.recordings.position(nodeId, timeSeconds) }
+
   /** Prepared world-space collider motion, independent of render visibility. */
   colliders(start: number, end: number): readonly ParticleColliderMotion[] {
     return this.source.colliders.filter(binding => binding.enabled).map(binding => {
+      const staticHelper = this.staticHelperMotions.get(binding.id)
+      if (staticHelper) return staticHelper
+      const helper = binding.sourceKind === 'helper' ? this.helpers.colliders.find(source => source.id === binding.objectId) : undefined
+      const objectId = helper?.source === 'layer' ? helper.layerId : binding.objectId
       const geometry = (time: number): ParticleColliderGeometry => {
-        const frame = this.frame(time), layer = this.layer(frame, binding.objectId)
+        const frame = this.frame(time), layer = this.layer(frame, objectId)
         if (binding.profile.endsWith('3d')) return particleModelProxy(layer, binding)
-        const local = this.geometry.get(layer), solid = binding.profile === 'solid2d'
-        if (solid && local.contours.some(ring => !ring.closed)) throw new Error(`Collider ${binding.id}: open lines require an outline profile/thickness`)
+        const local = this.geometry.get(layer), inferred = this.inspection === 'layer'
+        const solid = inferred ? local.solidContours.length > 0 : binding.profile === 'solid2d'
+        if (!inferred && solid && local.contours.some(ring => !ring.closed)) throw new Error(`Collider ${binding.id}: open lines require an outline profile/thickness`)
+        const rings = inferred ? [...local.solidContours, ...local.contours.filter(ring => !ring.closed)] : solid ? local.solidContours : local.contours
         const matrix = frame.matrix(layer), units = this.source.settings.metersPerPixel
-        return { kind: 'contours2d', solid, contours: (solid ? local.solidContours : local.contours).map(ring => ({ closed: ring.closed,
+        return { kind: 'contours2d', solid, contours: rings.map(ring => ({ closed: ring.closed,
           points: ring.points.map(p => { const world = matrix.applyToPoint(p); return { x: world.x * units, y: world.y * units } }) })) }
       }
-      const a = geometry(start), b = geometry(end)
+      const a = geometry(start), b = start === end ? a : geometry(end)
       if (a.kind === 'contours2d' && b.kind === 'contours2d' && end > start) {
         const middle = geometry((start + end) / 2)
         if (middle.kind !== 'contours2d' || a.contours.length !== b.contours.length || a.contours.some((ring, i) => ring.points.length !== b.contours[i].points.length
           || ring.points.some((p, j) => Math.hypot(middle.contours[i].points[j].x - (p.x + b.contours[i].points[j].x) / 2,
             middle.contours[i].points[j].y - (p.y + b.contours[i].points[j].y) / 2) > 1e-4))) throw new Error(`Collider ${binding.id}: curved/topology motion exceeds 0.1 mm interval profile; increase fixed-step Hz or bake compatible motion`)
       }
-      return { id: binding.id, objectId: binding.objectId, start: a, end: b, thicknessMeters: binding.thicknessMeters }
+      return { id: binding.id, objectId, start: a, end: b, thicknessMeters: binding.thicknessMeters }
     })
+  }
+
+  /** Borrow immutable two-dimensional acceleration tuples while each CPU
+   * particle samples the same optional world-space radius. */
+  accelerationHelper(id: string): (position: ParticleVector) => ParticleVector {
+    const field = this.helperFields.get(id)
+    if (!field) throw new Error(`Particle acceleration helper is unavailable: ${id}.`)
+    return field
   }
 
   /** Release borrowed clips, prepared geometry and scene-frame copies before budget release. */
   dispose(): void {
-    this.disposed = true; this.frames.clear(); this.clips.forEach(lease => lease.release()); this.clips.clear(); this.geometry.dispose(); this.reservation.release()
+    this.disposed = true; this.frames.clear(); this.clips.forEach(lease => lease.release()); this.clips.clear(); this.staticHelperMotions.clear()
+    this.helperFields.clear(); this.recordings.dispose(); this.splineOutline.dispose(); this.geometry.dispose(); this.reservation.release()
   }
 
   /** Evaluate the existing scene driver/modifier/hierarchy pipeline at source-relative seconds. */

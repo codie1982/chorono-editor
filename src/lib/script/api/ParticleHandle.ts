@@ -1,6 +1,9 @@
 import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
 import { editParticleGraph, type ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 import { assertParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditSchema'
+import { assertParticleAppearanceFields } from '@/lib/particles/appearance/particleAppearanceValidation'
+import { particleVectorPaths } from '@/lib/particles/appearance/particlePrototypeSource'
+import type { ParticleAppearancePrototype, ParticleDisplayLimits } from '@/lib/particles/types/ParticleRenderingTypes'
 import type { ColorValue, EasingType, Layer } from '../../types'
 import type { ParticleEmitterData, ParticleEmitterConfig, ParticleVisualConfig, ParticleAnimationConfig,
   ParticleRandomConfig, ParticleRenderingConfig, MotionModifierConfig, MotionModifierType, LifeGradientStop, ParticleLifeGradient } from '../../particles/types'
@@ -15,6 +18,7 @@ import { assertParticleJson, assertScriptParticleColor, validateScriptParticleDa
 
 export type ParticleLifeChannel = 'scale' | 'opacity' | 'color'
 export type ParticleLifeStop = LifeGradientStop<number | ColorValue | string>
+export type ParticleAppearanceEdit = { source?: ParticleAppearancePrototype; displayLimits?: ParticleDisplayLimits }
 
 export function listScriptParticlePresets() {
   return getAllParticlePresets().map(({ id, name, category, description, tags, mobileSafe, complexity }) =>
@@ -80,6 +84,30 @@ export class ParticleHandle {
   animation(patch: DeepPartial<ParticleAnimationConfig>): this { return this.patch({ animation: patch }) }
   random(patch: DeepPartial<ParticleRandomConfig>): this { return this.patch({ random: patch }) }
   rendering(patch: DeepPartial<ParticleRenderingConfig>): this { return this.patch({ rendering: patch }) }
+  /** Set draw-only artwork and bounded display counts on the 2D graph. Reuse
+   * the native vector and asset contracts. Authored physics data is unchanged. */
+  appearance(edit: ParticleAppearanceEdit): this {
+    assertParticleJson(edit)
+    if (!edit || typeof edit !== 'object' || Array.isArray(edit) || !Object.keys(edit).length
+      || Object.keys(edit).some(key => key !== 'source' && key !== 'displayLimits')
+      || edit.source === undefined && edit.displayLimits === undefined) throw new Error('Supply particle appearance source or display limits.')
+    const data = this.data
+    if (data.mode !== 'simulation' || data.simulation?.asset.topology.spatialMode !== 'plane2d')
+      throw new Error('Particle appearance prototypes require a 2D particle graph.')
+    const rendering = { ...data.rendering, ...(edit.source === undefined ? {} : { prototype: edit.source }),
+      ...(edit.displayLimits === undefined ? {} : { displayLimits: edit.displayLimits }) }
+    assertParticleAppearanceFields(rendering)
+    const scene = this.ctx.host.getScene(), source = edit.source
+    if (source?.kind === 'image' && !scene.assets.some(asset => asset.id === source.assetId && asset.type === 'image'))
+      throw new Error('Choose an existing image asset for particle appearance.')
+    if (source?.kind === 'sceneLayer') {
+      const raw = scene.layers.find(layer => layer.id === source.layerId && layer.id !== this.id)
+      const layer = raw && resolveInstanceLayer(raw, scene.layers)
+      if (!layer) throw new Error('Choose an existing vector layer for particle appearance.')
+      particleVectorPaths(layer)
+    }
+    return this.commit({ ...data, rendering })
+  }
   /** Seed the selected profile explicitly; legacy call order and numeric seed meaning are preserved. */
   seed(value: number | string): this {
     const seed = deterministicParticleSeed(value), data = this.data

@@ -8,7 +8,7 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, fps, hdr, environment, signal }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, fps, hdr, environment, signal, onLiveDirectory }) {
   const binary = join(runtime, 'native', 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
@@ -36,6 +36,7 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
   if (settings.device === 'cpu') {
     const nativeOutput = join(temporary, 'frames')
     await mkdir(nativeOutput, { recursive: true })
+    onLiveDirectory?.(nativeOutput)
     const job = join(root, 'job.json')
     await writeFile(job, JSON.stringify(prepared.job))
     await run(binary, ['render', root, job, nativeOutput], { signal, timeout: 15 * 60_000, maxBuffer: 16 * 1024 ** 2 })

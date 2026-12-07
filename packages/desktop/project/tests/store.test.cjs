@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const { basename, join } = require('node:path')
+const { createHash } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const { test } = require('node:test')
 const { ProjectStore } = require('../store.cjs')
@@ -49,6 +50,80 @@ test('folder projects isolate names, keep media and versions, and reject linked 
     const opened = await restart.openRecent(first.project.key)
     assert.equal(opened.scene, first.scene)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('automatic backups preserve the saved source and rotate only managed copies', async () => {
+  const directory = await fs.mkdtemp(join(tmpdir(), 'chorono-automatic-backup-'))
+  try {
+    const profile = await fs.realpath(directory)
+    const store = new ProjectStore(profile, profile)
+    const scene = JSON.stringify({ composition: { id: 'Main' }, layers: [], timelines: [], assets: [],
+      editorSession: { version: 2, workspace2D: { activeId: 'main', scenes: [{ id: 'main' }, {
+        id: 'second', present: { composition: { id: 'Second' }, layers: [], assets: [], timelines: [] },
+      }] } }, projectModelScenes: [{ id: 'stage', name: 'Stage' }] })
+    const { project, scene: saved } = await store.create({ name: 'Backups', scene, custom: false })
+    const { key, folder } = project
+    const automatic = join(folder, 'versions', 'automatic')
+    store.activate(key)
+    assert.deepEqual(await store.backups.preferences(), { enabled: false, intervalMinutes: 15, retainedCopies: 10 })
+    assert.equal(await store.saveAutomaticBackup(key, saved), null)
+    await assert.rejects(fs.stat(automatic), { code: 'ENOENT' })
+    await assert.rejects(store.backups.setPreferences({ enabled: true, intervalMinutes: 0, retainedCopies: 1 }), /preferences/)
+    const preferences = { enabled: true, intervalMinutes: 4, retainedCopies: 1 }
+    await Promise.all([
+      store.run(() => store.backups.setPreferences({ enabled: true })),
+      store.run(() => store.backups.setPreferences({ intervalMinutes: 4 })),
+      store.run(() => store.backups.setPreferences({ retainedCopies: 1 })),
+    ])
+    assert.deepEqual(await new ProjectStore(profile, profile).backups.preferences(), preferences)
+    await store.save(key, saved, true)
+    const manual = (await fs.readdir(join(folder, 'versions')))[0]
+    const changed = JSON.parse(saved)
+    changed.composition.id = 'Recovered edit'
+    changed.projectModelScenes[0].name = 'Updated Stage'
+    changed.editorSession.workspace2D.scenes[1].present.composition.id = 'Updated Second'
+    const expected = JSON.stringify(changed)
+    const first = await store.saveAutomaticBackup(key, expected)
+    assert.ok(Number.isFinite(Date.parse(first.savedAt)))
+    const old = (await store.backups.list(folder))[0].name
+    await fs.writeFile(join(automatic, 'Keep.txt'), 'unrelated')
+    const link = 'auto-2000-01-01T00-00-00-000Z-99999999.chorono.json'
+    const foreign = 'auto-2000-01-01T00-00-00-000Z-88888888.chorono.json'
+    await fs.symlink(join(folder, 'versions', manual), join(automatic, link))
+    await fs.writeFile(join(automatic, foreign), saved)
+    const environment = Buffer.from('inactive scene HDR bytes')
+    const hash = createHash('sha256').update(environment).digest('hex')
+    await store.renderEnvironments.add(environment, hash)
+    const second = await store.saveAutomaticBackup(key, expected, [hash])
+    assert.deepEqual(await fs.readFile(join(folder, 'assets', 'other', `chorono-hdr-${hash}.hdr`)), environment)
+    const backup = (await store.backups.list(folder))[0].name
+    const contents = await fs.readdir(automatic)
+    assert.deepEqual(contents.sort(), [backup, foreign, link, 'Keep.txt', 'index.json'].sort())
+    assert.notEqual(old, backup)
+    assert.equal(await store.readVersion(key, 'versions/automatic/' + backup), expected)
+    const reopened = new ProjectStore(profile, profile)
+    await reopened.openRecent(key)
+    reopened.activate(key)
+    assert.deepEqual(await reopened.latestAutomaticBackup(key), { savedAt: second.savedAt })
+    const versions = (await reopened.tree(key)).find(item => item.path === 'versions')
+    assert.deepEqual(versions.children.find(item => item.path === 'versions/automatic').children.map(item => item.name), [backup])
+    await assert.rejects(store.readVersion(key, 'versions/automatic/' + link), /Invalid version/)
+    await assert.rejects(store.readVersion(key, 'versions/automatic/' + foreign), /Invalid version/)
+    await assert.rejects(store.readVersion(key, 'versions/automatic/Keep.txt'), /Invalid version/)
+    assert.equal(await store.readVersion(key, 'versions/' + manual), saved)
+    assert.equal(await fs.readFile(join(folder, 'content', 'main.chorono.json'), 'utf8'), saved)
+    assert.equal((await store.inspectRecent(key))['3d'][0].name, 'Stage')
+    await assert.rejects(store.saveAutomaticBackup(key, expected, ['0'.repeat(64)]), /HDR environment.*missing/)
+    assert.deepEqual((await fs.readdir(automatic)).sort(), contents.sort())
+    assert.equal(await store.readVersion(key, 'versions/automatic/' + backup), expected)
+    await fs.rename(join(automatic, 'index.json'), join(automatic, 'saved-index.json'))
+    await fs.writeFile(join(automatic, 'index.json'), 'User file')
+    await assert.rejects(store.saveAutomaticBackup(key, expected), /Invalid automatic backup index/)
+    assert.equal(await fs.readFile(join(automatic, 'index.json'), 'utf8'), 'User file')
+    await assert.rejects(store.saveAutomaticBackup(key, scene), /different project/)
+    store.activate(null)
+    await assert.rejects(store.saveAutomaticBackup(key, expected), /Open this project/)
+  } finally { await fs.rm(directory, { recursive: true, force: true }) }
 })
 
 
@@ -244,5 +319,72 @@ test('mode lists and folder operations preserve portable references and prevent 
     assert.ok((await store.tree(project.key)).length > 0)
     await assert.rejects(store.openRecent(project.key), /no longer in Recent Projects/)
     assert.equal((await fs.stat(project.folder)).isDirectory(), true)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('Raw folders allow safe file copy, rename, import and move without breaking mirrors', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-raw-assets-'))
+  try {
+    const profile = await fs.realpath(root)
+    const store = new ProjectStore(profile, profile)
+    const source = { composition: { id: 'Raw' }, layers: [], timelines: [],
+      assets: [{ id: 'saved', type: 'image', name: 'saved.png', url: 'data:image/png;base64,c2F2ZWQ=' }] }
+    const { project } = await store.create({ name: 'Raw', scene: JSON.stringify(source), custom: false })
+    let key = project.key
+    store.activate(key)
+    const folder = project.folder
+    const listRaw = async () => (await store.tree(key)).find(file => file.name === 'assets').children.find(file => file.name === 'raw')
+    assert.equal((await listRaw()).assetLocation, 'root')
+    await fs.rmdir(join(folder, 'assets/raw'))
+    const reopened = await store.openFolder(folder)
+    key = reopened.project.key
+    store.activate(key)
+    assert.equal((await listRaw()).assetLocation, 'root')
+
+    const external = join(profile, 'reference.png')
+    await fs.writeFile(external, 'art')
+    await store.importAssetFiles(key, 'assets/raw', [external])
+    assert.deepEqual((await listRaw()).children.map(file => file.assetLocation), ['entry'])
+    assert.equal(await fs.readFile(external, 'utf8'), 'art')
+    const run = operation => store.changeAssetFolder(key, operation)
+    await run({ kind: 'copy', source: 'assets/raw/reference.png', destination: 'assets/raw' })
+    await run({ kind: 'rename', source: 'assets/raw/reference copy.png', name: 'REFERENCE copy.png' })
+    assert.ok((await fs.readdir(join(folder, 'assets/raw'))).includes('REFERENCE copy.png'))
+    await run({ kind: 'create', destination: 'assets/raw', name: 'Source' })
+    await run({ kind: 'move', source: 'assets/raw/reference.png', destination: 'assets/raw/Source' })
+    await run({ kind: 'copy', source: 'assets/raw/Source', destination: 'assets/2d/images' })
+    assert.equal(Buffer.from(await store.readAsset(key, 'assets/2d/images/Source/reference.png')).toString(), 'art')
+    await assert.rejects(run({ kind: 'rename', source: 'assets/raw/REFERENCE copy.png', name: 'Source' }), { code: 'EEXIST' })
+    const mirror = (await fs.readdir(join(folder, 'assets/images')))[0]
+    await assert.rejects(run({ kind: 'move', source: 'assets/images/' + mirror, destination: 'assets/raw' }), /custom asset/)
+    assert.equal(await fs.readFile(join(folder, 'assets/images', mirror), 'utf8'), 'saved')
+    await fs.symlink(external, join(folder, 'assets/raw/Source/linked.png'))
+    await assert.rejects(run({ kind: 'copy', source: 'assets/raw/Source', destination: 'assets/3d/images' }), /regular files/)
+    assert.deepEqual(await fs.readdir(join(folder, 'assets/3d/images')), [])
+    const nativeFolder = join(profile, 'Raw bundle')
+    await fs.mkdir(nativeFolder)
+    await fs.writeFile(join(nativeFolder, 'notes.txt'), 'notes')
+    await assert.rejects(store.importAssetFiles(key, 'assets/raw', [nativeFolder, nativeFolder]), /already exists/)
+    assert.ok(!(await fs.readdir(join(folder, 'assets/raw'))).includes('Raw bundle'))
+    await store.importAssetFiles(key, 'assets/raw', [nativeFolder])
+    assert.equal(await fs.readFile(join(folder, 'assets/raw/Raw bundle/notes.txt'), 'utf8'), 'notes')
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('settings default folder survives a new store and controls folder creation', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-folder-setting-'))
+  try {
+    const profile = await fs.realpath(root)
+    const destination = join(profile, 'picked')
+    await fs.mkdir(destination)
+    const first = new ProjectStore(profile, profile)
+    await first.setDefaultFolder(destination)
+    const reopened = new ProjectStore(profile, profile)
+    assert.equal(await reopened.configuredDefaultFolder(), destination)
+    const scene = JSON.stringify({ composition: { id: 'scene' }, layers: [], timelines: [], assets: [] })
+    const created = await reopened.create({ name: 'Settings Project', scene, custom: false })
+    assert.equal(created.project.folder, join(destination, 'Settings Project'))
+    await reopened.setDefaultFolder(null)
+    assert.equal(await first.configuredDefaultFolder(), join(profile, 'Chorono Projects'))
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })

@@ -2,7 +2,7 @@ import type { ModelContent } from '../content/types'
 import { isUnitQuaternion, type UnitQuaternion } from '../../geometry/UnitQuaternion'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { faceChannelRange } from '../face/modelFaceSource'
-import { modelCharacterPaths, modelFaceAddress, readModelCharacterValue, writeModelCharacterValue } from './modelCharacterPath'
+import { isModelPoseDriverControlPath, modelCharacterPaths, modelFaceAddress, readModelCharacterValue, writeModelCharacterValue } from './modelCharacterPath'
 import type { Layer } from '../../types'
 import type { Model3DData } from '../types'
 import { modelContentPaths } from '../content/modelContent'
@@ -16,6 +16,7 @@ import { isSceneCameraChannel, readSceneCameraChannel, sceneCameraChannelPaths, 
  */
 export { MODEL_CONTENT_PATHS } from './modelBaseChannels'
 import { MODEL_CONTENT_PATHS } from './modelBaseChannels'
+import { modelWireTargetPaths } from '../wiring/modelWireSource'
 
 /** Read an authored channel without migrating old JSON. Legacy cameras omit
  * roll, whose mathematical default is zero degrees. Other missing leaves stay
@@ -62,6 +63,10 @@ export function channelRange(path: string): readonly [number, number] {
   if (path === 'model3d.camera.fov') return [5, 150]
   if (path.endsWith('.fov')) return [5, 150]
   if (path.endsWith('.orthoHeight')) return [.01, 1e6]
+  if (/\.sceneObjects\..+\.intensity$/.test(path)) return [0, 1e5]
+  if (path.endsWith('.rig.ik.influence')) return [0, 1]
+  if (isModelPoseDriverControlPath(path)) return [0, 1]
+  if (/\.rig\.ik\.(targetOffset|poleOffset)\.[xyz]$/.test(path)) return [-10, 10]
   if (path.endsWith('.native.timeMs')) return [0, 86400000]
   if (path === 'model3d.content.explode') return [0, 10]
   if (path.endsWith('.orthoHeight')) return [.01, 10000]
@@ -126,7 +131,8 @@ export function modelChannelPaths(data?: Model3DData): readonly string[] {
  * inputs or the procedural turntable. Source and renderer use the same list. */
 export function modelChannels(data?: Model3DData): readonly string[] {
   const content: ModelContent | undefined = data?.content
-  const driven = new Set(Object.values(content?.parameters ?? {}).map(p => p.target))
+  const driven = new Set(modelWireTargetPaths(data))
+  for (const parameter of Object.values(content?.parameters ?? {})) driven.add(parameter.target)
   if (content?.turntable.enabled) driven.add('model3d.rotation.y')
   return modelChannelPaths(data).filter(path => {
     if (driven.has(path)) return false

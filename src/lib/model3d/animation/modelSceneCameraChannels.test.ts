@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyScene } from '../../defaults'
 import { prepareRenderFrame } from '../../render/prepareRenderFrame'
 import { newModelLayer, validateModel } from '../source/modelDefaults'
-import { cameraFromView } from '../source/modelSceneObjects'
+import { cameraFromView, type ModelPunctualLight } from '../source/modelSceneObjects'
 import { modelChannels } from './modelChannels'
 import { sceneCameraRenderPath } from './modelSceneCameraChannels'
 import { assertModelContentPatch } from './modelClipOwnership'
@@ -32,5 +32,20 @@ describe('active scene camera clip', () => {
         fov: 45, projection: 'perspective', orthoHeight: 3 }), camera] } }
     expect(sceneCameraRenderPath(reordered, path)).toBe('model3d.sceneObjects.objects.1.position.x')
     expect(() => sceneCameraRenderPath({ ...reordered, sceneObjects: { ...reordered.sceneObjects, objects: [] } }, path)).toThrow(/missing/)
+  })
+
+  it('evaluates an animated light and retains the authored base', () => {
+    const layer = newModelLayer('model', 'asset')
+    const light: ModelPunctualLight = { id: 'lamp', name: 'Side light', kind: 'light', lightType: 'spot',
+      position: { x: 3, y: 4, z: 5 }, target: { x: 0, y: 0, z: 0 }, color: '#ffffff', intensity: 2, shadows: false }
+    const intensity = 'model3d.sceneObjects.objectsById.lamp.intensity'
+    layer.model3d = { ...layer.model3d!, version: 2, sceneObjects: { objects: [camera, light], activeCameraId: camera.id },
+      animation: { version: 2, activeClipId: 'lightClip', clips: [{ id: 'lightClip', name: 'Reveal', durationMs: 1000,
+        autoplay: false, loop: false, tracks: [{ target: `layers.content.${intensity}`, keyframes: [key('a', 0, 2), key('b', 1000, 6)] }] }] } }
+    validateModel(layer.model3d)
+    expect(modelChannels(layer.model3d)).toContain(intensity)
+    const frame = prepareRenderFrame({ ...emptyScene(), layers: [layer] }, 500)
+    expect(frame.scene.layers[0].model3d?.sceneObjects?.objects).toEqual([camera, { ...light, intensity: 4 }])
+    expect(layer.model3d.sceneObjects?.objects[1]).toBe(light)
   })
 })

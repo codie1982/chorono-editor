@@ -1,6 +1,8 @@
 import Ajv from 'ajv'
 import { ActionRegistry } from '../../ai/ActionRegistry'
+import { registerLayerAppearanceActions } from '../../editor/appearance/registerAppearance'
 import { registerMesh2DModelingActions } from '../../editor/geometryAuthoring/Mesh2DModelingActions'
+import { registerDynamicMeshActions } from '../../editor/geometryAuthoring/DynamicMeshActions'
 import { registerMesh2DAppearanceActions } from '../../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../../editor/geometryAuthoring/MeshSkinActions'
 import { assertLayerAncestors } from '../../scene/hierarchy/assertLayerAncestors'
@@ -8,11 +10,13 @@ import type { ApiContext } from './LayerHandle'
 import { assertSafeScriptData } from './scriptData'
 
 const geometry = new ActionRegistry()
+registerLayerAppearanceActions(geometry)
 registerMesh2DModelingActions(geometry)
 registerMesh2DAppearanceActions(geometry)
+registerDynamicMeshActions(geometry)
 registerMeshSkinActions(geometry)
 const ajv = new Ajv({ strict: false })
-const operations = new Map(geometry.getAll().filter(def => def.toCommand).map(def => [def.toolName, {
+const operations = new Map(geometry.getAll().filter(def => def.toCommand || def.read).map(def => [def.toolName, {
   def, validate: ajv.compile({ ...def.parameters, additionalProperties: false }),
 }]))
 export const geometryScriptOperations = Array.from(operations.keys())
@@ -20,7 +24,7 @@ export const geometryScriptOperations = Array.from(operations.keys())
 /** Execute an explicitly registered 2D modeling/appearance command in the
  * private script draft. Parameters use the native action schema, except the
  * receiver supplies layerId (sourceLayerId for independent creation). Returns
- * the resulting layer ID. No live selection, file access or global registry
+ * the resulting layer ID or a detached read result. No live selection, file access or global registry
  * dispatch is exposed. Geometry coordinates, budget and Undo follow the domain. */
 export function scriptGeometry2D(ctx: ApiContext, id: string, operation: string, settings: Record<string, unknown> = {}) {
   const item = operations.get(operation)
@@ -33,6 +37,7 @@ export function scriptGeometry2D(ctx: ApiContext, id: string, operation: string,
   if (!item.validate(args)) throw new Error('Invalid geometry options: ' + ajv.errorsText(item.validate.errors))
   const before = ctx.host.getScene(), layer = before.layers.find(l => l.id === id)
   if (!layer) throw new Error('Geometry source no longer exists.')
+  if (item.def.read) return JSON.parse(item.def.read(args, before)) as unknown
   assertLayerAncestors(before, layer, { editable: true })
   const command = item.def.toCommand!(args, before)
   if (!command) throw new Error('Geometry operation produced no command.')

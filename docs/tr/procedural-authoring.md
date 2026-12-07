@@ -14,6 +14,53 @@ açar. **Preview bake** kaynak ve baked eğriyi aynı eksende gösterir; **Apply
 bake** tek undo ile dönüştürür. **Cancel**, seçenek değiştirme ve belge değiştirme
 hazırlanmış sonucu bırakır. Eski revision'daki preview uygulanamaz.
 
+### Mevcut anahtarlar arasına değer üretme
+
+2D ve 3D Curve Editor'da **Generate Keys…** seçili sayısal kanalda bir zaman
+aralığına Sine, Noise veya Expression ofseti ekler. **Preview** aynı anahtarları
+grafikte ve viewport'ta gösterir. **Bake to Keys** bir Undo adımında sıradan
+anahtarlar oluşturur. Araç, özel bir canlı kontrolcü alanı kaydetmez.
+`curveKeyGeneration.ts` doğrusal tuşları hazırlamadan önce sınırları mevcut
+eğri bölme aracıyla sabitler. **Keep Existing** aynı zamana denk gelen eski
+anahtarı korur, **Replace in Range** aralık içindeki eski anahtarları kaldırır.
+Kenar anahtarlarının değerleri ve aralık dışındaki kaynak parçaları korunur.
+
+Üretim saati aralık başlangıcına göre ms veya saniyedir. Sine fazı bu
+panelde derece, frekans Hz'dir. Noise tek oktavlı ve seed'e bağlıdır.
+Expression, mevcut sayısal ayrıştırıcıyla `timeMs`, `timeSec`,
+`timeNormalized` ve kaynak `value` değerlerini okur. Örneğin
+`2*sin(4*pi*timeSec)` mevcut değere saniyede iki salınım ekler.
+Çalışma ve sample sınırları aşıldığında tüm önizleme reddedilir. Canlı
+2D özellik ifadeleri için mevcut **fx → Live on timeline** aracı geçerlidir.
+
+### Anahtar ve zamanlama araçları
+
+**Edit Keys…** içindeki hizalama, Slide, Scale Time ve Soft Select, Dope Sheet
+ile aynı doğrulanmış anahtar zamanını kullanır. **Scale Value**, **Even
+Spacing**, **Average/Flatten**, **Euler Filter** ve **Simplify Linear Keys**
+kanal başına uygulanır. Euler Filter ±180° sınırından geçen kısa adımları
+birleştirir ve açık tam turları korur. Simplify, seçili ardışık doğrusal
+anahtarlar üzerinde en büyük değer hatasını ve anını gösterir. Kırılma
+noktaları arasındaki fark doğrusal olduğu için ölçüm alt kareleri de kapsar.
+
+**Set Tangents** seçilen giriş, çıkış ya da iki tarafta mevcut ağırlıklı
+Bézier biçimine Auto, Smooth, Linear, Step, Slow, Fast ve TCB uygular.
+Özel Bézier kolları elle düzenlenebilir. Auto, yön değiştiren bir düğümde
+eğimi sıfırlar. TCB, komşu aralıkların ayrı eğimlerini kullanır. Aynı değerde
+iki uçla ek bir salınım temsil edilemediğinde düz parça korunur ve önizlemede
+belirtilir. **Key Numbers**, kare ve değeri klavyeyle düzenler. **Store
+Buffer / Compare / Restore Buffer**, editör oturumundaki anahtar kopyasını
+karşılaştırır ve geri yükler.
+
+**Curve Timing…** 2D ve 3D özel kliplerde Out of Range davranışını ve
+kanal sınırlarını düzenler. `outOfRange.version: 2`, işaretli Relative
+Repeat, sınır eğiminden Linear uzatma ve Loop geçiş aralığını etkinleştirir.
+Sürüm alanı bulunmayan kayıtlar eski örneklemeyi sürdürür. 2D görünümünde
+Ease Curve, Retime Curve ve Multiplier Curve mevcut Bézier sinyal
+işlemcilerine bağlıdır. 3D'de karmaşık işlemler için Generate Keys ile
+standart anahtar üretilebilir. Eski oynatıcı ve sinyal işlemcisi olmayan
+çıktı hedefleri, gereken eğrileri dışa aktarım öncesinde bake etmelidir.
+
 Connected editörde taze `get_scene` sonrası `run_script` içinde:
 
 ```js

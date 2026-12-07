@@ -1,30 +1,41 @@
 'use client'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import DockLayout from '@/components/dock/DockLayout'
-import DockOuterEdges from '@/components/dock/DockOuterEdges'
-import { DockDragProvider } from '@/components/dock/dragContext'
-import { findLeafOfPanel } from '@/components/dock/layoutOps'
+import DockOuterEdges, { ROOT_LEAF_ID } from '@/components/dock/DockOuterEdges'
+import { WorkbenchWindow } from '@/components/dock/WorkbenchWindow'
+import { DockDragProvider, useDockDrag } from '@/components/dock/dragContext'
+import { findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelDockProfile, modelPanelOrder,
-  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelDockLayout } from './modelPanelLayout'
+import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, migrateSimulationDock, modelPanelOrder,
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, MODEL_WIRE_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
+import type { ModelSimulationTask } from './simulation/ModelSimulationTasks'
+import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
+import { ModelDesktopSettings } from './ModelDesktopSettings'
+import type { ModelWorkspace } from './modelWorkspaces'
 import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest, revealViewport }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: { panel: string }; revealViewport?: number }) {
-  const ids = modelPanelOrder(layout)
+export function ModelPanelDock({ registry, focused, layout, animationLayout = 'timeline', simulationTask = 'particles', desktop, panelRequest, revealViewport, workspace = layout, objectToolOpen, onPanelClosed }: {
+  registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; animationLayout?: ModelAnimationLayout
+  simulationTask?: ModelSimulationTask
+  desktop?: boolean; panelRequest?: ModelPanelRequest; revealViewport?: number; workspace?: ModelWorkspace; objectToolOpen?: boolean; onPanelClosed?(id: string): void
+}) {
+  const ids = modelPanelOrder(layout, animationLayout, simulationTask)
   const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
-  const createDefault = useCallback(() => createModelPanelLayout(layout), [layout])
-  const profile = modelDockProfile(layout)
+  const createDefault = useCallback(() => createModelPanelLayout(layout, animationLayout, simulationTask), [layout, animationLayout, simulationTask])
+  const particleWorkspace = layout === 'simulation' && simulationTask === 'particles'
+  const profile = layout === 'simulation' && !particleWorkspace ? `simulation-${simulationTask}` : layout
+  const layoutStorage = particleWorkspace ? 'simulation-workspace'
+    : layout === 'animation' && animationLayout !== 'timeline' ? `animation-${animationLayout}` : profile
   const dock = useDockLayout(ids, {
-    // The first Simulation layout predates its separate systems shelf.
-    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layout === 'simulation' ? 'simulation-workspace' : profile}`, createDefault,
-    requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
+    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layoutStorage}`, createDefault,
+    requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : particleWorkspace ? migrateSimulationDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()
@@ -44,7 +55,28 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     ref.current?.ownerDocument.getElementById(`${compactId}-viewport-tab`)?.focus()
   }, [compactId, revealViewport])
   const windows = useDockPanelWindows(`model-${profile}`, !!desktop && !focused && layout !== 'render')
-  const dockedLayout = dockedPanelLayout(dock.layout, windows)
+  const [floating, setFloating] = useState<Record<string, { x: number; y: number } | null>>({})
+  const resetLayout = () => { setFloating({}); dock.resetLayout() }
+  const hideObjectTool = layout === 'modeling' && !objectToolOpen
+  const { closeWindow, openWindow } = windows
+  const notifyPanelClosed = useRef(onPanelClosed)
+  notifyPanelClosed.current = onPanelClosed
+  useEffect(() => { if (hideObjectTool) closeWindow(MODELING_OBJECT_TOOL_PANEL) }, [hideObjectTool, closeWindow])
+  const visibleLayout = Object.keys(floating).reduce((tree, id) => removePanel(tree, id), dockedPanelLayout(dock.layout, windows))
+  const dockedLayout = hideObjectTool ? removePanel(visibleLayout, MODELING_OBJECT_TOOL_PANEL) : visibleLayout
+  const dismissFloating = useCallback((id: string) => {
+    setFloating(current => {
+      if (!Object.hasOwn(current, id)) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+  }, [])
+  const closePanel = (id: string) => {
+    dismissFloating(id)
+    dock.dispatchClosePanel(id)
+    onPanelClosed?.(id)
+  }
   const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
   const hasViewport = visiblePanels.includes('viewport')
   const hasMaterialPair = material && hasViewport && visiblePanels.includes('material-graph')
@@ -69,20 +101,41 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
   }
   /** Restore a missing panel or activate its existing dock tab and compact view. */
-  const { dispatchRestorePanel } = dock
+  const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
-    dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
+    dismissFloating(id)
+    const neighbor = id === MODEL_WIRE_PANEL || id === MODELING_OBJECT_TOOL_PANEL || id === MODELING_SNAP_PANEL ? 'properties' : id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
+    dispatchRestorePanel(id, neighbor)
     setCompactPanel(id)
-  }, [dispatchRestorePanel])
+  }, [dismissFloating, dispatchRestorePanel])
   const handledPanel = useRef<typeof panelRequest>(undefined)
   useEffect(() => {
     if (!panelRequest || panelRequest === handledPanel.current || focused) return
     handledPanel.current = panelRequest
     const detached = windows.openWindows.find(({ id }) => id === panelRequest.panel)
-    if (detached) detached.child.focus()
-    else showPanel(panelRequest.panel)
-  }, [panelRequest, focused, windows.openWindows, showPanel])
-  const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.includes(id)))
+    if (panelRequest.dockEdge) {
+      dismissFloating(panelRequest.panel)
+      if (detached) windows.closeWindow(detached.id)
+      dispatchDrop(panelRequest.panel, ROOT_LEAF_ID, panelRequest.dockEdge)
+      setCompactPanel(panelRequest.panel)
+      return
+    }
+    const id = panelRequest.panel
+    const panel = registry.get(id)
+    if (detached && panel) { openWindow(panel); return }
+    if (!findLeafOfPanel(dock.layout, id)) {
+      if (panelRequest.native && panel && openWindow(panel, () => notifyPanelClosed.current?.(id))) {
+        dismissFloating(id)
+        return
+      }
+      if (panelRequest.float) {
+        setFloating(current => Object.hasOwn(current, id) ? current : { ...current, [id]: null })
+        return
+      }
+    }
+    showPanel(id)
+  }, [panelRequest, focused, registry, windows.openWindows, closeWindow, openWindow, dispatchDrop, showPanel, dock.layout, dismissFloating])
+  const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.includes(id) && (!hideObjectTool || id !== MODELING_OBJECT_TOOL_PANEL)))
   const dockRegistry: PanelRegistry = windows.enabled ? new Map(Array.from(registry, ([id, panel]) => [
     id, ids.includes(id) ? { ...panel, openInWindow: () => windows.openWindow(panel) } : panel,
   ])) : registry
@@ -105,9 +158,11 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
   }
   return <section className={styles.modelDock} aria-label="3D panel workspace" ref={ref}>
     {desktop && <>
+      <ModelDesktopSettings workspace={workspace} sections={[{ id: 'layout', content: <button type="button"
+        className="desktop-project-button" onClick={resetLayout}>Reset 3D Panel Layout</button> }]} />
       <DesktopMenuSlot name="Window" sections={dockWindowSections({
         layout: dock.layout, registry: menuRegistry, panels: windows,
-        show: showPanel, hide: dock.dispatchClosePanel, reset: dock.resetLayout, required, allowRequiredWindows: true,
+        show: showPanel, hide: closePanel, reset: resetLayout, required, allowRequiredWindows: true,
       })} />
       <DockPanelWindowPortals panels={windows} registry={menuRegistry} onDock={showPanel} />
     </>}
@@ -117,14 +172,14 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
       <details className={styles.modelPanelMenu}>
         <summary aria-label="Manage 3D panels">Panels ▾</summary>
         <div className={styles.modelPanelMenuBody}>
-          {ids.map(id => {
+          {ids.filter(id => menuRegistry.has(id)).map(id => {
             const present = visiblePanels.includes(id)
             return <button type="button" key={id} aria-label={`${present ? 'Hide' : 'Show'} ${registry.get(id)?.title ?? id}`} aria-pressed={present} disabled={required.includes(id)}
-              onClick={() => present ? dock.dispatchClosePanel(id) : showPanel(id)}>
+              onClick={() => present ? closePanel(id) : showPanel(id)}>
               <span aria-hidden="true">{present ? '☑' : '☐'}</span> {registry.get(id)?.title ?? id}
             </button>
           })}
-          <button type="button" onClick={dock.resetLayout}>Reset panel layout</button>
+          <button type="button" onClick={resetLayout}>Reset panel layout</button>
         </div>
       </details>
     </div>}
@@ -162,21 +217,52 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
         </div> : <div className="min-h-0 flex-1 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
           {activeCompactPanel === 'viewport' ? renderCompactViewport() : registry.get(activeCompactPanel)?.render()}
         </div>}
-      </> : <DockDragProvider onDrop={dock.dispatchDrop} theme="model3d">
-        <div className="relative min-h-0 flex-1 h-full">
-          <ModelDockTree registry={dockRegistry} dock={dock} layout={dockedLayout} />
-        </div>
-      </DockDragProvider>}
+      </> : null}
+    {!focused && <DockDragProvider theme="model3d" onDrop={(id, leaf, edge) => {
+      dismissFloating(id); dispatchDrop(id, leaf, edge); setCompactPanel(id)
+    }} onFloat={desktop ? (id, point, target) => {
+      if (target || required.includes(id) || Object.hasOwn(floating, id)) return false
+      setFloating(current => ({ ...current, [id]: { x: point.x - 70, y: point.y - 14 } }))
+      return true
+    } : undefined}>
+      {!!visiblePanels.length && !compact && <div className="relative min-h-0 flex-1 h-full">
+        <ModelDockTree registry={dockRegistry} dock={dock} layout={dockedLayout} onClosePanel={closePanel} />
+      </div>}
+      {Object.entries(floating).map(([id, point]) => {
+        const panel = menuRegistry.get(id)
+        if (!panel || windows.openWindows.some(entry => entry.id === id)) return null
+        return <WorkbenchWindow key={id} id={`model-${profile}-${id}`} title={panel.title} label={`${panel.title} panel`}
+          panel icon={panel.title.slice(0, 2)} startAt={point ?? undefined} onClose={() => closePanel(id)}
+          onDock={edge => { dismissFloating(id); dispatchDrop(id, ROOT_LEAF_ID, edge) }}
+          help={<FloatingModelPanelActions id={id} title={panel.title} onDock={() => showPanel(id)}
+            onWindow={windows.enabled ? () => windows.openWindow(panel) : undefined} />}>
+          {panel.render()}
+        </WorkbenchWindow>
+      })}
+    </DockDragProvider>}
   </section>
 }
 
 /** Gives the outer edge detector a ref to the actual split canvas. */
-function ModelDockTree({ registry, dock, layout }: { registry: PanelRegistry; dock: ReturnType<typeof useDockLayout>; layout: ReturnType<typeof useDockLayout>['layout'] }) {
+function ModelDockTree({ registry, dock, layout, onClosePanel }: { registry: PanelRegistry; dock: ReturnType<typeof useDockLayout>; layout: ReturnType<typeof useDockLayout>['layout']; onClosePanel(id: string): void }) {
   const containerRef = useRef<HTMLDivElement>(null)
   return <div ref={containerRef} className="relative h-full min-h-0">
     <DockOuterEdges containerRef={containerRef} theme="model3d" />
     <DockLayout node={layout} registry={registry} onTabSelect={dock.dispatchTab}
-      onClosePanel={dock.dispatchClosePanel} onResize={dock.dispatchResize}
+      onClosePanel={onClosePanel} onResize={dock.dispatchResize}
       onCollapse={dock.dispatchCollapse} theme="model3d" />
+  </div>
+}
+
+/** Reuse the dock drop zones for a window's docking handle. The normal
+ * window title keeps its own repositioning gesture. */
+function FloatingModelPanelActions({ id, title, onDock, onWindow }: {
+  id: string; title: string; onDock(): void; onWindow?(): void
+}) {
+  const { beginDrag } = useDockDrag()
+  return <div className="flex items-center gap-1">
+    <button type="button" className="desktop-menu-trigger touch-none" title="Click to dock or drag to another panel"
+      onPointerDown={event => beginDrag(id, 'model-floating', event)} onClick={onDock}>Dock panel</button>
+    {onWindow && <button type="button" className="desktop-menu-trigger" title={`Open ${title} in Window`} onClick={onWindow}>Open in Window</button>}
   </div>
 }

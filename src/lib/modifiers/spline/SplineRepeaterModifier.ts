@@ -10,7 +10,7 @@ import { repeatSplineObjects, type SplineRepeatOptions } from '../../spline/mode
 export class SplineRepeaterModifier extends SplineModifier {
   static readonly descriptor: GeometryModifierDescriptor = { type: 'splineRepeater', label: 'Repeater', category: 'spline', inputs: ['spline'], output: 'spline', addable: true,
     description: 'Repeat selected Objects as one motif in this spline, sharing layer paint. Count is total instances. Linear starts with the original; Polar places all instances around the motif center (0° is up).',
-    fields: [{ key: 'count', label: 'Count', kind: 'number', min: 1, max: 32, step: 1 },
+    fields: [{ key: 'count', label: 'Count', kind: 'number', min: 1, max: 32, step: 1, integer: true },
       { key: 'mode', label: 'Layout', kind: 'select', options: [{ value: 'linear', label: 'Linear' }, { value: 'polar', label: 'Polar' }] },
       { key: 'stepX', label: 'Linear step X', kind: 'number', min: -10000, max: 10000, step: 1, unit: 'local px' },
       { key: 'stepY', label: 'Linear step Y', kind: 'number', min: -10000, max: 10000, step: 1, unit: 'local px' },

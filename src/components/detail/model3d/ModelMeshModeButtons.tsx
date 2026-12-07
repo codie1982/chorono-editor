@@ -1,5 +1,6 @@
 'use client'
 
+import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import type { PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 
@@ -20,7 +21,7 @@ export function ModelMeshModeButtons({ mode, onMode, disabled, className, label 
   className: string
   label: string
 }) {
-  return <div role="group" aria-label={label} className={className}>
+  return <div role="group" aria-label={label} className={className} onKeyDown={event => handleDesktopToolKeys(event, 'horizontal')}>
     {meshModeShortcuts.map(({ mode: target, label, key }) => <button key={target} type="button"
       title={`${label} · ${key}`} aria-label={label} aria-keyshortcuts={key} data-mesh-component={target}
       disabled={disabled} aria-pressed={mode === target} onClick={() => onMode(target)}>

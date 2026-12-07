@@ -1,3 +1,4 @@
+import { assertImportedUvMaps, type ImportedUvMap } from './importedUvMap'
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { patchImportedCornerPoints } from './importedUvCornerPatch'
 import type { UvCornerJoin, UvCornerWriteOptions } from './uvCornerEdit'
@@ -36,6 +37,7 @@ export interface ImportedUvChannel extends ModelUvChannel {
 export interface ImportedUvSource {
   version: 1
   channels: readonly ImportedUvChannel[]
+  maps?: readonly ImportedUvMap[]
 }
 
 export type MaterialUvBindings = Partial<Record<MaterialTexturePortId, string>>
@@ -72,6 +74,7 @@ export function assertImportedUvSource(instance: ModelContentInstance): void {
     for (const [id, source] of Object.entries(meshes)) {
       if (!/^g\d+$/.test(id) || !source || source.version !== 1 || !Array.isArray(source.channels)
         || !source.channels.length || source.channels.length > MODEL_UV_ATTRIBUTES.length) throw new Error('Invalid imported UV mesh source.')
+      assertImportedUvMaps(source.maps, source.channels)
       const ids = new Set<string>(), sets = new Set<number>()
       for (const channel of source.channels) {
         if (!validUvChannelHeader(channel, ids, sets) || !Number.isInteger(channel.sourceSet) || !MODEL_UV_ATTRIBUTES[channel.sourceSet])
@@ -117,6 +120,8 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
       const mesh = inventory.uvMeshes?.[owner]?.find(mesh => mesh.id === id)
       if (!mesh || !mesh.uvSets.length || mesh.vertexCount > IMPORTED_UV_POINT_LIMIT) throw new Error('Imported UV mesh is unavailable in this revision.')
       const channels = source.channels
+      if (source.maps?.length && mesh.triangleCount > IMPORTED_UV_FACE_LIMIT)
+        throw new Error('The imported UVW Map exceeds the editable triangle limit.')
       if (!mesh.uvSets.every(set => channels.some(channel => channel.id === `uv_source${set}` && channel.set === set && channel.sourceSet === set)))
         throw new Error('Imported UV source attributes cannot be removed or reassigned.')
       for (const channel of channels) {
@@ -161,13 +166,21 @@ function editableUvMesh(instance: ModelContentInstance, inventory: ModelInventor
 
 /** Validate and publish only the selected mesh's edited channel records. */
 function putUvChannels(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
-  channels: readonly ImportedUvChannel[]): ModelContentInstance {
+  channels: readonly ImportedUvChannel[], maps = instance.meshUvs?.[owner]?.[meshId]?.maps): ModelContentInstance {
   const meshes = instance.meshUvs?.[owner]
-  const source: ImportedUvSource = { version: 1, channels }
+  const source: ImportedUvSource = { version: 1, channels, ...(maps?.length && { maps }) }
   const next = { ...instance, meshUvs: { ...instance.meshUvs, [owner]: { ...meshes, [meshId]: source } } }
   assertImportedUvSource(next)
   assertImportedUvInventory(next, inventory)
   return next
+}
+
+/** Replace one exact imported mesh's projector list, preserving authored
+ * coordinates. Callers validate the preview against the borrowed rest mesh first. */
+export function writeImportedUvMaps(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
+  maps: readonly ImportedUvMap[]): ModelContentInstance {
+  const mesh = editableUvMesh(instance, inventory, owner, meshId)
+  return putUvChannels(instance, inventory, owner, meshId, importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId]), maps)
 }
 
 /** Apply one fixed-topology edit to an imported channel or a split corner. */

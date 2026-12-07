@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
+import { addSceneObject, cameraFromView } from '../../model3d/source/modelSceneObjects'
+import { writeModelChannelValue } from '../../model3d/animation/modelChannels'
 import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
-import { writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
+import { modelTextureInputImage, writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
+import { assignModelBaseColor } from '../../model3d/texture/assignModelBaseColor'
 import { ItemDetailSession } from './ItemDetailSession'
 import { addModelClip, ModelClipDraft, modelClipCommand } from './ModelClipDraft'
 import { makeAddKfCmd, makeKeyframeLayerSnapshotCmd, makeMoveKfCmd, makeUpdateKfValueCmd } from '../commands-keyframe'
@@ -88,6 +91,32 @@ describe('private model detail clip draft', () => {
     const cmd = session.prepareClipApply(draft, source, 4, session.document)!
     expect(() => cmd.execute({ ...source })).toThrow('stale')
   })
+  it.each(['map', 'roughnessMap'] as const)('adopts a newly imported %s image only with its binding', port => {
+    const source = fixture(), session = open(source), content = session.animation!
+    const layer = content.initial.layers[0]
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    content.registerInventory('asset', inventory)
+    const primitive = addPrimitive(layer.model3d!, inventory, 'plane', 'plane')
+    const image = { type: 'image' as const, id: 'plain-photo', name: 'Photo.png', width: 1, height: 1,
+      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRvoAAAAASUVORK5CYII=' }
+    const assignment = { kind: 'primitive', objectId: 'plane', slotId: 'base' } as const
+    const model = port === 'map' ? assignModelBaseColor(primitive, assignment, image) : writeModelTextureSet(primitive, assignment, {
+      id: 'texture_roughness', assignment, uvChannelId: 'uv_default', resolution: [1, 1], images: { [port]: image.id },
+    })
+    const cmd = modelClipCommand(content, 'Import material image', scene => ({
+      ...scene, assets: [...scene.assets, image], layers: [{ ...layer, model3d: model }],
+    }))
+    const next = cmd.execute(content.initial)
+    expect(next.assets.at(-1)).toBe(image)
+    expect(cmd.undo(next)).toBe(content.initial)
+    expect(() => content.model({ ...next, layers: [{ ...layer, model3d: primitive }] })).toThrow('only add images referenced')
+    const apply = session.prepareClipApply(next, source, 4, session.document)!
+    const applied = apply.execute(source)
+    const reopened = parseSceneJson(JSON.stringify(applied), true)
+    expect(modelTextureInputImage(reopened.layers[1].model3d!.textureSets!.sets[0], port)).toBe(image.id)
+    expect(reopened.assets.at(-1)).toEqual(image)
+    expect(apply.undo(applied).assets).toBe(source.assets)
+  })
   it('commits and undoes only a generated normal image referenced by its model draft', () => {
     const source = fixture(), session = open(source), content = session.animation!
     const initial = content.initial, layer = initial.layers[0]
@@ -138,6 +167,29 @@ describe('private model detail clip draft', () => {
     expect(keyed.timelines[0].tracks[0].target).toBe(`layers.model.${channel}`)
     expect(command.undo(draft)).toBe(content.initial)
     expect(content.initial.layers[0].model3d).toMatchObject({ version: 1 })
+  })
+  it('promotes a camera-only private clip and replaces one key at the exact local playhead', () => {
+    const source = fixture(), layer = source.layers[1]
+    const camera = cameraFromView('shot', { yaw: 0, pitch: 0, roll: 0, distance: 3, targetX: 0,
+      targetY: 0, targetZ: 0, fov: 45, projection: 'perspective', orthoHeight: 3 })
+    source.layers[1] = { ...layer, model3d: addSceneObject(layer.model3d!, camera) }
+    const session = open(source), content = session.animation!
+    const create = addModelClip(content), clip = create.execute(content.initial)
+    const context = contentTimelineContext(clip, 'model', create.clipId)
+    const path = 'model3d.sceneObjects.objectsById.shot.position.x'
+    const timeMs = 17.25
+    const saveKey = (draft: ChronoScene, x: number) => {
+      const captured = writeModelChannelValue(draft.layers[0], path, x)
+      const command = makeKeyframeLayerSnapshotCmd(create.clipId, captured, timeMs, [path], context)
+      return modelClipCommand(content, 'Edit camera key', command.execute).execute(draft)
+    }
+    const keyed = saveKey(clip, 1), updated = saveKey(keyed, 2)
+    const model = content.model(updated)
+    expect(model.animation?.version).toBe(2)
+    expect(model.animation?.clips[0].tracks).toMatchObject([{ target: `layers.content.${path}`, keyframes: [
+      { id: keyed.timelines[0].tracks[0].keyframes[0].id, timeMs, value: 2 },
+    ] }])
+    expect(model.sceneObjects?.objects[0].position.x).toBe(0)
   })
   it('keeps version 1 opaque animation metadata unchanged and refuses an implicit conversion', () => {
     const source = fixture()

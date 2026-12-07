@@ -12,6 +12,8 @@ export interface UvAtlasReference {
   readonly height: number
 }
 
+export const UV_CHECKER = { cells: 8, light: '#273850', dark: '#142338' } as const
+
 /** Own the model workspace's temporary atlas display and at most one ready
  * reference. The media probe admits the decode and owns its native image.
  * A successful replacement transfers the pin; failure keeps the last image.
@@ -19,12 +21,27 @@ export interface UvAtlasReference {
  * material bindings and the editable channel are not inputs to this hook. */
 export function useModelUvAtlasDisplay() {
   const [checker, setChecker] = useState(false)
+  const [checkerOnModel, setCheckerOnModel] = useState(true)
+  const [checkerImage, setCheckerImage] = useState<HTMLCanvasElement>()
   const [showReference, setShowReference] = useState(true)
   const [reference, setReference] = useState<UvAtlasReference>()
   const [loading, setLoading] = useState<string>()
   const [error, setError] = useState<string>()
   const job = useRef<AbortController>()
   const lease = useRef<ImagePreviewLease>()
+
+  useEffect(() => {
+    if (!checker || !checkerOnModel || checkerImage) return
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = UV_CHECKER.cells * 8
+    const context = canvas.getContext('2d')
+    if (!context) return
+    for (let row = 0; row < UV_CHECKER.cells; row++) for (let column = 0; column < UV_CHECKER.cells; column++) {
+      context.fillStyle = (row + column) % 2 ? UV_CHECKER.light : UV_CHECKER.dark
+      context.fillRect(column * 8, row * 8, 8, 8)
+    }
+    setCheckerImage(canvas)
+  }, [checker, checkerOnModel, checkerImage])
 
   useEffect(() => () => {
     job.current?.abort()
@@ -72,5 +89,6 @@ export function useModelUvAtlasDisplay() {
     setError(undefined)
   }
 
-  return { reference, showReference, setShowReference, checker, setChecker, loading, error, load, clear }
+  return { reference, showReference, setShowReference, checker, setChecker, checkerOnModel, setCheckerOnModel,
+    checkerImage: checker && checkerOnModel ? checkerImage : undefined, loading, error, load, clear }
 }

@@ -3,12 +3,13 @@ import type { Model3DResource } from '../types'
 import type { ModelInventory } from '../content/types'
 import { modelDefaults, validateModel } from '../source/modelDefaults'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
-import { buildModelSceneTree, searchModelSceneTree } from './modelSceneTree'
+import { buildModelSceneTree, rigSceneGroupSelection, searchModelSceneTree } from './modelSceneTree'
 import { setModelTreeFlag, setModelTreeVisibility } from '../source/modelVisibility'
-import { modelSelectionKey } from './modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionKey, rigViewportSelections, selectableModelObjects } from './modelSelection'
 import { emptyScene } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
+import { addSceneObject, cameraFromView, MODEL_LIGHT_TYPES, updateSceneObject, withSceneLightType } from '../source/modelSceneObjects'
 
 const node = (id: string, parentId: string | null) => ({ id, parentId, name: id === 'n0' ? 'Assembly' : 'Cube', kind: 'Mesh', materialIds: ['m0'],
   position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, visible: true })
@@ -17,6 +18,21 @@ const resource = { inventory, bytes: 0, draw: () => {}, dispose: () => {} } as M
 const lookup = () => undefined
 
 describe('3D Scene Explorer hierarchy and visibility', () => {
+  it('isolates mixed Rig selections and resolves collections without collecting scene helpers', () => {
+    const visible = addPrimitive(modelDefaults('asset'), inventory, 'box', 'boxA')
+    const withBoxes = addPrimitive(visible, inventory, 'box', 'boxB')
+    const model = setModelTreeVisibility(withBoxes, { kind: 'primitive', instanceId: '@primitive', nodeId: 'boxB', visible: true }, false, inventory)
+    const camera = cameraFromView('rigCamera', { ...model.camera, projection: 'perspective', orthoHeight: 3 }, 'Camera')
+    const tree = buildModelSceneTree('Rig', addSceneObject(model, camera), resource, lookup)
+    const assembly = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const box = { instanceId: '@primitive', nodeId: 'boxA' }
+    expect(rigSceneGroupSelection(tree.children[0])).toEqual([assembly, box])
+    const character = { ...inventory, nodes: [...inventory.nodes, { ...node('n2', null), kind: 'Bone' }] }
+    const importedJoint = { instanceId: 'primary', nodeId: 'n2' }
+    expect(rigViewportSelections([box, importedJoint, assembly, { instanceId: '@scene', nodeId: 'rigCamera' }],
+      id => id === 'primary' ? character : undefined)).toEqual([box, assembly])
+  })
+
   it('keeps nested imported nodes, geometry and material under their collection', () => {
     const tree = buildModelSceneTree('My Scene', modelDefaults('asset'), resource, lookup)
     expect(tree.children[0].name).toBe('My Scene')
@@ -27,6 +43,20 @@ describe('3D Scene Explorer hierarchy and visibility', () => {
     const search = searchModelSceneTree(tree, 'Cube')!
     expect(search.children[0].children.map(item => item.id)).toEqual(['group:models'])
     expect(search.children[0].children[0].children[0].children[0].children[0].name).toBe('Cube')
+  })
+
+  it('selects an imported assembly independently of its glTF root node', () => {
+    const data = modelDefaults('asset')
+    const assembly = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const part = { instanceId: 'primary', nodeId: 'n0' }
+    const keys = new Set([modelSelectionKey(assembly)])
+    const tree = buildModelSceneTree('Scene', data, resource, lookup, keys)
+    const imported = tree.children[0].children[0].children[0]
+    expect(imported.selection).toEqual(assembly)
+    expect(imported.children[0].selection).toEqual(part)
+    expect(imported.children[0].children[0].selection).toEqual({ ...part, nodeId: 'n1' })
+    expect(selectableModelObjects(data, resource, lookup, keys)).toEqual([assembly])
+    expect(selectableModelObjects(data, resource, lookup)).toEqual([part, { ...part, nodeId: 'n1' }])
   })
 
   it('persists eye edits without losing child overrides and filters isolation', () => {
@@ -58,6 +88,38 @@ describe('3D Scene Explorer hierarchy and visibility', () => {
     const groups = buildModelSceneTree('Empty', withPlane, empty, lookup).children[0].children
     expect(groups.map(group => group.id)).toEqual(['group:box', 'group:plane'])
     expect(groups.flatMap(group => group.children.map(item => item.name))).toEqual(['Box', 'Plane'])
+  })
+
+  it('shows authored targets as searchable child pivots while preserving source selection identity', () => {
+    const base = modelDefaults()
+    const camera = cameraFromView('main', { ...base.camera, projection: 'perspective', orthoHeight: 3 }, 'Camera 1')
+    const free = { ...camera, id: 'free', name: 'Free camera', aim: 'free' as const }
+    const lamp = { kind: 'light' as const, id: 'lamp', name: 'Light', color: '#ffffff', intensity: 1, shadows: false,
+      position: camera.position, target: camera.target }
+    const model = MODEL_LIGHT_TYPES.reduce((data, type) => addSceneObject(data, withSceneLightType({ ...lamp, id: type, name: type }, type)),
+      addSceneObject(addSceneObject(base, camera), free))
+    const tree = buildModelSceneTree('Scene', model, undefined, lookup)
+    const [cameras, lights] = tree.children[0].children
+    const [body, freeCamera] = cameras.children
+    const [target] = body.children
+    const ownerKey = modelSelectionKey({ instanceId: '@scene', nodeId: camera.id })
+    expect(freeCamera.children).toEqual([])
+    expect(target).toEqual({ id: 'camera:main:target', name: 'Target', detail: 'Camera 1 Target',
+      kind: 'target', pivot: 'target', ownerKey, children: [] })
+    expect(body.selection).toEqual({ instanceId: '@scene', nodeId: camera.id })
+    expect(lights.children.map(owner => owner.children[0].ownerKey)).toEqual(MODEL_LIGHT_TYPES.map(nodeId => modelSelectionKey({ instanceId: '@scene', nodeId })))
+
+    const byName = searchModelSceneTree(tree, 'Camera 1 Target')!
+    expect(byName.children[0].children.map(group => group.id)).toEqual(['group:cameras'])
+    expect(byName.children[0].children[0].children).toEqual([body])
+    const byTarget = searchModelSceneTree(tree, 'Target')!
+    expect(byTarget.children[0].children.map(group => group.children.map(owner => owner.id))).toEqual([['camera:main'], lights.children.map(owner => owner.id)])
+    const isolated = buildModelSceneTree('Scene', model, undefined, lookup, new Set([ownerKey]))
+    expect(isolated.children[0].children[0].children[0]).toEqual(body)
+
+    const renamed = updateSceneObject(model, camera.id, object => ({ ...object, name: 'Entrance' }))
+    const renamedTarget = buildModelSceneTree('Scene', renamed, undefined, lookup).children[0].children[0].children[0].children[0]
+    expect(renamedTarget).toMatchObject({ id: target.id, detail: 'Entrance Target', ownerKey })
   })
 
   it('persists independent hide, freeze and output flags on real objects', () => {

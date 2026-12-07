@@ -12,9 +12,19 @@ const ids = { type: 'array', maxItems: 256, uniqueItems: true, items: { ...text,
 /** Shared parameter vocabulary; kind-specific key lists below are the sole field owners. */
 const properties = {
   rate: nonnegative, count: integer, timeSeconds: nonnegative,
-  shape: { enum: ['point', 'rectangle', 'circle', 'path', 'box', 'sphere'] }, position: vector, extent: vector, radius: positive,
+  shape: { enum: ['point', 'rectangle', 'circle', 'path', 'pointHelper', 'recordedParticle', 'box', 'sphere'] }, position: vector, extent: vector, radius: positive,
+  gridColumns: { type: 'integer', minimum: 1, maximum: 4096 },
+  gridRows: { type: 'integer', minimum: 1, maximum: 4096 },
+  gridSpacingX: positive, gridSpacingY: positive,
+  targetLayerId: { type: 'string', maxLength: 128 },
+  distanceMeters: positive,
+  minVisualScale: { type: 'number', minimum: 0, maximum: 16 },
+  maxVisualScale: { type: 'number', minimum: 0, maximum: 16 },
   sourceLayerId: text, boundary: { enum: ['outline', 'fill'] }, velocity: vector, velocityJitter: vector,
-  acceleration: vector, lifetimeSeconds: positive, radiusMeters: positive, group: text,
+  followSurface: { type: 'boolean' }, pointHelperId: { type: 'string', maxLength: 128 },
+  recordingLayerId: text, recordingParticleId: { type: 'string', pattern: '^([1-9][0-9]{0,19})?$' },
+  recordingEventId: { type: 'string', maxLength: 256 },
+  acceleration: vector, helperId: { type: 'string', pattern: '^[A-Za-z0-9_-]{0,128}$' }, lifetimeSeconds: positive, lifetimeMinSeconds: positive, lifetimeMaxSeconds: positive, radiusMeters: positive, group: text,
   value: { anyOf: [number, vector] }, broadcast: { type: 'boolean' }, operation: { enum: ['replace', 'add'] },
   drag: nonnegative, operator: { enum: ['lt', 'lte', 'gt', 'gte', 'eq'] }, threshold: number,
   component: { enum: ['x', 'y', 'z', 'magnitude'] }, fieldCombine: { enum: ['sum', 'force-then-drag'] }, colliderIds: ids,
@@ -28,25 +38,34 @@ const properties = {
   } }, limit: { type: 'integer', minimum: 1, maximum: 4096 },
 } as const
 
-const source = ['rate', 'shape', 'position', 'extent', 'radius', 'sourceLayerId', 'boundary'] as const
+const source = ['rate', 'shape', 'position', 'extent', 'radius', 'sourceLayerId', 'boundary',
+  'followSurface', 'pointHelperId', 'recordingLayerId', 'recordingParticleId', 'recordingEventId'] as const
 /** Per-node schema keys; unsupported parameters fail, rather than silently doing nothing. */
 const keys: Record<ParticleNodeKind, readonly (keyof ParticleNodeParameters)[]> = {
-  'source.emitRate': source, 'source.emitBurst': ['count', 'timeSeconds', ...source.filter(key => key !== 'rate')], 'source.emitMesh': ['rate', 'position', 'sourceLayerId', 'boundary'],
-  'state.initialize': ['velocity', 'velocityJitter', 'lifetimeSeconds', 'radiusMeters', 'group'],
+  'source.emitRate': source,
+  'source.emitBurst': ['count', 'timeSeconds', ...source.filter(key => key !== 'rate'), 'gridColumns', 'gridRows', 'gridSpacingX', 'gridSpacingY'],
+  'source.emitMesh': ['rate', 'position', 'sourceLayerId', 'boundary', 'followSurface'],
+  'state.initialize': ['velocity', 'velocityJitter', 'lifetimeSeconds', 'lifetimeMinSeconds', 'lifetimeMaxSeconds', 'radiusMeters', 'group'],
   'state.readAttribute': [], 'state.writeAttribute': ['value', 'broadcast', 'operation'], 'state.setLifetime': ['lifetimeSeconds'], 'state.ageAndKill': [],
-  'field.gravity': ['acceleration'], 'field.wind': ['acceleration', 'velocity', 'drag'], 'field.drag': ['drag'],
+  'field.gravity': ['acceleration', 'helperId'], 'field.wind': ['acceleration', 'velocity', 'drag', 'helperId'], 'field.drag': ['drag'],
   'select.group': ['group'], 'select.attribute': ['operator', 'threshold', 'component'],
   'solve.integrate': ['fieldCombine'], 'solve.queryCollision': ['colliderIds'],
   'solve.resolveCollision': ['response', 'restitution', 'friction', 'skinMeters', 'maxContacts'],
   'event.filter': ['eventTypes', 'colliderIds'], 'event.spawn': ['count', 'maxDepth', 'cooldownTicks', 'velocity', 'lifetimeSeconds', 'radiusMeters', 'group'],
   'data.scalar': ['value'], 'data.vector': ['value'], 'data.sampleCurve': ['timeSeconds', 'curveDurationSeconds', 'stops'], 'data.transform': [],
   'output.particles': [], 'output.debug': ['limit'],
+  'output.distanceToPoint': ['pointHelperId', 'targetLayerId', 'distanceMeters', 'minVisualScale', 'maxVisualScale'],
 }
 
 /** Build an exact per-kind parameter schema; scalar/vector value dimensions are checked by the executable compiler. */
 export function particleParameterSchema(kind: ParticleNodeKind): object {
-  return { type: 'object', additionalProperties: false, properties: Object.fromEntries(keys[kind].map(key => [key, properties[key]])) }
+  const schema: Record<string, object> = Object.fromEntries(keys[kind].map(key => [key, properties[key]]))
+  if (kind === 'source.emitBurst') schema.shape = { enum: [...properties.shape.enum, 'grid'] }
+  return { type: 'object', additionalProperties: false, properties: schema }
 }
+
+/** Defaults are applied only to a Grid burst so older burst recipes retain their hashes. */
+export const DEFAULT_PARTICLE_GRID = { gridColumns: 10, gridRows: 10, gridSpacingX: .5, gridSpacingY: .5 } as const
 
 /** Owned dimension-specific defaults, serialized explicitly when a node is created. */
 export function defaultParticleParameters(kind: ParticleNodeKind, dimensions: 2 | 3): ParticleNodeParameters {
@@ -75,6 +94,7 @@ export function defaultParticleParameters(kind: ParticleNodeKind, dimensions: 2 
     case 'data.vector': return { value: zero }
     case 'data.sampleCurve': return { timeSeconds: 0, curveDurationSeconds: 1, stops: [{ t: 0, value: 0 }, { t: 1, value: 1 }] }
     case 'output.debug': return { limit: 200 }
+    case 'output.distanceToPoint': return { pointHelperId: '', targetLayerId: '', distanceMeters: 2, minVisualScale: .18, maxVisualScale: 1 }
     default: return {}
   }
 }

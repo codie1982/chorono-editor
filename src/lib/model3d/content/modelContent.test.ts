@@ -27,11 +27,12 @@ import { listLayerParameterRefs } from '../../wiring/helpers'
 import { cloneSingleLayer } from '../../clone/CloneSingleLayer'
 import { AssetIndex } from '../../asset/AssetIndex'
 import '../../registry/bootstrap'
-import { addSceneObject, cameraFromView } from '../source/modelSceneObjects'
+import { addSceneObject, cameraFromView, viewFromCamera } from '../source/modelSceneObjects'
 import { createNativeSkin } from '../modeling/organic/nativeSkinBinding'
 import { withNativeSkin } from '../modeling/organic/nativeSkinCommands'
 import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
+import { changePrimitiveSegments } from '../modeling/poly/primitiveSegmentActions'
 import { primitiveUvSource } from '../uv/primitiveUvChannels'
 import { neutralFaceValues, withModelFace, type ModelFaceSettings } from '../face/modelFaceSource'
 import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
@@ -294,6 +295,35 @@ describe('3D1–3D2 inspection and private PBR state', () => {
       expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box').skin).toBeUndefined()
     } finally { world.dispose(); session.close() }
   })
+  it('publishes one primitive segment edit and exports the reorganized box triangles after reopening', async () => {
+    const original = scene(), layer = original.layers[0]
+    const baseline = addPrimitive(layer.model3d!, source.inventory, 'box', 'segmentedBox')
+    layer.model3d = baseline
+    const session = new ItemDetailSession(original, 3, new AbortController().signal, layer.id)
+    const content = session.animation!
+    content.registerInventory('asset', source.inventory)
+    const world = new ModelComposition(source, () => undefined)
+    try {
+      const x = changePrimitiveSegments(baseline, 'segmentedBox', 'x', 2)
+      const y = changePrimitiveSegments(x, 'segmentedBox', 'y', 3)
+      const authored = changePrimitiveSegments(y, 'segmentedBox', 'z', 4)
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] },
+        original, 3, session.document)!
+      const saved = command.execute(original), reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model.modeling?.objects[0].geometry.segments).toEqual({ x: 2, y: 3, z: 4 })
+      expect(command.undo(saved).layers[0].model3d).toEqual(baseline)
+      const copied = cloneSingleLayer(reopened.layers[0]).clonedLayer
+      expect(copied.model3d?.modeling?.objects[0].geometry.segments).toEqual({ x: 2, y: 3, z: 4 })
+      world.configure(model, 320, 240)
+      const bytes = await world.exportGlb(), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))))
+      const mesh = json.meshes[json.nodes.find((node: { name?: string }) => node.name === 'Box').mesh]
+      const primitive = mesh.primitives[0]
+      const corners = json.accessors[primitive.indices ?? primitive.attributes.POSITION].count
+      expect(corners).toBe(52 * 2 * 3)
+    } finally { world.dispose(); session.close() }
+  })
   it('exports authored output camera and scene without editor overlays', async () => {
     const world = new ModelComposition(source, () => undefined)
     try {
@@ -329,6 +359,28 @@ describe('3D1–3D2 inspection and private PBR state', () => {
       const gizmo = world.gizmo(600, 400)!
       expect(gizmo).toBeTruthy()
       expect(world.pick(gizmo.origin.x, gizmo.origin.y, 600, 400)).toEqual({ instanceId: '@scene', nodeId: 'light_a' })
+    } finally { world.dispose() }
+  })
+  it('shares authored optics and clipping across the camera preview, raster camera and portable GLB', async () => {
+    const base = data(), world = new ModelComposition(source, () => undefined)
+    const view = { ...base.camera, projection: 'perspective' as const, orthoHeight: 2.8, fov: 50 }
+    const camera = { ...cameraFromView('clip_test', view), sensor: 'aps-h' as const, clipping: { near: .15, far: 160 } }
+    const model = addSceneObject(base, camera)
+    const renderCamera = () => world.withRenderView((_scene, output) => output, { pbrAmbient: 1, pbrDirectional: 1 })
+    try {
+      world.configure(base, 600, 400)
+      expect(renderCamera()).toMatchObject({ near: .001, far: 10000 })
+      world.configure(model, 600, 400, undefined, { camera: viewFromCamera(camera) })
+      expect(renderCamera()).toMatchObject({ near: .15, far: 160, fov: 50, aspect: 1.5 })
+      world.configure(model, 600, 400, undefined, { camera: view, clipNear: 1, clipFar: 200 })
+      expect(renderCamera()).toMatchObject({ near: 1, far: 200 })
+      world.configure(model, 600, 400)
+      expect(renderCamera()).toMatchObject({ near: .15, far: 160, fov: 50, aspect: 1.5 })
+      const glb = await world.exportGlb()
+      const header = new DataView(glb.buffer, glb.byteOffset, glb.byteLength)
+      const { cameras } = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + header.getUint32(12, true))))
+      expect(cameras[0].perspective).toMatchObject({ znear: .15, zfar: 160, aspectRatio: 1.5 })
+      expect(cameras[0].perspective.yfov).toBeCloseTo(50 * Math.PI / 180)
     } finally { world.dispose() }
   })
   it('picks and frames a node; orthographic inspection never writes the output camera', () => {
@@ -418,6 +470,19 @@ describe('3D3 native clips, skeleton-safe independent absolute sampling', () => 
       stale.content!.instances.primary.revision = 'c'.repeat(64)
       expect(() => validateModel(stale)).toThrow(/stale 3D IK/)
       expect(withModelIk(next, 'primary', prepared.inventory, null).content!.instances.primary.rig).toBeUndefined()
+      const animated = { ...next, animation: { version: 3 as const, activeClipId: 'reach', clips: [{
+        id: 'reach', name: 'Reach', durationMs: 1000, autoplay: false, loop: false,
+        tracks: [{ target: 'layers.content.model3d.content.instances.primary.rig.ik.targetOffset.x', keyframes: [
+          { id: 'reach-a', timeMs: 0, value: -.35, easing: { type: 'linear' as const } },
+          { id: 'reach-b', timeMs: 1000, value: -.65, easing: { type: 'linear' as const } },
+        ] }],
+      }] } }
+      validateModel(animated)
+      const moving = prepareRenderFrame({ ...original, layers: [{ ...layer, model3d: animated }] }, 500)
+      expect(moving.scene.layers[0].model3d?.content?.instances.primary.rig?.ik.targetOffset.x).toBeCloseTo(-.5)
+      const removed = withModelIk(animated, 'primary', prepared.inventory, null)
+      expect(removed.animation?.clips[0].tracks).toEqual([])
+      validateModel(removed)
       expect(JSON.stringify(original)).toBe(snapshot)
     } finally { session.close(); pose.dispose(); disposeModelTrees([prepared.root]) }
   })

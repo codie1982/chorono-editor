@@ -34,6 +34,12 @@ export const legacyPbrLighting = { pbrExposure: 0, pbrAmbient: 1, pbrDirectional
 
 /** Detached defaults match the renderer's GPU PBR balanced profile. The frame
  * size is explicit and independent of the 2D canvas dimensions. */
+export const modelRenderIntegerLimits = {
+  resolution: { min: 32, max: 2048, step: 1, integer: true },
+  samples: { min: 1, max: 256, step: 1, integer: true },
+  threads: { min: 0, max: 256, step: 1, integer: true },
+} as const
+
 export const defaultModelRenderSettings = (): ModelRenderSettings => ({
   device: 'gpu', shader: 'pbr', antiAliasing: 'standard', width: 1080, height: 1080,
   format: 'png', samples: 32, threads: 0, pbrProfile: 'balanced',
@@ -63,8 +69,8 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
   if (!value || keys.length !== exact.length || keys.some(key => !exact.includes(key))
     || !['cpu', 'gpu'].includes(value.device) || !['pbr', 'toon'].includes(value.shader)
     || !['standard', 'high'].includes(value.antiAliasing) || !['png', 'jpeg', 'webp'].includes(value.format)
-    || !integer(value.width, 32, 2048) || !integer(value.height, 32, 2048)
-    || !integer(value.samples, 1, 256) || !integer(value.threads, 0, 256)
+    || !integer(value.width, modelRenderIntegerLimits.resolution.min, modelRenderIntegerLimits.resolution.max) || !integer(value.height, modelRenderIntegerLimits.resolution.min, modelRenderIntegerLimits.resolution.max)
+    || !integer(value.samples, modelRenderIntegerLimits.samples.min, modelRenderIntegerLimits.samples.max) || !integer(value.threads, modelRenderIntegerLimits.threads.min, modelRenderIntegerLimits.threads.max)
     || !['balanced', 'legacy'].includes(value.pbrProfile)
     || !number(value.pbrExposure, -6, 6)
     || ![value.pbrAmbient, value.pbrDirectional, value.pbrEnvironment].every(n => number(n, 0, 4))

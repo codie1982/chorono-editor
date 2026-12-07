@@ -56,11 +56,7 @@ export function applyConservedMatterClusterField(
   }), { x: 0, y: 0 })
   center.x /= totalMass
   center.y /= totalMass
-  const effectiveInertia = children.reduce((sum, body) => {
-    const dx = body.position.x - center.x
-    const dy = body.position.y - center.y
-    return sum + body.inertia + body.mass * (dx * dx + dy * dy)
-  }, 0)
+  const effectiveInertia = matterInertiaAbout(children, center)
   if (!Number.isFinite(effectiveInertia) || effectiveInertia <= 0) {
     throw new Error('Fracture cluster split produced invalid inertia')
   }
@@ -90,6 +86,15 @@ export function applyConservedMatterClusterField(
   assertRelativeClose(linearMomentum.x, source.mass * source.velocity.x, 'linear momentum x')
   assertRelativeClose(linearMomentum.y, source.mass * source.velocity.y, 'linear momentum y')
   assertRelativeClose(angularMomentum, source.inertia * source.angularVelocity, 'angular momentum')
+}
+
+/** Include each body's parallel-axis term about a shared composition-space
+ * point. Matter's initial compound inertia omits these position offsets. */
+export function matterInertiaAbout(bodies: readonly Matter.Body[], center: Matter.Vector): number {
+  return bodies.reduce((sum, body) => {
+    const dx = body.position.x - center.x, dy = body.position.y - center.y
+    return sum + body.inertia + body.mass * (dx * dx + dy * dy)
+  }, 0)
 }
 
 function contactPoint(pair: Matter.Pair, bodyA: Matter.Body, bodyB: Matter.Body): { x: number; y: number } {

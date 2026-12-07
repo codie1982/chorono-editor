@@ -17,6 +17,8 @@ const CONTEXT_LABELS: Record<ShortcutContext, string> = {
   assetLibrary:  'Asset Library',
   preview:       'Preview',
   model3d:       '3D Mode',
+  model3dEdge:   '3D Edge Editing',
+  modelUv:       'UV Layout',
 }
 
 const CONTEXT_COLORS: Record<ShortcutContext, string> = {
@@ -30,6 +32,8 @@ const CONTEXT_COLORS: Record<ShortcutContext, string> = {
   assetLibrary: 'bg-teal-600',
   preview:      'bg-rose-600',
   model3d:      'bg-sky-600',
+  model3dEdge:  'bg-sky-600',
+  modelUv:      'bg-indigo-600',
 }
 
 // All keys shown in the visual keyboard layout
@@ -42,13 +46,7 @@ const KB_ROWS = [
 
 function keyDisplayStr(def: ShortcutDefinition): string {
   if (def.binding.type !== 'keyboard') {
-    const g = def.binding
-    const labels = { shift: 'Shift', alt: isMac ? '⌥' : 'Alt', ctrl: 'Ctrl', meta: isMac ? '⌘' : 'Ctrl' }
-    const modifiers = g.modifiers?.map(modifier => labels[modifier]) ?? []
-    const fingers = g.fingers ? `${g.fingers === 2 ? 'Two' : 'One'}-finger ` : ''
-    const action = g.gesture === 'drag' ? `${fingers}${g.button ? `${g.button[0].toUpperCase()}${g.button.slice(1)} ` : ''}drag`
-      : g.gesture === 'scroll' ? g.fingers === 2 ? 'Two-finger scroll' : 'Wheel' : g.gesture === 'rotate' ? 'Two-finger rotate' : 'Pinch'
-    return [...modifiers, action].join('+')
+    return shortcutRegistry.displayString(def.id, isMac)
   }
   const b = def.binding as KeyBinding
   const parts: string[] = []
@@ -67,7 +65,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
   const [mode, setMode] = useState<'2d' | '3d'>(initialMode)
 
   const all = shortcutRegistry.getAll()
-  const visible = all.filter(def => mode === '3d' ? def.contexts.includes('model3d') : !def.contexts.includes('model3d'))
+  const visible = all.filter(def => (mode === '3d') === def.contexts.some(context => context === 'model3d' || context === 'model3dEdge' || context === 'modelUv'))
 
   // Map: plain key → primary context that uses it
   const keyContextMap = useMemo(() => {
@@ -99,7 +97,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
   // Group by first non-global context; global items get their own group
   const groups = useMemo(() => {
     const map = new Map<ShortcutContext, ShortcutDefinition[]>()
-    const order: ShortcutContext[] = mode === '3d' ? ['model3d'] : ['global', 'canvas', 'timeline', 'graphEditor', 'splineEdit', 'textEdit', 'layerPanel', 'assetLibrary', 'preview']
+    const order: ShortcutContext[] = mode === '3d' ? ['model3d', 'model3dEdge', 'modelUv'] : ['global', 'canvas', 'timeline', 'graphEditor', 'splineEdit', 'textEdit', 'layerPanel', 'assetLibrary', 'preview']
     for (const ctx of order) map.set(ctx, [])
     for (const def of filtered) {
       const ctx = def.contexts.find(c => c !== 'global') ?? 'global'
@@ -118,7 +116,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
       {/* ── Visual Keyboard ──────────────────────────────────────────────── */}
       {!compact && <div className="p-3 border-b border-gray-800 shrink-0">
         <div className="flex items-center justify-between mb-2"><span className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold">Visual Keyboard</span><DocumentationHelp topic="editor/shortcuts" /></div>
-        {mode === '3d' && <p className="text-[11px] text-gray-400 mb-2">Active in the focused 3D viewport. Mouse navigation follows 3ds Max; trackpad and roll alternatives are Chorono controls.</p>}
+        {mode === '3d' && <p className="text-[11px] text-gray-400 mb-2">Shortcuts follow focus in the 3D viewport or UV Layout. Mouse navigation follows 3ds Max; trackpad and roll alternatives are Chorono controls.</p>}
         <div className="space-y-1">
           {KB_ROWS.map((row, ri) => (
             <div key={ri} className="flex gap-0.5">
@@ -144,7 +142,7 @@ export default function KeyboardShortcutsPanel({ initialMode = '2d', compact = f
         </div>
         {/* Legend */}
         <div className="flex flex-wrap gap-2 mt-2">
-          {((mode === '3d' ? ['model3d'] : ['global','canvas','timeline']) as ShortcutContext[]).map((ctx) => (
+          {((mode === '3d' ? ['model3d', 'modelUv'] : ['global','canvas','timeline']) as ShortcutContext[]).map((ctx) => (
             <span key={ctx} className="flex items-center gap-1 text-[10px] text-gray-400">
               <span className={`w-2 h-2 rounded-full ${CONTEXT_COLORS[ctx]}`} />
               {CONTEXT_LABELS[ctx]}

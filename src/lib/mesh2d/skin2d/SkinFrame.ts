@@ -5,6 +5,7 @@ import { meshModifierRestIdentity } from '../../modifiers'
 import { assertMeshSkin2D } from './SkinWeights'
 import { requireSkinBones, skinLayerMatrix } from './SkinBinding'
 import { evaluateSkinPositions } from './SkinEvaluation'
+import { isMesh2DPinSelectionCurrent } from '../Mesh2DAuthoring'
 
 export interface MeshSkinDiagnostic {
   readonly status: 'unbound' | 'ready' | 'invalid' | 'stale' | 'missingBone' | 'singular' | 'clipConflict'
@@ -48,7 +49,8 @@ export function projectMeshSkins(scene: ChronoScene): ChronoScene {
     const inverse = skinLayerMatrix(layer).invert()
     const palette = new Map(skin.bones.map(bone => [bone.layerId,
       inverse.multiply(skinLayerMatrix(scene.layers.find(l => l.id === bone.layerId)!)).multiply(new Matrix2D(...bone.inverseBind))]))
-    return { ...layer, mesh2d: { ...mesh, geometry: { ...mesh.geometry, positions: evaluateSkinPositions(mesh.geometry, skin, palette) } } }
+    const pins = mesh.pins?.vertexIds.length && isMesh2DPinSelectionCurrent(layer) ? new Set(mesh.pins.vertexIds) : undefined
+    return { ...layer, mesh2d: { ...mesh, geometry: { ...mesh.geometry, positions: evaluateSkinPositions(mesh.geometry, skin, palette, pins) } } }
   })
   const result = { ...scene, layers }
   projected.add(result)

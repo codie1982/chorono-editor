@@ -1,10 +1,12 @@
 import type { ParticleGraphTopology } from '../graph'
 import type { ParticleVector } from '../inspection'
 
-/** Explicit scene-object collider binding; render visibility is unrelated to physics activity. */
+/** Explicit source binding in scene-object or editor-helper ID space. Legacy
+ * bindings with no source kind reference layers. Visibility is presentation. */
 export interface ParticleColliderBinding {
   readonly id: string
   readonly objectId: string
+  readonly sourceKind?: 'helper'
   readonly enabled: boolean
   readonly profile: 'solid2d' | 'outline2d' | 'plane3d' | 'sphere3d' | 'box3d'
   readonly thicknessMeters: number
@@ -19,11 +21,18 @@ export interface ParticleColliderBinding {
  */
 export interface ParticleNodeParameters {
   readonly rate?: number; readonly count?: number; readonly timeSeconds?: number
-  readonly shape?: 'point' | 'rectangle' | 'circle' | 'path' | 'box' | 'sphere'
+  readonly shape?: 'point' | 'rectangle' | 'circle' | 'path' | 'pointHelper' | 'recordedParticle' | 'box' | 'sphere' | 'grid'
+  /** A 2D burst derives its count from these dimensions. Spacing is emitter-local metres. */
+  readonly gridColumns?: number; readonly gridRows?: number
+  readonly gridSpacingX?: number; readonly gridSpacingY?: number
   readonly position?: ParticleVector; readonly extent?: ParticleVector; readonly radius?: number
   readonly sourceLayerId?: string; readonly boundary?: 'outline' | 'fill'
+  readonly followSurface?: boolean; readonly pointHelperId?: string
+  readonly recordingLayerId?: string; readonly recordingParticleId?: string; readonly recordingEventId?: string
   readonly velocity?: ParticleVector; readonly velocityJitter?: ParticleVector
-  readonly acceleration?: ParticleVector; readonly lifetimeSeconds?: number; readonly radiusMeters?: number
+  readonly acceleration?: ParticleVector; readonly helperId?: string; readonly lifetimeSeconds?: number; readonly radiusMeters?: number
+  /** Optional initial lifetime range. Missing endpoints retain the original fixed duration. */
+  readonly lifetimeMinSeconds?: number; readonly lifetimeMaxSeconds?: number
   readonly group?: string; readonly value?: number | ParticleVector
   readonly broadcast?: boolean; readonly operation?: 'replace' | 'add'
   readonly drag?: number; readonly operator?: 'lt' | 'lte' | 'gt' | 'gte' | 'eq'
@@ -35,6 +44,10 @@ export interface ParticleNodeParameters {
   readonly maxDepth?: number; readonly cooldownTicks?: number
   readonly curveDurationSeconds?: number; readonly stops?: readonly { readonly t: number; readonly value: number }[]
   readonly limit?: number
+  /** A non-output 2D target layer can supply the draw-time world point instead of pointHelperId. */
+  readonly targetLayerId?: string
+  /** Linear draw-only falloff distance in world metres and dimensionless endpoint multipliers. */
+  readonly distanceMeters?: number; readonly minVisualScale?: number; readonly maxVisualScale?: number
 }
 
 /** Editable graph asset; instances reference its ID, separately from running state and capture. */

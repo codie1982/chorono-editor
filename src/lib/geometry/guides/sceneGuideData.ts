@@ -1,3 +1,6 @@
+import { helperPointCount } from './ViewportMeasurement'
+import { assertPhysicsHelper } from './physicsHelper'
+import { parseAnimatableColor } from '../../color/ColorValue'
 import type { SceneGuide, SceneGuideData } from './SceneGuide'
 
 export const MAX_SCENE_GUIDES = 1000
@@ -19,6 +22,22 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
       || (guide.hidden !== undefined && typeof guide.hidden !== 'boolean')) throw new Error('Invalid or duplicate editor guide.')
     ids.add(guide.id)
   }
+  const calibration = data.calibration
+  if (calibration !== undefined && (!calibration || !['px', 'cm', 'in'].includes(calibration.unit) ||
+      !Number.isFinite(calibration.pixelsPerInch) || calibration.pixelsPerInch < 1 || calibration.pixelsPerInch > 100000))
+    throw new Error('Invalid viewport measurement calibration.')
+  if (data.helpers !== undefined && (!Array.isArray(data.helpers) || data.helpers.length > 256))
+    throw new Error('Invalid or oversized viewport helpers payload.')
+  for (const helper of data.helpers ?? []) {
+    if (!helper || typeof helper.id !== 'string' || !/^[\w-]{1,128}$/.test(helper.id) || ids.has(helper.id) ||
+      !Object.hasOwn(helperPointCount, helper.kind) || !Array.isArray(helper.points) || helper.points.length !== helperPointCount[helper.kind] ||
+      helper.points.some(point => !point || ![point.x, point.y].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_GUIDE_POSITION)) ||
+      (helper.color !== undefined && (typeof helper.color !== 'string' || helper.color.length > 512 || !parseAnimatableColor(helper.color))) ||
+      (helper.locked !== undefined && typeof helper.locked !== 'boolean') || (helper.hidden !== undefined && typeof helper.hidden !== 'boolean'))
+      throw new Error('Invalid or duplicate viewport helper.')
+    ids.add(helper.id)
+    assertPhysicsHelper(helper, MAX_GUIDE_POSITION)
+  }
 }
 
 /** Read without throwing from rendering/snap adapters that may receive an
@@ -29,12 +48,19 @@ export function readSceneGuides(scene: { editorGuides?: SceneGuideData }): { gui
   catch (error) { return { guides: [], error: error instanceof Error ? error.message : String(error) } }
 }
 
+/** Resolve a saved Point helper by stable ID in composition pixels. Hiding a
+ * helper changes its presentation, so existing source references stay valid.
+ * Missing or mismatched IDs resolve to undefined; no spatial fallback. */
+export function viewportPointHelper(data: SceneGuideData | undefined, id: string): Readonly<{ x: number; y: number }> | undefined {
+  return data?.helpers?.find(helper => helper.id === id && helper.kind === 'point')?.points[0]
+}
+
 /** Copy a new version of the guide payload for scene or image source.
  * A locked line may be hidden, unlocked or removed, but its axis and
  * coordinate stay fixed while the previous persisted record is locked. */
 export function makeGuideData(previous: SceneGuideData | undefined, guides: readonly SceneGuide[]): SceneGuideData {
   assertSceneGuides(previous)
-  const next: SceneGuideData = { version: 1, guides: guides.map(guide => ({ ...guide })) }
+  const next: SceneGuideData = { ...previous, version: 1, guides: guides.map(guide => ({ ...guide })) }
   assertSceneGuides(next)
   const byId = new Map(next.guides.map(guide => [guide.id, guide]))
   for (const guide of previous?.guides ?? []) {

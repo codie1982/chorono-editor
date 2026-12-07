@@ -49,12 +49,12 @@ describe('Curve Editor selection layout', () => {
     expect(classes(empty)).toBe(classes(multi))
   })
 
-  it('disables all actions without selection and leaves only Auto unavailable after selection', () => {
+  it('disables all actions without selection and enables Auto with selected keys', () => {
     const emptyButtons = actions(render([])).match(/<button\b[^>]*>/g)!
     expect(emptyButtons.every(button => /\bdisabled=""/.test(button))).toBe(true)
     const selectedButtons = actions(render(['middle'])).match(/<button\b[^>]*>/g)!
-    expect(selectedButtons.filter(button => /\bdisabled=""/.test(button))).toHaveLength(1)
-    expect(selectedButtons.find(button => /\bdisabled=""/.test(button))).toContain('Automatic tangents are not available yet')
+    expect(selectedButtons.filter(button => /\bdisabled=""/.test(button))).toHaveLength(0)
+    expect(selectedButtons.some(button => button.includes('Preview automatic tangents'))).toBe(true)
   })
 
   it('keeps packed color, vector and discrete tracks out of the scalar value graph', () => {

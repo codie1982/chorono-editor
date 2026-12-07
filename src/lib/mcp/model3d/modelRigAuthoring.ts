@@ -46,8 +46,8 @@ function resolveTarget(scene: ChronoScene, { ownerId }: ModelRigAddress) {
   return layer?.model3d ? { data: layer.model3d, layer } : undefined
 }
 
-/** Return detached eligible chain IDs and current saved settings. No posing or
- * promotion occurs. The returned asset revision signs the decoded inventory. */
+/** Return detached eligible chain IDs and saved IK and pose driver settings.
+ * The returned asset revision identifies the decoded inventory. */
 export function inspectModelIk(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal) {
   return withModelInventory(scene, address, signal, ({ data }, inventory) => {
     const nodes = new Map(inventory.nodes.map(node => [node.id, node]))
@@ -55,8 +55,9 @@ export function inspectModelIk(scene: ChronoScene, address: ModelRigAddress, sig
       const chain = modelIkChain(tip.id, id => nodes.get(id))
       return chain ? [{ ...chain, name: tip.name.slice(0, 120) }] : []
     })
+    const instance = data.content?.instances[address.instanceId]
     return { ownerId: address.ownerId, instanceId: address.instanceId, assetRevision: inventory.revision, chains,
-      ik: structuredClone(data.content?.instances[address.instanceId]?.rig?.ik ?? null) }
+      ik: structuredClone(instance?.rig?.ik ?? null), poseDriver: structuredClone(instance?.poseDriver ?? null) }
   })
 }
 

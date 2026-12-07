@@ -5,6 +5,7 @@ import { newStructuredGridMesh2DLayer } from '@/lib/registry/definitions/mesh2d/
 import { createRectangleSpline } from '@/lib/spline/primitives/createRectangleSpline'
 import type { Layer } from '@/lib/types'
 import SplineModelingPanel from '@/components/panels/SplineModelingPanel'
+import { makeEditLayerEffectCmd } from '@/lib/editor/appearance/appearanceCommands'
 import GeometryEditPanel, { type GeometryEditPanelProps } from './GeometryEditPanel'
 
 /** Provides actual scene data and spies for the editor command boundary. */
@@ -28,8 +29,9 @@ describe('Geometry Edit dock', () => {
   })
 
   it('keeps Convert out of the Edit dock and guides Basic Shapes to Properties', () => {
-    const html = renderToStaticMarkup(<GeometryEditPanel {...panelProps(newRectLayer())} />)
-    expect(html).toContain('parameters are in Properties')
+    const html = renderToStaticMarkup(<GeometryEditPanel {...panelProps(newRectLayer())} onOpenProperties={() => {}} />)
+    expect(html).toContain('Set size and corners in Properties')
+    expect(html).toContain('Open Properties')
     expect(html).not.toMatch(/Convert Spline|Convert 2D Mesh|Add Spline modifiers/)
   })
 
@@ -46,8 +48,21 @@ describe('Geometry Edit dock', () => {
   it('puts structured-grid geometry in Source and keeps other mesh settings selectable', () => {
     const props = panelProps(newStructuredGridMesh2DLayer())
     const html = renderToStaticMarkup(<GeometryEditPanel {...props} />)
-    expect(html).toMatch(/Add Mesh modifiers[\s\S]*>Mesh modifiers<[\s\S]*Texture[\s\S]*Pins[\s\S]*Quad Diagonal/)
-    expect(html).not.toMatch(/Deformation clip asset|Pin selection presets|Modeling operations/)
+    expect(html).toMatch(/Add Mesh modifiers[\s\S]*>Mesh modifiers</)
+    expect(html).toContain('Quad Diagonal')
+    expect(html).toContain('Texture')
+    expect(html).toContain('Pin selection presets')
+    expect(html).not.toMatch(/Deformation clip asset|Modeling operations/)
+    expect(props.onLayerChange).not.toHaveBeenCalled()
+  })
+
+  it('only exposes Mesh vertex depth in Perspective without issuing a scene command', () => {
+    const props = panelProps(newStructuredGridMesh2DLayer())
+    for (const [view, visible] of [['flat2d', false], ['perspective', true], ['flat2d', false]] as const) {
+      const html = renderToStaticMarkup(<GeometryEditPanel {...props} viewportProjection={view} />)
+      expect(html.includes('Vertex depth · 2.5D')).toBe(visible)
+    }
+    expect(props.dispatchCommand).not.toHaveBeenCalled()
     expect(props.onLayerChange).not.toHaveBeenCalled()
   })
 
@@ -77,6 +92,15 @@ describe('Geometry Edit dock', () => {
     const modifiers = renderToStaticMarkup(<GeometryEditPanel {...props} view="modifiers" />)
     expect(modifiers).toContain('Add Spline modifiers')
     expect(modifiers).not.toContain('Native mode controls')
+  })
+
+  it('lists Result after Effects when the layer has no geometry modifiers', () => {
+    const base = newRectLayer()
+    const scene = { ...emptyScene(), layers: [base] }
+    const layer = makeEditLayerEffectCmd(scene, base.id, { kind: 'add', id: 'blur-only', type: 'blur' }).execute(scene).layers[0]
+    const html = renderToStaticMarkup(<GeometryEditPanel {...panelProps(layer)} view="combined"
+      quickSelection={{ kind: 'effect', id: 'blur-only' }} onEditEffect={vi.fn()} onQuickSelect={vi.fn()} />)
+    expect(html).toMatch(/aria-label="Layer effects stack"[\s\S]+Effect · Blur[\s\S]+aria-label="Blur settings"[\s\S]+>Result</)
   })
 
   it.each([

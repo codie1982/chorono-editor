@@ -1,12 +1,19 @@
 import type { Model3DData } from '../types'
 import type { ModelViewCamera } from '../inspection/types'
+import { rollCamera } from '../inspection/cameraNavigation'
 import { assertAreaLightCoverage, DEFAULT_AREA_COVERAGE, type ModelAreaLightCoverage } from './modelAreaLight'
+import { defaultModelAim, MODEL_SCENE_COORDINATE_LIMIT, modelAimDistance } from './modelAim'
+import { assertModelCameraSensor, MODEL_CAMERA_FOV_LIMITS, type ModelCameraSensor } from './modelCameraLens'
 
 export const SCENE_OBJECT_SELECTION_INSTANCE = '@scene'
 export interface ScenePoint { x: number; y: number; z: number }
 interface SceneObjectBase { id: string; name: string; visible?: boolean; frozen?: boolean; renderable?: boolean }
 export type ModelCameraAim = 'target' | 'free'
 export const MIN_SCENE_AIM_DISTANCE = .1
+export const MODEL_CAMERA_CLIPPING_DEFAULTS = { near: .001, far: 10000 } as const
+export const MODEL_CAMERA_CLIPPING_LIMITS = { near: .001, far: 100000, separation: .001 } as const
+
+export interface ModelCameraClipping { near: number; far: number }
 
 /** Authored Y-up camera. Target mode aims at a world-metre point. Free mode
  * stores its look direction as the offset from position to target so old
@@ -15,6 +22,10 @@ export const MIN_SCENE_AIM_DISTANCE = .1
 export interface ModelSceneCamera extends SceneObjectBase {
   kind: 'camera'; position: ScenePoint; target: ScenePoint; roll: number; aim?: ModelCameraAim
   projection: 'perspective' | 'orthographic'; fov: number; orthoHeight: number
+  /** Horizontal sensor format for focal-length authoring. FOV stays canonical. */
+  sensor?: ModelCameraSensor
+  /** Authored clipping distances along the view in world metres. */
+  clipping?: ModelCameraClipping
 }
 export const MODEL_LIGHT_TYPES = ['directional', 'point', 'spot', 'area'] as const
 export type ModelLightType = typeof MODEL_LIGHT_TYPES[number]
@@ -22,6 +33,7 @@ export const MODEL_SPOT_FOV = 120
 export const MODEL_SPOT_HALF_ANGLE = MODEL_SPOT_FOV * Math.PI / 360
 interface SceneLightBase extends SceneObjectBase {
   kind: 'light'
+  /** Point lights use the target for inspection. Directional light profiles use it to aim. */
   position: ScenePoint; target: ScenePoint; color: string; intensity: number; shadows: boolean
 }
 /** Punctual lamps contribute to the final render. Area coverage is editable
@@ -32,6 +44,12 @@ export type ModelSceneLight = ModelPunctualLight | ModelAreaLight
 export type ModelSceneObject = ModelSceneCamera | ModelSceneLight
 export interface ModelSceneObjects { objects: ModelSceneObject[]; activeCameraId?: string }
 
+/** Whether the object's authored aim is available as an editor target. Older
+ * cameras with no explicit aim mode use a target, as do all light types. */
+export function hasModelSceneTarget(object: ModelSceneObject | undefined): boolean {
+  return !!object && (object.kind === 'light' || object.aim !== 'free')
+}
+
 /** Create or convert a light while preserving source identity and transform.
  * An old point lamp may have a coincident target. Area conversion resolves
  * that case to a valid world direction; ordinary punctual lights retain it. */
@@ -39,8 +57,7 @@ export function withSceneLightType(light: SceneLightBase & { area?: ModelAreaLig
   const { area, ...source } = light
   if (lightType !== 'area') return { ...source, lightType }
   const { position, target } = source
-  const aim = Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z) >= MIN_SCENE_AIM_DISTANCE ? target
-    : { ...position, z: position.z > -999999 ? position.z - 1 : position.z + 1 }
+  const aim = modelAimDistance(position, target) >= MIN_SCENE_AIM_DISTANCE ? target : defaultModelAim(position)
   return { ...source, lightType, target: aim, area: area ?? { ...DEFAULT_AREA_COVERAGE } }
 }
 
@@ -49,15 +66,21 @@ export function isPunctualSceneLight(object: ModelSceneObject): object is ModelP
   return object.kind === 'light' && object.lightType !== 'area'
 }
 
-/** Convert a view to an independent camera object. No legacy camera field is modified. */
+/** Capture an inspection view as an independent scene camera in world metres.
+ * At a vertical pole, the saved position cannot encode yaw. Fold that yaw
+ * into roll to preserve the screen axes after save and reopen. */
 export function cameraFromView(id: string, view: ModelViewCamera, name = 'Camera'): ModelSceneCamera {
   const yaw = view.yaw * Math.PI / 180, pitch = view.pitch * Math.PI / 180
   const target = { x: view.targetX, y: view.targetY, z: view.targetZ }
+  const vertical = Math.abs(view.pitch) === 90
+  const horizontal = vertical ? 0 : view.distance * Math.cos(pitch)
+  const roll = (vertical ? rollCamera(view, Math.sign(view.pitch) * view.yaw).roll : view.roll) ?? 0
   return { id, name, kind: 'camera', position: {
-    x: target.x + view.distance * Math.sin(yaw) * Math.cos(pitch),
+    x: target.x + horizontal * Math.sin(yaw),
     y: target.y + view.distance * Math.sin(pitch),
-    z: target.z + view.distance * Math.cos(yaw) * Math.cos(pitch),
-  }, target, roll: view.roll ?? 0, projection: view.projection, fov: view.fov, orthoHeight: view.orthoHeight }
+    z: target.z + horizontal * Math.cos(yaw),
+  }, target, roll, projection: view.projection, fov: view.fov, orthoHeight: view.orthoHeight,
+    ...(view.clipping ? { clipping: { ...view.clipping } } : {}) }
 }
 
 /** Derive the renderer's orbit view from the authored position and target. */
@@ -66,7 +89,8 @@ export function viewFromCamera(camera: ModelSceneCamera): ModelViewCamera {
   const distance = Math.hypot(dx, dy, dz)
   return { yaw: Math.atan2(dx, dz) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, dy / distance))) * 180 / Math.PI,
     roll: camera.roll, distance, targetX: camera.target.x, targetY: camera.target.y, targetZ: camera.target.z,
-    fov: camera.fov, projection: camera.projection, orthoHeight: camera.orthoHeight }
+    fov: camera.fov, projection: camera.projection, orthoHeight: camera.orthoHeight,
+    ...(camera.clipping ? { clipping: camera.clipping } : {}) }
 }
 
 /** Resolve the explicitly active, render-enabled camera; missing means no render camera. */
@@ -114,18 +138,26 @@ export function assertSceneObjects(scene: ModelSceneObjects): void {
     const numbers = object.kind === 'camera'
       ? [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.roll, object.fov, object.orthoHeight]
       : [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.intensity]
-    if (numbers.some(value => !Number.isFinite(value) || Math.abs(value) > 1e6)) throw new Error('Invalid 3D scene object coordinates.')
+    if (numbers.some(value => !Number.isFinite(value) || Math.abs(value) > MODEL_SCENE_COORDINATE_LIMIT)) throw new Error('Invalid 3D scene object coordinates.')
     if (object.kind === 'camera') {
-      if (object.projection !== 'perspective' && object.projection !== 'orthographic' || object.fov < 5 || object.fov > 150
+      if (object.projection !== 'perspective' && object.projection !== 'orthographic'
+        || object.fov < MODEL_CAMERA_FOV_LIMITS[0] || object.fov > MODEL_CAMERA_FOV_LIMITS[1]
         || object.aim !== undefined && object.aim !== 'free' && object.aim !== 'target'
-        || object.orthoHeight <= 0 || Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
+        || object.orthoHeight <= 0 || modelAimDistance(object.position, object.target) < MIN_SCENE_AIM_DISTANCE)
         throw new Error('Invalid 3D scene camera.')
+      if (object.sensor !== undefined) assertModelCameraSensor(object.sensor)
+      if (object.clipping !== undefined) {
+        const { near, far } = object.clipping ?? {}
+        const limits = MODEL_CAMERA_CLIPPING_LIMITS
+        if (typeof near !== 'number' || typeof far !== 'number' || !Number.isFinite(near) || !Number.isFinite(far) || near < limits.near
+          || far > limits.far || near + limits.separation > far) throw new Error('Invalid 3D camera clipping planes.')
+      }
     } else {
       if (!MODEL_LIGHT_TYPES.includes(object.lightType) || !/^#[0-9a-fA-F]{6}$/.test(object.color)
         || object.intensity < 0 || typeof object.shadows !== 'boolean') throw new Error('Invalid 3D scene light.')
       if (object.lightType === 'area') {
         assertAreaLightCoverage(object.area)
-        if (Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
+        if (modelAimDistance(object.position, object.target) < MIN_SCENE_AIM_DISTANCE)
           throw new Error('Area Light needs a direction. Its position and target must be at least 0.1 m apart.')
       }
     }

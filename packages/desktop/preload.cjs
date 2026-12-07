@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
@@ -7,12 +7,20 @@ contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
-  'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'frame', 'exportOutput', 'cancelExport',
+  'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',
+  'beginComposite', 'putComposite', 'finishComposite', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',
 ].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))
 
 /** Expose dedicated commands instead of generic IPC or filesystem access. */
 contextBridge.exposeInMainWorld('choronoProjects', {
   list: () => ipcRenderer.invoke('chorono:projects', 'list'),
+  chooseDefaultFolder: () => ipcRenderer.invoke('chorono:projects', 'chooseDefaultFolder'),
+  resetDefaultFolder: () => ipcRenderer.invoke('chorono:projects', 'resetDefaultFolder'),
+  onOpenSettings: callback => {
+    const receive = () => callback()
+    ipcRenderer.on('chorono:open-settings', receive)
+    return () => ipcRenderer.removeListener('chorono:open-settings', receive)
+  },
   chooseDestination: () => ipcRenderer.invoke('chorono:projects', 'chooseDestination'),
   create: input => ipcRenderer.invoke('chorono:projects', 'create', input),
   open: () => ipcRenderer.invoke('chorono:projects', 'open'),
@@ -22,12 +30,18 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   removeRecent: key => ipcRenderer.invoke('chorono:projects', 'removeRecent', key),
   activate: key => ipcRenderer.invoke('chorono:projects', 'activate', key),
   save: (key, scene, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, checkpoint, previews),
+  backupPreferences: () => ipcRenderer.invoke('chorono:projects', 'backupPreferences'),
+  setBackupPreferences: value => ipcRenderer.invoke('chorono:projects', 'setBackupPreferences', value),
+  saveAutomaticBackup: (key, scene, historyHashes) => ipcRenderer.invoke('chorono:projects', 'saveAutomaticBackup', key, scene, historyHashes),
+  latestAutomaticBackup: key => ipcRenderer.invoke('chorono:projects', 'latestAutomaticBackup', key),
   rename: (key, name) => ipcRenderer.invoke('chorono:projects', 'rename', key, name),
   duplicate: key => ipcRenderer.invoke('chorono:projects', 'duplicate', key),
   trash: key => ipcRenderer.invoke('chorono:projects', 'trash', key),
   revealProject: key => ipcRenderer.invoke('chorono:projects', 'revealProject', key),
   tree: key => ipcRenderer.invoke('chorono:projects', 'tree', key),
   changeAssetFolder: (key, operation) => ipcRenderer.invoke('chorono:projects', 'changeAssetFolder', key, operation),
+  importAssetFiles: (key, destination, files) => ipcRenderer.invoke('chorono:projects', 'importAssetFiles', key,
+    destination, files.map(file => webUtils.getPathForFile(file))),
   readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
   readAsset: (key, path) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path),
   reveal: (key, path) => ipcRenderer.invoke('chorono:projects', 'reveal', key, path),

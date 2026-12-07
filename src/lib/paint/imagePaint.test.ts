@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { fitImage, imagePlacement } from './imagePlacement'
 import { compositionFill, compositionForOutput, withFillType, withStrokeType, strokeType } from './paintSource'
-import { emptyScene, newRectLayer } from '../defaults'
-import { makeImportImagePaintCmd, imagePaintTargetSignature } from '../editor/commands-image-paint'
+import { emptyScene, newImageLayer, newRectLayer, newSplineLayerFromData } from '../defaults'
+import { makeAssignLayerImageCmd, makeImportImagePaintCmd, imagePaintTargetSignature } from '../editor/commands-image-paint'
+import { assignedLayerImageId } from './layerImage'
+import { createCircleSpline } from '../spline'
+import { newShapeBoundaryMesh2DLayer } from '../registry/definitions/mesh2d/Mesh2DDefinition'
 import { AssetIndex } from '../asset/AssetIndex'
 import { assertScenePaint } from './validatePaint'
 import { exportSVG } from '../export/vector/SVGExporter'
@@ -69,8 +72,20 @@ describe('source, import, clone and output paint contracts', () => {
     const command = makeImportImagePaintCmd(asset, expected, 'hero')
     const changed = { ...source, layers: [{ ...source.layers[0], style: { fill: { type: 'none' as const } } }] }
     expect(() => command.execute(changed)).toThrow('Paint changed')
-    expect(() => command.execute({ ...source, layers: [] })).toThrow('editable Basic Shape')
-    expect(() => command.execute({ ...source, layers: [{ ...source.layers[0], locked: true }] })).toThrow('editable Basic Shape')
+    expect(() => command.execute({ ...source, layers: [] })).toThrow('editable layer')
+    expect(() => command.execute({ ...source, layers: [{ ...source.layers[0], locked: true }] })).toThrow('editable layer')
+  })
+  it('assigns one static asset across native layer types without making new layers or changing placement', () => {
+    const source = fixture(), rect = source.layers[0]
+    const mesh = newShapeBoundaryMesh2DLayer(rect)
+    source.layers.push(newSplineLayerFromData(createCircleSpline({ radius: 20 })), mesh, newImageLayer('previous', 120, 80))
+    const commands = source.layers.map(layer => makeAssignLayerImageCmd(layer.id, asset.id))
+    const next = commands.reduce((document, command) => command.execute(document), source)
+    expect(next.layers.map(assignedLayerImageId)).toEqual(source.layers.map(() => asset.id))
+    expect(next.layers.map(layer => layer.transform)).toEqual(source.layers.map(layer => layer.transform))
+    expect(next.assets).toBe(source.assets)
+    expect(next.layers[2].mesh2d?.geometry).toBe(mesh.mesh2d?.geometry)
+    expect(commands.reduceRight((document, command) => command.undo(document), next)).toBe(source)
   })
   it('keeps active/inactive image and composition assets out of orphan cleanup', () => {
     const source = fixture(); source.layers[0].style!.fill = { type: 'none', image }

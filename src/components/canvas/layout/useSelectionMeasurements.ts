@@ -5,6 +5,7 @@ import type { OverrideMap } from '@/lib/evaluator'
 import type { LayerWorldBoundsResolver } from '@/lib/geometry/resolveLayerWorldBounds'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import type { ViewportLayerChange } from '@/lib/editor/viewportKeyframes'
+import type { PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { prepareSelectionGaps, type SelectionGapPlan } from '@/lib/editor/selectionGaps'
@@ -18,6 +19,7 @@ interface Options {
   overrides: OverrideMap
   boundsFor: LayerWorldBoundsResolver
   enabled: boolean
+  planTransform?: PlanViewportTransform
   buildLayerCommitCommands?: (changes: readonly ViewportLayerChange[]) => EditorCommand[]
   onAfterLayerCommit?: (prev: Layer, next: Layer) => void
 }
@@ -74,13 +76,17 @@ export function useSelectionMeasurements(options: Options) {
           || session.document.aborted) throw new Error('The scene changed. Cancel and edit the current measurement again.')
       session.plan.assertCurrent(options.editor.getScene())
       const changes = session.plan.edit(session.gapId, Number(value))
-      const commands = changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev))
-      commands.push(...(options.buildLayerCommitCommands?.(changes) ?? []))
+      const commands = options.planTransform
+        ? options.planTransform(session.source, changes)
+        : [
+          ...changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev)),
+          ...(options.buildLayerCommitCommands?.(changes) ?? []),
+        ]
       if (changes.length) options.editor.dispatchCommand(makeBatchCmd('Edit selection gap', commands))
-      if (!options.buildLayerCommitCommands) changes.forEach(change => options.onAfterLayerCommit?.(change.prev, change.next))
+      if (!options.planTransform && !options.buildLayerCommitCommands) changes.forEach(change => options.onAfterLayerCommit?.(change.prev, change.next))
       close(); return true
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false }
-  }, [session, stale, options.editor, options.buildLayerCommitCommands, options.onAfterLayerCommit, value, close])
+  }, [session, stale, options.editor, options.buildLayerCommitCommands, options.planTransform, options.onAfterLayerCommit, value, close])
   return { plan, diagnostic, session, value, setValue, open, close, apply, stale,
     error: stale ? 'The selection, scene or playhead changed. Cancel and choose a current measurement.' : error }
 }

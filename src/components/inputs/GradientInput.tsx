@@ -9,7 +9,8 @@ import type { GradientFill, GradientStop } from '@/lib/types'
 import ColorInput from './ColorInput'
 import ScrubInput from './ScrubInput'
 import { NumericPropertyProvider } from './expressions/NumericPropertyContext'
-import { GradientSwatch } from '@/components/paint/GradientSwatch'
+import { GradientRamp } from '@/components/paint/GradientRamp'
+import { addGradientStop, gradientInsertionOffset, MAX_GRADIENT_STOPS } from '@/lib/paint/gradientStops'
 import { TextInput } from './TextInput'
 
 interface Props {
@@ -52,16 +53,7 @@ export default function GradientInput({ value, onChange }: Props) {
     onChange({ ...g, stops })
   }
 
-  const addStop = () => {
-    const sorted = [...g.stops].sort((a, b) => a.offset - b.offset)
-    // Insert at the largest gap's midpoint.
-    let bestGap = -1, bestMid = 0.5, bestColor = '#FFFFFF'
-    for (let i = 0; i < sorted.length - 1; i++) {
-      const gap = sorted[i + 1].offset - sorted[i].offset
-      if (gap > bestGap) { bestGap = gap; bestMid = (sorted[i].offset + sorted[i + 1].offset) / 2; bestColor = sorted[i].color }
-    }
-    onChange({ ...g, stops: [...g.stops, { offset: bestMid, color: bestColor }] })
-  }
+  const addStop = () => onChange(addGradientStop(g, gradientInsertionOffset(g)))
 
   const removeStop = (i: number) => {
     if (g.stops.length <= 2) return   // keep at least two
@@ -75,7 +67,7 @@ export default function GradientInput({ value, onChange }: Props) {
   return (
     <NumericPropertyProvider><div className="flex flex-col gap-2">
       {/* Preview bar */}
-      <GradientSwatch gradient={g} />
+      <GradientRamp gradient={g} onChange={onChange} />
 
       {/* Type + angle */}
       <div className="grid grid-cols-2 gap-2">
@@ -131,7 +123,7 @@ export default function GradientInput({ value, onChange }: Props) {
         ))}
         <button
           type="button"
-          onClick={addStop} disabled={g.stops.length >= 256}
+          onClick={addStop} disabled={g.stops.length >= MAX_GRADIENT_STOPS}
           className="self-start text-[11px] text-blue-400 hover:text-blue-300 mt-0.5"
         >
           + Add stop

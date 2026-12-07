@@ -1,4 +1,5 @@
 import cdt2d from 'cdt2d'
+import { assertEditedVertexBoundary, editMeshVertices } from './vertexTopology'
 import { meshTopologyChanges } from './topologyChanges'
 import type { Mesh2DGeometry, Mesh2DSource } from '../../../types/mesh2d'
 import { MeshFaceTopology, meshEdgeKey, type MeshEditFace } from '../selection/MeshFaceTopology'
@@ -7,13 +8,15 @@ import { Mesh2DBoundaryRingExtractor } from '../Mesh2DBoundaryRingExtractor'
 import { MeshModelingTopology } from '../modeling/MeshModelingTopology'
 import { computeMesh2DLocalBounds } from '../Mesh2DGeometryQueries'
 
-export type MeshToolKind = 'deleteFace' | 'splitEdge' | 'flipEdge' | 'fill'
+export type MeshToolKind = 'deleteFace' | 'splitEdge' | 'flipEdge' | 'fill' | 'weldVertices' | 'targetWeld' | 'extrudeVertex' | 'chamferVertex'
 export interface MeshTopologyEdit {
   kind: MeshToolKind
   ids: readonly string[]
   topologyHash: string
   t?: number
   vertexId?: string
+  tolerance?: number
+  distance?: number
   legacyGrid?: Extract<Mesh2DSource, { kind: 'structuredGrid' }>
 }
 
@@ -43,6 +46,31 @@ function area(pos: readonly number[], a: number, b: number, c: number) {
   )
 }
 
+/** Resolve the canonical directed IDs shared by Edge, Border and Face Fill. */
+function boundaryEdgeIds(vertices: readonly number[], ids: readonly string[]) {
+  return vertices.map((a, i) => {
+    const b = vertices[(i + 1) % vertices.length]
+    return JSON.stringify([ids[Math.min(a, b)], ids[Math.max(a, b)]])
+  })
+}
+
+/** Resolve selected existing faces to the complete edge loop of one interior
+ * hole. All edges must be owned by the selection. Outer boundaries and partial
+ * or ambiguous selections fail before the existing Fill command is authored. */
+export function meshFaceFillEdges(input: Mesh2DGeometry, ids: readonly string[], legacySource?: Mesh2DSource) {
+  const selected = new Set(ids)
+  const faces = new MeshFaceTopology(input, legacySource).faces.filter(face => selected.has(face.id))
+  if (faces.length !== selected.size) throw new Error('A selected face no longer exists.')
+  const vertexIds = input.topology.vertexIds
+  const owned = new Set(faces.flatMap(face => boundaryEdgeIds(face.vertices, vertexIds)))
+  const holes = new Mesh2DBoundaryRingExtractor().extract(input).filter(ring => ring.role === 'hole')
+    .map(ring => boundaryEdgeIds(ring.vertexIndices, vertexIds))
+    .filter(edges => edges.every(edge => owned.has(edge)))
+  if (!holes.length) throw new Error('Select the faces surrounding a complete hole.')
+  if (holes.length > 1) throw new Error('Select the faces surrounding just one hole.')
+  return holes[0]
+}
+
 /** Fill one complete hole with constrained triangles using the existing boundary
  * indices, including any contained material islands as exclusion constraints. */
 function fillHole(input: Mesh2DGeometry, selection: ReadonlySet<string>): number[][] {
@@ -52,10 +80,7 @@ function fillHole(input: Mesh2DGeometry, selection: ReadonlySet<string>): number
     (r) =>
       r.role === 'hole' &&
       selection.size === r.vertexIndices.length &&
-      r.vertexIndices.every((a, i) => {
-        const b = r.vertexIndices[(i + 1) % r.vertexIndices.length]
-        return selection.has(JSON.stringify([ids[Math.min(a, b)], ids[Math.max(a, b)]]))
-      }),
+      boundaryEdgeIds(r.vertexIndices, ids).every(id => selection.has(id)),
   )
   if (index < 0) throw new Error('Select all boundary edges of one hole.')
   const boundary = [...rings[index].vertexIndices].reverse()
@@ -139,8 +164,11 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
         throw new Error('The new diagonal must be inside a convex pair and unused.')
       added.push([r, p, s], [r, s, q])
     }
+  } else if (edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex') {
+    editMeshVertices(input, faces, edit, { ids, positions, uvs, removed, added })
   } else throw new Error('Unknown mesh topology operation.')
   const cells = [...faces.filter((f) => !removed.has(f.id)).map((f) => f.vertices), ...added]
+  if (!cells.length) throw new Error('This edit would remove all mesh faces.')
   const used = new Set(cells.flat()),
     mapping = new Map<number, number>()
   const vertexIds: string[] = [],
@@ -183,6 +211,8 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
     topology: { ...next, topologyHash: new Mesh2DTopologyHasher().hash(next) },
   }
   topology.prepare(geometry)
+  if (edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex')
+    assertEditedVertexBoundary(geometry)
   return {
     geometry,
     get changes() {

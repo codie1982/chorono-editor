@@ -7,8 +7,10 @@ import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
-import { projectModelGizmoAxes } from './projectModelGizmo'
+import { projectModelGizmoAxes, projectOrientedModelGizmo } from '../inspection/projectModelGizmo'
 import { ModelParticleView } from '../simulation/ModelParticleView'
+import { createModelParticleRenderGeometry } from './modelParticleRenderGeometry'
+import type { ParticleMeasurementFrame } from '@/lib/particles/inspection'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
@@ -19,7 +21,9 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { bakeNativeRestUvwTexture, type NativeRestUvwBakePlan } from './nativeRestUvwBake'
+import { NATIVE_REST_UVW_ATTRIBUTE } from './nativeRestUvwMaterial'
 import { nativeGlbGeometryNotes, inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
@@ -27,22 +31,27 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import { MODEL_INSTANCE_NODE_ID } from '../inspection/modelSelection'
+import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelImportedPositionFrame, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelContentInstance } from '../content/types'
 import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext, type ModelTextureSampling } from '../texture/modelTextureStackBinding'
+import type { ModelTextureAssignment } from '../texture/modelTextureSets'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
+import { ModelViewportStyle } from './ModelViewportStyle'
+import { utilityViewportDisplay } from '../inspection/viewportDisplay'
 import { resolvePrimitiveReference } from '../modeling/poly/primitiveReference'
 import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
-import { isPunctualSceneLight, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
+import { isPunctualSceneLight, MODEL_CAMERA_CLIPPING_DEFAULTS, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { ModelSceneObjectView } from './ModelSceneObjectView'
 import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 import { modelBoxCamera } from '../source/modelBoxView'
@@ -69,6 +78,7 @@ export class ModelComposition {
   private readonly selection = new Box3Helper(new Box3(), 0xfb923c)
   private readonly extraSelections: Box3Helper[] = []
   private readonly selectionOutline = new ModelSelectionOutline()
+  private readonly viewportStyle = new ModelViewportStyle()
   private readonly inspectionGrid = new ModelInspectionGrid(this.scene)
   private readonly primitives = new PrimitiveScene()
   private readonly particles = new ModelParticleView()
@@ -89,43 +99,40 @@ export class ModelComposition {
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
     this.particles.configure(lookup?.simulationFrames)
-    const shadows = sceneShadowsEnabled(data, !!inspection)
+    const editView = inspection?.display === 'realtime' ? undefined : inspection
+    const isolation = inspection?.isolated
+    this.particles.root.visible = !isolation
+    const shadows = sceneShadowsEnabled(data, !!editView)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages, sampling)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
     if (bakedFrame && (entries.length !== 1 || !data.content?.instances.primary || inspection))
       throw new Error('A baked frame requires one isolated character without editor inspection overrides.')
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
-    this.placement.position.set(data.position.x, data.position.y, data.position.z)
-    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
-    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
-    this.placement.scale.setScalar(data.scale)
+    this.applyPlacement(data)
     for (const [id, instance] of entries) {
-      const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
-      const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
-      if (!source) throw new Error(`3D assembly asset '${instance?.assetId}' is not prepared.`)
-      let working = this.poses.get(id)
-      if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
-      if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
+      const working = this.poseEntry(id, instance, lookup)
       if (bakedFrame && instance) {
         working.pose.sampleBaked(instance, bakedFrame, stacks)
         working.rigGuides = undefined
-      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview,
-        inspection?.importedRig?.rest && inspection.importedRig.target.instanceId === id ? inspection.importedRig.target : undefined)
-      working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
+      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
+        editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
+        editView?.uvTexturePreview)
+      const isolatedNodes = isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId))
+      working.pose.setInspectionIsolation(isolatedNodes?.has(MODEL_INSTANCE_NODE_ID) ? undefined : isolatedNodes)
       working.pose.setShadows(shadows)
     }
-    const nativeObject = data.modeling?.objects.find(object => object.id === inspection?.nativeRigObjectId)
+    const nativeObject = data.modeling?.objects.find(object => object.id === editView?.nativeRigObjectId)
     const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
     this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
-    this.shapes.configure(data.shapes, !!inspection, inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
-    this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
-    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
-      outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
+    this.shapes.configure(data.shapes, !!editView, isolation && new Set(isolation.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
+    this.primitives.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
+    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
+      outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
       selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
-      isolated: inspection.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
+      isolated: isolation && new Set(isolation.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
     })
     const c = inspection?.camera ?? modelBoxCamera(data)
     this.camera = c.projection === 'orthographic' ? this.orthographic : this.perspective
@@ -137,9 +144,11 @@ export class ModelComposition {
     // A yaw-relative horizontal up vector keeps the top/bottom views stable.
     this.camera.up.set(0, 1, 0)
     if (Math.abs(c.pitch) === 90) this.camera.up.set(-Math.sin(yaw) * Math.sign(c.pitch), 0, -Math.cos(yaw) * Math.sign(c.pitch))
-    // Editor clipping is view-local. Source/output renders retain their fixed
-    // defaults and never inherit inspection settings.
-    this.camera.near = inspection?.clipNear ?? .001; this.camera.far = inspection?.clipFar ?? 10000; this.camera.lookAt(target)
+    // Editor overrides never enter output. An authored camera supplies its
+    // own clip planes to preview, raster output and GLB, with legacy defaults.
+    this.camera.near = inspection?.clipNear ?? c.clipping?.near ?? MODEL_CAMERA_CLIPPING_DEFAULTS.near
+    this.camera.far = inspection?.clipFar ?? c.clipping?.far ?? MODEL_CAMERA_CLIPPING_DEFAULTS.far
+    this.camera.lookAt(target)
     this.camera.rotateZ(MathUtils.degToRad(c.roll ?? 0))
     this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true)
     this.linePickThreshold = (c.projection === 'orthographic' ? c.orthoHeight : 2 * c.distance * Math.tan(MathUtils.degToRad(c.fov / 2))) / height * 6
@@ -155,13 +164,13 @@ export class ModelComposition {
     } else if (!this.key.castShadow && this.shadowStorage) this.releaseShadow()
     // Inspection helpers are independent of imported content. Raster/output
     // callers omit inspection and cannot accidentally render the grid.
-    this.inspectionGrid.configure(c, width, height, inspection?.showGrid === true, inspection?.grid)
+    this.inspectionGrid.configure(c, width, height, editView?.gridMode ?? (editView?.showGrid === true ? 'infinite' : 'hidden'), editView?.grid)
     this.currentInspection = inspection; this.scene.updateMatrixWorld(true)
     const meshSelection = selected.filter(value => value.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE)
     const helpers = [this.selection, ...this.extraSelections]
     helpers.forEach(helper => { helper.visible = false })
     const nodes = meshSelection.map(value => this.nodeFor(value)).filter((node): node is Object3D => !!node && visibleInHierarchy(node) && !frozenInHierarchy(node))
-    const outlined = this.selectionOutline.configure(nodes)
+    const outlined = this.selectionOutline.configure(inspection?.display === 'wireframe' ? [] : nodes)
     meshSelection.forEach((value, index) => {
       if (index > 255) return
       const node = this.nodeFor(value)
@@ -172,16 +181,68 @@ export class ModelComposition {
       refreshSkinBounds(node); helper.box.setFromObject(node); helper.visible = !helper.box.isEmpty()
     })
   }
+  /** Reuse the sampled actor pose and scene roots for an imported-node guide.
+   * This synchronous CPU query only prepares that occurrence. No camera,
+   * unrelated objects or GPU storage are configured and no handle is returned. */
+  importedPositionFrame(data: Model3DData, selection: ModelSelection, lookup?: ModelResourceLookup): ModelImportedPositionFrame | undefined {
+    const { instanceId, nodeId } = selection
+    const instance = data.content?.instances[instanceId]
+    if (!instance?.nodes[nodeId]) return
+    this.applyPlacement(data)
+    const { pose } = this.poseEntry(instanceId, instance, lookup)
+    pose.sample(instance, data.content?.explode ?? 0, true, instanceId)
+    const node = pose.getNode(nodeId)
+    if (!node?.parent || !visibleInHierarchy(node)) return
+    const { x, y, z } = node.getWorldPosition(new Vector3())
+    const parent = node.parent.matrixWorld, determinant = parent.determinant()
+    return { world: { x, y, z }, parentToWorld: parent.toArray(),
+      editable: Number.isFinite(determinant) && determinant !== 0 && !frozenInHierarchy(node) }
+  }
+  /** Map authored scene TRS and turntable time through the shared scene root. */
+  private applyPlacement(data: Model3DData): void {
+    this.placement.position.set(data.position.x, data.position.y, data.position.z)
+    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
+    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
+    this.placement.scale.setScalar(data.scale)
+  }
+  /** Acquire a prepared occurrence pose from the existing composition cache. */
+  private poseEntry(id: string, instance?: ModelContentInstance, lookup?: ModelResourceLookup) {
+    const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
+    const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
+    if (!source) throw new Error(`3D assembly asset '${instance?.assetId}' is not prepared.`)
+    const previous = this.poses.get(id)
+    if (previous?.source === source) return previous
+    if (previous) { previous.pose.dispose(); this.poses.delete(id) }
+    const entry = { source, pose: new ModelPose(source), rigGuides: undefined as ModelRigGuidePoints | undefined }
+    this.poses.set(id, entry)
+    entry.pose.attachTo(this.placement)
+    return entry
+  }
+  /** Resolve the native checker shader capability before renderer selection. */
+  requiresRestUvwSampling(): boolean {
+    return this.primitives.requiresRestUvwSampling()
+  }
+
   /** Borrow studio lighting for one synchronous draw. Scale directional lights
    * as a group and restore their authored intensities before inspection/export. */
   draw(renderer: WebGLRenderer, studio?: Texture, intensity = 0,
     lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'> = balancedPbrLighting): void {
-    this.withRenderView((scene, camera) => renderer.render(scene, camera), lighting, studio, intensity)
+    const display = this.currentInspection?.display
+    this.withRenderView((scene, camera, rest) => {
+      const paint = () => renderer.render(scene, camera)
+      if (!utilityViewportDisplay(display)) { paint(); return }
+      const roots = this.placement.children.filter(child => child !== this.particles.root)
+      if (rest) roots.push(rest)
+      this.viewportStyle.draw(scene, camera, roots, display, mesh => {
+        const id = mesh.userData.choronoPrimitiveId
+        return typeof id === 'string' ? this.primitives.getTopology(id) : undefined
+      }, paint)
+    }, lighting, studio, intensity)
   }
   /** Borrow the configured Three scene/camera and lighting for one synchronous submission.
    * The callback may start preparing native GPU resources for that scene. The
    * authored light intensities are restored before this method returns. */
-  withRenderView<T>(paint: (scene: Scene, camera: Camera) => T,
+  withRenderView<T>(paint: (scene: Scene, camera: Camera, restMesh?: Mesh) => T,
     lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'>, studio?: Texture, intensity = 0): T {
     const ambient = this.ambient.intensity, key = this.key.intensity
     const directional = this.sceneObjects.lights.children.filter((object): object is DirectionalLight => object instanceof DirectionalLight)
@@ -194,7 +255,7 @@ export class ModelComposition {
     })
     this.scene.environment = studio ?? null
     this.scene.environmentIntensity = intensity
-    const rest = this.currentInspection?.importedRig
+    const rest = this.currentInspection?.display === 'realtime' ? undefined : this.currentInspection?.importedRig
     const original = rest?.rest ? this.uvMesh(rest.target) : undefined
     // Borrow material/UV buffers for one draw. A plain Mesh shows decode-time
     // positions, ahead of imported skeletal deformation and morphs.
@@ -206,7 +267,7 @@ export class ModelComposition {
       proxy.updateMatrixWorld(true)
       original.visible = false
     }
-    try { return paint(this.scene, this.camera) }
+    try { return paint(this.scene, this.camera, proxy) }
     finally {
       if (proxy && original) { proxy.removeFromParent(); original.visible = true }
       this.ambient.intensity = ambient
@@ -261,34 +322,61 @@ export class ModelComposition {
   }
 
   /** Export authored output meshes, lights and the configured active camera.
+   * When supplied, baked particle frames replace all transient particle geometry
+   * and the render camera is serialized before any imported cameras.
    * Editor grid, selection and gizmos are excluded. Deep geometry
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
-  async exportGlb(): Promise<Uint8Array> {
+  async exportGlb(renderParticleFrames?: readonly ParticleMeasurementFrame[]): Promise<Uint8Array> {
     if (this.shapes.root.children.some(node => node.visible)) throw new Error('Native Shape curves require a surface snapshot before GLB export.')
-    const { blockers } = inspectGlbMaterials(this.placement)
+    const uvwBakePlans = new Map<Mesh['geometry'], NativeRestUvwBakePlan>()
+    const { blockers } = inspectGlbMaterials(this.placement, uvwBakePlans)
     if (blockers.length) throw new Error(blockers[0])
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
-    const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>()
-    placement.traverse(node => {
-      if (!(node instanceof Mesh) && !(node instanceof Line)) return
-      node.geometry = node.geometry.clone(); geometries.add(node.geometry)
-      const cloned = (Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone())
-      node.material = cloned; for (const material of Array.isArray(cloned) ? cloned : [cloned]) materials.add(material)
-    })
-    light.lookAt(this.key.target.position)
-    light.target.position.set(0, 0, -1); light.add(light.target)
-    camera.name = 'Chorono Output'
-    exportScene.add(placement, camera)
-    if (this.key.intensity > 0) exportScene.add(light)
-    exportScene.add(this.sceneObjects.exportLights())
+    const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>(), textures = new Set<Texture>()
+    let particleGeometry: ReturnType<typeof createModelParticleRenderGeometry> | undefined
     try {
+      if (renderParticleFrames) placement.remove(placement.children[this.placement.children.indexOf(this.particles.root)])
+      placement.traverse(node => {
+        if (!(node instanceof Mesh) && !(node instanceof Line)) return
+        const uvw = uvwBakePlans.get(node.geometry)
+        node.geometry = node.geometry.clone(); geometries.add(node.geometry)
+        const cloned = Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone()
+        node.material = cloned
+        for (const material of Array.isArray(cloned) ? cloned : [cloned]) materials.add(material)
+        if (uvw && cloned instanceof MeshStandardMaterial) {
+          const texture = bakeNativeRestUvwTexture(uvw)
+          textures.add(texture)
+          cloned.map = texture
+          cloned.color.setRGB(1, 1, 1)
+          delete cloned.userData.choronoRestUvw
+          node.geometry.deleteAttribute(NATIVE_REST_UVW_ATTRIBUTE)
+          // Three's BufferGeometry clone borrows userData by reference.
+          node.geometry.userData = { ...node.geometry.userData }
+          delete node.geometry.userData.choronoRestUvwBakeSet
+        }
+      })
+      if (renderParticleFrames) {
+        particleGeometry = createModelParticleRenderGeometry(renderParticleFrames)
+        if (particleGeometry.root.children.length) placement.add(particleGeometry.root)
+      }
+      light.lookAt(this.key.target.position)
+      light.target.position.set(0, 0, -1); light.add(light.target)
+      camera.name = 'Chorono Output'
+      // Both desktop render backends use the first camera in a captured GLB.
+      if (renderParticleFrames) exportScene.add(camera, placement)
+      else exportScene.add(placement, camera)
+      if (this.key.intensity > 0) exportScene.add(light)
+      exportScene.add(this.sceneObjects.exportLights())
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
       const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true, animations: [], includeCustomExtensions: false })
       if (!(result instanceof ArrayBuffer)) throw new Error('3D output exporter did not return a binary GLB.')
       return new Uint8Array(result)
     } finally {
-      geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose())
+      particleGeometry?.release()
+      geometries.forEach(value => value.dispose())
+      materials.forEach(value => value.dispose())
+      textures.forEach(value => value.dispose())
       exportScene.clear()
     }
   }
@@ -328,10 +416,15 @@ export class ModelComposition {
   selectPolyRegion(id: string, mode: PolySelectionMode, region: SelectionRegion, containment: SelectionContainMode, width: number, height: number): string[] {
     return this.polyView(id, width, height)?.selectRegion(mode, region, containment) ?? []
   }
-  private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
-    : s.instanceId === SHAPE_SELECTION_INSTANCE ? this.shapes.getNode(s.nodeId)
-    : s.instanceId === PRIMITIVE_SELECTION_INSTANCE
-    ? this.primitives.getNode(s.nodeId) : this.poses.get(s.instanceId)?.pose.getNode(s.nodeId) }
+  /** Resolve a selection to its own transform pivot, including the assembly's
+   * placement group above the normalized glTF hierarchy. */
+  private nodeFor(s: ModelSelection) {
+    if (s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return this.sceneObjects.marker(s.nodeId)
+    if (s.instanceId === SHAPE_SELECTION_INSTANCE) return this.shapes.getNode(s.nodeId)
+    if (s.instanceId === PRIMITIVE_SELECTION_INSTANCE) return this.primitives.getNode(s.nodeId)
+    const pose = this.poses.get(s.instanceId)?.pose
+    return s.nodeId === MODEL_INSTANCE_NODE_ID ? pose?.getMeasureRoot() : pose?.getNode(s.nodeId)
+  }
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
   /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
   projectSkeleton(instanceId: string, width: number, height: number): ModelRigProjection {
@@ -367,7 +460,8 @@ export class ModelComposition {
       return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
     }
     const guides = instance.rigGuides
-    return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
+    return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status,
+      poseDriverMeasurement: instance.pose.getPoseDriverMeasurement() }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */
@@ -446,6 +540,35 @@ export class ModelComposition {
   /** Detach face IDs and evaluated UV triangles without changing selection. */
   textureFaceIds(data: Model3DData, target: ModelTextureSurfaceTarget, options?: Parameters<TextureFaceIdSource['read']>[0]) {
     return this.textureSlot(data, target)?.faces().read(options)
+  }
+
+  /** Resolve the frontmost visible mesh's assignment without taking a
+   * selection dependency. Imported slots retain source revision identity. */
+  pickTextureAssignment(data: Model3DData, x: number, y: number, width: number, height: number): ModelTextureAssignment | null {
+    const hit = this.frontUvHit(x, y, width, height)
+    if (!(hit?.object instanceof Mesh) || hit.faceIndex == null || frozenInHierarchy(hit.object)) return null
+    const objectId: string | undefined = hit.object.userData.choronoPrimitiveId
+    if (objectId) {
+      const object = data.modeling?.objects.find(value => value.id === objectId)
+      if (!object || object.referenceOf) return null
+      const faceId: string | undefined = hit.object.geometry.userData.choronoFaceIds?.[hit.faceIndex]
+      if (!faceId) return null
+      const slotId = evaluatePolyObject(object).faceSlots?.[faceId] ?? 'base'
+      return { kind: 'primitive', objectId, slotId }
+    }
+    const binding = hit.object.userData.choronoMaterialSlots as ModelMeshMaterialSlots | undefined
+    const slot = binding?.slots[hit.face?.materialIndex ?? 0]
+    if (!binding || !slot) return null
+    for (let node: Object3D | null = hit.object; node; node = node.parent) {
+      if (node.userData.choronoNode !== binding.ownerId) continue
+      for (const [instanceId, { pose, source }] of Array.from(this.poses)) {
+        if (pose.getNode(binding.ownerId) === node) return {
+          kind: 'imported', instanceId, revision: source.inventory.revision,
+          nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
+        }
+      }
+    }
+    return null
   }
 
   /** Pick a visible source face under a client-space point for a categorical mask. */
@@ -556,17 +679,14 @@ export class ModelComposition {
       ? this.primitives.getTopology(s.nodeId)?.vertices.filter(vertex => vertexIds.has(vertex.id)) : undefined
     const pivot = vertices?.length ? vertices.reduce((sum, vertex) => sum.add(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)), new Vector3()).multiplyScalar(1 / vertices.length) : undefined
     if (vertexIds.size && !pivot) return null
-    const position = pivot ? node.localToWorld(pivot.clone()) : node.getWorldPosition(new Vector3()), project = (v: Vector3) => { v.project(this.camera); return { x: (v.x + 1) * width / 2, y: (1 - v.y) * height / 2 } }
-    const handles = projectModelGizmoAxes(project(position.clone()), axis => {
-      const local = (pivot ?? node.position).clone(); local[axis] += 1
-      return project(pivot ? node.localToWorld(local) : node.parent ? node.parent.localToWorld(local) : local)
-    })
+    const handles = projectOrientedModelGizmo(node, this.camera, width, height, this.currentInspection?.transformSpace ?? 'scene', pivot)
     refreshSkinBounds(node)
     const box = collectVisibleBounds(this.placement).get(node)
     const rect = projectedVisibleBounds(box, this.camera, width, height)
     const screenRadius = rect ? Math.max(52, Math.min(180, Math.max(rect.w, rect.h) * .62 + 12)) : 65
     return { ...handles, screenRadius,
-      localUnitsPerPresentation: s.instanceId === PRIMITIVE_SELECTION_INSTANCE || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
+      localUnitsPerPresentation: s.nodeId === MODEL_INSTANCE_NODE_ID || s.instanceId === PRIMITIVE_SELECTION_INSTANCE
+        || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
   }
   /** Project 3D Simulation guides without adding scene meshes, changing selection, or joining output. */
   projectEmitters(emitters: readonly ModelEmitterProjectionInput[], width: number, height: number): ModelEmitterProjection[] {
@@ -617,6 +737,9 @@ export class ModelComposition {
   frame() {
     const node = this.selected(); refreshSkinBounds(node ?? this.placement)
     const bounds = new Box3().setFromObject(node ?? this.placement)
+    const selected = this.currentInspection?.selection
+    const aim = selected?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.frameTarget(selected.nodeId) : undefined
+    if (aim) bounds.expandByPoint(new Vector3(aim.x, aim.y, aim.z))
     if (bounds.isEmpty()) return this.primary.root.userData.choronoEmptyScene === true
       ? { target: { x: 0, y: 0, z: 0 }, distance: 3.5, orthoHeight: 2.8 } : null
     const target = bounds.getCenter(new Vector3()), radius = Math.max(.01, bounds.getSize(new Vector3()).length() / 2)
@@ -632,6 +755,7 @@ export class ModelComposition {
   private releaseShadow(): void { this.key.shadow.dispose(); this.key.shadow.map = null; this.shadowStorage?.release(); this.shadowStorage = undefined }
   /** Dispose mutable poses/helpers/shadow maps before shared sources disappear. */
   dispose(): void {
+    this.viewportStyle.dispose()
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
     this.nativeRig = undefined

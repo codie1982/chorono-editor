@@ -42,6 +42,81 @@ Array ve Line Clone ortak önizleme, Copy/Reference Clone sahipliği ve 16 nesne
 bütçesini kullanır. Apply tek Undo komutu oluşturur. Geçici çizgi ve matrisler
 projeye yazılmaz.
 
+## Object Mode ve ortak kopyalama sözleşmesi
+
+Modeling sekmelerinin altındaki sabit komut şeridinde Seçim Alanı, Clone,
+Array ve Mirror ikonları bulunur. **Modeling Toolbox Placement** menüsü
+Toolbox’ı sol, sağ veya alt dock’a taşır. Window menüsü paneli gizler veya
+yeniden açar. Dar pencerede Toolbox kendi panel sekmesinde açılır. Dock
+tercihi yerel Modeling yerleşiminde saklanır. Model sahnesine ve Undo
+geçmişine yazılmaz.
+
+Object Mode’da **Modifiers → Array Objects…** ve Inspector’daki **Add
+modifier → Array Objects…**, Object Tools ile aynı viewport önizlemesini
+açar. Apply ayrı nesneler oluşturur ve tek Undo adımı yazar. Edit Mesh
+sırasında aynı listelerde **Mesh Array** bulunur. Mevcut `array` stack
+kayıtları kendi ayarları ve geometri çıktısıyla açılır.
+
+`DuplicationPreviewBasis` 2D Array/Mirror ve 3D Object Array/Mirror için
+değişmez kaynak ve seçim kapsamını tutar. 2D ayrıca belge sinyali ve
+authoring zamanını karşılaştırır. 3D panelde seçim sırası, yerel
+eksenleri seçtiği için kapsamın parçasıdır. Kaynak veya kapsam değişince
+önizleme düşer. Apply, 3D’de önizlemenin kurulduğu committed mesh kaynağını
+yeniden kontrol eder. `reserveCloneId`, 2D key kopyaları ve 3D Clone,
+Array ve Mirror hazırlığında mevcut kimlikleri tekrar kullanmayı engeller.
+
+2D ve 3D, `cloneNamedRecord`, `arraySpanStep` ve `arrayGridCells`
+yardımcılarını paylaşır. 2D katman forest’ı piksel ve affine matrisle,
+3D nesneler metre ve XYZ yerleşimiyle kendi adaptöründe kalır. Her modun
+kaynak modeli, Undo ve seri biçimi kendi mevcut komutundan geçer.
+
+## Array sayısal girişleri
+
+Ana 3D Teknik El Kitabı v1 §8.5, s. 33, denklem 08.08 ve Model Edit ve
+Modifier Teknik El Kitabı v1 §4, s. 6, M02, s. 13. M02 sayımı kaynak dahil
+boyutsuz bir tam sayıdır. Denklem `pᵢ = Mⁱ p₀` ile `i ∈ [0, N−1]`
+evaluator'da uygulanır. `N=1` yalnız kaynak, `N=128` kaynak ve 127 tekrar
+anlamına gelir. Öteleme adımı kaynakta metredir.
+
+`ModelModifierFields` sınır ve adımı alan tanımından `ModelNumber` ve
+ortak `ScrubInput` bileşenine taşır. Görüntü birimine dönüştürülen metre
+alanları onayda tekrar metreye çevrilir. Sayım alanı `-133 → 1` ve
+`129 → 128` olarak doygunlaştırılır. Stepper uçlarda durur. Önizleme ve
+kaydetme aynı kaynak doğrulayıcısından geçer. Object Array'in birleşik
+nesne bütçesi ayrıca uygulanır. Girdi ve birim regresyonları
+`ModelModifierStackPanel.test.tsx` içinde yer alır.
+
+## Object Mirror
+
+Modeling → Object Tools → Mirror… ve masaüstü Tools → Mirror… aynı viewport
+panelini açar. Viewport nesne menüsü de bu komutu kullanır. X, Y ve Z
+düzlemlerinden her seçilen eksen için, seçimdeki her native mesh’in ayrı bir
+kopyası yapılır. Düzlem konumu World veya Primary object local koordinat
+sisteminde girilir. Birim sahne ölçüm ayarına göre gösterilir. Local düzlem
+orijini ilk nesnenin pivotudur. Bir metrelik yerel düzlem ofseti nesnenin
+ölçek çarpanından bağımsızdır.
+
+Ana el kitabı v1 §8.4 s. 32, denklem 08.06 ve Edit/Modifier el kitabı v1
+M01/M04 s. 13. Nokta yansıması `p′ = p − 2n(n·(p − c))`. Yansıma matrisi
+`F`, authored placement `M`, mesh-local eksen işareti `H` ise kopya
+pozitif uniform ölçekli `F·M·H` ve yansıtılmış `H·p` ile saklanır.
+`H² = I` olduğu için viewport wire önizlemesi ve sonuç aynı dünya
+konumunu verir. M01’in birlikte büyüyen eksen kombinasyonları yerine burada
+her seçilmiş düzlem bağımsız bir nesne üretir. XForm’un tüm mesh’e uyguladığı negatif ölçek
+yolundan normal inverse transpose, face sırası ve UV winding/group dönüşümü
+alınır. UV nokta/kenar/face kimlikleri nesne kapsamındadır. Native Copy
+materyal ve Texture Set atamalarını taşır.
+
+Apply değerlendirilmiş mesh’i bağımsız düzenlenebilir kaynağa dönüştürür.
+Kaynak nesnelerin stack ve klipleri korunur, kopyalar statiktir. Farklı
+viewport/render Subdivision seviyelerinde açık seçim gerekir. Mevcut
+16 native nesne ve kaynak bütçeleri geçerlidir. Apply tek Undo adımıdır,
+Redo ve proje kaydı kopya kimliklerini korur. Cancel ve Escape önizlemeyi
+kaldırır. Başlangıç noktası `(2, 1, 0)` için `X=0` yansıması
+`(-2, 1, 0)` olur. 90° Z dönüşlü, Y konumu 1 m olan ilk nesnenin
+ölçekten bağımsız yerel `X=1 m` düzlemi, world `Y=4 m`
+noktasını `Y=0 m` noktasına taşır.
+
 ## Mevcut Mirror'ın anlamı
 
 Object Mode'da seçilen native nesnenin Modifiers panelinden eklenen M01,
@@ -95,11 +170,9 @@ Bu plan yeni bir genel framework veya tüm eski kodun taşınmasını gerektirme
    Preview kaynak geometri + transform kullanır; her ayar değişiminde yeni
    sahne nesnesi/ID yaratmaz. Apply'da tek komut, kalıcı ID ve yeni seçim üretilir.
 4. **OBJ-MIRROR-3D-001 — Ayrı nesneye yansıtma.** Mevcut M01'den ayrı Object
-   Mode aracı olarak planlanır. Düzlem/pivot ve Copy davranışı açık olur.
-   Aynı reflection/normal/winding/UV hesabı reflect-only tüketiciye uyarlanır;
-   kopyaya orijinal+reflected M01 ekleyerek fazladan üçüncü parça üretilmez.
-   İlk profil bake ediyorsa parametrik/stack kaybı önceden gösterilir. Recipe
-   koruyan biçim, kaynak sürümüyle ayrıca tasarlanır; henüz destekleniyor sayılmaz.
+   Mode aracı olarak uygulandı. Surface/UV verileri bağımsız kopyaya gider.
+   İlk profil statik evaluated mesh üretir ve panel bunu Apply öncesinde
+   gösterir. Recipe bağını koruyan kopya ileride ayrıca tasarlanabilir.
 5. **M02 Array modifier adaptörü.** Aynı pattern yerleşimlerini stack'te
    değerlendirir. Source/occurrence/rol üzerinden kararlı mesh kimlikleri,
    UV0–UV3 ve materyal aktarımı, toplam geometri bütçesi ve Collapse gerekir.
@@ -231,6 +304,24 @@ X sürüklemesi 3 cm→20 cm, Y/Z=0; yerel Undo/Redo, tek ana Apply, portable
 reopen ve 8043 bayt raster gözlendi. Daha geniş çoklu eksen/düzlem sürüklemesi
 ve yüz/normal hizalama bu profile ait değildir.
 
+**v0.6.0 · Snap ayarları.** §6.2 ve §6.4 (ana kitap s. 21–22) ile Model Edit
+kitabı s. 5–6 uygulanan ekseni, piksel eşiğini ve gerçek komut girişini
+tanımlar. Move anahtarı konum hedeflerini ve grid edinmesini durdurur,
+saklanan hedefleri korur. Scene origin isteğe bağlı sahne-yerel `(0, 0, 0) m`
+referansıdır. Obje gizmosunun kısıtlı koordinatına ve oluşturma düzlemine
+mevcut kamera projeksiyonuyla girer. Hedef mesh gerektirmez ve obje örtülme
+testine girmez. Eşit ekran uzaklığında obje origin → vertex → edge midpoint →
+scene origin → grid sırası kullanılır. Ayarlar viewport tercihinde kalır.
+Yüz/normal edinme ayrı yetenektir.
+
+Bağımsız beklenti: X=0.4 m, Y=0.03 m, Z=−0.02 m başlangıcından −0.35 m X
+hareketi, 100 CSS px/m ve 10 px radyusta X=0 m noktasını edinir. Y ile Z aynı
+kalır. Scale adımı başlangıç çarpanı 1'e göre hesaplanır. %30 adımda
+1.11→1.0, 1.21→1.3 ve 0.79→0.7 elde edilir. Move kapalıken bu ölçek
+ve açı adımları kendi anahtarlarıyla çalışır. Kamera, profil decode ve
+bağlantı doğrulamaları `modelAxisSnap.test.ts` ile `modelSnapEdit.test.ts`
+üzerinden çalıştırılır.
+
 ## OBJ-ARRAY-3D-001 ve M02 uygulaması
 
 Başvuru: ana kitap §8.5 fiziksel s.33; modifier kitabı M02/M03 s.13 ve UI s.6.
@@ -254,6 +345,15 @@ radial position/rotation/scale key'leri Euler/easing kaybı yaratabileceğinden
 explicit bake ister. Diğer kanallar kopyalanır. Typed Copy payload/track/texture
 helpers aynen kullanılır; kaynak/draft clip CAS ve 16 nesne/8192 native key,
 8MiB source/256 Texture Set sınırları korunur.
+
+3D Object Array ve Line Clone, `modelObjectArrayCountLimit` ile seçili grubun
+sahneye kaç kez sığdığını hesaplar. Grup boyutu N ve boş yer sayısı F için,
+kaynağı içeren üst sınır `1 + floor(F / N)` olur. Örneğin üç kayıtlı nesneden
+ikisi seçilince 13 boş yere altı kopya grup sığar ve Count 7'de durur.
+Grid'de düzenlenen eksenin sınırı, grup kapasitesi diğer iki eksenin
+çarpımına bölünerek bulunur. Yazılı sayı onayda sınıra alınır. Ok ve sağ tık
+kaydırıcısı aynı sınırı kullanır. Line Clone sayısı yalnız yeni grupları
+gösterir. M02 Count ayrı olarak 1–128 aralığını kullanır.
 
 M02 aynı solver'ı mesh-local uzayda kullanır. Object Array ayrı nesne yaratırken
 M02 tek nesnenin PolyStage mesh'inde bağımsız bileşenler üretir. Geometri IDs

@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
+import ToastContainer from '@/components/Toast/ToastContainer'
 import { createCircleSpline, mergeSplineData } from '@/lib/spline'
 import { assertSplineTopology, deleteSplineEdges } from '@/lib/spline/topology'
-import { Subject, fixture, current, frames, layer, canvas, client, world, pointer, tap, click, key, choose, assert, equal, raster, setSplineVertexSnapping as vertexSnapping } from './splineHarness'
+import { Subject, fixture, current, frames, layer, canvas, client, world, pointer, tap, click, key, assert, equal, raster, setSplineVertexSnapping as vertexSnapping } from './splineHarness'
 import { checkClosedCircleLineDrawing } from './checkClosedCircleLineDrawing'
 
 /** Private fixture only: two circular arcs with an animated affine parent.
@@ -18,7 +19,7 @@ async function hover(point: { x: number; y: number }) { pointer(canvas(), 'point
 
 /** Existing endpoint joins explicitly opt into automatic completion. */
 async function chooseLine() {
-  await choose('Add spline object', 'line')
+  await click('Draw Line')
   const checkbox = document.querySelector<HTMLInputElement>('[aria-label="Line drawing options"] [aria-label="Spline Auto Close"]')!
   if (!checkbox.checked) { flushSync(() => checkbox.click()); await frames() }
 }
@@ -67,7 +68,7 @@ async function run() {
     await chooseLine(); await tap(p)
     flushSync(() => current().setTime(500)); await frames(); await tap(q)
     equal(current().editor.getScene(), reset, 'Changed time committed a stale connection')
-    assert(Array.from(document.querySelectorAll('[role="status"]')).some(item => item.textContent?.includes('changed')), 'Stale connection did not explain its rejection')
+    assert(Array.from(document.querySelectorAll('[role="alert"]')).some(item => item.textContent?.includes('Spline source or time changed')), 'Stale connection did not explain its rejection')
     checks.push('A time change rejects the captured gesture and leaves all existing source and keys intact')
     checks.push(await checkClosedCircleLineDrawing())
     status.textContent = `PASS · ${checks.length} groups`; report.textContent = JSON.stringify({ passed: true, checks }, null, 2)
@@ -76,5 +77,5 @@ async function run() {
 }
 
 document.body.innerHTML = '<style>body{margin:16px;background:#101827;color:#e5e7eb;font:14px system-ui}nav button,#run{padding:8px;border:1px solid #475569;border-radius:5px;margin:4px}#host{max-width:1280px}pre{white-space:pre-wrap}</style><h1>Spline vertex and drawn connection acceptance</h1><button id="run">Run vertex and connection checks</button><p id="status">Ready</p><section id="host"></section><pre id="report">No checks run</pre>'
-createRoot(document.getElementById('host')!).render(<Subject />)
+createRoot(document.getElementById('host')!).render(<><Subject /><ToastContainer /></>)
 document.getElementById('run')!.onclick = () => void run()

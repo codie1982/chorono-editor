@@ -8,14 +8,13 @@ import { MAX_MODEL_BOX_SIDE } from '@/lib/model3d/source/modelDefaults'
 import type { ModelGlbReport as GlbReport } from '@/lib/model3d/render/modelGlbReport'
 import { ModelGlbReport } from './ModelGlbReport'
 import { desktopRender, type RenderScope } from '@/components/desktop/desktopRender'
-import { ModelOutputExport, type ModelOutputSelection } from './ModelOutputExport'
 import styles from './ModelRenderWorkspace.module.css'
 
 /** Export a GLB snapshot through the same prepared geometry adapter used by
  * render. The caller retains scene assets. Busy clicks cannot create duplicates. */
-export function ModelExportWorkspace({ data, resource, lookup, name, width, height, disabled, scope, output, mode, onMode }: {
+export function ModelExportWorkspace({ data, resource, lookup, name, width, height, disabled, scope }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup; name: string; width: number; height: number; disabled?: boolean
-  scope?: RenderScope; output?: ModelOutputSelection; mode: 'scene' | 'outputs'; onMode(mode: 'scene' | 'outputs'): void
+  scope?: RenderScope
 }) {
   const [filename, setFilename] = useState(name.replace(/[\\/:*?"<>|]/g, '-') || 'Scene')
   const [status, setStatus] = useState(''), [busy, setBusy] = useState(false)
@@ -31,7 +30,6 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
   const report = inspection?.report
   const blocked = !!resource?.inspectGlb && (!report || report.blockers.length > 0)
   const integrated = !!scope
-  const deliversRender = !!output && mode === 'outputs'
   useEffect(() => {
     if (!integrated) return
     let disposed = false
@@ -40,10 +38,10 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
     return () => { disposed = true }
   }, [integrated])
   useEffect(() => {
-    if (!resource?.inspectGlb || disabled || deliversRender) return
+    if (!resource?.inspectGlb || disabled) return
     try { setPreflight({ data, report: resource.inspectGlb(data, outputWidth, outputHeight, lookup) }) }
     catch (error) { setPreflight({ data, error: error instanceof Error ? error.message : String(error) }) }
-  }, [resource, disabled, data, outputWidth, outputHeight, lookup, deliversRender])
+  }, [resource, disabled, data, outputWidth, outputHeight, lookup])
 
   /** Save the checked frame, source revisions and material mapping as plain JSON. */
   const saveReport = () => {
@@ -69,15 +67,7 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
   return <section aria-label="3D export" className={styles.panel}>
     <header className={styles.header}>
       <h2>{name}</h2>
-      {output && <div role="group" aria-label="Export source" className={styles.tabs}>
-        <button type="button" aria-pressed={deliversRender} onClick={() => onMode('outputs')}>Rendered outputs</button>
-        <button type="button" aria-pressed={!deliversRender} onClick={() => onMode('scene')}>3D scene</button>
-      </div>}
     </header>
-    {output && <div className={styles.outputExport} hidden={!deliversRender}>
-      <ModelOutputExport output={output} />
-    </div>}
-    {!deliversRender && <>
       <div className={styles.scroll}>
         <section className={styles.group} aria-label="3D file settings">
           <h3 className={styles.groupTitle}>3D file</h3>
@@ -103,6 +93,16 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
         <button type="button" className={styles.primary} onClick={() => void save()} disabled={disabled || busy || blocked || !resource?.exportGlb || !target}>
           {busy ? 'Preparing…' : format === 'glb' ? 'Export GLB' : 'Export 3D file…'}</button>
       </div>
-    </>}
   </section>
+}
+
+/** Keep the existing scene-file action accessible from File without putting
+ * model conversion controls in the rendered-output workspace. */
+export function ModelSceneExportDialog({ onClose, ...scene }: Parameters<typeof ModelExportWorkspace>[0] & { onClose(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog ref={dialog} role="dialog" aria-label="Export 3D file" onClose={onClose} className={styles.sceneExportDialog}>
+    <ModelExportWorkspace {...scene} />
+    <button type="button" className={styles.button} onClick={() => dialog.current?.close()}>Close</button>
+  </dialog>
 }

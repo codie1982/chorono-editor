@@ -12,7 +12,7 @@ export interface ModelEnvironment {
 
 /** Start from the same sky and environment defaults as Chorono Render. */
 export function defaultModelEnvironment(): ModelEnvironment {
-  return { hdrHash: null, rotationDegrees: 0, strength: 1, visible: false, skyColor: [.22, .25, .3], skyStrength: 1 }
+  return { hdrHash: null, rotationDegrees: 0, strength: 1, visible: false, skyColor: [139 / 255, 188 / 255, 232 / 255], skyStrength: 1 }
 }
 
 /** Validate persisted numeric controls before the editor binds the panel. The

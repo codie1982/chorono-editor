@@ -13,8 +13,11 @@ export interface DragSnapshot {
 }
 
 interface DragState {
-  /** The kf the user actually grabbed — its snapped position drives the delta */
+  /** The snapped key whose position drives the whole group delta. */
   leader: DragSnapshot
+  /** A band can be grabbed between keys; retain that time offset. */
+  anchorOffsetMs: number
+  onClick?: (shiftHeld: boolean) => void
   /** All selected kfs (always includes leader) — moved together as one delta */
   group:  DragSnapshot[]
   snapTargets: number[]
@@ -41,11 +44,13 @@ interface Params {
 }
 
 interface DragReturn {
-  /** Attach to each keyframe's pointerdown — pass the full selection group */
+  /** Attach to a key or a range's pointerdown with its full movement group.
+   * Range gestures keep the grab offset and use their own click selection. */
   beginDrag: (
     e: React.PointerEvent<HTMLElement>,
     leader: DragSnapshot,
     group: DragSnapshot[],
+    range?: { select(extend: boolean): void },
   ) => void
   previewMs:       Record<string, number>
   snapIndicatorMs: number | null
@@ -60,8 +65,8 @@ interface DragReturn {
  *     the preview map — at most one setState per frame regardless of mouse rate.
  *
  * Multi-select contract:
- *   • The "leader" is the kf the user clicked. Its snapped target drives the
- *     delta. All other group members shift by the same delta.
+ *   • The leader is the grabbed key, or the first key of a grabbed range.
+ *     Its snapped target drives the delta shared by all group members.
  *   • The delta is clamped so no group member is pushed outside [0, durationMs].
  *   • If the selection has only one member, behaviour matches single-kf drag.
  */
@@ -106,7 +111,7 @@ export function useKeyframeDrag(params: Params): DragReturn {
   const handlePointerMove = useCallback((e: PointerEvent) => {
     const drag = dragRef.current
     if (!drag) return
-    const rawMs = paramsRef.current.clientXToMs(e.clientX)
+    const rawMs = paramsRef.current.clientXToMs(e.clientX) - drag.anchorOffsetMs
     const { timeMs: leaderRaw, snappedTo } = snapToTargets(
       rawMs, drag.snapTargets, e.metaKey || e.ctrlKey,
     )
@@ -140,7 +145,7 @@ export function useKeyframeDrag(params: Params): DragReturn {
     // Route it to the host as a click so selection (toggle) still works —
     // beginDrag preventDefaulted the native click event.
     if (Math.abs(delta) < 0.5) {
-      paramsRef.current.onLoneClick?.(drag.leader.kfId, e.shiftKey)
+      drag.onClick?.(e.shiftKey)
       paramsRef.current.onCancel()
       return
     }
@@ -165,6 +170,7 @@ export function useKeyframeDrag(params: Params): DragReturn {
     e: React.PointerEvent<HTMLElement>,
     leader: DragSnapshot,
     group: DragSnapshot[],
+    range?: { select(extend: boolean): void },
   ) => {
     if (e.button !== 0) return
     e.stopPropagation()
@@ -188,6 +194,8 @@ export function useKeyframeDrag(params: Params): DragReturn {
 
     dragRef.current = {
       leader, group: fullGroup,
+      anchorOffsetMs: range ? current.clientXToMs(e.clientX) - leader.originalMs : 0,
+      onClick: range ? range.select : shift => current.onLoneClick?.(leader.kfId, shift),
       snapTargets: current.settings.snapEnabled ? buildSnapTargets(
         { ...current.timeline, tracks: current.timeline.tracks.map(track => ({
           ...track, keyframes: track.keyframes.filter(key => !movingIds.has(key.id)),

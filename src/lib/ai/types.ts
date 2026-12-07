@@ -86,6 +86,8 @@ export interface AIToolProperty {
   required?: string[]
   default?: unknown
   anyOf?: readonly AIToolProperty[]
+  minLength?: number
+  maxLength?: number
   minItems?: number
   maxItems?: number
   uniqueItems?: boolean

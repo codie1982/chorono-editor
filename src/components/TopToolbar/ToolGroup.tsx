@@ -3,6 +3,7 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { TransformSpace } from '@/lib/canvas/math/transformAxes'
 import { legacySelectionStyle, selectionRegionForTool, type SelectionRegionStyle } from '@/lib/selection/selectionGesture'
 import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
+import type { DockEdge } from '@/components/dock/types'
 import DropdownButton from './DropdownButton'
 
 export type ToolMode =
@@ -16,6 +17,8 @@ export type ToolMode =
   | 'spline-draw'
   /** Persistent native shape placement selected through Layer → Add. */
   | 'shape-draw'
+  /** Click successive joints to prepare a native 2D bone chain. */
+  | 'bone-draw'
 
 /** True for any of the four canvas-shape selection tools. */
 export function isSelectionTool(m: ToolMode): boolean {
@@ -31,6 +34,7 @@ export type SelectionContainMode = 'inside' | 'touching'
 
 export interface ToolGroupProps {
   vertical?: boolean
+  dockEdge?: Exclude<DockEdge, 'center'>
   transformSpace?: TransformSpace
   onTransformSpaceChange?: (space: TransformSpace) => void
   mode:     ToolMode
@@ -95,16 +99,17 @@ export function activateViewportTool(props: Pick<ToolGroupProps, 'mode' | 'onCha
  */
 export default function ToolGroup({
   mode, onChange, onPanToggle, penAuto, containMode, onContainModeChange, selectionStyle = 'box', onSelectionStyleChange, selectionMode, onSelectionModeChange,
-  transformSpace = 'scene', onTransformSpaceChange, vertical = false,
+  transformSpace = 'scene', onTransformSpaceChange, vertical = false, dockEdge,
 }: ToolGroupProps) {
+  const desktop = vertical || !!dockEdge
   const effectivePen = mode === 'pen' || penAuto
   const style = legacySelectionStyle(mode) ?? (selectionMode ? legacySelectionStyle(selectionMode) : null) ?? selectionStyle
   const chooseStyle = (value: SelectionRegionStyle) => onSelectionStyleChange ? onSelectionStyleChange(value) : onSelectionModeChange ? onSelectionModeChange(`selection-${value}` as SelectionToolMode) : onChange(`selection-${value}` as ToolMode)
   const showContainToggle = selectionRegionForTool(mode, style) != null && containMode != null && onContainModeChange != null
   return (
     <div className={`flex shrink-0 items-center gap-1 ${vertical ? 'desktop-vertical-tools flex-col py-1' : ''}`}
-      role={vertical ? 'toolbar' : undefined} aria-label={vertical ? '2D viewport tools' : undefined}
-      aria-orientation={vertical ? 'vertical' : undefined} onKeyDown={vertical ? handleDesktopToolKeys : undefined}>
+      role={desktop ? 'toolbar' : undefined} aria-label={desktop ? '2D viewport tools' : undefined}
+      aria-orientation={vertical ? 'vertical' : dockEdge ? 'horizontal' : undefined} onKeyDown={desktop ? handleDesktopToolKeys : undefined}>
       <DocumentationHelp topic={isSelectionTool(mode) ? 'editor/canvas/selection' : mode === 'spline-draw' ? 'editor/canvas/compound-splines#draw-and-append-spline-contours' : 'editor/canvas/tools'} compact />
       <ToolBtn active={mode === 'select'} hint="Select" shortcut="V" onClick={() => onChange('select')}>
         <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
@@ -139,7 +144,7 @@ export default function ToolGroup({
           <path d="M9 9 L13 13 M9 13 L13 13 L13 9" />
         </svg>
       </ToolBtn>
-      {onTransformSpaceChange && (vertical ? <DropdownButton label="Axes" ariaLabel="Transform axes" appearance="desktop-tool"
+      {onTransformSpaceChange && (desktop ? <DropdownButton label="Axes" ariaLabel="Transform axes" appearance="desktop-tool" toolDockEdge={dockEdge}
         sections={[{ label: 'Transform axes', items: (['scene', 'local'] as const).map(space => ({
           kind: 'action', label: `${space === 'scene' ? 'Scene axes' : 'Local axes'}${space === transformSpace ? ' ✓' : ''}`,
           onSelect: () => onTransformSpaceChange(space),

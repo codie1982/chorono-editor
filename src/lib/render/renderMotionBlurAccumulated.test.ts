@@ -11,6 +11,7 @@ afterEach(() => vi.restoreAllMocks())
 function fixture() {
   const scene=emptyScene(),layer=newRectLayer()
   layer.motionBlur={...DEFAULT_MOTION_BLUR,enabled:true,baked:false}
+  scene.composition={...scene.composition,width:1920,height:1080}
   scene.layers=[layer]
   vi.spyOn(gpuMotionBlur,'begin').mockReturnValue(true)
   const cancel=vi.spyOn(gpuMotionBlur,'cancel').mockImplementation(() => {})
@@ -22,9 +23,10 @@ function fixture() {
 it('releases the sample lease and pass when nested rendering throws', () => {
   const {cancel,invoke}=fixture(),release=vi.fn()
   vi.spyOn(renderSurfacePool,'acquire').mockReturnValue({canvas:{} as HTMLCanvasElement,
-    context:{setTransform(){},clearRect(){}} as unknown as CanvasRenderingContext2D,release})
+    context:{setTransform(){},clearRect(){},scale(){}} as unknown as CanvasRenderingContext2D,release})
   expect(() => invoke({renderSingleLayer(){throw new Error('nested render failed')}} as unknown as CanvasRenderer)).toThrow('nested render failed')
   expect(release).toHaveBeenCalledOnce();expect(cancel).toHaveBeenCalledOnce()
+  expect(gpuMotionBlur.begin).toHaveBeenCalledWith(720, 405, 12)
 })
 it('cancels a begun pass if sample admission fails before a lease exists', () => {
   const {cancel,invoke}=fixture()

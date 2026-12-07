@@ -47,14 +47,9 @@ export function SkinWeightOverlay({ scene, timeMs, overrides, zoom, width, heigh
     })
   }, [scene, timeMs, overrides, settings.layerId, zoom])
   const source = scene.layers.find(l => l.id === settings.layerId)
-  const heatPaths = useMemo(() => {
+  const heatPoints = useMemo(() => {
     const weights = new Map((draft ?? source)?.mesh2d?.skin?.vertices.map(v => [v.vertexId, v.influences.find(w => w.boneId === settings.boneId)?.weight ?? 0]))
-    const paths = Array.from({ length: 32 }, () => '')
-    for (const point of points) {
-      const band = Math.min(31, Math.floor((weights.get(point.id) ?? 0) * 32))
-      paths[band] += `M${point.x - 2} ${point.y - 2}h4v4h-4Z`
-    }
-    return paths
+    return points.map(point => ({ x: point.x, y: point.y, weight: weights.get(point.id) ?? 0 }))
   }, [draft, source, points, settings.boneId])
   useEffect(() => {
     if (!stroke.current) return
@@ -109,10 +104,26 @@ export function SkinWeightOverlay({ scene, timeMs, overrides, zoom, width, heigh
     }}
     onPointerCancel={cancel} onLostPointerCapture={cancel} onPointerLeave={() => setCursor(null)}>
     <desc>Blue means low weight, red means high weight. Inspect exact selected weights in the Skin panel.</desc>
-    {heatPaths.map((path, band) => {
-      const weight = (band + .5) / 32
-      return path ? <path key={band} d={path} fill={`rgb(${Math.round(weight * 255)},80,${Math.round((1 - weight) * 255)})`} stroke="white" strokeWidth={.5} /> : null
-    })}
+    <SkinWeightHeatmap points={heatPoints} />
     {cursor && <circle cx={cursor.x} cy={cursor.y} r={settings.radius} fill="none" stroke="#bfdbfe" strokeWidth={1} pointerEvents="none" />}
   </svg>
+}
+
+export interface SkinHeatPoint { readonly x: number; readonly y: number; readonly weight: number }
+
+/** Shared editor-only heat markers in CSS pixels. A bounded number of paths
+ * draws normalized weights for both staged binding and painting. */
+export function SkinWeightHeatmap({ points }: { points: readonly SkinHeatPoint[] }) {
+  const paths = useMemo(() => {
+    const grouped = Array.from({ length: 32 }, () => '')
+    for (const point of points) {
+      const band = Math.min(31, Math.floor(point.weight * 32))
+      grouped[band] += `M${point.x - 2} ${point.y - 2}h4v4h-4Z`
+    }
+    return grouped
+  }, [points])
+  return <>{paths.map((path, band) => {
+    const weight = (band + .5) / 32
+    return path ? <path key={band} d={path} fill={`rgb(${Math.round(weight * 255)},80,${Math.round((1 - weight) * 255)})`} stroke="white" strokeWidth={.5} /> : null
+  })}</>
 }

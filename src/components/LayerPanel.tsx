@@ -3,14 +3,14 @@ import { LayerPresetStagger } from './timeline/LayerPresetStagger'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { layerHelpTopic } from '@/components/help/documentation'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
-import { buildAddLayerMenu } from '@/components/layers/add/buildAddLayerMenu'
+import { buildAddLayerMenu, compositionAddGroups } from '@/components/layers/add/buildAddLayerMenu'
 import { useMemo, useRef, useState } from 'react'
 import type { Layer } from '@/lib/types'
 import ChoronoIcon from '@/components/ui/ChoronoIcon'
 import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
 import { agentHandoffMenu } from '@/components/agentHandoff/menu'
 import type { AgentHandoffRequest } from '@/lib/agentHandoff/prompt'
-import { LAYER_TYPE_ICON, ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
+import { LAYER_TYPE_ICON } from '@/lib/icons/iconMap'
 import { buildLegacyLayerRows } from '@/lib/sceneExplorer/legacyLayerRows'
 import { RowLayout } from '@/lib/editor/virtualization/RowLayout'
 import { useRowWindow } from '@/components/virtualization/useRowWindow'
@@ -149,7 +149,8 @@ export default function LayerPanel({
     onAdd, getDocumentSignal, onAddImage, onAddVideo, onAddAudio, onImportSvg, onImportModel,
   }))
 
-  const activeGroup = ADD_LAYER_GROUPS.find(g => g.title === activeCategory) ?? ADD_LAYER_GROUPS[0]
+  const addGroups = compositionAddGroups()
+  const activeGroup = addGroups.find(g => g.title === activeCategory) ?? addGroups[0]
 
   // ── Drag-drop handlers ────────────────────────────────────────────────────
   // Native HTML5 drag-and-drop is good enough here — it handles the ghost
@@ -272,7 +273,7 @@ export default function LayerPanel({
         <div className="border-b border-gray-700 bg-gray-950">
           {/* Category tabs */}
           <div className="flex overflow-x-auto scrollbar-none border-b border-gray-800">
-            {ADD_LAYER_GROUPS.map(g => (
+            {addGroups.map(g => (
               <button
                 key={g.title}
                 onClick={() => setCategory(g.title)}

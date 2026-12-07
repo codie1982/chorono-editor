@@ -27,15 +27,22 @@ class RenderEnvironments {
     return existsSync(draft) ? draft : undefined
   }
 
-  async mirror(root, scene) {
+  /** Copy each locally available content-addressed HDR once. Optional history
+   * references come from the renderer's committed source traversal. Missing
+   * local files are returned so a caller can require a complete archive. */
+  async mirror(root, scene, historyHashes = []) {
     const hashes = new Set([...scene.layers, ...(scene.projectModelScenes ?? [])]
       .map(layer => layer.model3d?.renderEnvironment?.hdrHash).filter(Boolean))
+    for (const hash of historyHashes) hashes.add(hash)
+    const missing = []
     for (const hash of hashes) {
       const destination = projectPath(root, `assets/other/${this.#filename(hash)}`, true)
       if (existsSync(destination)) continue
       const source = await this.source(hash)
       if (source) await writeAtomic(destination, await readBounded(source, 64 * 1024 ** 2))
+      else missing.push(hash)
     }
+    return missing
   }
 
   #filename(hash) {

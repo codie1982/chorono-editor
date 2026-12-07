@@ -2,6 +2,7 @@ import { measureJson } from '@/lib/format/json'
 import type { ResourceAllocator, ResourceReservation } from '@/lib/resources/budget/types'
 import { canonicalJson } from '@/lib/hash/CanonicalRecordHash'
 import type { ParticleIdentity, ParticleMeasurementFrame, ParticleRecordingIdentity } from './ParticleMeasurement'
+import { ParticleDeathIndex, type ParticleDeathRecord } from './ParticleDeathIndex'
 import { PARTICLE_REFERENCE_LIMITS, validateParticleMeasurementFrame, validParticleSerial } from './ParticleMeasurementValidation'
 
 /** The capture window is inclusive and measured in full physics ticks, never UI frames. */
@@ -33,6 +34,7 @@ export type ParticleLookup =
  */
 export class ParticleCapture {
   private readonly frames = new Map<number, string>()
+  private readonly deaths = new ParticleDeathIndex()
   private readonly reservation: ResourceReservation
   private readonly identity: ParticleRecordingIdentity
   private readonly options: ParticleCaptureOptions
@@ -78,11 +80,11 @@ export class ParticleCapture {
     if (frame.tick < this.options.startTick) return true
     if (frame.tick > this.options.endTick) throw new Error('Capture missed a required tick')
     validateParticleMeasurementFrame(frame)
-    if (canonicalJson(frame.identity) !== canonicalJson(this.identity)) throw new Error('Capture source/generation identity mismatch')
+    if (!this.matches(frame.identity)) throw new Error('Capture source/generation identity mismatch')
     if (frame.tick !== (this.lastCompleteTick === null ? this.options.startTick : this.lastCompleteTick + 1)) throw new Error('Capture requires contiguous full ticks')
     const measured = measureJson(frame, { maxBytes: 16 * 1024 ** 2, maxChars: 16 * 1024 ** 2, maxNodes: 1_000_000 })
     const nextBytes = this.bytes + measured.utf8Bytes, nextEvents = this.eventCount + frame.events.length
-    const nextMemory = this.memoryBytes + measured.chars * 2 + 128
+    const nextMemory = this.memoryBytes + measured.chars * 2 + 128 + this.deaths.nextBytes(frame)
     if (nextBytes > this.options.maxBytes || nextEvents > this.options.maxEvents || !this.reservation.resize(nextMemory)) {
       this.state = 'budget-stopped'; this.missingFromTick = frame.tick
       return false
@@ -90,6 +92,7 @@ export class ParticleCapture {
     let encoded: string
     try { encoded = JSON.stringify(frame) } catch (error) { this.reservation.resize(this.memoryBytes); throw error }
     this.frames.set(frame.tick, encoded)
+    this.deaths.append(frame)
     this.memoryBytes = nextMemory; this.bytes = nextBytes; this.eventCount = nextEvents; this.lastCompleteTick = frame.tick
     if (frame.tick === this.options.endTick) this.state = 'complete'
     return true
@@ -99,6 +102,14 @@ export class ParticleCapture {
   frame(tick: number): ParticleMeasurementFrame | undefined {
     const encoded = this.frames.get(tick)
     return encoded === undefined ? undefined : JSON.parse(encoded) as ParticleMeasurementFrame
+  }
+
+  /** Match the complete recording identity before mixing diagnostics or exposing history. */
+  matches(identity: ParticleRecordingIdentity): boolean { return canonicalJson(identity) === canonicalJson(this.identity) }
+
+  /** Read one indexed terminal row at or before an available current capture tick. */
+  death(id: string, tick: number): ParticleDeathRecord | undefined {
+    return this.frames.has(tick) ? this.deaths.read(id, tick, index => this.frame(index)) : undefined
   }
 
   /** Exact lookup distinguishes wrong generation/unrecorded time from absence in a full recorded tick. */
@@ -160,6 +171,6 @@ export class ParticleCapture {
 
   /** Dispose encoded storage before releasing its charge; repeat disposal is harmless. */
   dispose(): void {
-    this.frames.clear(); this.reservation.release(); this.state = 'disposed'
+    this.frames.clear(); this.deaths.clear(); this.reservation.release(); this.state = 'disposed'
   }
 }

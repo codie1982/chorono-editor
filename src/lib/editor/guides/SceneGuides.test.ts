@@ -5,6 +5,8 @@ import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { assertScene } from '../../mcp/protocol'
 import { portableScene } from '../../mcp/editor'
 import { exportToRuntime } from '../../export/runtimeExport'
+import { makeEditViewportHelperCmd, measureViewport } from './measurementCommands'
+import { viewportPointHelper } from '../../geometry/guides/sceneGuideData'
 
 describe('scene guide source ownership', () => {
   it('rejects stale pointer/delete records before editing while allowing the exact current guide', () => {
@@ -36,6 +38,30 @@ describe('scene guide source ownership', () => {
     expect(loaded.editorGuides).toEqual(scene.editorGuides); expect(() => assertScene(loaded)).not.toThrow()
     expect(exportToRuntime(scene)).not.toHaveProperty('editorGuides')
     expect(() => parseSceneJson(JSON.stringify(emptyScene()), true)).not.toThrow()
+  })
+  it('preserves colored helpers, stable references and calibration through Undo, Redo and portable export', async () => {
+    const base = emptyScene()
+    const command = makeEditViewportHelperCmd(base, { kind: 'add', helper: { id: 'source-point', kind: 'point',
+      points: [{ x: 25, y: 30 }], locked: true, color: '#AA5500' } })
+    const point = command.execute(base), restored = command.execute(command.undo(point))
+    expect(restored.editorGuides).toEqual(point.editorGuides)
+    expect(restored.layers).toBe(base.layers)
+    expect(restored.timelines).toBe(base.timelines)
+    expect(() => makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { points: [{ x: 99, y: 0 }] } })).toThrow('Unlock')
+    const hidden = makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { hidden: true, color: '#5566AA' } }).execute(point)
+    const calibrated = makeEditViewportHelperCmd(hidden, { kind: 'calibrate', calibration: { unit: 'in', pixelsPerInch: 100 } }).execute(hidden)
+    const circle = makeEditViewportHelperCmd(calibrated, { kind: 'add', helper: { id: 'circle-a', kind: 'circle',
+      points: [{ x: 20, y: 20 }, { x: 50, y: 60 }] } }).execute(calibrated)
+    const line = makeEditViewportHelperCmd(circle, { kind: 'add', helper: { id: 'line-a', kind: 'guideLine',
+      points: [{ x: 0, y: 0 }, { x: 0, y: 150 }] } }).execute(circle)
+    const reopened = parseSceneJson(JSON.stringify(await portableScene(line)), true)
+    expect(reopened.editorGuides).toEqual(line.editorGuides)
+    expect(viewportPointHelper(reopened.editorGuides, 'source-point')).toEqual({ x: 25, y: 30 })
+    expect(viewportPointHelper(reopened.editorGuides, 'circle-a')).toBeUndefined()
+    expect(measureViewport(reopened, { kind: 'circle', points: [{ x: 20, y: 20 }, { x: 50, y: 60 }] }))
+      .toEqual({ kind: 'circle', radius: { pixels: 50, value: .5, unit: 'in' }, diameter: { pixels: 100, value: 1, unit: 'in' } })
+    expect(exportToRuntime(reopened)).toEqual(exportToRuntime(base))
+    expect(() => makeEditViewportHelperCmd(line, { kind: 'update', id: 'line-a', patch: { color: 'not a color' } })).toThrow('Invalid')
   })
   it('validates malformed source versions, IDs, positions and bounded counts at JSON/MCP entry points', () => {
     const invalid = [null, { version: 2, guides: [] }, { version: 1, guides: [{ id: 'a', axis: 'z', position: 0 }] },

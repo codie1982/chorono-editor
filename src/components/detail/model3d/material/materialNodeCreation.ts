@@ -1,6 +1,6 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
+import { connectMaterialPorts, DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_UV, materialGraphForEditing, materialGraphPorts, MAX_MATERIAL_GRAPH_NODES, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
@@ -25,8 +25,19 @@ export const MATERIAL_NODE_CATALOG = [
 ] as const
 type LibraryKind = (typeof MATERIAL_NODE_CATALOG)[number][0]
 export type MaterialNodeRequest = { kind: LibraryKind } | { kind: 'image'; slot: ModelTextureInputSpec[0]; image: number }
-export type AddMaterialNode = (request: MaterialNodeRequest, position?: MaterialGraphPoint) => void
+export type MaterialEndpoint = { ref: MaterialPortRef; direction: 'in' | 'out'; type: MaterialPort['type'] }
+export type MaterialNodeConnection = { origin: MaterialEndpoint; newPort: string }
+export type AddMaterialNode = (request: MaterialNodeRequest, position?: MaterialGraphPoint, link?: MaterialNodeConnection) => void
 export const MATERIAL_NODE_TRANSFER = 'text/x-chorono-material-node'
+
+const v2Kinds = new Set<LibraryKind>(['layerStack', 'bitmap', 'checker', 'noise', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'])
+
+/** Convert scalar shortcuts to Number nodes and match the opposite port direction and exact type. */
+export function compatibleMaterialNodePorts(kind: LibraryKind, graphVersion: MaterialGraph['version'], origin: MaterialEndpoint): readonly MaterialPort[] {
+  const nodeKind: MaterialGraphKind = kind === 'roughness' || kind === 'metalness' || kind === 'specular' ? 'number' : kind
+  return materialGraphPorts(nodeKind, origin.direction === 'out' ? 'input' : 'output', v2Kinds.has(kind) ? 2 : graphVersion)
+    .filter(port => port.type === origin.type)
+}
 
 /** Decode only the bounded node request. Image indices are checked again against the receiving material. */
 export function readMaterialNodeRequest(value: string): MaterialNodeRequest | undefined {
@@ -50,11 +61,13 @@ export function defaultMaterialImage(target: ModelMaterialTarget, [slot, , space
 
 /** Build a single draft patch for a library click, graph drop or context menu.
  * Position is the optional upper-left card origin in unzoomed graph pixels.
- * Image cards address the existing PBR slot and reuse its color-space contract. */
-export function createMaterialNode(target: ModelMaterialTarget, request: MaterialNodeRequest, position?: MaterialGraphPoint):
+ * An optional cable and the created node are validated and published together.
+ * Legacy image cards address the existing PBR slot and reuse its color-space contract. */
+export function createMaterialNode(target: ModelMaterialTarget, request: MaterialNodeRequest, position?: MaterialGraphPoint, link?: MaterialNodeConnection):
   { patch: Partial<ModelMaterial>; selection: MaterialNodeSelection } | undefined {
-  const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
+  const graph = materialGraphForEditing(target.surface.graph)
   if (request.kind === 'image') {
+    if (link) return
     const input = MODEL_TEXTURE_INPUTS.find(([slot]) => slot === request.slot)
     if (!input || !target.textures?.names[request.image] || target.textures.colorSpaces[request.image] !== input[2]) return
     const layout = position ? { graph: { ...graph, positions: { ...graph.positions, [`image:${request.slot}`]: position } } } : {}
@@ -86,7 +99,12 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
     case 'normalDecode': node = { id, kind, convention: 'opengl', strength: 1 }; break
     default: node = { id, kind: 'number', channel: kind, value: output[kind] }
   }
-  const version = ['layerStack', 'bitmap', 'checker', 'noise', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'].includes(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
-  return { patch: { graph: { ...graph, version, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
+  const added: MaterialGraph = { ...graph, nodes: [...graph.nodes, node], ...layout }
+  let connected: MaterialGraph | undefined = added
+  if (link) {
+    const port = { node: id, port: link.newPort }, endpoint = link.origin.ref
+    connected = link.origin.direction === 'in' ? connectMaterialPorts(added, port, endpoint) : connectMaterialPorts(added, endpoint, port)
+  }
+  if (connected) return { patch: { graph: connected }, selection: { kind: 'node', id } }
 }

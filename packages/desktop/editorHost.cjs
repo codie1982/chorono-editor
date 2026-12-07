@@ -13,9 +13,10 @@ const header = 'x-chorono-desktop-session'
 
 /** Owns the packaged Next process and its per-launch session credential. The
  * fixed origin keeps IndexedDB and dock preferences stable between launches.
+ * MCP uses private state and a portable-project directory in the app profile.
  * Readiness rejects collisions and has a bounded timeout. Stop is idempotent.
  */
-function startEditorHost(resources, onExit) {
+function startEditorHost(resources, profile, onExit) {
   const token = randomBytes(32).toString('hex')
   const proof = createHash('sha256').update(token).digest('hex')
   const lifetime = new AbortController()
@@ -23,6 +24,9 @@ function startEditorHost(resources, onExit) {
     env: {
       NODE_ENV: 'production', HOSTNAME: local.hostname, PORT: local.port,
       CHORONO_DESKTOP_SESSION: token, CHORONO_DESKTOP_HOST: local.host,
+      CHORONO_MCP_ENABLED: '1',
+      CHORONO_MCP_STATE_DIR: join(profile, 'mcp'),
+      CHORONO_MCP_PROJECT_DIR: join(profile, 'mcp', 'projects'),
       CHORONO_INTEGRATED_RENDER: join(resources, 'chorono-render'),
       NEXT_TELEMETRY_DISABLED: '1',
     },

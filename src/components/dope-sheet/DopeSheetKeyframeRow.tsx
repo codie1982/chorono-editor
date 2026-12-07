@@ -1,7 +1,8 @@
 'use client'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { DopeSheetRow } from './types'
 import { DOPE_SHEET_ROW_HEIGHT } from './types'
+import { sameKeyTime } from '@/lib/timeline/authoring/keyTimePolicy'
 import { groupDopeSheetKeys } from '@/lib/dope-sheet/rows'
 import type { VirtualRowAttributes } from '@/components/virtualization/WindowedRows'
 import { KeyGlyphLayer } from '@/components/timeline/glyphs'
@@ -13,6 +14,8 @@ interface Props {
   selectedKfIds: Set<string>
   previewMs: Record<string, number>
   pixelsPerMs: number
+  frameMs: number
+  frameLabels: boolean
   visibleStartMs: number
   visibleEndMs: number
   currentTimeMs: number
@@ -21,6 +24,8 @@ interface Props {
   onKeyPointerDown: (event: React.PointerEvent<HTMLElement>, ids: string[]) => void
   onKeySelect: (ids: string[], shift: boolean, toggle: boolean) => void
   onEmptyPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void
+  showKeys?: boolean
+  overlay?: ReactNode
 }
 
 export default function DopeSheetKeyframeRow(props: Props) {
@@ -49,7 +54,7 @@ export default function DopeSheetKeyframeRow(props: Props) {
     })}
     <div className="dope-current-time" style={{ left: props.currentTimeMs * pixelsPerMs }} />
     {props.snapTarget != null && <div className="dope-snap-target" style={{ left: props.snapTarget * pixelsPerMs }} />}
-    <KeyGlyphLayer points={points} width={width} height={DOPE_SHEET_ROW_HEIGHT} left={props.visibleStartMs * pixelsPerMs}
+    {props.showKeys !== false && <KeyGlyphLayer points={points} width={width} height={DOPE_SHEET_ROW_HEIGHT} left={props.visibleStartMs * pixelsPerMs}
       label={row.node.name} selected={props.selectedKfIds} radius={5}
       palette={DOPE_PALETTE}
       onPointerDown={(point, event) => props.onKeyPointerDown(event, groups[point.sourceIndex].ids)}
@@ -58,12 +63,16 @@ export default function DopeSheetKeyframeRow(props: Props) {
       const group = groups[point.sourceIndex]
       const allSelected = group.ids.every(id => props.selectedKfIds.has(id))
       const someSelected = group.ids.some(id => props.selectedKfIds.has(id))
+      const frame = group.timeMs / props.frameMs
+      const subframe = !sameKeyTime(group.timeMs, Math.round(frame) * props.frameMs)
+      const timeLabel = props.frameLabels ? `${+frame.toFixed(3)}f` : `${+group.timeMs.toFixed(3)}ms`
+      const accessibleTime = props.frameLabels ? `${+frame.toFixed(3)} frames` : `${+group.timeMs.toFixed(3)} milliseconds`
       const count = group.ids.length > 1 ? `${group.ids.length} keyframes` : 'keyframe'
       return <button type="button" key={group.ids[0]} data-key-id={group.ids[0]} data-key-ids={group.ids.join(' ')}
-        data-glyph-control="" aria-describedby={accessibility.descriptionId}
+        data-glyph-control="" data-subframe={subframe || undefined} aria-describedby={accessibility.descriptionId}
         className={`keyframe-symbol ${allSelected ? 'selected' : someSelected ? 'partially-selected' : ''}`}
         style={{ left: point.x }}
-        aria-label={`${row.node.name} ${count} at ${Math.round(group.timeMs)} milliseconds${accessibility.ordinal ? ` · ${accessibility.ordinal}` : ''}`}
+        aria-label={`${row.node.name} ${count} at ${accessibleTime}${subframe ? ' · subframe' : ''}${accessibility.ordinal ? ` · ${accessibility.ordinal}` : ''}`}
         aria-pressed={allSelected ? true : someSelected ? 'mixed' : false}
         onPointerDown={event => props.onKeyPointerDown(event, group.ids)}
         onKeyDown={event => {
@@ -71,10 +80,11 @@ export default function DopeSheetKeyframeRow(props: Props) {
           event.preventDefault(); event.stopPropagation()
           props.onKeySelect(group.ids, event.shiftKey, event.ctrlKey || event.metaKey)
         }}
-        title={`${row.node.name}: ${Math.round(group.timeMs)}ms · ${count}`}>
+        title={`${row.node.name}: ${timeLabel} · ${count}${subframe ? ' · subframe' : ''}`}>
         ◆
       </button>
-    }} />
+    }} />}
+    {props.overlay}
   </div>
 }
 

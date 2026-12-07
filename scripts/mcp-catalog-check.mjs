@@ -40,7 +40,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 44 : 81)
+    assert.equal(tools.length, profile === 'standard' ? 134 : 170)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
     assert.equal(summary.splineEditing.version, 1)
@@ -53,6 +53,13 @@ async function inspect(profile) {
         assert(detail.tool.inputSchema.required.includes('expectedRevision'))
       }
     }
+    const wireList = await call({toolName:'list_wire_parameters'})
+    assert(wireList.advertised && !wireList.callableInBatch)
+    assert.equal(tools.find(tool => tool.name === 'list_wire_parameters')?.annotations?.readOnlyHint, true)
+    const wireWrite = await call({toolName:'add_parameter_wire'})
+    assert(wireWrite.advertised && wireWrite.callableInBatch)
+    assert(wireWrite.tool.inputSchema.required.includes('targetLayerId'))
+    assert(wireWrite.tool.inputSchema.required.includes('readToken'))
     const sourceDetail = await call({toolName:'create_layer'})
     assert(sourceDetail.tool.inputSchema.required.includes('readToken'))
     assert(sourceDetail.tool.inputSchema.required.includes('expectedRevision'))
@@ -79,7 +86,7 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 81); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 170); assert.equal(typeof full.scripting, 'string')
     await writeFile(path.join(output, `${profile}-catalog.json`), JSON.stringify(tools, null, 2) + '\n')
     report.profiles[profile] = { tools: tools.length, schemaProperties: docs.count,
       undocumentedProperties: docs.missing.length, jsonBytes: Buffer.byteLength(JSON.stringify(tools)),

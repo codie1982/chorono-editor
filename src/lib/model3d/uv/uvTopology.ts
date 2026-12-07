@@ -111,6 +111,19 @@ export function uvComponentFaces(topology: UvTopology, mode: UvComponentMode, id
   }
 }
 
+/** A selected-face projection must create an independent editable UV patch.
+ * Mark valid manifold boundaries as cuts even where the coordinates coincide. */
+export function uvProjectionBoundaryCuts(topology: UvTopology | undefined, selected: ReadonlySet<string>): string[] {
+  if (!topology || selected.size === topology.faces.size) return []
+  const cuts: string[] = []
+  for (const edge of Array.from(topology.edges.values())) {
+    const [a, b] = edge.uses
+    if (edge.uses.length !== 2 || topology.cuts.has(edge.id) || selected.has(a.faceId) === selected.has(b.faceId)) continue
+    if (a.from.vertexId === b.to.vertexId && a.to.vertexId === b.from.vertexId && a.from.vertexId !== a.to.vertexId) cuts.push(edge.id)
+  }
+  return cuts
+}
+
 /** Return only the editable UV handles belonging to the chosen boundary.
  * Reject nonmanifold, degenerate and inconsistent-winding cuts atomically.
  * Corner coordinates remain identical so the sampled texture stays in place. */

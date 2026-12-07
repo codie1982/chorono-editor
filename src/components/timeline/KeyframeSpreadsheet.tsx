@@ -37,11 +37,15 @@ interface Props {
   onUpdateEasing: (kfId: string, trackTarget: string, toEasing: EasingType) => void
   onDelete: (kfId: string, trackTarget: string) => void
   onClose: () => void
+  /** A Curve host may show editable subframe positions using scene FPS. */
+  frameRate?: number
 }
 
 export default function KeyframeSpreadsheet({
-  rows, onUpdateTime, onUpdateValue, onUpdateEasing, onDelete, onClose,
+  rows, onUpdateTime, onUpdateValue, onUpdateEasing, onDelete, onClose, frameRate,
 }: Props) {
+  const frameMs = frameRate && frameRate > 0 ? 1000 / frameRate : undefined
+  const timeLabel = frameMs ? 'Frame' : 'Time (ms)'
   const [editing, setEditing] = useState<{ kfId: string; field: 'time' | 'value' } | null>(null)
   /** Selection identifies the native key, never its current row index. */
   function startEdit(kfId: string, field: 'time' | 'value', _initial: string) { setEditing({ kfId, field }) }
@@ -71,7 +75,7 @@ export default function KeyframeSpreadsheet({
             <thead className="bg-gray-900 sticky top-0">
               <tr className="text-gray-500 text-[10px] uppercase tracking-wider">
                 <th className="px-2 py-1 text-left">Track</th>
-                <th className="px-2 py-1 text-right">Time (ms)</th>
+                <th className="px-2 py-1 text-right">{timeLabel}</th>
                 <th className="px-2 py-1 text-right">Value</th>
                 <th className="px-2 py-1 text-left">Easing</th>
                 <th className="px-2 py-1 text-center w-8"></th>
@@ -88,14 +92,14 @@ export default function KeyframeSpreadsheet({
                     </td>
                     <td className="px-2 py-1 text-right">
                       {isEditingTime ? (
-                        <ScrubInput disableScrub key={row.kfId + ':time'} fieldLabel="Key time (ms)" value={row.timeMs} min={0}
-                          onChange={number => { onUpdateTime(row.kfId, row.trackTarget, row.timeMs, number); setEditing(null) }} />
+                        <ScrubInput disableScrub key={row.kfId + ':time'} fieldLabel={frameMs ? 'Key frame' : 'Key time (ms)'} value={row.timeMs / (frameMs ?? 1)} min={0}
+                          onChange={number => { onUpdateTime(row.kfId, row.trackTarget, row.timeMs, number * (frameMs ?? 1)); setEditing(null) }} />
                       ) : (
                         <button
                           onClick={() => startEdit(row.kfId, 'time', row.timeMs.toString())}
                           className="text-gray-300 hover:text-cyan-300 hover:bg-gray-800 rounded px-1"
                         >
-                          {row.timeMs.toFixed(0)}
+                          {frameMs ? Number((row.timeMs / frameMs).toFixed(5)) : row.timeMs.toFixed(0)}
                         </button>
                       )}
                     </td>

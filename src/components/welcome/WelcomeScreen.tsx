@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { COMPOSITION_PRESETS, type Composition, type CompositionPreset } from '@/lib/types'
+import { resolveDocumentName } from '@/lib/editor/documentName'
 import type { WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
 import { WelcomeArtwork } from './WelcomeArtwork'
 import { WelcomeIcon } from './WelcomeIcon'
@@ -31,7 +32,7 @@ const labels: Record<string, string> = { youtube: 'Landscape', square: 'Square',
  */
 export default function WelcomeScreen(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [name, setName] = useState('Untitled project')
+  const [name, setName] = useState('')
   const [presetId, setPresetId] = useState('youtube')
   const [frameRate, setFrameRate] = useState(30)
   const [formError, setFormError] = useState<string | null>(null)
@@ -45,7 +46,7 @@ export default function WelcomeScreen(props: Props) {
   /** Uses native form validation; rejected/cancelled replacements keep this view open. */
   const create = (event: FormEvent) => {
     event.preventDefault()
-    try { props.onCreate({ name, presetId, frameRate }) }
+    try { props.onCreate({ name: resolveDocumentName(name, [props.composition.id]), presetId, frameRate }) }
     catch (error) { setFormError((error as Error).message) }
   }
 
@@ -73,7 +74,8 @@ export default function WelcomeScreen(props: Props) {
           <p className={styles.panelDescription}>Choose a format. Create your first animation.</p>
           <form onSubmit={create}>
             <label className={styles.field}>Project name
-              <input autoFocus required maxLength={80} value={name} onChange={event => setName(event.target.value)} autoComplete="off" />
+              <input autoFocus maxLength={80} value={name} placeholder="Leave blank for an automatic name"
+                onChange={event => setName(event.target.value)} autoComplete="off" />
             </label>
             <fieldset className={styles.formats}>
               <legend>Canvas size</legend>

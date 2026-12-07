@@ -15,6 +15,8 @@ export interface Mesh2DGPUDrawParams {
   readonly sourceWidth: number
   readonly sourceHeight: number
   readonly sampling: 'linear' | 'nearest'
+  /** Repeat in U and V. An omitted mode clips UVs outside the image. */
+  readonly textureWrap?: 'repeat'
   readonly backingWidth: number
   readonly backingHeight: number
   readonly localToBacking: Mesh2DBackingTransform
@@ -32,6 +34,8 @@ export abstract class Mesh2DGPUBackend {
   protected _contextLost = false
   get contextLost(): boolean { return this._contextLost }
   abstract get canvas(): HTMLCanvasElement
+  /** Whether this actual context can repeat a texture of the given pixel size. */
+  abstract supportsTextureRepeat(width: number, height: number): boolean
   abstract draw(params: Mesh2DGPUDrawParams): boolean
   abstract dispose(): void
 }

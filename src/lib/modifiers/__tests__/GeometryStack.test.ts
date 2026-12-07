@@ -6,7 +6,7 @@ import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { prepareGeometryConversion } from '../../editor/commands-geometry-conversion'
 import { makeUpdateLayerCmd } from '../../editor/commands-layer'
 import { prepareAddModifier, makeExecuteModifierStackCmd, makeMoveModifierCmd, makeRemoveModifierCmd,
-  makeToggleModifierCmd, makeBakeModifierStackCmd, makeSetModifierSourceCmd } from '../../editor/modifiers/commands'
+  makeToggleModifierCmd, makeBakeModifierStackCmd, makeRebuildModifierSourceCmd, hasConvertedSplineSourceEdits } from '../../editor/modifiers/commands'
 import { modifierStackService, projectModifierStacks, clearModifierGeometryCache, modifierGeometryCacheStatistics, geometryModifierRegistry } from '..'
 import { defaultRuntimeSceneCompiler } from '../../export/runtime/RuntimeSceneCompiler'
 import { materializeRenderScene } from '../../render/materializeOverrides'
@@ -104,8 +104,14 @@ describe('geometry stack integration', () => {
     const spline = layer.spline!, id = Object.keys(spline.points)[0], edited = { ...spline, points: { ...spline.points, [id]: { ...spline.points[id], x: 7 } } }
     const changed = makeUpdateLayerCmd('source', { spline: edited }, layer).execute(converted)
     expect(projectModifierStacks(changed).layers[0].spline!.points[id].x).toBe(7)
-    const rebuilt = makeSetModifierSourceCmd(changed, 'source', changed.layers[0].modifierStack!.source, true).execute(changed)
+    expect(hasConvertedSplineSourceEdits(converted.layers[0].modifierStack!)).toBe(false)
+    expect(hasConvertedSplineSourceEdits(changed.layers[0].modifierStack!)).toBe(true)
+    const rebuild = makeRebuildModifierSourceCmd(changed, 'source'), rebuilt = rebuild.execute(changed)
     expect(rebuilt.layers[0].spline!.points[id].x).toBe(spline.points[id].x)
+    expect(rebuilt.layers[0].modifierStack!.modifiers[0].id).toBe(changed.layers[0].modifierStack!.modifiers[0].id)
+    expect(hasConvertedSplineSourceEdits(rebuilt.layers[0].modifierStack!)).toBe(false)
+    expect(rebuild.undo(rebuilt)).toBe(changed)
+    expect(() => makeRebuildModifierSourceCmd(rebuilt, 'source')).toThrow(/no converted spline edits/)
   })
   it('round-trips source, clones independently, projects render and flattens runtime', () => {
     const one = add(fixture()), scene = parseSceneJson(JSON.stringify(one.scene), true), layer = scene.layers[0]

@@ -15,6 +15,7 @@ export interface Mesh2DValidationDiagnostic {
     | 'non-finite-position'
     | 'non-finite-uv'
     | 'invalid-texture-reference-bounds'
+    | 'invalid-texture-wrap'
     | 'triangle-index-count'
     | 'invalid-triangle-index'
     | 'duplicate-triangle-index'
@@ -73,6 +74,9 @@ export class Mesh2DTopologyValidator {
     this.validateQuads(geometry, diagnostics)
     this.validateVertexPayload(geometry, diagnostics)
     this.validateTextureReferenceBounds(geometry, diagnostics)
+    if (geometry.textureWrap !== undefined && geometry.textureWrap !== 'repeat') {
+      this.error(diagnostics, 'invalid-texture-wrap', 'Mesh texture wrap must use the supported repeat profile')
+    }
     const indicesValid = this.validateTriangles(geometry, diagnostics)
     if (indicesValid && Number.isInteger(vertexCount) && Number.isInteger(triangleCount)) {
       this.validateConnectivity(geometry, diagnostics)

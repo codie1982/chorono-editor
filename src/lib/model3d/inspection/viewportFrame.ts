@@ -1,3 +1,5 @@
+import type { ModelViewCamera } from './types'
+
 export type ViewportFrame = 'fill' | 'square' | 'output'
 
 /** Fit an editor-only viewport into the available CSS box. A fixed frame is
@@ -9,4 +11,12 @@ export function viewportFrameSize(width: number, height: number, frame: Viewport
   return availableWidth / availableHeight > aspect
     ? { width: availableHeight * aspect, height: availableHeight }
     : { width: availableWidth, height: availableWidth / aspect }
+}
+
+/** Expand the view vertically about its optical center. Drawing this camera in
+ * the full viewport and cropping back to the safe frame preserves its scale. */
+export function viewportOverscanCamera(camera: ModelViewCamera, frameHeight: number, viewportHeight: number): ModelViewCamera {
+  const scale = viewportHeight / frameHeight
+  return { ...camera, orthoHeight: camera.orthoHeight * scale,
+    fov: 360 / Math.PI * Math.atan(Math.tan(camera.fov * Math.PI / 360) * scale) }
 }

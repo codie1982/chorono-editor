@@ -5,6 +5,7 @@ import { sampleContourEdges } from '@/lib/spline/modeling/sampleContour'
 import { SPLINE_INTERPOLATION_LIMITS } from '@/lib/spline/sampling/interpolation'
 import { CalculationNumberInput } from '../inputs/CalculationNumberInput'
 import type { SplineComponentTool } from './tools/splineComponentTools'
+import { SplineActionButton } from './tools/SplineActionButton'
 
 /** Selection-property UI over the shared native Interpolation action. Draft
  * input is local UI state; only Apply/Default creates one source command.
@@ -34,9 +35,11 @@ function InterpolationSettings({ data, ids, values, tool }: { data: SplinePathDa
     <p>Current: {mixed ? 'Mixed' : current == null ? 'Default (automatic)' : `${current} local px`}</p>
     <label className="block space-y-1"><span>Tolerance (local px)</span><CalculationNumberInput aria-label="Object interpolation tolerance" min={.01} max={10} step="any" value={draft}
       className="w-full min-w-0 rounded border border-gray-600 bg-gray-800 px-2 py-1.5" onCalculate={change} onChange={event => { if (event.target.value !== '') change(+event.target.value) }} /></label>
-    <div className="flex flex-wrap gap-2"><button type="button" title={tool?.reason} className="rounded border border-gray-600 px-2 py-1.5 disabled:opacity-40" onClick={() => tool?.run({ tolerancePx: draft })}>Apply interpolation</button>
-      <button type="button" title={tool?.reason} className="rounded border border-gray-600 px-2 py-1.5 disabled:opacity-40" onClick={() => tool?.run({ tolerancePx: null })}>Use default interpolation</button></div>
-    <p className="text-gray-400">Lower tolerance gives finer samples. Source vertices and visible curves stay unchanged. Mesh conversion uses the finer Object/conversion setting.</p>
+    <div className="flex flex-wrap gap-2">
+      <SplineActionButton label="Apply interpolation" glyph="apply" reason={tool?.reason} run={() => tool?.run({ tolerancePx: draft })} />
+      <SplineActionButton label="Use default interpolation" glyph="resetTangents" reason={tool?.reason} run={() => tool?.run({ tolerancePx: null })} />
+    </div>
+    <p className="text-gray-400">Lower tolerance gives finer samples. Source points and visible curves stay unchanged. Mesh conversion uses the finer Object/conversion setting.</p>
     <p aria-live="polite" className="text-gray-400">{diagnostic || `${samples} derived sample points across ${ids.length} selected Objects.`}</p>
     {tool?.reason && <p className="text-gray-400">{tool.reason}</p>}
   </fieldset>

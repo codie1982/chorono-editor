@@ -1,4 +1,5 @@
 const io = require('node:fs/promises')
+const { constants } = require('node:fs')
 const path = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('./files.cjs')
 
@@ -6,9 +7,10 @@ const MODES = ['2d', '3d']
 const GROUPS = ['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos']
 const MODE_INDEX = 'assets/asset-modes.chorono.json'
 
-/** Keep editable organization in the mode folders. Canonical embedded assets
- * remain outside these folders so a move cannot break saved scene paths. */
+/** Ensure the shared Raw directory and mode folders used for user assets.
+ * Embedded assets keep their canonical paths independently of these folders. */
 async function ensureModeFolders(root) {
+  await ensureProjectDirectory(root, 'assets/raw')
   for (const mode of MODES) {
     const base = 'assets/' + mode
     await ensureProjectDirectory(root, base)
@@ -39,14 +41,54 @@ async function attachModeAssets(root, assets) {
   }
 }
 
-/** Restrict changes to explicit mode organization paths, within the bounded
- * project tree. The stable mode roots and media categories cannot be moved. */
-function modePath(relative, writableItem = false) {
-  if (typeof relative !== 'string' || !/^assets\/(2d|3d)(\/|$)/u.test(relative)) throw new Error('Choose a folder inside a project mode.')
+/** Identify editable media slots. Protect generated media at the library and
+ * scene roots so renaming or moving a file cannot invalidate saved references. */
+function assetLocation(relative, directory) {
+  if (typeof relative !== 'string') return
   const parts = relative.split('/')
-  if (parts.length > 8 || (writableItem && (parts.length < 3 || (parts.length === 3 && GROUPS.includes(parts[2])))))
-    throw new Error('Choose a custom asset folder or file.')
-  return relative
+  const [, group] = parts
+  if (parts.length > 8) return
+  if (parts[0] === 'assets' && (group === 'raw' || MODES.includes(group))) {
+    if (parts.length === 2 || (MODES.includes(group) && parts.length === 3 && GROUPS.includes(parts[2]))) {
+      return directory ? 'root' : undefined
+    }
+    return 'entry'
+  }
+  const mediaRoot = /^assets\/(?:audio|fonts|images|models|other|textures|videos)(?:\/|$)/u.test(relative) ? 2
+    : /^(?:assets\/scenes\/3d\/|scenes\/)[a-f0-9]{24}\/(?:models|textures|images)(?:\/|$)/u.test(relative)
+      ? (parts[0] === 'assets' ? 5 : 3) : 0
+  if (!mediaRoot) return
+  if (parts.length === mediaRoot) return directory ? 'root' : undefined
+  if (parts.length === mediaRoot + 1 && !directory && /-[a-f0-9]{16}\.[a-z0-9]{1,8}$/iu.test(parts.at(-1))) return
+  return 'entry'
+}
+
+/** Add file capabilities to the public tree snapshot without exposing host paths. */
+function describeAssetLocations(entries) {
+  for (const entry of entries) {
+    const location = assetLocation(entry.path, !!entry.children)
+    if (location) entry.assetLocation = location
+    if (entry.children) describeAssetLocations(entry.children)
+  }
+}
+
+/** Resolve an editable asset destination and leave its contents untouched. */
+async function assetDestination(root, relative) {
+  if (!assetLocation(relative, true) || relative.split('/').length >= 8) {
+    throw new Error('Choose a folder inside a project mode, media group or Raw.')
+  }
+  const folder = projectPath(root, relative)
+  if (!(await io.lstat(folder)).isDirectory()) throw new Error('Choose a destination folder.')
+  return folder
+}
+
+/** Validate a new path segment before the caller reserves a filesystem name. */
+function assetName(value, limit) {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name.length > limit || name.startsWith('.') || /[\p{Cc}<>:"/\\|?*]/u.test(name)) {
+    throw new Error('Enter a valid name of up to ' + limit + ' characters.')
+  }
+  return name
 }
 
 /** Move a regular file or directory within this project without replacing an
@@ -61,6 +103,73 @@ async function moveEntry(from, to, directory) {
   await io.link(from, to)
   try { await io.unlink(from) }
   catch (failure) { await io.unlink(to).catch(() => undefined); throw failure }
+}
+
+/** Resolve a missing path without masking access and other filesystem errors. */
+function statIfPresent(filename) {
+  return io.lstat(filename).catch(error => { if (error.code !== 'ENOENT') throw error })
+}
+
+/** Stage whole file/folder copies in the destination filesystem, then publish
+ * them without overwriting. Roll back earlier publications if a later one fails. */
+async function copyEntries(entries, destination) {
+  const planned = []
+  const names = new Set()
+  for (const { source, target } of entries) {
+    const stats = await io.lstat(source)
+    if (!stats.isFile() && !stats.isDirectory()) throw new Error('Choose regular files or folders.')
+    if (source === destination || destination.startsWith(source + path.sep)) {
+      throw new Error('A folder cannot be placed inside itself.')
+    }
+    const name = path.basename(target).normalize('NFC').toLowerCase()
+    if (names.has(name) || await statIfPresent(target)) throw new Error('An item named "' + path.basename(target) + '" already exists.')
+    names.add(name)
+    planned.push({ source, target, directory: stats.isDirectory() })
+  }
+  const staging = await io.mkdtemp(path.join(destination, '.chorono-copy-'))
+  const published = []
+  try {
+    for (const [index, item] of planned.entries()) {
+      item.staged = path.join(staging, String(index))
+      if (!item.directory) await io.copyFile(item.source, item.staged, constants.COPYFILE_EXCL)
+      else await io.cp(item.source, item.staged, {
+        recursive: true, force: false, errorOnExist: true,
+        async filter(candidate) {
+          const entry = await io.lstat(candidate)
+          if (!entry.isFile() && !entry.isDirectory()) throw new Error('Folders can contain only regular files and directories.')
+          return true
+        },
+      })
+    }
+    for (const item of planned) {
+      await moveEntry(item.staged, item.target, item.directory)
+      published.push(item)
+    }
+  } catch (failure) {
+    for (const item of published.reverse()) {
+      try { await moveEntry(item.target, item.staged, item.directory) }
+      catch { throw new Error('The copy was interrupted. Some items remain in the destination folder.') }
+    }
+    throw failure
+  } finally { await io.rm(staging, { recursive: true, force: true }) }
+}
+
+/** Copy files or folders selected by native drag or a picker. Renderer strings
+ * never reach this operation directly. The destination is inside the project. */
+async function importAssetFiles(root, relative, paths) {
+  const destination = await assetDestination(root, relative)
+  if (!Array.isArray(paths) || !paths.length || paths.length > 100 ||
+      paths.some(source => typeof source !== 'string' || !path.isAbsolute(source))) {
+    throw new Error('Choose up to 100 local files or folders.')
+  }
+  const entries = []
+  for (const source of paths) {
+    if ((await io.lstat(source)).isSymbolicLink()) throw new Error('Choose regular files or folders.')
+    const name = path.basename(source)
+    if (name.startsWith('.')) throw new Error('Choose a visible file or folder.')
+    entries.push({ source: await io.realpath(source), target: projectPath(root, relative + '/' + name, true) })
+  }
+  await copyEntries(entries, destination)
 }
 
 /** Plan a recursive folder union before moving any files. Conflicting file
@@ -81,21 +190,44 @@ async function planMerge(from, to, moves, emptyDirs, budget) {
 /** Execute a single authorized organization operation. Merge rolls back
  * completed moves on failure. Only empty source directories are removed. */
 async function changeAssetFolder(root, operation) {
-  const destination = projectPath(root, modePath(operation?.destination))
-  if (!(await io.lstat(destination)).isDirectory()) throw new Error('Choose a destination folder.')
-  if (operation.kind === 'create') {
-    const name = typeof operation.name === 'string' ? operation.name.trim() : ''
-    if (!name || name.length > 72 || name.startsWith('.') || /[\p{Cc}<>:"/\\|?*]/u.test(name) || modePath(operation.destination).split('/').length >= 8)
-      throw new Error('Enter a valid folder name of up to 72 characters.')
+  if (operation?.kind === 'create') {
+    await assetDestination(root, operation.destination)
+    const name = assetName(operation.name, 72)
     await io.mkdir(projectPath(root, operation.destination + '/' + name, true))
     return
   }
-  const source = projectPath(root, modePath(operation.source, true))
+  const source = projectPath(root, operation?.source)
   const stats = await io.lstat(source)
+  if (assetLocation(operation.source, stats.isDirectory()) !== 'entry' || (!stats.isFile() && !stats.isDirectory())) {
+    throw new Error('Choose a custom asset folder or file.')
+  }
+  if (operation.kind === 'rename') {
+    const name = assetName(operation.name, 200)
+    const target = projectPath(root, path.posix.dirname(operation.source) + '/' + name, true)
+    if (source === target) return
+    const existing = await statIfPresent(target)
+    // On case-insensitive volumes a case-only rename resolves to the same entry.
+    if (existing && existing.dev === stats.dev && existing.ino === stats.ino &&
+        !(await io.readdir(path.dirname(target))).includes(name)) await io.rename(source, target)
+    else await moveEntry(source, target, stats.isDirectory())
+    return
+  }
+  const destination = await assetDestination(root, operation.destination)
   if (source === destination || destination.startsWith(source + path.sep)) throw new Error('A folder cannot be placed inside itself.')
-  if (operation.kind === 'move') {
-    if (!stats.isFile() && !stats.isDirectory()) throw new Error('Choose a regular file or folder.')
-    await moveEntry(source, path.join(destination, path.basename(source)), stats.isDirectory())
+  if (operation.kind === 'move' || operation.kind === 'copy') {
+    const original = path.basename(source)
+    let name = original
+    if (operation.kind === 'copy' && path.dirname(source) === destination) {
+      const extension = stats.isFile() ? path.extname(original) : ''
+      const stem = path.basename(original, extension)
+      for (let copy = 1; copy <= 1000; copy++) {
+        name = stem + (copy === 1 ? ' copy' : ' copy ' + copy) + extension
+        if (!await statIfPresent(path.join(destination, name))) break
+      }
+    }
+    const target = projectPath(root, operation.destination + '/' + name, true)
+    if (operation.kind === 'copy') await copyEntries([{ source, target }], destination)
+    else if (source !== target) await moveEntry(source, target, stats.isDirectory())
     return
   }
   if (operation.kind !== 'merge' || !stats.isDirectory() || source.startsWith(destination + path.sep))
@@ -117,4 +249,4 @@ async function changeAssetFolder(root, operation) {
   for (const directory of emptyDirs) await io.rmdir(directory).catch(() => undefined)
 }
 
-module.exports = { ensureModeFolders, writeModeAssetIndex, attachModeAssets, changeAssetFolder }
+module.exports = { ensureModeFolders, writeModeAssetIndex, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles }

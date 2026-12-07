@@ -4,6 +4,7 @@ import type { PolySurface } from '../poly/extrudeFace'
 import type { PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import { assertEditPolySource } from '../poly/editPolySource'
 import { validUvChannelHeader, validUvPoint } from '../../uv/modelUvChannels'
+import type { NativeRestUvw } from '../../uv/nativeRestUvw'
 import type { MeshSnapshot } from '../poly/meshSnapshot'
 
 /** Object-owned recipe, evaluated in array order after the retained base.
@@ -19,7 +20,7 @@ export interface PolyOutputAttributes { readonly uv?: PrimitiveUvSource; readonl
 /** Runtime-only render refinement provenance; texture face masks keep the
  * viewport domain while refined descendants sample its independently refined UV. */
 export interface PolyFaceDomain { readonly mesh: MeshSnapshot; readonly parents: ReadonlyMap<string, string> }
-export interface PolyStage extends PolySurface { readonly mask: readonly string[] | null; readonly faceDomain?: PolyFaceDomain }
+export interface PolyStage extends PolySurface { readonly mask: readonly string[] | null; readonly faceDomain?: PolyFaceDomain; readonly restUvw?: NativeRestUvw }
 export interface PolyStackContext { readonly materialSlots?: Readonly<Record<string, string>>; readonly outputs?: PolyModifierStackSource['outputs']; readonly quality?: 'viewport' | 'render' }
 
 /** Adapt Q1-C's standalone M48 without rewriting a source on read. A mutation

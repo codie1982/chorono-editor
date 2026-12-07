@@ -22,7 +22,7 @@ export function useImportedLoopSkin(content: ModelClipDraft, draft: EditorStateR
   const part = target && data.content?.instances[target.instanceId]
   const scope = target && JSON.stringify([target.instanceId, target.nodeId, target.meshId, inventory?.revision])
   const base = target?.meshId && part ? part.meshSkins?.[target.nodeId]?.[target.meshId] : undefined
-  const command = (source: NativeSkinSource, title = 'Edit imported FK skin') => modelClipCommand(content, title, scene => {
+  const command = (source: NativeSkinSource | null, title = 'Edit imported FK skin') => modelClipCommand(content, title, scene => {
     if (!primary || !inventory || !target || !mesh) throw new Error('The imported Skin source is unavailable.')
     const layer = scene.layers[0], current = withModelContent(layer.model3d!, primary)
     return { ...scene, layers: [{ ...layer, model3d: withImportedSkin(current, target, inventory, mesh, source) }] }
@@ -36,7 +36,7 @@ export function useImportedLoopSkin(content: ModelClipDraft, draft: EditorStateR
   [data, part, targetId, updated])
   return {
     scope, preview, base, source: preview.value ?? base, frame,
-    edit: (source: NativeSkinSource, title: string) => {
+    edit: (source: NativeSkinSource | null, title: string) => {
       if (!enabled || draft.isTransactionActive()) return false
       model.playback.handlePause()
       const basis = draft.getCommittedScene()

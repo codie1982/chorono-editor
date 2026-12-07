@@ -11,7 +11,7 @@
 // schema-able.
 
 'use client'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { modelInstanceInputGroup } from '@/lib/model3d/content/modelInstanceInputs'
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 import type { ChronoScene } from '@/lib/types'
@@ -29,10 +29,13 @@ import ColorInput from '@/components/inputs/ColorInput'
 import GradientInput from '@/components/inputs/GradientInput'
 import type { GradientFill } from '@/lib/types'
 
+type NumericControl = (schema: PropertySchema, value: number, onChange: (next: number) => void) => ReactNode
+
 interface Props {
   layer: Layer
   scene?: ChronoScene
   onLayerChange: (layer: Layer) => void
+  numericControl?: NumericControl
   /**
    * Optional filter — return false to skip a section. Used by PropertiesPanel
    * to hide groups that already have a hand-written equivalent (Transform,
@@ -48,7 +51,7 @@ interface Props {
 /** Render registered source schemas. Numeric fields retain their explicit source
  * path for formula commands; literal changes use the shared immutable writer.
  * No source is mutated or expression evaluated by rendering the inspector. */
-export default function SchemaPanel({ layer, onLayerChange, filterGroup, groups: suppliedGroups, disabledReason, scene }: Props) {
+export default function SchemaPanel({ layer, onLayerChange, filterGroup, groups: suppliedGroups, disabledReason, numericControl, scene }: Props) {
   const readOnlyReason = (schema: PropertySchema) => disabledReason?.(schema) ?? modelClipReadOnlyReason(layer, schema.path)
   const def = layerRegistry.findForLayer(layer)
   if (!def?.getPropertyGroups && !suppliedGroups) return null
@@ -72,6 +75,7 @@ export default function SchemaPanel({ layer, onLayerChange, filterGroup, groups:
                 <fieldset key={schema.id} aria-label={schema.label} disabled={!!readOnlyReason(schema)} className={`min-w-0 ${schema.fullWidth ? 'col-span-2' : ''}`}>
                   <SchemaField
                     schema={schema}
+                    numericControl={numericControl}
                     value={readPropertyPath(layer, schema.path) ?? schema.defaultValue}
                     onChange={(v) => { if (!readOnlyReason(schema)) onLayerChange(def?.applyPropertyChange
                       ? def.applyPropertyChange(layer, schema.path, v)
@@ -94,11 +98,12 @@ interface FieldProps {
   schema:    PropertySchema
   value:     unknown
   onChange:  (v: unknown) => void
+  numericControl?: NumericControl
 }
 
 /** Adapt a typed schema field to its existing control. Numeric ranges and units
  * remain source values (no implicit percent/angle conversion). */
-function SchemaField({ schema, value, onChange }: FieldProps) {
+function SchemaField({ schema, value, numericControl, onChange }: FieldProps) {
   const [error, setError] = useState<string | null>(null)
   const commit = (nextValue: unknown) => {
     try {
@@ -108,6 +113,13 @@ function SchemaField({ schema, value, onChange }: FieldProps) {
       setError(cause instanceof Error ? cause.message : 'The value could not be applied')
     }
   }
+  const customNumber = numericControl && (schema.valueType === 'number' || schema.valueType === 'angle' || schema.valueType === 'percent')
+    ? numericControl(schema, Number(value ?? 0), commit) : undefined
+  if (customNumber) return <div className="space-y-1">
+    <span className="block text-[10px] uppercase tracking-wide text-gray-400">{schema.label}</span>
+    {customNumber}
+    {error && <p role="alert" className="text-[10px] leading-snug text-red-400">{error}</p>}
+  </div>
   // Booleans: render with a horizontal label so they sit nicely in a 2-col grid
   if (schema.valueType === 'boolean') {
     return (

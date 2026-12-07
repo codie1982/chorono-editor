@@ -77,7 +77,17 @@ export class BakeJob<TPreview> implements BakeJobHandle<TPreview> {
         if (!this.isUsableSource()) { this.discardPrepared(result); throw new BakeSourceStaleError() }
         return result
       }, { signal: this.controller.signal, discard: preview => this.discardPrepared(preview) })
-      if (this.snapshot.status === 'stale' || this.snapshot.status === 'cancelled' || this.disposed) return
+      // The executor has transferred ownership. A cancellation or source edit
+      // between settlement and this continuation still releases the candidate.
+      if (this.snapshot.status === 'stale' || this.snapshot.status === 'cancelled' || this.disposed) {
+        this.discardPrepared(preview)
+        return
+      }
+      if (!this.isUsableSource()) {
+        this.discardPrepared(preview)
+        this.markStale('Bake source changed before the preview was published.')
+        return
+      }
       this.publish({ status: 'preview-ready', preview, error: undefined,
         progress: { value: 1, phase: 'preview', message: 'Bake preview is ready.' } })
     } catch (error) {

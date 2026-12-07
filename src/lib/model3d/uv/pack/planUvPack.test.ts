@@ -44,6 +44,19 @@ const rect = (width: number, height: number, offset?: UvPoint): Patch => ({ xs: 
 const concave: Patch = { xs: [0, 1024, 3072], ys: [0, 1024, 3072], cells: [[0, 0], [1, 0], [0, 1]], offset: [256, 256] }
 
 describe('UV contour packing', () => {
+  it('fits two full-tile islands into 1024² with uniform scale, gap and border', () => {
+    const source = { ...fixture([rect(4096, 4096), rect(4096, 4096)]), resolution: [1024, 1024] as const }
+    expect(() => planUvPack({ ...source, options })).toThrow(/0 trials.*Fit to Tile/)
+    const fitted = planUvPack({ ...source, options: { ...options, fitToTile: true } })
+    expect(fitted.placements).toHaveLength(2)
+    expect(fitted.tiles[0].resolution).toEqual([1024, 1024])
+    const [first, second] = fitted.transfers
+    expect(first.scale).toBe(second.scale)
+    expect(first.scale).toBeGreaterThan(.48)
+    expect(first.scale).toBeLessThanOrEqual((1024 - 2 * 4 - 8) / (2 * 1024))
+    expect(fitted.edgeClearance).toBeGreaterThanOrEqual(4)
+    expect(fitted.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+  })
   it('nests a rectangle into an L notch at fixed density and proves the rectangle profile cannot find that fit', () => {
     const source = fixture([concave, rect(1800, 1800)])
     const result = planUvPack({ ...source, options })

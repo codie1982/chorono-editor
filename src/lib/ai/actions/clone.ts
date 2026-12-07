@@ -4,9 +4,10 @@
 // linear / grid / radial / path pattern.
 
 import { errorCmd } from './_shared'
-import { buildArraySettings } from '@/lib/array/buildArraySettings'
+import type { FlatArrayParams } from '@/lib/array/buildArraySettings'
 import type { CloneMode } from '@/lib/clone/CloneTypes'
-import { makeCloneCmd, makeArrayCmd } from '@/lib/editor/commands-clone'
+import { makeCloneCmd } from '@/lib/editor/commands-clone'
+import { arrayPlacedLayers, clonePlacedLayers, mirrorPlacedLayers, type MirrorOrigin, type PlacementTiming } from '@/lib/editor/placement/placementCommands'
 import type { ActionRegistry } from '../ActionRegistry'
 
 const CLONE_MODE_ENUM: CloneMode[] = ['copy', 'instance']
@@ -20,24 +21,20 @@ interface CloneLayerParams {
   mode?: CloneMode
 }
 
-interface ArrayLayerParams {
-  layerId: string
-  pattern: 'linear' | 'grid' | 'radial' | 'path'
-  cloneMode?: CloneMode
-  count?: number
-  // linear
-  moveX?: number; moveY?: number; rotationDeg?: number; scaleX?: number; scaleY?: number
-  // grid
-  columns?: number; rows?: number
-  columnMoveX?: number; columnMoveY?: number; rowMoveX?: number; rowMoveY?: number
-  // radial
-  centerX?: number; centerY?: number; radius?: number
-  startAngleDeg?: number; totalAngleDeg?: number; closed?: boolean; orientToAngle?: boolean
-  // path
-  pathLayerId?: string; startOffset?: number; endOffset?: number
-  alignToTangent?: boolean; reverse?: boolean
+interface ArrayLayerParams extends FlatArrayParams, PlacementTiming {
+  layerId?: string
+  layerIds?: string[]
 }
 
+const layerIds = { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Source layer IDs. Nested selections collapse to their root.' }
+const duplicateAnimation = { type: 'boolean', description: 'Copy animation tracks, default true.' }
+const timing = {
+  timeMs: { type: 'number', minimum: 0, description: 'Composition time in ms for placement, default 0.' },
+  timelineIds: { type: 'array', items: { type: 'string' }, description: 'Timeline scope for copied animation tracks.' },
+  duplicateAnimation,
+}
+
+/** Register the legacy single-copy action and shared editor placement actions. */
 export function registerCloneActions(reg: ActionRegistry): void {
   // ── clone_layer ─────────────────────────────────────────────────────────────
   reg.register<CloneLayerParams>({
@@ -81,15 +78,20 @@ export function registerCloneActions(reg: ActionRegistry): void {
     description:
       'Lay out copies of a layer in a pattern: "linear" (row/column via moveX/moveY), ' +
       '"grid" (columns×rows), "radial" (count around a circle: radius + angles), or "path" ' +
-      '(distribute along a path layer). count includes the source. cloneMode copy|instance.',
+      '(distribute along a path layer). Linear/radial count includes the source. Path count gives new copies. cloneMode copy|instance.',
     parameters: {
       type: 'object',
-      required: ['layerId', 'pattern'],
+      required: ['pattern'],
       properties: {
-        layerId:   { type: 'string', description: 'Source layer id' },
+        layerId:   { type: 'string', description: 'Single source layer ID. Supply either layerId or layerIds.' },
+        layerIds, ...timing,
+        space: { description: 'Axes used for placement deltas. Default world.', enum: ['world', 'parent', 'local'] },
+        transformMode: { description: 'Interpret transforms as steps per occurrence or a total span.', enum: ['incremental', 'total'] },
+        sourcePolicy: { description: 'Whether the original is counted as the first placement.', enum: ['include-source', 'clone-source-too'] },
+        timeOffsetMs: { type: 'number', description: 'Per-occurrence offset for copied keys and clip ranges in ms.' },
         pattern:   { type: 'string', enum: ARRAY_PATTERN_ENUM, description: 'Array layout' },
         cloneMode: { type: 'string', enum: CLONE_MODE_ENUM, description: 'copy or instance' },
-        count:     { type: 'number', description: 'Total objects incl. source (linear/radial/path)' },
+        count:     { type: 'number', description: 'Total including source (linear/radial), or new copies (path)' },
         moveX:     { type: 'number', description: 'Linear: x step per copy' },
         moveY:     { type: 'number', description: 'Linear: y step per copy' },
         rotationDeg: { type: 'number', description: 'Linear: rotation step per copy (deg)' },
@@ -111,27 +113,39 @@ export function registerCloneActions(reg: ActionRegistry): void {
         pathLayerId: { type: 'string', description: 'Path: id of the path layer to follow' },
         startOffset: { type: 'number', description: 'Path: skip arc-length at start' },
         endOffset:   { type: 'number', description: 'Path: skip arc-length at end' },
+        orientation: { enum: ['fixed', 'tangent', 'normal'], description: 'Path heading. Takes precedence over alignToTangent.' },
+        normalOffset: { type: 'number', description: 'Path offset in pixels, perpendicular to the tangent.' },
+        rotationOffsetDeg: { type: 'number', description: 'Additional Path or Radial rotation in degrees.' },
+        stagger: { description: 'Offset odd or even Grid rows in layout pixels.', type: 'object', properties: { enabled: { type: 'boolean', description: 'Enable the grid stagger.' }, mode: { enum: ['odd-rows', 'even-rows'], description: 'Which rows receive the extra offset.' },
+          offset: { type: 'object', description: 'X and Y shift for the selected rows, in layout pixels.', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
+          required: ['enabled', 'mode', 'offset'] },
         alignToTangent: { type: 'boolean', description: 'Path: rotate to path tangent' },
         reverse:   { type: 'boolean', description: 'Path: distribute in reverse' },
       },
     },
     toCommand: (p, scene) => {
-      if (!p.layerId || !p.pattern) return errorCmd('array_layer missing layerId / pattern')
-      const source = scene.layers.find((l) => l.id === p.layerId)
-      if (!source) return errorCmd(`layer "${p.layerId}" not found`)
-      if (p.pattern === 'path') {
-        if (!p.pathLayerId) return errorCmd('array_layer pattern=path requires pathLayerId')
-        if (!scene.layers.some((l) => l.id === p.pathLayerId)) {
-          return errorCmd(`path layer "${p.pathLayerId}" not found`)
-        }
-      }
-      const settings = buildArraySettings(p)
-      return makeArrayCmd({
-        source, settings,
-        timeline: scene.timelines[0] ?? null,
-        allLayers: scene.layers,
+      if (!!p.layerId === (p.layerIds !== undefined)) return errorCmd('Use exactly one of layerId and layerIds.')
+      return arrayPlacedLayers(scene, p.layerIds ?? [p.layerId!], p, {
+        timeMs: p.timeMs, duplicateAnimation: p.duplicateAnimation, legacySingle: !p.layerIds && p.timelineIds === undefined, timelineIds: p.timelineIds ?? (p.layerIds ? undefined : scene.timelines.slice(0, 1).map(item => item.id)),
       })
     },
   })
+  reg.register<Omit<CloneLayerParams, 'layerId'> & { layerIds: string[]; timelineIds?: string[]; duplicateAnimation?: boolean }>({
+    id: 'clone.forest', toolName: 'clone_layers',
+    description: 'Copy or instance an editable selection and its descendants. Offsets are parent-local pixels. Copies tracks from all timelines by default.',
+    parameters: { type: 'object', required: ['layerIds'], properties: { layerIds, timelineIds: timing.timelineIds,
+      duplicateAnimation, count: { type: 'integer', minimum: 1, description: 'Number of new occurrences. Default 1.' },
+      offsetX: { type: 'number', description: 'X step in parent-local pixels. Default 20.' }, offsetY: { type: 'number', description: 'Y step in parent-local pixels. Default 20.' },
+      mode: { type: 'string', enum: CLONE_MODE_ENUM, description: 'Independent copy or linked instance. Default copy.' } } },
+    toCommand: ({ layerIds: sourceIds, ...options }, scene) => clonePlacedLayers(scene, { sourceIds, ...options }),
+  })
+  reg.register<PlacementTiming & { layerIds: string[]; axes: MirrorOrigin[] }>({
+    id: 'clone.mirror', toolName: 'mirror_layers',
+    description: 'Make one editable reflected copy of the selected layers for each origin. Axis x reflects the x coordinate across a vertical line, axis y across a horizontal line. Origins are in composition pixels.',
+    parameters: { type: 'object', required: ['layerIds', 'axes'], properties: { layerIds, ...timing,
+      axes: { description: 'One reflection line per new occurrence. Each origin is in composition pixels.', type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false, properties: {
+        x: { type: 'number' }, y: { type: 'number' }, axis: { type: 'string', enum: ['x', 'y'], description: 'Coordinate to reflect around the origin.' },
+      }, required: ['x', 'y', 'axis'] } } } },
+    toCommand: ({ layerIds: sourceIds, axes, ...options }, scene) => mirrorPlacedLayers(scene, sourceIds, axes, options),
+  })
 }
-

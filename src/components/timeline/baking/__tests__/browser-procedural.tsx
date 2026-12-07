@@ -54,7 +54,7 @@ function Host() {
       <button data-action="reset" onClick={reset}>Reset fixture</button><button data-action="undo" onClick={editor.undo}>Undo</button><button data-action="redo" onClick={editor.redo}>Redo</button>
       <button data-action="wire" onClick={() => setWireOpen(true)}>Edit wire</button>
       <button data-action="external" onClick={() => { const hero = editor.getScene().layers[0]; editor.dispatchCommand(makeUpdateLayerCmd(hero.id, { name: 'Human updated hero' }, hero)) }}>External source edit</button>
-      <button data-action="cycle" onClick={() => { const wire = editor.getScene().parameterWires![0]; editor.dispatchCommand(makeAddParameterWireCmd(newParameterWire({ id: 'cycle', source: wire.target, target: wire.source, expression: 'source' }))); setWireOpen(true) }}>Open cyclic wire</button>
+      <button data-action="cycle" onClick={() => { const wire = editor.getScene().parameterWires![0]; editor.dispatchCommand(makeAddParameterWireCmd(newParameterWire({ id: 'cycle', source: wire.target, target: wire.source, expression: 'source' }), false)); setWireOpen(true) }}>Open cyclic wire</button>
       <button className="bg-blue-700 px-2 py-1" onClick={async () => { setReport('Running'); setReport(JSON.stringify(await checkProcedural(editor), null, 2)) }}>Run procedural checks</button>
     </nav>
     <output id="procedural-state" className="text-xs" data-x={frame.overrides.get('layers.hero.transform.x')} data-rotation={frame.overrides.get('layers.hero.transform.rotationDeg')} data-inline={inline} data-commits={commits}>

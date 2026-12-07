@@ -2,6 +2,7 @@ import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSou
 import { assertModelCharacterInventory } from '../animation/modelCharacterPose'
 import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { assertModelRigInventory } from '../rig/modelRigSource'
+import { assertModelPoseDriverInventory } from '../rig/modelPoseDriver'
 import type { ModelContentInstance, ModelInventory } from './types'
 import { assertImportedUvInventory } from '../uv/importedUvChannels'
 import { importedMaterialId, importedMaterialSurface } from '../material/importedMaterialBindings'
@@ -35,6 +36,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
   assertModelRigInventory(instance, inventory)
   assertModelFaceInventory(instance, inventory)
   assertModelCharacterInventory(instance, inventory)
+  assertModelPoseDriverInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
   assertImportedSkinInventory(instance, inventory)

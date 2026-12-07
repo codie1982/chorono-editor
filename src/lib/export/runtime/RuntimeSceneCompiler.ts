@@ -64,10 +64,15 @@ function stripLayerEditorMetadata(layer: Layer): Layer {
     geometryConversion: _geometryConversion,
     modifierStack: _modifierStack,
     splinePaintOverrides: _splinePaintOverrides,
+    bone2d: _bone2d,
     ...runtimeLayer
   } = layer
-  const model = runtimeLayer.model3d, objects = model?.sceneObjects
-  if (!model || !objects?.objects.some(object => object.kind === 'camera' ? object.aim !== undefined : object.lightType === 'area')) return runtimeLayer
+  if (!runtimeLayer.model3d) return runtimeLayer
+  const { rigSkeletons, ...model } = runtimeLayer.model3d
+  const objects = model.sceneObjects
+  if (!objects?.objects.some(object => object.kind === 'camera' ? object.aim !== undefined : object.lightType === 'area')) {
+    return rigSkeletons ? { ...runtimeLayer, model3d: model } : runtimeLayer
+  }
   return { ...runtimeLayer, model3d: { ...model, sceneObjects: { ...objects,
     objects: objects.objects.filter(object => object.kind === 'camera' || object.lightType !== 'area').map(object => {
       if (object.kind !== 'camera' || object.aim === undefined) return object

@@ -9,6 +9,12 @@ import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, assertModelingSource, removePrimitive, updatePrimitive } from './primitiveSource'
 import { PrimitiveScene } from './PrimitiveScene'
 import { editPrimitiveMaterial } from './primitiveMaterialSlots'
+import { changePrimitiveSegments } from './primitiveSegmentActions'
+import { primitiveMeshSnapshot } from './meshSnapshot'
+import { meshUvSource } from '../../uv/meshUvSource'
+import { topologyFingerprint } from '../stack/contracts'
+import { baseMeshSnapshot } from './evaluatePolyObject'
+import { convertPrimitiveToEditable } from './convertEditableMesh'
 import '../../../registry/bootstrap'
 
 const inventory: ModelInventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
@@ -69,6 +75,22 @@ describe('polygon primitive source', () => {
     scene.dispose()
   })
 
+  it('validates segmented UV and material faces while preserving authored topology on later edits', () => {
+    const base = addPrimitive(source().layers[0].model3d!, inventory, 'box', 'boxA')
+    const segmented = changePrimitiveSegments(base, 'boxA', 'x', 3)
+    const object = segmented.modeling!.objects[0]
+    const mesh = primitiveMeshSnapshot(object.geometry)
+    const materialEdit = editPrimitiveMaterial(segmented, object.id, { faceIds: [mesh.faces[9].id] },
+      { kind: 'new', id: 'pbr_segments', name: 'Segment surface' }).data
+    validateModel(materialEdit)
+    expect(() => changePrimitiveSegments(materialEdit, 'boxA', 'x', 4)).toThrow(/face materials/)
+    const uvEdit = updatePrimitive(segmented, 'boxA', item => ({ ...item, uv: meshUvSource(mesh) }))
+    validateModel(uvEdit)
+    expect(() => changePrimitiveSegments(uvEdit, 'boxA', 'x', 4)).toThrow(/edited UVs/)
+    const converted = convertPrimitiveToEditable(segmented, 'boxA', topologyFingerprint(mesh))
+    expect(topologyFingerprint(baseMeshSnapshot(converted.modeling!.objects[0]))).toBe(topologyFingerprint(mesh))
+    expect(changePrimitiveSegments(segmented, 'boxA', 'x', 3)).toBe(segmented)
+  })
   it('creates bounded geometry for every available primitive type', () => {
     let model = source().layers[0].model3d!
     for (const kind of ['box', 'sphere', 'cylinder', 'cone', 'plane'] as const) model = addPrimitive(model, inventory, kind, kind)

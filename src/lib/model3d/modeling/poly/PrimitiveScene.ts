@@ -3,21 +3,24 @@ import { evaluatePolyObject } from './editableMesh'
 import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
-import { assertModelingSource } from './primitiveSource'
+import { assertModelingSource, PRIMITIVE_SELECTION_INSTANCE } from './primitiveSource'
 import { type MeshSnapshot } from './meshSnapshot'
 import { primitiveMaterialGroups, primitiveRenderGeometry } from './PrimitiveRenderGeometry'
 import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
 import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
+import { applyNativeRestUvwMaterial, NATIVE_REST_UVW_ATTRIBUTE } from '../../render/nativeRestUvwMaterial'
 import { applySparseTexturePages } from '../../render/modelSparseTexturePages'
+import type { ModelUvTexturePreview } from '../../inspection/types'
+import { applyModelUvTexturePreview, modelUvTexturePreviewSet } from '../../render/modelUvTexturePreview'
 import { bindModelReprojections } from '../../render/modelReprojectionBinding'
-import { hasModelMeshBakes } from '../../texture/modelTextureSets'
+import { explicitModelBaseColorImage, hasModelMeshBakes } from '../../texture/modelTextureSets'
 import { usesTextureFaceIds } from '../../texture/textureFaceIds'
 import { modelTextureFaceSource, nativeTextureTopology } from '../../render/modelTextureFaceSource'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
 import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBakeTangents'
-import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
+import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelExplicitBaseColorReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface, pbrAlphaMode } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
 import type { PolyFaceDomain, PolyStage } from '../stack/polyStackSource'
@@ -45,7 +48,8 @@ export class PrimitiveScene {
    * render-disabled objects for authoring while output omits them. A replacement
    * is acquired before its predecessor is released, so allocation failure leaves
    * the last valid mesh intact for the caller's error display. */
-  configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false, stacks?: ModelTextureStackContext): void {
+  configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false,
+    stacks?: ModelTextureStackContext, uvTexturePreview?: ModelUvTexturePreview): void {
     if (source) assertModelingSource(source)
     const quality = inspection ? 'viewport' : 'render'
     const authored = source?.objects ?? []
@@ -56,12 +60,18 @@ export class PrimitiveScene {
       faceSlots: { ...evaluated.get(object.id)!.faceSlots } } : object), keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
     const maps = new Map<string, Map<string, TextureBindings>>()
+    let uvPreview: Texture | undefined
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
         const signature = JSON.stringify([object.geometry, object.editableMesh, object.editPoly, object.modifierStack, uv, quality])
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature, evaluated.get(object.id)!))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
+        if (inspection && uvTexturePreview) {
+          const set = modelUvTexturePreviewSet(uvTexturePreview, { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: object.id },
+            object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, set: 0 }], entry.mesh.geometry)
+          if (set !== undefined) uvPreview = this.graphTextures.resolveUvTexturePreview(uvTexturePreview, set)
+        }
         maps.set(object.id, this.resolveTextures(object, source!, entry, stacks, referenceIds.get(object.id)))
       }
       for (const object of objects) {
@@ -77,10 +87,16 @@ export class PrimitiveScene {
     for (const object of objects) {
       const next = staged.get(object.id), old = this.entries.get(object.id)
       if (next) { this.root.add(next.mesh); if (old) this.release(old); this.entries.set(object.id, next) }
-      this.applyObject(this.entries.get(object.id)!, object, source!, shadows, inspection, maps.get(object.id)!)
+      this.applyObject(this.entries.get(object.id)!, object, source!, shadows, inspection, maps.get(object.id)!,
+        uvTexturePreview?.target.nodeId === object.id ? uvPreview : undefined, uvTexturePreview?.tile)
     }
     for (const [id, old] of Array.from(this.entries)) if (!keep.has(id)) { this.release(old); this.entries.delete(id) }
     this.graphTextures.finishSample(true)
+  }
+
+  /** Rest-space procedural material requires the classic WebGL shader path. */
+  requiresRestUvwSampling(): boolean {
+    return Array.from(this.entries.values()).some(entry => entry.mesh.visible && entry.mesh.geometry.hasAttribute(NATIVE_REST_UVW_ATTRIBUTE))
   }
 
   /** Borrow a mesh only for adjacent pick, bounds and selection queries. */
@@ -96,7 +112,7 @@ export class PrimitiveScene {
 
   private createEntry(object: PrimitiveObject, signature: string, stage: PolyStage): PrimitiveEntry {
     const { mesh: topology, faceDomain } = stage
-    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh || !!object.editPoly || !!object.modifierStack)
+    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh || !!object.editPoly || !!object.modifierStack, stage.restUvw)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
@@ -116,16 +132,16 @@ export class PrimitiveScene {
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
       const set = stacks?.setFor({ kind: 'primitive', objectId: referenceId ?? object.id, slotId: slot })
-      if (surface.graph?.version !== 2 && !hasModelMeshBakes(set) && !set?.baseColorDocument && !set?.reprojections?.length) continue
+      if (surface.graph?.version !== 2 && !hasModelMeshBakes(set) && !explicitModelBaseColorImage(set) && !set?.reprojections?.length) continue
       const channels = object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }]
       let stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
         nativeTextureTopology(entry.faceDomain?.mesh ?? entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots, faceAliases: entry.faceDomain?.parents }) }
       if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
-        port => modelTextureStackHasOutput(stack, port)).output
+        port => modelTextureStackHasOutput(stack, port), () => modelExplicitBaseColorReady(stack, true)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
-      const baseColor = modelBaseColorDocumentReady(stack)
+      const baseColor = modelExplicitBaseColorReady(stack)
       const transfers = bindModelReprojections(geometry, channels, stack)
       for (const { id } of MATERIAL_TEXTURE_PORTS) {
         const sample = activeMeshBakeRecords(stack, id)?.length ? { layerStack: id }
@@ -143,7 +159,7 @@ export class PrimitiveScene {
 
   /** Apply placement, visibility and the staged per-slot surface bindings. */
   private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, source: ModelModelingSource, shadows: boolean, inspection: boolean,
-    maps: ReadonlyMap<string, TextureBindings>): void {
+    maps: ReadonlyMap<string, TextureBindings>, uvPreview?: Texture, uvPreviewTile?: ModelUvTexturePreview['tile']): void {
     const mesh = entry.mesh
     entry.visible = object.visible !== false && (inspection || object.renderable !== false)
     mesh.visible = entry.visible
@@ -162,6 +178,8 @@ export class PrimitiveScene {
         if (material[id] !== texture) { material[id] = texture; material.needsUpdate = true }
       }
       applySparseTexturePages(material)
+      if (mesh.geometry.hasAttribute(NATIVE_REST_UVW_ATTRIBUTE)) applyNativeRestUvwMaterial(material)
+      applyModelUvTexturePreview(material, uvPreview, uvPreviewTile)
     }
     mesh.castShadow = shadows; mesh.receiveShadow = shadows
   }

@@ -1,5 +1,6 @@
 import { interpolateUnitQuaternion, isUnitQuaternion } from '../geometry/UnitQuaternion'
 import type { AnimatableValue, ColorValue, Vec2, Track } from '../types'
+import { assertCurveRange } from './out-of-range/types'
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const clamp = (value: number, max = 255) => Math.max(0, Math.min(max, value))
@@ -52,6 +53,7 @@ function valueFamily(value: unknown): ValueFamily | null {
  * leaves constrain their animation type; optional/geometry paths remain usable.
  * Scalar signal processors have no defined color/vector/discrete semantics. */
 export function assertTrackValues(track: Track, staticValue?: unknown): void {
+  if (track.outOfRange?.version === 2) assertCurveRange(track.outOfRange)
   const staticFamily = valueFamily(staticValue)
   const color = isColorTarget(track.target) || staticFamily === 'color'
   const families = track.keyframes.map(key => valueFamily(key.value))

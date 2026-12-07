@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 
 const paths = {
   home: 'm3 10 9-7 9 7v10h-6v-6H9v6H3V10Z',
+  user: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2',
   box: 'm12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10',
   toolbox: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18M8 11v3m8-3v3',
   magnet: 'M5 4v9a7 7 0 0 0 14 0V4h-4v9a3 3 0 0 1-6 0V4H5Zm0 5h4m6 0h4',
@@ -36,6 +37,11 @@ const paths = {
   refresh: 'M20 7a9 9 0 0 0-15 2L3 12m0-6v6h6m-5 5a9 9 0 0 0 15-2l2-3m0 6v-6h-6',
   edit: 'm4 16 12-12 4 4L8 20H4zM14 6l4 4',
   copy: 'M8 8h12v13H8zM16 8V3H3v13h5',
+  selectAll: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-8-8 3 3 5-6',
+  clearSelection: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-7-11 6 6m0-6-6 6',
+  mirror: 'M12 3v18M8.5 6 3 17h5.5V6Zm7 0L21 17h-5.5V6Z',
+  cut: 'M5 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm2-5 13 11M7 15l13-11',
+  paste: 'M8 5H5v16h14V5h-3M9 3h6l1 4H8l1-4Zm0 9h6m-6 4h6',
   trash: 'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
   save: 'M4 3h13l4 4v14H3V3Zm3 0v6h9V3M7 21v-8h10v8',
   link: 'm10 14 4-4m-6 7-2 2a4 4 0 0 1-5-5l5-5a4 4 0 0 1 5 0m2 6a4 4 0 0 0 5 0l5-5a4 4 0 0 0-5-5l-2 2',

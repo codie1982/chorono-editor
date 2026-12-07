@@ -145,6 +145,10 @@ export interface PathArraySettings extends BaseArraySettings {
   normalOffset: number
   /** When true, each clone rotates to match the path tangent direction. */
   alignToTangent: boolean
+  /** Explicit heading policy; absent values retain legacy tangent/fixed semantics. */
+  orientation?: 'fixed' | 'tangent' | 'normal'
+  /** Rotation applied in degrees after resolving the selected heading. */
+  rotationOffsetDeg?: number
   /** Distribute in reverse along the path. */
   reverse: boolean
 }

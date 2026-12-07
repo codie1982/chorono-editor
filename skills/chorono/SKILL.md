@@ -30,7 +30,7 @@ Generated scripts run only through the isolated MCP sandbox. It exposes synchron
 
 - Read [collaborative-editing.md](references/collaborative-editing.md) when continuing or revising existing work, especially after manual changes, uncertain retries or overlapping edits.
 - Read [animation.md](references/animation.md) for keyframes, multiple timelines, modifiers, cloning, paths and procedural scripts.
-- Read [domains.md](references/domains.md) for Mesh2D authoring, rigid/Voronoi bake, particle configuration and life channels, spline points/handles/contours, and Scene Explorer hierarchy queries and edits.
+- Read [domains.md](references/domains.md) for 2D bone chains, Mesh2D authoring, rigid/Voronoi bake, particle configuration and life channels, spline points/handles/contours, and Scene Explorer hierarchy queries and edits.
 - Read [spline-editing.md](references/spline-editing.md) for explicit Point/Edge/Object edits, Continue/Auto Close, Attach/Detach, Offset/Chamfer/Fillet and Boolean plans.
 - Read [interaction.md](references/interaction.md) for state machines, runtime events, parameters, bindings and wiring.
 - Read [media-and-output.md](references/media-and-output.md) for asset import, typography, effects, masks, portable projects, built-in output and Chorono Render transfer.

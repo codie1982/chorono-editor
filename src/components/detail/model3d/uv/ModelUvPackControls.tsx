@@ -12,6 +12,7 @@ import { ModelUvPackLockControls, ModelUvPackTileControls } from './ModelUvPackP
 import { ModelUvPackGroups } from './ModelUvPackGroups'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 import type { useModelUvProjection } from './useModelUvProjection'
 
@@ -35,6 +36,7 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
   const [candidates, setCandidates] = useState(32)
   const [seconds, setSeconds] = useState(5)
   const [scalePercent, setScalePercent] = useState(100)
+  const [fitToTile, setFitToTile] = useState(false)
   const [target, setTarget] = useState<number>()
   const [customRegion, setCustomRegion] = useState(false)
   const [region, setRegion] = useState<PackRect>([.125, .125, .875, .875])
@@ -80,7 +82,12 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         onChange={event => setRotate(event.target.checked)} />Allow quarter turns</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={allowHoles && profile === 'contour'} disabled={locked || profile === 'rectangle'}
         onChange={event => setAllowHoles(event.target.checked)} />Allow placement inside holes</label>
-      <p className={styles.muted}>{scalePercent === 100 ? 'Texel density is preserved.' : `Unlocked islands use ${scalePercent}% of their current texel density.`} {projection.selected.size ? 'Packs the islands touched by the selection.' : 'Packs all movable islands.'}</p>
+      <label className={styles.field}>Pack scale mode<select value={fitToTile ? 'fit' : 'density'} disabled={locked}
+        onChange={event => setFitToTile(event.target.value === 'fit')}>
+        <option value="density">Preserve Texel Density</option><option value="fit">Fit to Tile</option>
+      </select></label>
+      <p className={styles.muted}>{fitToTile ? 'Scales unlocked islands together if required.' : scalePercent === 100
+        ? 'Texel density is preserved.' : `Unlocked islands use ${scalePercent}% of their current texel density.`} {projection.selected.size ? 'Packs the islands touched by the selection.' : 'Packs all movable islands.'}</p>
       {tiles.size > 1 && <label className={styles.field}>Pack destination<select value={destination ?? ''} disabled={locked}
         onChange={event => setTarget(event.target.value ? Number(event.target.value) : undefined)}>
         <option value="">All configured tiles</option>
@@ -99,7 +106,7 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         {useReserved && <PackRegionFields prefix="Reserved region" rect={reserved} setRect={setReserved} disabled={locked} />}
         <ModelNumber label="Raster cell (px)" value={rasterCell} min={1} max={512} step={1} disabled={locked}
           onChange={value => setRasterCell(Math.round(value))} />
-        <ModelNumber label="Scale unlocked islands (%)" value={scalePercent} min={1} max={400} step={1} disabled={locked} onChange={setScalePercent} />
+        <ModelNumber label="Scale unlocked islands (%)" value={scalePercent} min={1} max={400} step={1} disabled={locked || fitToTile} onChange={setScalePercent} />
         <label className={styles.field}>Pack search mode<select value={quality ? 'quality' : 'quick'} disabled={locked}
           onChange={event => setQuality(event.target.value === 'quality')}>
           <option value="quick">Quick</option><option value="quality">Quality</option>
@@ -152,21 +159,22 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
       </>}
       <div className={styles.uvActions}>
         {pack.solving ? <>
-          <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
-          {quality && <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>}
+          <ModelUvAction label="Stop pack search" icon="stop" hint="Stop searching for an island packing arrangement." onClick={pack.stop} />
+          {quality && <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />}
         </> : pack.search ? <>
-          <button type="button" className={styles.primary} disabled={!pack.result} onClick={projection.apply}>Apply best</button>
-          <button type="button" className={styles.listButton} onClick={pack.resume}>Continue pack search</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
+          <ModelUvAction label="Apply best" icon="apply" hint="Commit the best verified candidate." disabled={!pack.result} onClick={projection.apply} />
+          <ModelUvAction label="Continue pack search" icon="play" hint="Resume search from the current best candidate." onClick={pack.resume} />
+          <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />
         </> : pack.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply pack</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
-        </> : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
+          <ModelUvAction label="Apply pack" icon="apply" hint="Commit the packed UV island placement." onClick={projection.apply} />
+          <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />
+        </> : <ModelUvAction label="Preview pack" icon="mosaic" hint="Preview island packing with the current tile, padding, and search options."
+          disabled={locked} onClick={() => pack.preview({ profile, rotate,
             allowHoles: profile === 'contour' && allowHoles, gap, border, rasterCell,
             mip: filter === 'manual' ? undefined : { filter, level: mipLevel, footprintScale },
             region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined,
-            targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 },
-          quality ? { seed, candidates, seconds } : undefined)}>Preview pack</button>}
+            targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100, fitToTile },
+          quality ? { seed, candidates, seconds } : undefined)} />}
       </div>
     </details>
   </section>

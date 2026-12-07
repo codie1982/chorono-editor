@@ -1,6 +1,8 @@
 import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
 import { spatialChannel } from '../../depth25d/spatialChannels'
 import type { ChronoScene, Layer, Track } from '../../types'
+import { particleParameterChannel } from '../../particles/simulation/ParticleParameterChannels'
+import { modifierParameterChannel } from '../../modifiers/parameterAnimation'
 import { isModifierControlledPath } from '../../modifiers/sourcePolicy'
 import { LayerIndex, type LayerLookup } from '../../scene/LayerIndex'
 import { layerRegistry } from '../../registry'
@@ -15,13 +17,19 @@ import { assertTimelineContext, SCENE_TIMELINE_CONTEXT, type TimelineAuthoringCo
  * query does not validate Timeline identity or mutate source/runtime state.
  */
 export function isLayerTimelineProperty(layer: Layer, path: string, context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): boolean {
+  if (propertyPathsOverlap('bone2d', path)) return false
   if(propertyPathsOverlap('mesh2d.spatialOperations',path))return false
   if(propertyPathsOverlap('mesh2d.spatial',path))return context.kind==='scene'&&!!meshDepthConstraints(layer,path)
   if (layer.camera25d) return context.kind === 'scene' && (path==='depth25d.z'||path.startsWith('camera25d.')&&spatialChannel(path))
   if ((propertyPathsOverlap('camera25d', path) || propertyPathsOverlap('depth25d', path)) && !spatialChannel(path)) return false
   if (layer.mesh2d?.skin && (propertyPathsOverlap('mesh2d.geometry', path) || propertyPathsOverlap('mesh2d.source', path)
     || propertyPathsOverlap('mesh2d.skin', path) && path !== 'mesh2d.skin.envelope')) return false
-  if (propertyPathsOverlap('modifierStack', path) || propertyPathsOverlap('geometryConversion', path) || layer.modifierStack && isModifierControlledPath(path)) return false
+  if (propertyPathsOverlap('particleEmitter.simulation', path))
+    return context.kind === 'scene' && !!particleParameterChannel(layer, path)
+  if (['particleEmitter.mode', 'particleEmitter.playback', 'particleEmitter.emitter.sourceLayerId',
+    'particleEmitter.rendering.prototype'].some(root => propertyPathsOverlap(root, path))) return false
+  if (propertyPathsOverlap('modifierStack', path)) return context.kind === 'scene' && !!modifierParameterChannel(layer, path)
+  if (propertyPathsOverlap('geometryConversion', path) || layer.modifierStack && isModifierControlledPath(path)) return false
   const definition = layerRegistry.findForLayer(layer), excluded = definition?.timelineExcludedPaths
   if (context.kind === 'content') return layer.id === context.ownerLayerId
     && !!(definition?.getContentTimelinePaths?.(layer) ?? definition?.contentTimelinePaths)?.includes(path)
@@ -73,7 +81,7 @@ export function assertTimelineEditTarget(scene: ChronoScene, timelineId: string,
  * the original array identity is returned to preserve old memoization behavior. */
 export function layerTimelineTracks(layer: Layer, tracks: readonly Track[],
   context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): readonly Track[] {
-  if (context.kind === 'scene' && !layer.modifierStack && !layerRegistry.findForLayer(layer)?.timelineExcludedPaths?.length) return tracks
+  if (context.kind === 'scene' && !layer.bone2d && layer.type !== 'particleEmitter' && !layer.modifierStack && !layerRegistry.findForLayer(layer)?.timelineExcludedPaths?.length) return tracks
   const prefix = `layers.${layer.id}.`
   const visible = tracks.filter(track => track.target.startsWith(prefix) && isLayerTimelineProperty(layer, track.target.slice(prefix.length), context))
   return visible.length === tracks.length ? tracks : visible

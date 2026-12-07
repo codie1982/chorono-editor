@@ -11,6 +11,7 @@ import type { UvSnapTarget } from '@/lib/model3d/uv/transform/uvSnap'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 
 const labels = { affine: 'Transform', align: 'Align', mirror: 'Mirror', snap: 'Snap' } as const
@@ -151,12 +152,12 @@ export function ModelUvTransformControls({ topology, selection, projection, disa
       {transform.solving && <div role="status" className={styles.muted}>Checking UV edit…</div>}
       {transform.result && <div role="status" className={styles.muted}>{transform.result.pointCount} UV points changed</div>}
       <div className={styles.uvActions}>
-        {transform.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply {label}</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel {label}</button>
-        </> : transform.solving ? <button type="button" className={styles.listButton} onClick={transform.stop}>Stop UV edit</button>
-          : <button type="button" className={styles.primary}
-            disabled={locked || !selection.atlas.length || tool === 'align' && !canAlign} onClick={preview}>Preview {label}</button>}
+        {transform.dragging ? null : transform.result ? <>
+          <ModelUvAction label={`Apply ${label}`} icon="apply" hint="Commit the UV transform." onClick={projection.apply} />
+          <ModelUvAction label={`Cancel ${label}`} icon="cancel" hint="Discard the UV transform preview." onClick={projection.cancel} />
+        </> : transform.solving ? <ModelUvAction label="Stop UV edit" icon="stop" hint="Stop preparing the UV transform." onClick={transform.stop} />
+          : <ModelUvAction label={`Preview ${label}`} icon="eye" hint="Preview the selected transform using the numeric settings."
+            disabled={locked || !selection.atlas.length || tool === 'align' && !canAlign} onClick={preview} />}
       </div>
     </details>
   </section>

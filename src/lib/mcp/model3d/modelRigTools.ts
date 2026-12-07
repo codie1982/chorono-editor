@@ -12,7 +12,7 @@ const offset = { type: 'object', additionalProperties: false, required: ['x', 'y
   properties: { x: coordinate, y: coordinate, z: coordinate } }
 
 export const MODEL_IK_TOOLS = [
-  extra(INSPECT_MODEL_IK, 'Read the decoded imported skeleton and its saved IK. Choose an eligible tip by id and copy assetRevision before editing. Returns source fields without sampling an animation frame.', owner,
+  extra(INSPECT_MODEL_IK, 'Read eligible imported IK chains, saved IK and the authored poseDriver record (or null). Source fields are returned without sampling a frame. Pose Driver setup is edited in native IK / Rig → Pose / Face. Choose an eligible tip by id and copy assetRevision before editing IK.', owner,
     ['ownerId', 'instanceId'], true),
   extra(SET_MODEL_IK, 'Replace or remove the saved two-bone IK on one imported instance. Use inspect_model3d_ik for its exact asset revision and eligible tip IDs, then fetch get_scene for write authority. This is a static control edit with one Undo.', {
     ...owner,

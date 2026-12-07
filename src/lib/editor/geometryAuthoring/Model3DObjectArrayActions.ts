@@ -7,6 +7,7 @@ import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimatio
 import { remapPrimitiveChannel } from '../../model3d/animation/modelPrimitiveChannels'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { makeModel3DContentCommand } from './Model3DContentCommand'
+import { reserveCloneId } from '../../clone/reserveCloneId'
 import { modelArrayFields } from '../../model3d/modeling/object-tools/modelArrayPattern'
 
 /** Prepare a native Object Array for UI/MCP. The UI also supports grid and references. Reuses Copy's
@@ -31,11 +32,9 @@ export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string,
     }
   }
   assertTracks(scene.timelines, layerId); assertTracks(data.animation?.clips ?? [], MODEL_CONTENT_ROOT)
-  const reserved = new Set(data.modeling!.objects.map(object => object.id))
+  const reserved = new Set([...(data.modeling?.objects ?? []), ...(data.shapes?.objects ?? [])].map(object => object.id))
   const copies = plan.placements.map(placement => {
-    let id = `array_${crypto.randomUUID().replaceAll('-', '')}`
-    while (reserved.has(id)) id = `array_${crypto.randomUUID().replaceAll('-', '')}`
-    reserved.add(id)
+    const id = reserveCloneId(reserved, () => `array_${crypto.randomUUID().replaceAll('-', '')}`)
     const source = data.modeling!.objects.find(object => object.id === placement.sourceId)!, p = placement.position
     return { placement, id, ids: { [source.id]: id }, offset: { x: p.x - source.position.x, y: p.y - source.position.y, z: p.z - source.position.z } }
   })

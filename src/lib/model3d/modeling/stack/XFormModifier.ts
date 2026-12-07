@@ -20,6 +20,15 @@ export const defaultXFormSettings: XFormSettings = {
   pivot: { x: 0, y: 0, z: 0 }, gizmoRotation: { x: 0, y: 0, z: 0 },
 }
 
+const xformVectorLimit = { scale: 1000, other: 1e5 } as const
+
+/** Finite inclusive vector bounds. The separate singular-scale exclusion
+ * still applies to individual values around zero. */
+export function xformFieldLimits(field: keyof XFormSettings) {
+  const max = field === 'scale' ? xformVectorLimit.scale : xformVectorLimit.other
+  return { min: -max, max }
+}
+
 /** Build G·T·R·S·G^-1 from local metres, XYZ Euler degrees and dimensionless
  * signed scale. G is a rigid pivot frame. Uses installed Three math only,
  * without renderer/GPU state; each returned matrix belongs to the caller.
@@ -31,7 +40,7 @@ export function xformMatrix(value: Readonly<Record<string, unknown>>): Matrix4 {
   for (const field of fields) {
     const vector = value[field] as ModelVector
     if (!vector || typeof vector !== 'object' || Array.isArray(vector) || Object.keys(vector).length !== 3
-      || (['x', 'y', 'z'] as const).some(axis => !Number.isFinite(vector[axis]) || Math.abs(vector[axis]) > (field === 'scale' ? 1000 : 1e5))) throw new Error('Invalid XForm vector.')
+      || (['x', 'y', 'z'] as const).some(axis => !Number.isFinite(vector[axis]) || Math.abs(vector[axis]) > xformFieldLimits(field).max)) throw new Error('Invalid XForm vector.')
   }
   const settings = { translation: value.translation as ModelVector, rotation: value.rotation as ModelVector,
     scale: value.scale as ModelVector, pivot: value.pivot as ModelVector, gizmoRotation: value.gizmoRotation as ModelVector }

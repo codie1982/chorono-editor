@@ -14,6 +14,7 @@ function controller(error = ''): ArrayAuthoringController {
   const source = newRectLayer(), scene = { ...emptyScene(), layers: [source] }, settings = defaultLinearArraySettings()
   const plan = error ? null : prepareArrayForest(scene, { sourceIds: [source.id], timeMs: 0, settings })
   return { active: true, open: () => true, close: () => {}, settings, setSettings: () => {}, pattern: 'linear', setPattern: () => {},
+    mirror: false, mirrorAxes: [], updateMirror: () => {}, addMirror: () => {}, removeMirror: () => {},
     pivotMode: 'selectionCenter', setPivotMode: () => {}, plan, error, stale: !!error, apply: () => !error,
     sourceName: source.name, sourceCount: 1, pathLayers: [] }
 }
@@ -23,7 +24,7 @@ describe('Array control contracts', () => {
     const html = renderToStaticMarkup(<ArrayModal authoring={controller()} />)
     for (const label of ['Array Count', 'Array Move X', 'Array Move Y', 'Array Space', 'Array Pivot', 'Array Source policy', 'Array Time offset per occurrence ms', 'Apply array', 'Cancel array']) expect(html).toContain(`aria-label="${label}"`)
     expect(html).toContain('aria-modal="false"'); expect(html).toContain('one undo')
-    expect(html).toContain('multi-root Repeater conversion is not supported')
+    expect(html).toContain('Independent Copy'); expect(html).toContain('Linked Instance')
     expect(html).toContain('<option value="parent">'); expect(html).toContain('<option value="local">')
   })
 
@@ -36,7 +37,7 @@ describe('Array control contracts', () => {
 
   it('names independent grid vector axes as alternatives to spacing handles', () => {
     const html = renderToStaticMarkup(<ArrayPatternFields settings={defaultGridArraySettings()} setSettings={() => {}} paths={[]} />)
-    for (const label of ['Columns', 'Rows', 'Column move X', 'Column move Y', 'Row move X', 'Row move Y']) expect(html).toContain(`aria-label="Array ${label}"`)
+    for (const label of ['X columns', 'Y rows', 'X spacing', 'Column move Y', 'Row move X', 'Y spacing']) expect(html).toContain(`aria-label="Array ${label}"`)
   })
 
   it('renders only the admitted bounded outlines while reporting complete workload counts', () => {

@@ -51,7 +51,7 @@ export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacle
       if ((!a.active && !b.active) || a.bottom >= b.top || b.bottom >= a.top) continue
       if (remaining-- <= 0) return false
       if (allowPair?.(a.triangle.faceId, b.triangle.faceId)) continue
-      if (triangleInteriorsOverlap(a.triangle.uv, b.triangle.uv)) visit(a.triangle, b.triangle)
+      if (uvTriangleInteriorsOverlap(a.triangle.uv, b.triangle.uv)) visit(a.triangle, b.triangle)
     }
   }
   return true
@@ -70,7 +70,7 @@ export function signedUvDoubleArea([a, b, c]: UvLayoutTriangle['uv']): number {
 
 /** Separate the closed convex triangles along their face normals. Small
  * interval gaps (1e-9 of the smaller triangle's span) count as boundary touch. */
-function triangleInteriorsOverlap(a: UvLayoutTriangle['uv'], b: UvLayoutTriangle['uv']): boolean {
+export function uvTriangleInteriorsOverlap(a: UvLayoutTriangle['uv'], b: UvLayoutTriangle['uv']): boolean {
   for (const triangle of [a, b]) for (let i = 0; i < 3; i++) {
     const start = triangle[i], end = triangle[(i + 1) % 3]
     const nx = start[1] - end[1], ny = end[0] - start[0]

@@ -1,7 +1,7 @@
 'use client'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { KeyCollisionPolicy } from '@/lib/timeline/authoring/keyframeBatch'
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { TimelineSettings } from '@/lib/types'
@@ -9,12 +9,15 @@ import DopeSheetToolbar from './DopeSheetToolbar'
 import DopeSheetContainer from './DopeSheetContainer'
 import type { DopeSheetUIState } from './types'
 import { INITIAL_DOPE_SHEET_STATE } from './types'
+import type { KeyClipboard } from './useDopeSheetAuthoring'
+import type { DopeTimeClipboard } from '@/lib/dope-sheet/timeOperations'
 import './DopeSheetPanel.css'
 
 interface Props {
   /** Hard row/key isolation; source scene and edit commands remain complete. */
   layerScope?: ReadonlySet<string> | null
   collisionPolicy?: KeyCollisionPolicy
+  keyClipboard?: KeyClipboard
   onCollisionPolicyChange?: (policy: KeyCollisionPolicy) => void
   scene: ChronoScene
   editor: EditorStateReturn
@@ -44,12 +47,13 @@ export default function DopeSheetPanel({
   isPlaying,
   onTimeChange,
   onSelectKeyframes,
-  onSelectLayer, collisionPolicy, onCollisionPolicyChange,
+  onSelectLayer, collisionPolicy, onCollisionPolicyChange, keyClipboard,
 }: Props) {
   const [localPolicy, setLocalPolicy] = useState<KeyCollisionPolicy>('reject')
   const bulkPolicy = collisionPolicy ?? localPolicy
   const setBulkPolicy = onCollisionPolicyChange ?? setLocalPolicy
   const [uiState, setUiState] = useState<DopeSheetUIState>(INITIAL_DOPE_SHEET_STATE)
+  const timeClipboard = useRef<DopeTimeClipboard | null>(null)
 
   // Get selected timeline
   const selectedTimeline = useMemo(() => {
@@ -100,6 +104,7 @@ export default function DopeSheetPanel({
         selectedTimeline={selectedTimeline}
         editor={editor}
         settings={settings}
+        onSettingsChange={onSettingsChange}
         selectedLayerId={selectedLayerId}
         selectedLayerIds={selectedLayerIds}
         selectedKfIds={selectedKfIds}
@@ -110,6 +115,8 @@ export default function DopeSheetPanel({
         isPlaying={isPlaying}
         onTimeChange={onTimeChange}
         uiState={uiState}
+        keyClipboard={keyClipboard}
+        timeClipboard={timeClipboard}
       />
     </div>
   )

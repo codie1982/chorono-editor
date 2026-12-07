@@ -15,6 +15,9 @@ export interface ProjectFile {
   name: string
   path: string
   children?: ProjectFile[]
+  virtual?: boolean
+  renderOutput?: { sceneId: string; jobId: string; firstFrame: number }
+  assetLocation?: 'root' | 'entry'
   sceneId?: string
   /** Saved scene document associated with a broker-verified scene folder. */
   sceneSource?: ProjectFile
@@ -32,15 +35,32 @@ export type ProjectOpenTarget = { kind: keyof RecentProjectViewports; sceneId?: 
 
 export interface OpenedDesktopProject { project: DesktopProject; scene: string }
 
+/** Profile-owned schedule for portable backups of active desktop folder projects. */
+export interface ProjectBackupPreferences {
+  enabled: boolean
+  intervalMinutes: number
+  retainedCopies: number
+}
+
+export interface ProjectBackupStatus {
+  state: 'idle' | 'saving' | 'saved' | 'error'
+  lastSavedAt?: string
+  message?: string
+}
+
 /** Bounded WebP data URLs, indexed by the same stable IDs as the folder source. */
 export type ViewportPreviews = { '2d': Record<string, string>; '3d': Record<string, string> }
 
 /** Organization commands are scoped to real user-owned mode folders. */
 export type AssetFolderOperation = { kind: 'create'; destination: string; name: string }
-  | { kind: 'move' | 'merge'; source: string; destination: string }
+  | { kind: 'move' | 'copy' | 'merge'; source: string; destination: string }
+  | { kind: 'rename'; source: string; name: string }
 
 export interface DesktopProjects {
   list(): Promise<{ defaultFolder: string; projects: DesktopProject[] }>
+  chooseDefaultFolder(): Promise<void>
+  resetDefaultFolder(): Promise<void>
+  onOpenSettings(callback: () => void): () => void
   chooseDestination(): Promise<string | null>
   create(input: { name: string; scene: string; custom: boolean; preserveComposition?: boolean; previews?: ViewportPreviews }): Promise<OpenedDesktopProject>
   open(): Promise<OpenedDesktopProject | null>
@@ -50,12 +70,17 @@ export interface DesktopProjects {
   removeRecent(key: string): Promise<void>
   activate(key: string | null): Promise<void>
   save(key: string, scene: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<void>
+  backupPreferences(): Promise<ProjectBackupPreferences>
+  setBackupPreferences(value: Partial<ProjectBackupPreferences>): Promise<ProjectBackupPreferences>
+  saveAutomaticBackup(key: string, scene: string, historyHashes: string[]): Promise<{ savedAt: string; warning?: string } | null>
+  latestAutomaticBackup(key: string): Promise<{ savedAt: string } | null>
   rename(key: string, name: string): Promise<DesktopProject>
   duplicate(key: string): Promise<DesktopProject>
   trash(key: string): Promise<boolean>
   revealProject(key: string): Promise<void>
   tree(key: string): Promise<ProjectFile[]>
   changeAssetFolder(key: string, operation: AssetFolderOperation): Promise<void>
+  importAssetFiles(key: string, destination: string, files: File[]): Promise<void>
   readVersion(key: string, path: string): Promise<string>
   readAsset(key: string, path: string): Promise<Uint8Array>
   reveal(key: string, path: string): Promise<void>

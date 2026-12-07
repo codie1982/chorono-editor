@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene } from '../../defaults'
-import { newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
+import { mesh2DDefinition, newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
 import { makeTransformMeshGeometryCmd } from '../../editor/modifiers/commands'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 const identity = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 }
 describe('Point/Edge edits in the same Edit Mesh', () => {
   it('changes only selected vertices, composes later whole-mesh edits and survives portable save', () => {
-    const layer = newStructuredGridMesh2DLayer(), scene = { ...emptyScene(), layers: [layer] }, geometry = layer.mesh2d!.geometry
+    const layer = mesh2DDefinition.applyPropertyChange!(newStructuredGridMesh2DLayer(), 'mesh2d.source.rows', 10), scene = { ...emptyScene(), layers: [layer] }, geometry = layer.mesh2d!.geometry
     const id = geometry.topology.vertexIds[20]
     const command = makeTransformMeshGeometryCmd(scene, layer.id, 'edit', { ...identity, x: 2, y: -1 }, [id])
     const moved = command.execute(scene), edited = moved.layers[0].mesh2d!.geometry
