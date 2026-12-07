@@ -275,6 +275,8 @@ import { captureGraphicsViewport, useViewportPreviews, viewportPreviewPaths } fr
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import type { ProjectOpenTarget } from '@/components/desktop/desktopProjects'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
+import { DesktopUpdateNotice, useDesktopUpdates } from '@/components/desktop/DesktopUpdates'
+import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
 import { activateProject2DScene, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
@@ -1996,6 +1998,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setSelectedTl(project2DPlayhead(history).timelineId)
   }, [editor.resetHistory, sessionIdentity.adopt, selectLayer, previews.reset])
 
+  const updates = useDesktopUpdates(applicationBuildInfo.appVersion)
   const [modelTransferBusy, setModelTransferBusy] = useState(false)
   const projects = useDesktopProjects({
     scene: editor.committedScene, documentSignal: importDocument, getRevision: editor.getRevision,
@@ -2023,6 +2026,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       if (target?.kind === '3d' && target.sceneId) openItemDetail(target.sceneId)
     },
   })
+
+  /** Use the existing project and recovery owners before restarting the
+   * package. Ongoing work or a failed save leaves the editor running. */
+  const prepareUpdateRestart = async () => {
+    const bakeStatuses = [physicsBake.snapshot?.status, particleBake.getSnapshot()?.status, surfaceMask.getSnapshot()?.status,
+      ...mcpPhysicsBakeJobs.getSnapshots().map(job => job.status)]
+    if (detail.session || textureEditing || editor.isTransactionActive() || projects.busy ||
+        modelTransferBusy || importActiveCount || desktopExportDocument ||
+        bakeStatuses.some(status => status === 'queued' || status === 'running' || status === 'committing'))
+      throw new Error('Finish the current edit, bake, import or export before restarting.')
+    if (projects.project && projects.dirty && !await projects.save()) throw new Error('The project could not be saved.')
+    if (!recovery.flushForRestart()) throw new Error('Wait for local recovery to finish saving, then try again.')
+  }
 
   /** Project folder actions stay separate from exporting a portable loose file. */
   const showProjectCenter = (copy = false, create = false) => {
@@ -3655,6 +3671,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           {desktopHome && displayAvailable && welcome.isOpen && <div className="absolute inset-0">
             <DesktopProjectCenter key={`${saveProjectCopy}:${startProjectCreation}`} projects={projects} copy={saveProjectCopy}
               startInCreation={startProjectCreation} version={applicationBuildInfo.appVersion} onOpenMode={openDesktopEntry}
+              update={updates.state} onCheckUpdates={updates.check}
               onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error}
               initialKind={desktopMode === '3d' ? '3d' : '2d'} graphics={graphicsGallery} modeling={modelingGallery}
               onBrowseActive={kind => openDesktopEntry(kind === '3d' ? '3d' : 'graphics')} />
@@ -3713,6 +3730,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {desktop && projects.renameTarget && <ProjectSceneNameDialog kind="project" rename
         initialName={projects.renameTarget.name} onClose={projects.closeRename} onSubmit={projects.rename} />}
       {releaseNotes.isOpen && !welcome.isOpen && <ReleaseNotesDialog onClose={releaseNotes.close} />}
+      {desktop && <DesktopUpdateNotice state={updates.state} manual={updates.manual} prepare={prepareUpdateRestart} />}
 
       {showJson && <JsonModal scene={scene} onSaveProject={saveSceneJson} documentSignal={importDocument} onClose={() => setShowJson(false)} />}
 

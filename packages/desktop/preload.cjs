@@ -59,3 +59,15 @@ contextBridge.exposeInMainWorld('choronoProjects', {
     return () => ipcRenderer.removeListener('chorono:project-files-changed', receive)
   },
 })
+
+/** Only expose status and bounded commands for the app-owned update candidate. */
+contextBridge.exposeInMainWorld('choronoUpdates', {
+  status: () => ipcRenderer.invoke('chorono:updates', 'status'),
+  check: () => ipcRenderer.invoke('chorono:updates', 'check'),
+  install: version => ipcRenderer.invoke('chorono:updates', 'install', version),
+  onState: callback => {
+    const receive = (_event, value) => callback(value)
+    ipcRenderer.on('chorono:updates-state', receive)
+    return () => ipcRenderer.removeListener('chorono:updates-state', receive)
+  },
+})

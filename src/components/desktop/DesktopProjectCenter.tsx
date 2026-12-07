@@ -18,6 +18,8 @@ import type { DesktopProjectController } from './useDesktopProjects'
 const defaultCanvas = { width: 1920, height: 1080 }
 const emptyImages = new Map<string, string>()
 
+import type { DesktopUpdateState } from './DesktopUpdates'
+
 const formats = [
   { id: 'youtube', label: 'Landscape' },
   { id: 'square', label: 'Square' },
@@ -27,10 +29,10 @@ const formats = [
 /** Desktop startup and Home share the same profile-backed project list,
  * native destination picker and existing composition presets. */
 export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacyError, graphics, modeling, initialKind, onBrowseActive,
-  onOpenMode, version, startInCreation = false }: {
+  onOpenMode, version, update, onCheckUpdates, startInCreation = false }: {
   projects: DesktopProjectController; legacyError: string | null; copy: boolean; onClose(): void; onImport(): void
   initialKind: '2d' | '3d'; graphics: ViewportGalleryProps; modeling: ViewportGalleryProps; onBrowseActive(kind: ViewportKind): void
-  onOpenMode?(mode: HomeEditorMode): void; version?: string; startInCreation?: boolean
+  onOpenMode?(mode: HomeEditorMode): void; version?: string; update?: DesktopUpdateState; onCheckUpdates?(): void; startInCreation?: boolean
 }) {
   const menu = useContextMenu()
   const newProjectButton = useRef<HTMLButtonElement>(null)
@@ -139,7 +141,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
         </> : <p className="desktop-empty-projects">The project folder is unavailable.</p>}
       </section> : undefined
   return <>
-    <DesktopHome version={version} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
+    <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
       onDismissProject={() => setSelectedKey(undefined)} onNewProject={() => setCreating(true)}
       onOpenMode={onOpenMode}
       onContinue={() => enter(() => { if (initialKind === '2d' && active2D) graphics.onOpen(active2D.id) })} />

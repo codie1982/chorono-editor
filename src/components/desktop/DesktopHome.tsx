@@ -6,6 +6,7 @@ import type { HomeArticle, HomeRelease } from '@/lib/editor/home/feed'
 import { compareSemanticVersions } from '@/lib/version'
 import { useDesktopHomeFeed } from './useDesktopHomeFeed'
 import styles from './DesktopHome.module.css'
+import { updateStatusText, type DesktopUpdateState } from './DesktopUpdates'
 
 export type HomeEditorMode = 'graphics' | '3d' | 'texture'
 type Feed = 'Versions' | 'News' | 'Blog'
@@ -33,10 +34,11 @@ const socialLinks = [
   },
 ] as const
 
-/** Present the native project center, published notices and a read-only check of
- * the current platform release. Navigation remains available without network. */
-export function DesktopHome({ version, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject }: {
+/** Present the native project center, published notices and the platform update check. Navigation remains available without network. */
+export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject }: {
   version?: string
+  update?: DesktopUpdateState
+  onCheckUpdates?(): void
   busy: boolean
   recent: ReactNode
   detail?: ReactNode
@@ -50,7 +52,9 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
   const [feed, setFeed] = useState<Feed>('Versions')
   const updates = useDesktopHomeFeed()
   const installed = version?.replace(/^v/i, '')
-  const updateStatus = updates.checked ? releaseStatus(updates.failed ? null : updates.feed?.stable, installed) : null
+  const updateStatus = updates.checked
+    ? update && update.phase !== 'disabled' ? updateStatusText(update) : releaseStatus(updates.failed ? null : updates.feed?.stable, installed)
+    : null
   const articles = feed === 'News' ? updates.feed?.news : updates.feed?.blog?.slice(0, 4)
 
   return <section aria-label="Chorono Home" className={styles.page} onKeyDown={event => event.stopPropagation()}>
@@ -74,11 +78,12 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
           <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
             <WelcomeIcon name="plus" size={18} /> New Project…
           </button>
-          <button type="button" disabled={busy || updates.loading} onClick={() => {
+          <button type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
             onDismissProject()
             setFeed('Versions')
             updates.refresh()
-          }}><WelcomeIcon name="refresh" size={17} /> {updates.loading ? 'Checking…' : 'Check for Updates'}</button>
+            onCheckUpdates?.()
+          }}><WelcomeIcon name="refresh" size={17} /> {updates.loading || update?.phase === 'checking' ? 'Checking…' : 'Check for Updates'}</button>
           {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
         </div>
       </section>

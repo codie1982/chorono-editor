@@ -50,6 +50,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
   const notifyProjectTree = () => { if (!contents.isDestroyed()) contents.send('chorono:project-files-changed') }
   const jobs = new RenderJobs(vendor, runtime, notifyProjectTree)
   let delivery
+  let operations = 0
 
   async function scope(projectKey, sceneId) {
     if (typeof sceneId !== 'string' || !sceneId.length || sceneId.length > 512) throw new Error('Choose an active 3D scene.')
@@ -236,16 +237,19 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     }),
     cancelExport: cancelDelivery,
   }
-  ipcMain.handle('chorono:render', (event, command, ...args) => {
+  ipcMain.handle('chorono:render', async (event, command, ...args) => {
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin || !Object.hasOwn(handlers, command)) throw new Error('Unknown render command.')
-    return handlers[command](...args)
+    operations++
+    try { return await handlers[command](...args) }
+    finally { operations-- }
   })
   window.once('closed', () => {
     ipcMain.removeHandler('chorono:render')
     void cancelDelivery().catch(console.error)
     jobs.stop()
   })
+  return () => operations > 0 || jobs.busy || Boolean(delivery)
 }
 
 module.exports = { registerRender }

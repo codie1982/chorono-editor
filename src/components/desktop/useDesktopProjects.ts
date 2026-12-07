@@ -170,22 +170,27 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     })
   }
 
-  const save = (checkpoint = false) => {
-    if (!api || !project || !canSwitch()) return
+  /** Save committed source. Return false when the operation failed, was
+   * superseded, or the project became dirty again during the native write. */
+  const save = async (checkpoint = false) => {
+    if (!api || !project || !canSwitch()) return false
     const revision = getRevision()
-    void run(async () => {
+    let saved = false
+    await run(async () => {
       const previews = getPreviews()
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
           await api.save(project.key, lease.value.text, checkpoint, previews)
           if (!context.isCurrent()) return
           setSavedRevision(revision)
+          saved = true
           backups.manualSaveSucceeded()
           editorAnalytics.project('saved', 'folder')
           await refreshTree()
           toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
         }, message => { setError(message); toast.error('Could not save project', { detail: message }) })
     })
+    return saved && getRevision() === revision && active.current?.key === project.key
   }
 
   /** Adopt a portable snapshot only if the workspace remains unchanged until

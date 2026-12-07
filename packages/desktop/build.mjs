@@ -6,6 +6,7 @@ import { Arch, build, Platform } from 'electron-builder'
 import { retainLatestDesktopBuild } from './desktopBuildRetention.mjs'
 import { buildIntegratedRender } from './render/buildRender.mjs'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
+import { buildUpdateResources } from './updates/buildResources.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -59,6 +60,11 @@ function runDesktopBuild(prepare) {
 async function packageInto(output, target = releaseTargets['darwin-arm64']) {
   const [platform, arch, format] = target
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
+  const signingIdentity = process.env.CHORONO_DESKTOP_SIGNING_IDENTITY
+  const signed = platform === Platform.MAC && Boolean(signingIdentity && signingIdentity !== '-')
+  const updateResources = platform === Platform.MAC && arch === Arch.arm64
+    ? await buildUpdateResources(root, output, signed)
+    : []
   const render = await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
 
@@ -72,7 +78,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
       electronVersion: require('electron/package.json').version,
       electronDist: join(dirname(require.resolve('electron')), 'dist'),
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'updates/*.cjs', ...updateResources, 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.
@@ -82,7 +88,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
         { from: join(root, 'public'), to: 'editor/public' },
         { from: render, to: 'chorono-render' },
       ],
-      mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: '-', timestamp: 'none', hardenedRuntime: false, notarize: false },
+      mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: signed ? signingIdentity : '-', timestamp: signed ? undefined : 'none', hardenedRuntime: signed, notarize: signed },
       win: { target: 'zip', artifactName: 'Chorono-Editor-${version}-windows-x64.${ext}', signAndEditExecutable: false },
       linux: { target: 'deb', artifactName: 'Chorono-Editor-${version}-ubuntu-x64.${ext}', category: 'Graphics',
         maintainer: 'Chorono <support@chorono.com>', synopsis: 'Chorono Editor', executableName: 'chorono-editor' },

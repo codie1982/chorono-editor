@@ -5,6 +5,7 @@ const { registerRender } = require('./render/ipc.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
 const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 const { normalizeUpdateSite } = require('./updateSite.cjs')
+const { registerUpdates } = require('./updates/ipc.cjs')
 
 let host
 let editorWindow
@@ -68,7 +69,8 @@ async function launchEditor() {
   })
   if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
-  registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
+  const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
+  const checkUpdates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy })
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
@@ -91,7 +93,7 @@ async function launchEditor() {
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Chorono Editor', submenu: [
-      { role: 'about' }, { type: 'separator' },
+      { role: 'about' }, { label: 'Check for Updates…', click: checkUpdates }, { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', click: () => editorWindow?.webContents.send('chorono:open-settings') },
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
       { type: 'separator' }, { role: 'quit' },

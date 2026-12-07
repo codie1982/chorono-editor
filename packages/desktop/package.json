@@ -3,6 +3,15 @@
   "version": "0.6.0",
   "private": true,
   "main": "main.cjs",
+  "choronoRelease": {
+    "acceptance": [
+      { "script": "test" },
+      { "script": "mcp:build" },
+      { "script": "build" },
+      { "script": "desktop:build", "macArm64": true },
+      { "script": "desktop:smoke", "args": ["--startup-pages"], "macArm64": true, "requires": "desktop:build" }
+    ]
+  },
   "devDependencies": {
     "electron": "45.2.3",
     "electron-builder": "26.18.0",
