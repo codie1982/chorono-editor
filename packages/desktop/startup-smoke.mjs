@@ -59,6 +59,13 @@ export async function exerciseStartupPages(application, page, profile, output, s
   await home.waitFor()
 
   await mode('2D Graphics & Animation').press('Enter')
+  const release = page.getByRole('dialog', { name: 'What’s new in Chorono' })
+  await release.getByText('Chorono · v0.6.0', { exact: true }).waitFor()
+  const cover = release.getByRole('img', { name: 'A 2D path turns into a sculpted 3D ribbon' })
+  await cover.evaluate(image => image.decode())
+  if (screenshot) await release.screenshot({ path: join(output, 'release-notes-v0.6.0.png') })
+  await release.getByRole('button', { name: 'Open editor', exact: true }).click()
+  await release.waitFor({ state: 'hidden' })
   const graphics = page.getByRole('region', { name: '2D Viewports', exact: true })
   const newMotion = graphics.getByRole('button', { name: 'New 2D Viewport', exact: true })
   await newMotion.click()

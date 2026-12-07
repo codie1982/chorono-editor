@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef } from 'react'
+import Image from 'next/image'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import { featuredReleaseNotes } from './releaseNotes'
 
@@ -23,6 +24,9 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
       <main className="min-h-0 overflow-y-auto px-5 py-6 sm:px-7 sm:py-7">
         <h2 id="release-notes-title" className="text-2xl font-semibold leading-tight text-white sm:text-3xl">What’s new in Chorono</h2>
         <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}. A few highlights from this release:</p>
+        <Image src="/desktop/release-v0.6.0.jpg" width={1344} height={448} unoptimized
+          alt="A 2D path turns into a sculpted 3D ribbon"
+          className="mt-5 h-auto w-full rounded-lg border border-gray-700" />
         <ul className="mt-6 space-y-3">
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
             <h3 className="font-semibold text-white">Open projects from your desktop</h3>
