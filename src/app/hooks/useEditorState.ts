@@ -19,6 +19,8 @@ import { CommittedSnapshot } from '@/lib/editor/persistence/recovery/CommittedSn
 import { HISTORY_POLICY, type HistoryBudgetResult, type HistoryPolicy } from '@/lib/editor/history/historyBudget'
 import { prepareHistory } from '@/lib/editor/history/HistoryGraph'
 import { assertDepth25DEditView, type Depth25DView } from '@/lib/depth25d/authoringView'
+import { editorAnalytics } from '@/lib/editor/analytics'
+import type { AnalyticsWorkspace } from '@/lib/editor/analytics/events'
 
 // ── Transaction ref ────────────────────────────────────────────────────────────
 // A transaction lets a drag op preview many intermediate scenes without each
@@ -110,7 +112,18 @@ export interface EditorStateReturn {
  * Layout setup/cleanup supports StrictMode replay through the pool's deferred
  * final release. Reset discards both history and an in-progress transaction.
  */
-export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState, historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY): EditorStateReturn {
+export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState,
+  historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY, analyticsWorkspace?: AnalyticsWorkspace): EditorStateReturn {
+  const workspaceForAnalytics = useRef(analyticsWorkspace)
+  useLayoutEffect(() => { workspaceForAnalytics.current = analyticsWorkspace }, [analyticsWorkspace])
+  /** Measure a committed human command without reading source data or its label. */
+  const recordCommand = useCallback((cmd: EditorCommand, changed: boolean) => {
+    const workspace = workspaceForAnalytics.current
+    if (!workspace || !changed || !cmd.analyticsCommand) return
+    const actor = cmd.authoring?.stamp?.actor.kind
+    if (!actor || actor === 'human')
+      editorAnalytics.command(cmd.analyticsCommand, cmd.analyticsCommand === 'edit_texture' ? 'texture' : workspace)
+  }, [])
   const [viewportProjection, setProjection] = useState<Depth25DView>((restoredHistory?.present??initialScene).composition.depth25d?.enabled ? 'perspective' : 'flat2d')
   const projectionRef = useRef(viewportProjection)
   const setViewportProjection = useCallback((view: Depth25DView) => { projectionRef.current = view; setProjection(view) }, [])
@@ -176,9 +189,11 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
 
   // ── Normal command dispatch ────────────────────────────────────────────────
   const dispatchCommand = useCallback((cmd: EditorCommand) => {
+    let changed = false
     updateHistory((h) => {
       const next = executeAuthoredCommand(cmd, h.present)
       assertDepth25DEditView(h.present, next, cmd.viewportProjection ?? projectionRef.current, copiedLayers(cmd))
+      changed = next !== h.present
       return cmd.viewportProjection && next===h.present ? h : pushHistory(h, next)
     })
     if (cmd.viewportProjection) setViewportProjection(cmd.viewportProjection)
@@ -187,7 +202,8 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     if (isCloneArrayCommand(cmd)) {
       setLayerMetaById((prev) => ({ ...prev, ...cmd.layerMetadata }))
     }
-  }, [updateHistory, setViewportProjection])
+    recordCommand(cmd, changed && !txRef.current)
+  }, [updateHistory, setViewportProjection, recordCommand])
 
   // ── Transaction: used by all drag operations ───────────────────────────────
   const beginTransaction = useCallback(() => {
@@ -223,7 +239,8 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     if (isCloneArrayCommand(cmd)) {
       setLayerMetaById((prev) => ({ ...prev, ...cmd.layerMetadata }))
     }
-  }, [dispatchCommand, updateHistory])
+    recordCommand(cmd, next !== base)
+  }, [dispatchCommand, updateHistory, recordCommand])
 
   /** End a gesture. Normal cancellation restores its baseline. A caller that
    * detects an intervening source edit may preserve the current scene instead;
@@ -236,8 +253,18 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   }, [updateHistory])
 
   // ── Undo / Redo ────────────────────────────────────────────────────────────
-  const undo = useCallback(() => updateHistory(undoHistory), [updateHistory])
-  const redo = useCallback(() => updateHistory(redoHistory), [updateHistory])
+  const undo = useCallback(() => {
+    const before = historyRef.current
+    updateHistory(undoHistory)
+    const workspace = workspaceForAnalytics.current
+    if (workspace && !txRef.current && historyRef.current !== before) editorAnalytics.command('undo', workspace)
+  }, [updateHistory])
+  const redo = useCallback(() => {
+    const before = historyRef.current
+    updateHistory(redoHistory)
+    const workspace = workspaceForAnalytics.current
+    if (workspace && !txRef.current && historyRef.current !== before) editorAnalytics.command('redo', workspace)
+  }, [updateHistory])
 
   // ── Hard reset (used by "Clear" — bypasses undo on purpose) ──────────────
   const resetScene = useCallback((next: ChronoScene) => {

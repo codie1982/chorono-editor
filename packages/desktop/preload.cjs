@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld('choronoDesktop', true)
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
 
+contextBridge.exposeInMainWorld('choronoDiagnosticCrashes', {
+  synchronize: generation => ipcRenderer.invoke('chorono:diagnostic-crashes', generation),
+  acknowledge: (generation, id) => ipcRenderer.invoke('chorono:diagnostic-crashes', generation, id),
+})
+
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
   'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',
   'beginComposite', 'putComposite', 'finishComposite', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',

@@ -1,8 +1,9 @@
 const { join } = require('node:path')
-const { app, BrowserWindow, dialog, Menu, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require('electron')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
+const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 
 let host
 let editorWindow
@@ -33,8 +34,10 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
 async function launchEditor() {
   const partition = session.fromPartition('persist:chorono-editor')
   const profile = app.getPath('userData')
+  const crashes = app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT && process.env.CHORONO_DEV_MODE !== '1'
+    ? new DesktopCrashSpool(profile) : undefined
   host = startEditorHost(process.resourcesPath, profile, error => {
-    if (editorWindow && !quitting) fail(error)
+    if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
   })
   host.connect(partition)
   await host.ready()
@@ -53,6 +56,7 @@ async function launchEditor() {
         ? '--chorono-analytics-production' : '--chorono-analytics-test'],
     },
   })
+  if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const allowed = url => new URL(url).origin === host.origin

@@ -243,13 +243,16 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange }: {
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange, onModelWorkspaceChange }: {
   session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
   onLinkedTextureChange?(editor?: React.ReactElement): void
+  onModelWorkspaceChange?(workspace: ModelWorkspace): void
 }) {
   const content = session.animation!
-  const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const analyticsWorkspace = desktop ? `3d_${workspace}` as const : undefined
+  const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY, analyticsWorkspace)
+  useEffect(() => { onModelWorkspaceChange?.(workspace) }, [onModelWorkspaceChange, workspace])
   const [simulationTask, setSimulationTask] = useState<ModelSimulationTask>('particles')
   const simulationPanelId = useId()
   const particleTask = workspace === 'simulation' && simulationTask === 'particles'

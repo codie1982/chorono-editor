@@ -4,9 +4,20 @@ import { DiagnosticConsentRepository, DIAGNOSTIC_CONSENT_KEY, type DiagnosticCon
   type DiagnosticPreferenceStorage } from '../consent/DiagnosticConsentRepository'
 import type { DiagnosticSharingConfiguration } from '../consent/configuration'
 import type { DiagnosticFailureSite } from '../contracts/types'
+import { diagnosticFailureAt } from '../contracts/catalog'
 import { DiagnosticVersionChecker } from './DiagnosticVersionChecker'
 import { subscribeDiagnosticFailures } from './failureSignals'
 import { EMPTY_DIAGNOSTIC_SHARING, type DiagnosticSharingSnapshot } from './types'
+
+interface DesktopCrashBridge {
+  synchronize(generation: string | null): Promise<readonly { id: string; site: string }[]>
+  acknowledge(generation: string, id: string): Promise<void>
+}
+
+/** The isolated Electron preload supplies this optional code-only bridge. */
+function desktopCrashBridge(): DesktopCrashBridge | undefined {
+  return (window as Window & { choronoDiagnosticCrashes?: DesktopCrashBridge }).choronoDiagnosticCrashes
+}
 
 /** One browser ownership lease: preference subscription, code-only error sinks,
  * visibility/online/pointer lifecycle and one queue wake timer. Domain delivery,
@@ -28,6 +39,7 @@ export class BrowserDiagnosticSession {
   private choice: DiagnosticConsentChoice = 'unknown'
   private removeSignals?: () => void
   private channel?: BroadcastChannel
+  private desktopTransfer?: string
 
   /** Borrow explicit destination, current edit-idle predicate and UI observer.
    * Clock is epoch milliseconds; injection also drives deterministic native QA. */
@@ -38,7 +50,7 @@ export class BrowserDiagnosticSession {
   /** Acquire browser resources once after mount. Configuration is explicit;
    * an unconfigured editor gets no prompt, global collector or request. */
   start(): void {
-    if (!this.configuration) { this.update(); return }
+    if (!this.configuration) { this.revokeDesktopCrashes(); this.update(); return }
     try {
       const storage: DiagnosticPreferenceStorage = window.localStorage
       this.repository = new DiagnosticConsentRepository(storage, this.configuration, () => crypto.randomUUID())
@@ -73,7 +85,7 @@ export class BrowserDiagnosticSession {
         }
       }
       this.refresh()
-    } catch { this.storageAvailable = false; this.queueAvailable = false; this.update() }
+    } catch { this.storageAvailable = false; this.queueAvailable = false; this.revokeDesktopCrashes(); this.update() }
   }
 
   /** Persist an explicit UI decision. Revoke aborts first; failure cannot grant
@@ -141,6 +153,7 @@ export class BrowserDiagnosticSession {
         window.addEventListener('error', this.onError); window.addEventListener('unhandledrejection', this.onRejection)
         void this.delivery?.restore().then(() => this.schedule()).catch(() => this.update())
         void this.version?.check()
+        void this.collectDesktopCrashes()
       } else { this.stopCollectors(); void this.delivery?.clear().catch(() => {}) }
     } catch { this.blocked = true; this.storageAvailable = false; this.stopCollectors() }
     this.update()
@@ -151,7 +164,32 @@ export class BrowserDiagnosticSession {
     this.removeSignals?.(); this.removeSignals = undefined
     window.removeEventListener('error', this.onError); window.removeEventListener('unhandledrejection', this.onRejection)
     this.delivery?.cancel()
-    if (revoke) this.version?.clear(); else this.version?.cancel()
+    if (revoke) { this.version?.clear(); this.revokeDesktopCrashes() } else this.version?.cancel()
+  }
+
+  /** Transfer a bounded native spool into the existing durable consent outbox.
+   * A failed handoff leaves the source item available at the next wake or launch. */
+  private async collectDesktopCrashes(): Promise<void> {
+    const bridge = desktopCrashBridge(), consent = this.readConsent(), delivery = this.delivery
+    if (!bridge || !delivery || consent?.choice !== 'allowed' || this.desktopTransfer === consent.generation) return
+    const { generation } = consent
+    this.desktopTransfer = generation
+    try {
+      const pending = await bridge.synchronize(generation)
+      for (const { id, site } of pending) {
+        const current = this.readConsent()
+        if (current?.choice !== 'allowed' || current.generation !== generation) return
+        if (site.startsWith('desktop.') && diagnosticFailureAt(site) && await delivery.record({ failureSite: site }))
+          await bridge.acknowledge(generation, id)
+      }
+      this.schedule()
+    } catch { /* No bridge is expected in web and smoke runtimes. */ }
+    finally { if (this.desktopTransfer === generation) this.desktopTransfer = undefined }
+  }
+
+  /** Disable native collection and discard any pending entries for a retired grant. */
+  private revokeDesktopCrashes(): void {
+    void desktopCrashBridge()?.synchronize(null).catch(() => {})
   }
   /** One future wake only; hidden/offline/dragging work waits for a real event. */
   private schedule(): void {
@@ -178,7 +216,10 @@ export class BrowserDiagnosticSession {
     }
   }
   /** Recheck the durable gates after connectivity/visibility changes. */
-  private readonly onWake = () => { this.schedule(); if (this.choice === 'allowed') void this.version?.check() }
+  private readonly onWake = () => {
+    this.schedule()
+    if (this.choice === 'allowed') { void this.version?.check(); void this.collectDesktopCrashes() }
+  }
   /** Hidden pages abort IO and never run an unload beacon. */
   private readonly onVisibility = () => { if (document.hidden) { this.delivery?.cancel(); this.version?.cancel() } this.onWake() }
   /** A held pointer suspends the pending wake without touching editor handlers. */

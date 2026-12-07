@@ -15,6 +15,7 @@ import styles from './ItemDetailWorkspace.module.css'
 
 import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
 import { ModelDetailWorkspace } from './ModelDetailWorkspace'
+import type { ModelWorkspace } from './model3d/modelWorkspaces'
 
 /** Shared one-level detail authoring host. Existing schema controls, bounded
  * editor history, media leases and native viewport are reused. The viewport
@@ -70,6 +71,7 @@ export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspa
   projectKey?: string
   onApplied?(image: string | undefined): void
   onLinkedTextureChange?(editor?: ReactElement): void
+  onModelWorkspaceChange?(workspace: ModelWorkspace): void
 }) {
   return props.session.animation ? <ModelDetailWorkspace {...props} /> : <StaticDetailWorkspace {...props} />
 }

@@ -8,6 +8,13 @@ import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { prepareCloneDrag, cloneDragOffsets } from './cloneDragPreview'
 import type { ActiveDrag } from '../../types/canvasDragTypes'
 import type { CanvasDragPreview, CanvasLayerChange } from './dragTypes'
+import type { AnalyticsCommand } from '@/lib/editor/analytics/events'
+
+const dragCommands = {
+  move: 'move_layer', rotate: 'rotate_layer', scaleAxis: 'scale_layer', resize: 'resize_layer', anchor: 'move_anchor',
+  pathPoint: 'edit_geometry', newAnchorDraw: 'edit_geometry', splinePoint: 'edit_geometry',
+  splineHandle: 'edit_geometry', splineGeometry: 'edit_geometry', meshGeometry: 'edit_geometry',
+} as const satisfies Record<ActiveDrag['kind'], AnalyticsCommand>
 
 export interface CanvasDragCommitOptions {
   planTransform?: PlanViewportTransform
@@ -31,7 +38,8 @@ export function commitCanvasDrag(editor: EditorStateReturn, base: ChronoScene, d
     drag.pointPose.commit(editor, base, preview.splinePointPositions, options.recording)
     return
   }
-  if (preview.geometryCommand) { editor.commitTransaction(preview.geometryCommand); return }
+  const analyticsCommand = dragCommands[drag.kind]
+  if (preview.geometryCommand) { editor.commitTransaction({ ...preview.geometryCommand, analyticsCommand }); return }
   if (drag.kind === 'move' && drag.cloneMode) {
     commitClone(editor, base, drag, preview, options)
     return
@@ -42,7 +50,8 @@ export function commitCanvasDrag(editor: EditorStateReturn, base: ChronoScene, d
       ...preview.changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev)),
       ...(options.buildLayerCommitCommands?.(preview.changes) ?? []),
     ]
-  editor.commitTransaction(makeBatchCmd(dragLabel(drag.kind, preview.changes.length), commands))
+  const command = makeBatchCmd(dragLabel(drag.kind, preview.changes.length), commands)
+  editor.commitTransaction({ ...command, analyticsCommand })
   if (!options.planTransform && !options.buildLayerCommitCommands) preview.changes.forEach(change => options.onAfterLayerCommit?.(change.prev, change.next))
 }
 

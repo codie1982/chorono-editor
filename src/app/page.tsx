@@ -30,6 +30,8 @@ import { ensureInteractionTracePersistence } from '@/components/canvas/interacti
 import { acquireDiagnosticSharing } from '@/lib/diagnostics/browser/sharing'
 import { DiagnosticConsentPrompt } from '@/components/resources/diagnostics/DiagnosticConsentPrompt'
 import { acquireEditorAnalytics, editorAnalytics } from '@/lib/editor/analytics'
+import { useAnalyticsWorkspace } from '@/lib/editor/analytics/useAnalyticsWorkspace'
+import type { ModelWorkspace } from '@/components/detail/model3d/modelWorkspaces'
 import { EditorAnalyticsConsentPrompt } from '@/components/resources/analytics/EditorAnalyticsControls'
 import { computeTimelineCycleEnd, hasInfinitePlayback } from '@/lib/evaluator'
 import { keyframePlaybackRange } from '@/lib/timeline/keyframePlaybackRange'
@@ -370,15 +372,23 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // ── Central scene state with history + transactions ──────────────────────
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
-  const editor = useEditorState(initialScene, session.history)
+  const editor = useEditorState(initialScene, session.history, undefined, desktop ? selectedDesktopMode : undefined)
   const detail = useItemDetail(editor)
   const detailId = detail.session?.id
+  const [modelArea, setModelArea] = useState<{ detailId: string; workspace: ModelWorkspace }>()
+  const observeModelWorkspace = useCallback((workspace: ModelWorkspace) => {
+    if (detailId) setModelArea({ detailId, workspace })
+  }, [detailId])
   const [linkedTexture, setLinkedTexture] = useState<{ detailId: string; editor: ReactElement }>()
   const activeLinkedTexture = linkedTexture && linkedTexture.detailId === detailId ? linkedTexture.editor : undefined
   const desktopMode: DesktopMode = activeLinkedTexture ? 'texture' : selectedDesktopMode
   const editing2d = desktopMode === '2d'
   const welcome = useWelcomeScreen(session.restored, desktop)
   const desktopHome = desktop && (!welcome.isReady || welcome.isOpen)
+  const visibleModelArea = detail.session?.animation && !activeLinkedTexture
+    ? modelArea && modelArea.detailId === detailId ? modelArea.workspace : 'modeling' : null
+  const visibleWorkspace = desktopHome ? 'home' : visibleModelArea ? `3d_${visibleModelArea}` as const : desktopMode
+  useAnalyticsWorkspace(desktop && welcome.isReady ? visibleWorkspace : null)
   const graphicsOpen = editing2d && !showViewportGallery && !desktopHome
   /** Route the captured texture draft through Texture Edit while its source
    * session stays mounted. Ignore a returning painter from a retired detail. */
@@ -1139,7 +1149,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setTextureWorkspace(null)
     desktopModeRef.current = mode
     setDesktopMode(mode)
-    editorAnalytics.workspace(mode)
   }
 
   const [importUrlDocument, setImportUrlDocument] = useState<AbortSignal | null>(null)
@@ -3673,6 +3682,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
           {detail.session && <ItemDetailWorkspace key={detail.session.id} session={detail.session} editor={editor}
             timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} projectKey={projects.project?.key}
+            onModelWorkspaceChange={desktop ? observeModelWorkspace : undefined}
             onLinkedTextureChange={desktop ? changeLinkedTexture : undefined}
             onApplied={desktop && detail.session.projectModel
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}

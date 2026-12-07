@@ -11,7 +11,7 @@ type Decision = Exclude<AnalyticsChoice, 'unknown'>
 function UsageDisclosure() {
   return <>
     <p>Share app usage with Google Analytics to help improve Chorono Editor?</p>
-    <p className={styles.muted}>App version, workspace changes, project actions, import categories and export results and durations are shared. Project content, names, file paths and raw error messages are excluded.</p>
+    <p className={styles.muted}>App version, workspace changes, command categories, project actions, import categories and export results and durations are shared. Project content, names, file paths and raw error messages are excluded.</p>
     <p className={styles.muted}>Google receives your network IP during transfer and uses analytics cookies to recognize this app profile. Usage analytics is separate from error sharing.</p>
   </>
 }

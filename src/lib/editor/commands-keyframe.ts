@@ -16,6 +16,8 @@ import { LayerIndex } from '../scene/LayerIndex'
 import { layerRegistry } from '../registry'
 
 export interface EditorCommand {
+  /** Optional fixed usage category, separate from display labels and scene data. */
+  analyticsCommand?: import('./analytics/events').AnalyticsCommand
   /** Explicit editor inspection intent; not scene data or an Undo channel. */
   viewportProjection?: import('../depth25d/authoringView').Depth25DView
   /** Human-readable label shown in undo history (e.g. "Move Keyframe") */
@@ -36,7 +38,7 @@ export function makeAddKfCmd(
   context?: TimelineAuthoringContext,
 ): EditorCommand {
   let before: ChronoScene | null = null
-  return { label: 'Add Keyframe', execute: scene => { before = scene; return upsertKeyframe(scene, timelineId, target, kf, { context }) },
+  return { label: 'Add Keyframe', analyticsCommand: 'add_keyframe', execute: scene => { before = scene; return upsertKeyframe(scene, timelineId, target, kf, { context }) },
     undo: scene => before ? { ...scene, timelines: scene.timelines.map(timeline => timeline.id === timelineId
       ? before!.timelines.find(item => item.id === timelineId) ?? timeline : timeline) } : scene }
 }
@@ -80,7 +82,7 @@ export interface KfMove {
 
 /** Atomic simultaneous move; common bounds/collision policy, exact key metadata. */
 export function makeBulkMoveKfCmd(moves: KfMove[], options: KeyframeBatchOptions = {}): EditorCommand {
-  return makeKeyframeBatchCmd(`Move ${moves.length} Keyframes`, { moves }, options)
+  return { ...makeKeyframeBatchCmd(`Move ${moves.length} Keyframes`, { moves }, options), analyticsCommand: 'move_keyframe' }
 }
 
 // ── Bulk delete keyframes ─────────────────────────────────────────────────────
@@ -111,7 +113,7 @@ export function makeBulkDeleteKfCmd(items: KfDeletion[], context?: TimelineAutho
     keys.add(item.kf.id)
   }
   return {
-    label: `Delete ${items.length} Keyframes`,
+    label: `Delete ${items.length} Keyframes`, analyticsCommand: 'delete_keyframe',
     execute: (scene) => {
       const layers = new LayerIndex(scene.layers)
       items.forEach(item => assertTimelineEditTarget(scene, item.timelineId, item.target, context, layers))
@@ -142,7 +144,7 @@ export interface KfInsertion {
 
 /** Paste is atomic; explicit overwrite is opt-in and lineage stays attached. */
 export function makePasteKfCmd(items: KfInsertion[], options: KeyframeBatchOptions = {}): EditorCommand {
-  return { ...makeKeyframeBatchCmd(`Paste ${items.length} Keyframes`, { insertions: items }, options),
+  return { ...makeKeyframeBatchCmd(`Paste ${items.length} Keyframes`, { insertions: items }, options), analyticsCommand: 'paste_keyframe',
     authoring: { copies: items.flatMap(item => item.copiedFrom ? [{ from: item.copiedFrom, to: ['key', item.timelineId, item.target, item.kf.id] as const }] : []) } }
 }
 
@@ -166,7 +168,7 @@ const DEFAULT_SNAPSHOT_PROPS = [
 export function makeKeyframeLayerSnapshotCmd(timelineId: string, layer: Layer, timeMs: number,
   properties: readonly string[] = DEFAULT_SNAPSHOT_PROPS, context?: TimelineAuthoringContext): EditorCommand {
   let plan: ReturnType<typeof prepareSetKey> | null = null, baseline: ChronoScene | null = null
-  return { label: `Keyframe ${layer.name}`, execute(scene) {
+  return { label: `Keyframe ${layer.name}`, analyticsCommand: 'set_keyframe', execute(scene) {
     if (baseline !== scene) {
       const selectedTargets = new Set(properties.map(path => `layers.${layer.id}.${path}`))
       const authoredValues = new Map<string, AnimatableValue>()
@@ -193,7 +195,7 @@ export function makeUpdateKfValueCmd(
   context?: TimelineAuthoringContext,
 ): EditorCommand {
   return {
-    label: 'Edit Keyframe Value',
+    label: 'Edit Keyframe Value', analyticsCommand: 'edit_keyframe',
     execute: (scene) => { assertTimelineEditTarget(scene, timelineId, target, context); return updateKfValue(scene, timelineId, target, kfId, toValue) },
     undo:    (scene) => updateKfValue(scene, timelineId, target, kfId, fromValue),
   }
@@ -362,7 +364,7 @@ export function makeUpdateEasingCmd(
 ): EditorCommand {
   let original: Keyframe | undefined
   return {
-    label: 'Change Easing',
+    label: 'Change Easing', analyticsCommand: 'change_easing',
     execute: (scene) => {
       assertTimelineEditTarget(scene, timelineId, target, context)
       original ??= scene.timelines.find(timeline => timeline.id === timelineId)?.tracks

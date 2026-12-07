@@ -72,25 +72,28 @@ export class DiagnosticDelivery {
 
   /** Convert one explicit failure only while allowed. Conversion happens before
    * awaiting a lock, so an arbitrary caller object/error is not retained by a
-   * pending async callback. Permission is checked again inside the lock. */
-  async record(input: unknown): Promise<void> {
+   * pending async callback. Permission is checked again inside the lock.
+   * Returns true after durable admission or an explicitly counted queue drop. */
+  async record(input: unknown): Promise<boolean> {
     const consent = this.allowed()
-    if (!consent) return
+    if (!consent) return false
     const failure = convertDiagnosticFailure(input)
     input = undefined
-    if (!failure) return
+    if (!failure) return false
     if (this.pendingRecords >= 200) {
       if (this.pendingDropGeneration !== consent.generation) { this.pendingDrops = 0; this.pendingDropGeneration = consent.generation }
       this.pendingDrops = Math.min(DIAGNOSTIC_MAX_COUNT, this.pendingDrops + 1)
-      return
+      return false
     }
     this.pendingRecords++
+    let saved = false
     try {
       await this.locked(async (state, current, now) => {
         const next = recordOutbox(expireOutbox(state, now), failure, this.build, now, this.options.randomId)
-        this.save(next, current)
+        saved = this.save(next, current)
       }, consent)
     } finally { this.pendingRecords-- }
+    return saved
   }
 
   /** Try at most one due item. No permission/queue/due/visibility means no

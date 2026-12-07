@@ -60,9 +60,23 @@ anahtar, per-frame kolektör, arka plan kuyruk veya yeniden deneme timer'ı yokt
 | `editor_open` | Sayfa ömründe en fazla bir kez, izin ve tag readiness sonrası |
 | `project_created`, `project_opened`, `project_saved` | `source`: folder / scene-json / new |
 | `asset_imported` | Sabit format kategorisi; başarılı adoption sonrası |
-| `workspace_changed` | 2d / 3d / video |
+| `workspace_changed` | `workspace` ve `previous_workspace`. Home, Graphics (2d), 3D, Texture Edit, Game ve 3D alt çalışma alanları |
+| `editor_command_used` | `editor_command` ve `workspace`. Kayıtlı katman, zaman çizelgesi, model/texture düzenlemeleri ve Undo/Redo |
 | `export_started` | Sabit çıktı formatı |
 | `export_completed`, `export_failed`, `export_cancelled` | Format ve 0–86.400.000 arası `duration_ms` |
+
+Masaüstünde görünen çalışma alanı değiştiğinde tek geçiş kaydedilir. İlk
+açılıştaki alan referans alınır. Aynı alanı tekrar seçmek olay üretmez.
+`events.ts` kapalı değer listesini tutar. Komut üreticileri bu listeden
+bir kimlik seçebilir. `useEditorState` değişiklik başarılı olduğunda bu
+kimliği gönderir. Önizleme, iptal, başarısız komut, boş Undo/Redo ve açıkça
+ajan olarak işaretlenmiş düzenlemeler gönderilmez. Kayıtlı komutu olmayan
+menüler, salt okunur kontroller, SceneAPI Script ve MCP araç çağrıları bu
+ölçümün kapsamı dışındadır. Sahne, Player ve export formatı değişmez.
+
+GA4 `566047002` mülkündeki Event kapsamlı özel boyutlar `workspace`,
+`previous_workspace` ve `editor_command`. Explore içinde `workspace_changed`
+veya `editor_command_used` olayını filtreleyip Event count ile dağılımı inceleyin.
 
 Tüm olayların ortak yapılandırması uygulama adı, paket sürümü ve
 `editor_platform` (desktop/web) içerir. Duration monotonic milisaniyedir;

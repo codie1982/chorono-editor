@@ -245,6 +245,7 @@ export function makeCloneCmd(params: MakeCloneCmdParams): CloneArrayCommand {
 
   return {
     ...batch,
+    analyticsCommand: 'clone_layers',
     authoring: { ...batch.authoring, copies },
     layerMetadata,
     result: {
@@ -312,6 +313,7 @@ export function makeArrayCmd(params: MakeArrayCmdParams): CloneArrayCommand {
 
   return {
     ...batch,
+    analyticsCommand: 'array_layers',
     authoring: { ...batch.authoring, copies },
     layerMetadata: factory.metadata,
     result: {
@@ -422,6 +424,7 @@ export function makeCloneAlignCmd(params: MakeCloneAlignCmdParams): CloneArrayCo
 
   return {
     ...batch,
+    analyticsCommand: 'clone_layers',
     authoring: { ...batch.authoring, copies },
     layerMetadata,
     result: {

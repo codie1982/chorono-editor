@@ -40,6 +40,27 @@ describe('production editor eligibility', () => {
 })
 
 describe('usage analytics consent and lifecycle', () => {
+  it('reports fixed desktop workspace transitions and catalogued commands only after consent', () => {
+    const h = harness(); h.analytics.start()
+    h.analytics.workspace('3d', 'home'); h.analytics.command('add_layer', '2d')
+    expect(h.transport.send).not.toHaveBeenCalled()
+    h.analytics.setConsent('allowed'); h.ready()
+    h.analytics.workspace('texture', '3d_uv')
+    h.analytics.workspace('game', 'texture')
+    h.analytics.workspace('game', 'game')
+    h.analytics.command('move_keyframe', '3d_animation')
+    // Intentional invalid runtime value: no free-form command names enter GA4.
+    h.analytics.command('private asset name' as never, '2d')
+    expect(h.transport.send.mock.calls).toEqual([
+      ['editor_open', {}],
+      ['workspace_changed', { workspace: 'texture', previous_workspace: '3d_uv' }],
+      ['workspace_changed', { workspace: 'game', previous_workspace: 'texture' }],
+      ['editor_command_used', { editor_command: 'move_keyframe', workspace: '3d_animation' }],
+    ])
+    h.analytics.setConsent('denied')
+    h.analytics.command('undo', '2d')
+    expect(h.transport.send).toHaveBeenCalledTimes(4)
+  })
   it('never starts a tag before durable opt-in and discards unready events', () => {
     const h = harness(); h.analytics.start()
     h.analytics.project('created', 'new'); h.analytics.imported('image/png')
@@ -94,7 +115,7 @@ describe('usage analytics consent and lifecycle', () => {
   it('projects only fixed labels and never arbitrary MIME/file/source content', () => {
     const h = harness(); h.allow()
     h.analytics.imported('PRIVATE_PROJECT_NAME'); h.analytics.imported('__proto__'); h.analytics.imported('image/svg+xml')
-    h.analytics.project('saved', 'folder'); h.analytics.workspace('3d'); h.analytics.workspace('/private/project')
+    h.analytics.project('saved', 'folder'); h.analytics.workspace('3d'); h.analytics.workspace('/private/project' as never)
     const calls = vi.mocked(h.transport.send).mock.calls
     expect(calls[1]).toEqual(['asset_imported', { format: 'other' }])
     expect(calls[2]).toEqual(['asset_imported', { format: 'other' }])
