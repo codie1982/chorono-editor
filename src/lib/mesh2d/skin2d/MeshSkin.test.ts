@@ -14,6 +14,7 @@ import { makeDeleteLayersCmd } from '../../editor/commands-layer'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { exportToRuntime } from '../../export/runtimeExport'
 import { makePivotCommand } from '../../rig2d/commands'
+import { setMesh2DPins } from '../Mesh2DAuthoring'
 
 /** Small source fixture: bind matrices start as identity, making weighted
  * translations/rotations independently predictable without the skin evaluator. */
@@ -48,6 +49,17 @@ describe('weighted Mesh2D skin', () => {
     expect(positions[2]).toBeCloseTo(15); expect(positions[3]).toBeCloseTo(10)
     const half = materializeRenderScene(scene, new Map([['layers.tip.transform.x', 10], ['layers.surface.mesh2d.skin.envelope', .5]]))
     expect(half.layers[2].mesh2d!.geometry.positions[0]).toBeCloseTo(2.5)
+  })
+
+  it('keeps current pins at mesh-local rest while unpinned neighbors follow the rig', () => {
+    const scene = fixture(), mesh = setMesh2DPins(scene.layers[2], ['grid:0:0'])
+    const pinned = { ...scene, layers: [scene.layers[0], scene.layers[1], mesh] }
+    const moved = materializeRenderScene(pinned, new Map([['layers.tip.transform.x', 10]]))
+    expect(moved.layers[2].mesh2d!.geometry.positions.slice(0, 4)).toEqual([0, 0, 25, 0])
+    const stale = { ...mesh, mesh2d: { ...mesh.mesh2d!, pins: { ...mesh.mesh2d!.pins!, topologyHash: 'stale' } } }
+    const noCurrentPins = materializeRenderScene({ ...pinned, layers: [scene.layers[0], scene.layers[1], stale] },
+      new Map([['layers.tip.transform.x', 10]]))
+    expect(noCurrentPins.layers[2].mesh2d!.geometry.positions.slice(0, 2)).toEqual([5, 0])
   })
 
   it('uses the displayed IK solution as bone pose and preserves deterministic seeks', () => {

@@ -79,6 +79,8 @@ export function writeLottieKeys(keys:readonly Keyframe[][],frame:(ms:number)=>nu
     const ending=index===first.length-1
     if(ending)return {t:frame(key.timeMs),s:values}
     const channels=keys.map(channel=>channel[index])
+    if(channels.some(item=>item.easing.type==='hold'&&item.easing.holdSide==='right'&&item.tangentMode!=='linear'))
+      throw new Error('A right-sided hold requires baking before Lottie export.')
     const hold=channels.map(item=>item.easing.type==='hold'&&item.tangentMode!=='linear')
     if(hold.every(Boolean))return {t:frame(key.timeMs),s:values,h:1}
     if(hold.some(Boolean))throw new Error('A Lottie vector cannot mix hold and interpolation in one segment.')

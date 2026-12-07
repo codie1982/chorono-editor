@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { emptyScene, newRectLayer } from '@/lib/defaults'
+import { emptyScene, newRectLayer, newTextLayer } from '@/lib/defaults'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import { previewGeometryDrag } from './geometryDragPreview'
 import { selectionResize, type SelectionResizeHandle } from '@/lib/canvas/math/selectionResize'
+import { measureTextLayout } from '@/lib/text/measureText'
+import { commitCanvasDrag } from './commitCanvasDrag'
+import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 
 describe('resize modifier invariants', () => {
   it.each(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as SelectionResizeHandle[])(
@@ -44,5 +48,36 @@ describe('resize modifier invariants', () => {
       .toEqual({ pivot: { x: 70, y: 55 }, factorX: 1.5, factorY: 1.5 })
     expect(selectionResize(bounds, 'nw', { x: 25, y: 0 }, true, true))
       .toEqual({ pivot: { x: 70, y: 55 }, factorX: 0.5, factorY: 0.5 })
+  })
+
+  it('resizes glyphs through font size, pins the opposite corner and commits a single reversible edit', () => {
+    const text = { ...newTextLayer().text!, value: 'Chorono', fontSize: 20 }
+    const textSize = measureTextLayout(text)
+    const original = { ...newTextLayer(), text, size: { width: 1, height: 1 },
+      transform: { x: 120, y: 100, scaleX: 1.5, scaleY: .8, rotationDeg: 30, anchorX: 0, anchorY: 0 } }
+    const base = { ...emptyScene(), layers: [original] }
+    const before = resolveLayerWorldMatrix(original, base)
+    const drag = { kind: 'resize' as const, layerId: original.id, originalLayer: original,
+      handle: 'nw' as const, startClientX: 0, startClientY: 0, worldToLocal: before.invert(), textSize }
+    const preview = previewGeometryDrag({ base, drag,
+      event: { pointerId: 1, clientX: 10, clientY: 10, metaKey: false, ctrlKey: false, shiftKey: false },
+      delta: before.applyToVector({ x: -textSize.width, y: -textSize.height }), snap: { grid: false, pixel: false, size: 10 } })
+    const enlarged = preview.scene.layers[0]
+    expect(enlarged.text?.fontSize).toBe(40)
+    expect(enlarged.size).toEqual(measureTextLayout(enlarged.text!))
+    expect(preview.changes[0].changedProperties).toContain('text.fontSize')
+    expect(preview.changes[0].changedProperties).not.toContain('size.width')
+    const fixed = before.applyToPoint({ x: textSize.width, y: textSize.height })
+    const after = resolveLayerWorldMatrix(enlarged, preview.scene).applyToPoint({ x: enlarged.size!.width, y: enlarged.size!.height })
+    expect(after.x).toBeCloseTo(fixed.x)
+    expect(after.y).toBeCloseTo(fixed.y)
+
+    const commits: EditorCommand[] = []
+    const editor = { commitTransaction: (command: EditorCommand) => commits.push(command) } as unknown as EditorStateReturn
+    commitCanvasDrag(editor, base, drag, preview, { onSelectLayer: () => {} })
+    expect(commits).toHaveLength(1)
+    const committed = commits[0].execute(base)
+    expect(committed.layers[0]).toEqual(enlarged)
+    expect(commits[0].undo!(committed).layers[0]).toEqual(original)
   })
 })

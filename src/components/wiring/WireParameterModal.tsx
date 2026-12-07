@@ -21,7 +21,9 @@ import {
 import type { OverrideMap } from '@/lib/evaluator'
 import type { ParamValueMap } from '@/lib/runtime/paramResolver'
 import { inspectWire } from '@/lib/wiring/WirePreview'
-import { areTypesCompatible } from '@/lib/wiring/helpers'
+import { paramRefKey } from '@/lib/wiring/helpers'
+import { wireLayerTargets } from '@/lib/wiring/WireAdmission'
+import type { ExpressionValue } from '@/lib/core/expression/ExpressionValue'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import SourceParameterPicker from './SourceParameterPicker'
 import MappingPresets from './MappingPresets'
@@ -30,6 +32,7 @@ interface Props {
   scene: ChronoScene
   sourceOverrides?: OverrideMap
   paramValues?: ParamValueMap
+  timeMs?: number
   editor: EditorStateReturn
   /** When supplied, modal opens in EDIT mode and prefills from this wire. */
   existingWire?: ParameterWire | null
@@ -44,7 +47,7 @@ interface Props {
  * manual edits. Only a finite, cycle-free candidate becomes one editor command.
  * Without a frame, the shared explicit static/default source fallback applies. */
 export default function WireParameterModal({
-  scene, editor, existingWire, preFilledTarget, onClose, sourceOverrides, paramValues,
+  scene, editor, existingWire, preFilledTarget, onClose, sourceOverrides, paramValues, timeMs,
 }: Props) {
   const isEdit = !!existingWire
   const [initialWire] = useState(() => existingWire ?? newParameterWire(preFilledTarget ? { target: preFilledTarget } : undefined))
@@ -60,40 +63,40 @@ export default function WireParameterModal({
   const [clampMin,   setClampMin]   = useState<string>(initialWire.clamp?.min != null ? String(initialWire.clamp.min) : '')
   const [clampMax,   setClampMax]   = useState<string>(initialWire.clamp?.max != null ? String(initialWire.clamp.max) : '')
 
+  const [applyError, setApplyError] = useState<string | null>(null)
+  const scalarTarget = !target || target.valueType === 'number' || target.valueType === 'boolean'
   const candidate: ParameterWire = { ...initialWire, source: source ?? initialWire.source,
     target: target ?? initialWire.target, expression, enabled,
-    clamp: clampOn || initialWire.clamp ? { ...initialWire.clamp, enabled: clampOn, min: clampMin.trim() ? Number(clampMin) : undefined, max: clampMax.trim() ? Number(clampMax) : undefined } : undefined }
+    clamp: clampOn || initialWire.clamp ? { ...initialWire.clamp, enabled: clampOn && scalarTarget, min: clampMin.trim() ? Number(clampMin) : undefined, max: clampMax.trim() ? Number(clampMax) : undefined } : undefined }
   const { error: exprError, source: sourcePreview, value: result } = useMemo(() => source && target
-    ? inspectWire(candidate, scene, sourceOverrides, paramValues) : { error: null, source: null, value: null },
-  [source, target, expression, enabled, clampOn, clampMin, clampMax, scene, sourceOverrides, paramValues])
-
-  const typeMismatch = source && target && !areTypesCompatible(source.valueType, target.valueType)
+    ? inspectWire(candidate, scene, sourceOverrides, paramValues, timeMs) : { error: null, source: null, value: null },
+  [source, target, expression, enabled, clampOn, clampMin, clampMax, scalarTarget, scene, sourceOverrides, paramValues, timeMs])
 
   const canApply =
     source != null && target != null
-    && (source.layerId !== target.layerId || source.propertyPath !== target.propertyPath)
+    && paramRefKey(source) !== paramRefKey(target)
     && expression.trim().length > 0
     && exprError == null && result !== null && !stale
 
+  /** Publish one command. The host can still refuse spatial edits in Flat
+   * view, even when the candidate's source, target and formula are valid. */
   function applyAndClose() {
-    if (!canApply || !source || !target) return
-    if (editor.getRevision() !== revision.current) return
-    const checked = inspectWire(candidate, editor.getScene(), sourceOverrides, paramValues)
-    if (checked.error || checked.value === null) return
-    const clamp = candidate.clamp
-    const now = Date.now()
-    if (isEdit && existingWire) {
-      const next: ParameterWire = {
-        ...existingWire,
-        source, target, expression, enabled, clamp,
-        updatedAt: now,
+    if (!canApply || !source || !target || editor.getRevision() !== revision.current) return
+    setApplyError(null)
+    const checked = inspectWire(candidate, editor.getScene(), sourceOverrides, paramValues, timeMs)
+    if (checked.error || checked.value === null) { setApplyError(checked.error); return }
+    try {
+      if (existingWire) {
+        const next = { ...candidate, updatedAt: Date.now() }
+        editor.dispatchCommand(makeUpdateParameterWireCmd(existingWire.id, existingWire, next))
+      } else {
+        editor.dispatchCommand(makeAddParameterWireCmd(newParameterWire({
+          source, target, expression, enabled, clamp: candidate.clamp,
+        })))
       }
-      editor.dispatchCommand(makeUpdateParameterWireCmd(existingWire.id, existingWire, next))
-    } else {
-      const next = newParameterWire({
-        source, target, expression, enabled, clamp,
-      })
-      editor.dispatchCommand(makeAddParameterWireCmd(next))
+    } catch (error) {
+      setApplyError(error instanceof Error ? error.message : String(error))
+      return
     }
     onClose()
   }
@@ -129,7 +132,7 @@ export default function WireParameterModal({
               <SourceParameterPicker
                 scene={scene}
                 value={source}
-                onChange={setSource}
+                onChange={ref => { setSource(ref); setApplyError(null) }}
                 excludeRef={target}
                 accentClass="text-amber-300"
               />
@@ -139,27 +142,22 @@ export default function WireParameterModal({
               <SourceParameterPicker
                 scene={scene}
                 value={target}
-                onChange={setTarget}
+                onChange={ref => { setTarget(ref); setApplyError(null) }}
                 excludeRef={source}
-                expectedType={source?.valueType}
+                layerRefs={wireLayerTargets}
+                includeSceneParameters={false}
                 accentClass="text-emerald-300"
               />
             </div>
           </div>
 
-          {typeMismatch && (
-            <div className="text-[10px] text-amber-400 bg-amber-950/30 border border-amber-800/40 rounded px-2 py-1">
-              ⚠ Type mismatch: source is <code>{source!.valueType}</code>, target expects <code>{target!.valueType}</code>.
-              Make sure your expression converts it appropriately.
-            </div>
-          )}
-
+          {applyError && <p role="alert" className="text-xs text-red-400">{applyError}</p>}
           {stale && <p role="alert" className="text-xs text-amber-300">Scene changed while this dialog was open. Reopen it to preserve the current source.</p>}
           {/* Expression */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[10px] uppercase tracking-wider text-sky-400">Expression</span>
-              <MappingPresets expression={expression} onChange={setExpression} />
+              {scalarTarget && (!source || ['number', 'boolean', 'string'].includes(source.valueType)) && <MappingPresets expression={expression} onChange={setExpression} />}
             </div>
             <input
               aria-label="Wire expression" aria-invalid={!!exprError} aria-describedby={`${expressionId}-error`}
@@ -190,9 +188,9 @@ export default function WireParameterModal({
             ) : (
               <>
                 <span className="text-gray-500">source =</span>
-                <span className="text-amber-300">{formatNum(sourcePreview)}</span>
+                <span className="text-amber-300">{formatValue(sourcePreview)}</span>
                 <span className="text-gray-600">→</span>
-                <span className="text-emerald-300">{result == null ? '—' : formatNum(result)}</span>
+                <span className="text-emerald-300">{result == null ? '—' : formatValue(result)}</span>
               </>
             )}
           </div>
@@ -204,10 +202,10 @@ export default function WireParameterModal({
               Enabled
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={clampOn} onChange={(e) => setClampOn(e.target.checked)} />
+              <input type="checkbox" disabled={!scalarTarget} checked={clampOn && scalarTarget} onChange={(e) => setClampOn(e.target.checked)} />
               Clamp output
             </label>
-            {clampOn && (
+            {clampOn && scalarTarget && (
               <>
                 <span className="text-gray-500 text-[10px]">min</span>
                 <CalculationNumberInput aria-label="clamp Min" value={clampMin}
@@ -259,8 +257,8 @@ export default function WireParameterModal({
 // ─────────────────────────────────────────────────────────────────────────────
 // Preview helper — resolve a source value at modal-open time (static fallback,
 // no live override map; preview only shows magnitude).
-function formatNum(n: number): string {
-  if (!Number.isFinite(n)) return String(n)
+function formatValue(n: ExpressionValue): string {
+  if (typeof n !== 'number') return typeof n === 'object' ? JSON.stringify(n) : String(n)
   if (Math.abs(n) >= 1000) return n.toFixed(0)
   if (Math.abs(n) >= 1)    return n.toFixed(2)
   return n.toFixed(4)

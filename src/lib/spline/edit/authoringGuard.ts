@@ -1,6 +1,8 @@
-import type { ChronoScene, Layer } from '../../types'
+import type { ChronoScene, Layer, Track } from '../../types'
 import { drivenChannelReason } from '../../timeline/authoring/keyableChannels'
 import { hasNativeExpressionOwner } from '../../editor/inputExpressions/ExpressionAuthoringGuard'
+import { propertyPathsOverlap } from '../../scene/properties/propertyPathsOverlap'
+import { splineCoordinateAddress } from '../animation/splineCoordinateAddress'
 import { modifierOutputReadOnly } from '../../modifiers/ModifierStackService'
 
 /** Point moves can also change attached handle coordinates. Reject an edit
@@ -15,11 +17,27 @@ export function drivenSplineEditReason(layer: Layer, scene: ChronoScene, family:
   return paths.map(path => drivenChannelReason(scene, layer, path)).find(Boolean) ?? null
 }
 
-/** Topology changes may remove/remap several stable points and handles. Keep
- * all coordinate drivers intact until an explicit native-key/source conversion. */
-export function drivenSplineTopologyReason(layer: Layer, scene: ChronoScene): string | null {
+/**
+ * Standard native coordinate tracks can follow their point/handle owner.
+ * A procedural, bound, expression-owned or remapped channel requires explicit conversion.
+ */
+export function isPlainSplineCoordinateTrack(scene: ChronoScene, layer: Layer, track: Track): boolean {
+  const prefix = `layers.${layer.id}.`
+  if (!track.target.startsWith(prefix)) return false
+  const path = track.target.slice(prefix.length)
+  return !!splineCoordinateAddress(path) && !drivenChannelReason(scene, layer, path, track)
+}
+
+/** Protect coordinate drivers from topology changes. Explicit deletion and
+ * type conversion can preserve surviving native channels and prune removed
+ * owners. Binding, procedural and expression readers still require migration. */
+export function drivenSplineTopologyReason(layer: Layer, scene: ChronoScene, preservePointAnimation = false): string | null {
   if (Object.values(layer.spline?.points ?? {}).some(point => point.locked) || Object.values(layer.spline?.handles ?? {}).some(handle => handle.locked)) return 'Unlock spline points and handles before editing topology.'
-  return hasNativeExpressionOwner(scene, layer.id, 'spline') ? 'Bake or remove keyed spline coordinates before editing topology.'
+  const input = `layers.${layer.id}.spline`
+  const animated = preservePointAnimation ? scene.timelines.some(timeline => timeline.tracks.some(track =>
+    (track.keyframes.length || track.controller) && propertyPathsOverlap(input, track.target) && !isPlainSplineCoordinateTrack(scene, layer, track)))
+    : hasNativeExpressionOwner(scene, layer.id, 'spline')
+  return animated ? 'Bake or remove keyed spline coordinates before editing topology.'
     : drivenChannelReason(scene, layer, 'spline')
 }
 

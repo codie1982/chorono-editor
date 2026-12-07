@@ -14,6 +14,48 @@ Yeni simülasyon kurmak için masaüstünde **3D Modeling → Simulation** kulla
 2D projelerde zaten kayıtlı simulation katmanları kendi düzenleme ve oynatma
 yolunu korur. Jobs & Bake bu katmanların partikül işini bir aday olduğunda gösterir.
 
+## 2D Grid ve Distance to Point
+
+2D **Particle → Use Particle Graph** ile açılan grafikte bir **Emit Burst**
+düğümünün **Emission shape** alanını **Grid** yap. Grid, merkezden yerel X ve Y
+aralıklarını metre olarak uygular. Parçacıklar satır öncelikli ve sütun artan
+sırada tek bir burst zamanında doğar. Örneğin 10 sütun, 10 satır, X/Y aralığı
+0,50 m ve 0,01 m/px ölçek 50 px aralıklı tam 100 parçacık üretir. **Count**
+bağlantısını çıkar. Grid adedi satır ve sütundan türetilir. Adet, parçacık ve
+olay kapasitesini aşarsa doğrulama hata verir.
+
+Grafiğin sonunu **Age and Kill → Distance to Point → Output Particles** olarak
+bağla. Düğümün özelliklerinden bir **Point Helper** veya viewport’ta
+sürüklenebilen bir **2D Target** seç. **Particle appearance** içindeki
+görsel boyut ve şekil her parçacığın temel görünümünü belirler. Gerçek kare
+görünümü için 1:1 oranlı sahne şekli bir görünüm kaynağı olarak kullanılabilir.
+
+Her karede hedefin güncel kompozisyon konumu `metersPerPixel` ile dünya
+metresine çevrilir. Mesafe `d = hypot(px - tx, py - ty)`, boyut çarpanı
+`min + (max - min) × min(1, d / range)` olur. 2 m aralık ve %18–%100
+uçlarıyla 0 m, 0,50 m ve 2 m için çarpanlar sırasıyla 0,18, 0,385 ve 1’dir.
+Düğüm 2D’de tek bir çizim kuralıdır. Çarpışma yarıçapı, konum, hız ve olaylar
+solvere aittir. Kayıttaki fizik kareleri güncel hedefle çizilir. Hedefi
+taşımak, düğümü eklemek veya görsel ölçek aralığını değiştirmek fizik
+kimliğini yeniden üretmez. Silinmiş bir hedef editörde tanı ve raster
+çıktıda hata verir. Portable proje bağı saklar.
+
+Kitapçık v1.1 s.17–19, 23, 26–27 ve 37–40 temel alınmıştır. Grid, mevcut
+burst zamanını ve yerel→dünya dönüşümünü kullanır. Distance to Point,
+kitapçığın fizik/çizim ayrımı üzerine 2D’ye eklenen çizim düğümüdür. 3D
+grafiğinin mevcut profili ve CHPTCL01 kayıt şeması korunur.
+Başvuru PDF SHA-256 değeri `eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee`.
+
+4 Aralık 2026 kabulü, `codex/editor-v0.6.0` üzerinde baz commit
+`efa230c2` ve bu çalışma ağacı değişiklikleriyle oluşturulan masaüstü paketinde
+yapıldı. 100 fizik kaydı, 100 çizilen kare ve 0/50/200 px mesafelerde 6/12/32 px
+görüntü genişliği doğrulandı. Fare basılıyken raster değişti ve fizik kayıtları
+aynı kaldı. PNG export ve önizleme aynı piksel örneklerini verdi. Yerel Scene
+JSON kaydı yeniden açıldığında 0 ms çıktısı aynı PNG hash’i verdi. Birleşik
+regresyonda 795 dosya ve 5.534 test geçti. MCP ve Next üretim derlemeleri
+tamamlandı. Demo, vektör görünümünün `prototype` alanını taşıdığı için
+MCP dosya yükleyicisi yerine **File → Open Scene JSON** ile açıldı.
+
 ## 3D Particle Graph
 
 Masaüstünde **3D Modeling → Simulation → Create Particle System** veya
@@ -60,7 +102,7 @@ bağı ayrı bir ayardır. Mesh ve animasyonlu attachment profilleri ileri
 ## Girişler ve veri akışı
 
 - `src/lib/particles/simulation`: source/default/schema, typed executable compiler,
-  saf graph transaction, tek fixed-step state owner ve 24 node kernel’i.
+  saf graph transaction, tek fixed-step state owner, 24 temel node kernel’i ve 2D çizim uzantısı.
 - `src/lib/particles/graph`: ortak port/stage/DAG/attribute-writer ön ucu.
   Topoloji ön ucunun `executable: false` sonucu değişmedi; çalıştırılabilirlik
   `ParticleProgramCompiler.compile` tarafından ayrıca doğrulanır.
@@ -204,6 +246,31 @@ JSON/CSV source/seed/profile/backend/kernel/units/origin/generation/range/comple
 metadata taşır; CSV empty capture’da dahi metadata row üretir. Export ayrı output
 lifetime’ında admission/Blob handoff sahibini kullanır.
 
+### Geometri ölçümü ve kare kimliği
+
+**Particle inspection** içinde tam ondalık **Exact ID** seçildikten sonra
+**Measurement target** menüsünden collider bağı veya desteklenen 2D sahne
+nesnesi seçilir. Ölçüm, gösterilen sabit adımın kompozisyon zamanı ve dünya
+metreleriyle hesaplanır. **Center to boundary** merkezin gerçek sınırla
+arasındaki mesafedir. **Surface clearance** işaretli sınır mesafesinden parçacık
+yarıçapını ve collider kalınlığının yarısını düşer. Boşluğun sıfır veya daha
+küçük olması anlık **Intersection** olarak gösterilir. 1 nm tolerans, solver'ın
+geometrik sorgusuyla ortaktır. Solver'ın ek temas payı ve daha önceki swept
+temas **Events / hits** içinde kendi zamanıyla okunur.
+
+Canlı karede bir Shape, Image quad, açık Path/Spline, uygun Mesh2D veya
+hazırlanabilir Text seçilebilir. Bu salt okunur sorgu nesneyi solver'a eklemez.
+Kayıt ve uygulanmış bake, ilgili collider'ın bağımlılık hash'i güncel sahneyle
+eşleştiğinde geçmiş geometriyi ölçer. Kayda bağlı olmayan nesneler canlı karede
+ölçülür. Eski karede solver'dan gelen konum, ölüm ve Hit verileri korunur.
+Parçacık seçimi sistem, source hash ve nesil ile eşleşir. Capture ve bake ölüm
+satırının tam tick'ini saklar. Geri sarma gelecekteki ölüm bilgisini gizler.
+
+Kitapçık v1.1 s.19, 27–28 ve 52 esas alındı. Sabit adımda radius 0,1 m ve
+duvar x=1 m fixture'ında ID 501'in x konumu 0,5 s'de 0,849 m. Merkez mesafesi
+0,151 m ve açıklık 0,051 m. Anlık kesişim yok. Swept Hit 0,45 s ve normal
+(−1, 0). Sonuçlar aynı native frame'den doğrulanır.
+
 ## Bake, portable ve çıktı
 
 Prepare source snapshot/hash ve önceki accepted generation’ı sabitler. Preview PNG’si
@@ -230,6 +297,70 @@ hatası verir. Dış Player/SDK paketleri bu branch ile yayınlanmış sayılmaz
 `compatibility/playback.json` yeni feature için mevcut paket sürümlerini unsupported
 kaydeder. Web source export requirement taşır; eski consumer reddeder.
 
+## 2D Particle Graph Timeline kanalları
+
+Parçacık hızı, ilk ömür aralığı ve bağlı kaynak tarafından sürülmeyen kuvvet
+alanları katman, düğüm kimliği ve sayısal alan bileşenine göre anahtar alır.
+Başka bir bağlantıya verilen alan ve kapalı Graph kipi eski anahtarlarını
+korur. Yeni Graph çalıştırıldığında taşıdığı uygun anahtarlar etkinleşir.
+Ömür aralığında boş uçlar özgün sabit ömür değerini kullanır. Ömür doğumda
+ayrı bir seed kanalıyla seçilir ve o parçacık için sabit kalır.
+
+Particle panelinde sayısal alanın elması aktif Timeline'ın yerel zamanında
+anahtar ekler. Aynı zamanda anahtar varsa elma onu siler. Sağ tık menüsü önceki
+ve sonraki anahtara gitme ve mevcut anahtarı silme seçeneklerini sunar. Manual
+modunda anahtarsız alan temel değeri düzenler, anahtarlı alan Set Key için
+geçici değer tutar. Auto ve oynayan REC, değer onaylandığında tek Undo
+adımında anahtarı yazar. Düğüm silindiğinde kendi kanalları bütün Timeline'lardan
+aynı Undo adımında kaldırılır.
+
+Canlı çözüm ve bake, fizik anahtarlarını her sabit aralığın başında aynı
+Timeline örnekleyicisiyle okur. Bu zaman, emitter başlangıç milisaniyesi ile
+yerel fizik zamanının toplamıdır. Aynı hedef yazıldığında Timeline sırasındaki
+son sayısal örnek kullanılır. Parçacık boyutu ve katman opaklığı çizim zamanında
+değerlendirilir. Yalnız kullanılan fizik izleri bake kaynak kimliğine katılır.
+Kabul edilmiş eski sonuç fizik anahtarları değiştiğinde eskimiş olarak görünür.
+Başka bir emitter bu kaydı fizik girdisi olarak kullanıyorsa yeniden bake
+ister. Önceki anahtarsız kayıtlar kendi özgün kimlikleriyle açılır.
+
+Kitapçık v1.1 s.27 ve s.44–49 temel alınır. Her aralıkta doğum sayacı
+\(A'=A+Rh\), \(B=\lfloor A'\rfloor\) hesaplar. Hız \(v'=v+ha\), konum
+\(x'=x+hv'\) güncellemesini izler. 100 ms emitter başlangıcı ve 10 Hz fizik
+adımında hız 10→20 parçacık/s, 0,5 ve 1 s'de sırasıyla 5 ve 15 doğum üretir.
+Aynı iki bölümde 2→4 m/s² ivme kullanan sıfır zamanlı parçacığın 1 s'deki
+konumu 1,4 m ve hızı 3 m/s olur. Odak testi canlı kareyi çözümlenen bake
+karesiyle karşılaştırır. Görsel poz ve etkin olmayan kaynak anahtarı fizik
+kimliğini korur.
+
+## 2D parçacık görünümü
+
+Particle Graph panelindeki **Particle appearance** alanı mevcut parçacık şekillerini,
+uyumlu bir sahne vektörünü veya bir Image asset'ini çizim kaynağı seçer. Vektör profili
+solid fill veya ortalanmış solid stroke kullanan Basic Shape, görsel Path ve Spline
+geometrisini kabul eder. Vektör efektleri, maskeler, bağımsız spline boyaları ve trim
+bu profile girmez. Gizlenen vektör kaynak olarak kullanılabilir. Kendi sahne konumu
+ve dönüşümü kopyalanmaz. Kaynak geometrisi, renkleri ve opaklığı aktif çizim anında
+okunur. Görsel asset kaynak renk ve alpha değerlerini korur. Her iki prototipin
+sınır kutusunun köşegeni parçacığın yerel piksel çapına sığar. Parçacık konumu,
+dönüşü, yaşam ölçeği ve opaklığı ortak Canvas2D uygulamasından gelir.
+
+**Viewport draw limit** ve **Final draw limit**, 2D Particle Graph emitter'ı başına
+0–4096 canlı örnek gönderir. Varsayılan 4096 eski kaynakların tüm fiziksel
+parçacıklarını çizer. Sıfır yalnız çizimi gizler. Düşürülen örnekler, kararlı
+uint64 ID ve fizik karesinin seed'i üzerinden ayrı bir sıralama ile belirlenir.
+Kalan örnekler eski kare sırasıyla boyanır. Fizik kapasitesi, tam fizik karesi,
+Inspector, temaslar, Capture ve Bake kimliği bu tercihlerden bağımsızdır.
+Örneğin 8 canlı parçacık, limitler 3 ve 8 iken viewport'a 3, hazırlanan PNG
+çıktısına 8 çizim gönderir. Fiziksel sayıyı değiştirmek yeni bake gerektirir.
+
+`Layer.particleEmitter.rendering.prototype` ve `displayLimits` taşınabilir
+görünüm kaynaklarıdır. Ölçüm ve bake kaydı aynı sahiplerde kalır. Image asset,
+mevcut kayıt ve medya hazırlığı üzerinden çözülür. Kaynak silinirse editörde uyarı
+çıkar ve final çıktı açık hata verir. Önceki analitik preset ve 3D Graph çizim
+profilleri bu 2D denetimleri kullanmaz. Kitapçık v1.1 s.39'daki fizik çözünürlüğü
+ve görüntü örnekleme ayrımı burada uygulanır. Bu sprite profili görünüm örneği
+çoğaltma ve hacimsel optik ağırlık ölçekleme uygulamaz.
+
 ## MCP / script örneği
 
 Önce `list_sessions`, `get_capabilities({summary:true})`, `chorono://scripting` ve güncel
@@ -243,13 +374,25 @@ emitter.particles.editGraph({kind:'parameters', nodeId:'initialize',
   patch:{velocity:[1,0], lifetimeSeconds:3, radiusMeters:0.02}});
 ```
 
-Gerçek sözleşme: `get_particle_node_catalog`, `edit_particle_graph`,
-`inspect_particle_simulation` (decimal `particleId`, `recordedTick`, pagination),
-`control_particle_capture`, `export_particle_capture`, `prepare_particle_bake`,
-`get_particle_bake` ve `commit_particle_bake`. Prepare/commit fresh source read ister;
-commit normal authorized source boundary’den geçer. Run-script QuickJS yalnız source
-oluşturur/düzenler; solver/capture/Bake async host tools’udur. Tool şeması discovery’den
-alınır; yeni lifecycle API’si tahmin edilmez.
+Node keşfi için `get_particle_node_catalog`, graph düzenleme için
+`edit_particle_graph` kullanılır. 2D görünüm ve çizim limitleri
+`set_particle_appearance` veya `layer.particles.appearance()` üzerinden düzenlenir.
+`inspect_particle_simulation` kararlı parçacık kimliğiyle canlı veya kayıtlı
+durumu okur. `measure_particle_geometry` hedef sınırına mesafeyi, imzalı yüzey
+boşluğunu ve kesişimi döndürür.
+
+QuickJS, `scene.inspectParticleSimulation`, `scene.measureParticleGeometry`,
+`scene.controlParticleCapture` ve `scene.prepareParticleBake` üzerinden
+yetkilendirilmiş editör belgesinde bir host işlemi ister. Dry run isteği saklar.
+`apply_script_plan` bunu aynı kaynak revizyonunda yürütür. Kayıt başlatma,
+durdurma ve sıfırlama için MCP karşılığı `control_particle_capture` komutudur.
+JSON ve CSV çıktısı `export_particle_capture` ile alınır.
+
+`prepare_particle_bake` ve `commit_particle_bake` güncel kaynak okuması ister.
+`get_particle_bake` adayın durumunu, gözden geçirilen kimliğini ve örneklenen
+tick verisini gösterir. `commit_particle_bake` onaylanan playback bağlantısını
+tek bir geri alma adımında uygular. Tam parametre şemaları `get_capabilities`
+ile alınabilir.
 
 ## Referans / doğrulama
 

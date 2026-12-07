@@ -15,6 +15,12 @@ export function ModelAnimationKeyProvider({ value, children }: { value: ModelAni
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
+/** Private clip controls commit one authored value per numeric scrub. */
+export function useModelAnimationScrubCommit(path?: string): boolean {
+  const actions = useContext(Context)
+  return !!path && !!actions?.canKey.has(path)
+}
+
 /** A keyboard-accessible key diamond. Color is paired with an explicit title
  * and pressed state so the current-time state is not conveyed by color alone. */
 export function ModelKeyButton({ path }: { path: string }) {

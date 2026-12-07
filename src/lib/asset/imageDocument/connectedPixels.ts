@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../geometry/CoordinateSystem'
 import { IMAGE_CLIP_VERTEX_LIMIT } from './types'
+import { imageCoverage, type ImageCoverage } from './f1/coverage'
 
 const SELECTED=1,REJECTED=2
 const cellX=[0,-1,-1,0],cellY=[0,0,-1,-1]
@@ -16,18 +17,65 @@ const stepX=[1,0,-1,0],stepY=[0,1,0,-1]
 export function connectedPixelRings(rgba:Uint8ClampedArray,width:number,height:number,seed:Vec2,tolerance:number,
   coverage?:Uint8ClampedArray):Vec2[][] {
   if(seed.x<0||seed.y<0||seed.x>=width||seed.y>=height)return []
-  const count=width*height,index=seed.y*width+seed.x,origin=index*4
+  const index=seed.y*width+seed.x,origin=index*4
   if(coverage&&coverage[origin+3]<128)return []
+  const {state,pixels}=connectedPixelComponent(width,height,index,pixel=>{
+    const offset=pixel*4
+    return (!coverage||coverage[offset+3]>=128)&&rgbaDistance(rgba,offset,origin)<=tolerance
+  },4)
+  return tracePixelRings(state,pixels,width,height)
+}
+
+/** Find the weighted component in an RGBA8 cel. The tolerance and smooth-edge
+ * width are 0..255 channel-byte distances. A soft active selection limits
+ * traversal wherever its weight is zero and multiplies the visited weights. */
+export function connectedImageCoverage(rgba: Uint8ClampedArray, width: number, height: number, seed: Vec2,
+  tolerance: number, softness: number, connectivity: 4 | 8 = 4, barrier?: ImageCoverage): ImageCoverage {
+  const result = imageCoverage(width, height)
+  if (seed.x < 0 || seed.y < 0 || seed.x >= width || seed.y >= height) return result
+  const index = seed.y * width + seed.x, origin = index * 4
+  connectedPixelComponent(width, height, index, pixel => {
+    const selected = barrier?.values[pixel] ?? 1
+    if (selected <= 0) return false
+    const distance = rgbaDistance(rgba, pixel * 4, origin)
+    if (distance <= tolerance) { result.values[pixel] = selected; return true }
+    if (softness <= 0 || distance >= tolerance + softness) return false
+    const u = (distance - tolerance) / softness
+    result.values[pixel] = selected * (1 - u * u * (3 - 2 * u))
+    return true
+  }, connectivity)
+  return result
+}
+
+/** Trace the 50% display boundary of weighted selection pixels, including
+ * holes and separate islands. Feather remains in the scalar selection. */
+export function imageCoverageRings(coverage: ImageCoverage): Vec2[][] {
+  const { width, height, values } = coverage
+  const state = new Uint8Array(values.length)
+  const selected = new Uint32Array(values.length)
+  let count = 0
+  for (let pixel = 0; pixel < values.length; pixel++) {
+    if (values[pixel] < .5) continue
+    state[pixel] = SELECTED
+    selected[count++] = pixel
+  }
+  return tracePixelRings(state, selected.subarray(0, count), width, height)
+}
+
+/** Chebyshev distance on source straight byte channels, including alpha. */
+function rgbaDistance(rgba: Uint8ClampedArray, offset: number, origin: number): number {
+  return Math.max(Math.abs(rgba[offset]-rgba[origin]), Math.abs(rgba[offset+1]-rgba[origin+1]),
+    Math.abs(rgba[offset+2]-rgba[origin+2]), Math.abs(rgba[offset+3]-rgba[origin+3]))
+}
+
+/** Shared bounded iterative traversal also supports diagonals for soft Wand. */
+function connectedPixelComponent(width: number, height: number, index: number, accepts: (pixel: number) => boolean, connectivity: 4 | 8) {
+  const count=width*height
   const state=new Uint8Array(count),queue=new Uint32Array(count)
   let size=0
   const visit=(pixel:number)=>{
     if(state[pixel])return
-    const offset=pixel*4
-    if((!coverage||coverage[offset+3]>=128)
-      &&Math.abs(rgba[offset]-rgba[origin])<=tolerance
-      &&Math.abs(rgba[offset+1]-rgba[origin+1])<=tolerance
-      &&Math.abs(rgba[offset+2]-rgba[origin+2])<=tolerance
-      &&Math.abs(rgba[offset+3]-rgba[origin+3])<=tolerance){
+    if(accepts(pixel)){
       state[pixel]=SELECTED
       queue[size++]=pixel
     }else state[pixel]=REJECTED
@@ -39,8 +87,12 @@ export function connectedPixelRings(rgba:Uint8ClampedArray,width:number,height:n
     if(x+1<width)visit(pixel+1)
     if(pixel>=width)visit(pixel-width)
     if(pixel+width<count)visit(pixel+width)
+    if(connectivity===8){
+      if(pixel>=width){if(x>0)visit(pixel-width-1);if(x+1<width)visit(pixel-width+1)}
+      if(pixel+width<count){if(x>0)visit(pixel+width-1);if(x+1<width)visit(pixel+width+1)}
+    }
   }
-  return tracePixelRings(state,queue.subarray(0,size),width,height)
+  return {state,pixels:queue.subarray(0,size)}
 }
 
 /** Walk selected pixel boundary edges with selected content on the right.

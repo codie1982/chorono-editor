@@ -35,13 +35,29 @@ function harness(snapEnabled = false) {
   renderToString(createElement(Capture))
   const target = { focus: vi.fn(() => order.push('focus')), setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() }
   const leader: DragSnapshot = { kfId: 'k1', timelineId: 'intro', trackTarget: 'layers.box.opacity', originalMs: 100 }
-  const start = () => drag.beginDrag({ button: 0, pointerId: 1, currentTarget: target, preventDefault: vi.fn(), stopPropagation: vi.fn() } as never, leader, [leader])
+  const pointerDown = (clientX: number) => ({ button: 0, pointerId: 1, clientX, currentTarget: target, preventDefault: vi.fn(), stopPropagation: vi.fn() } as never)
+  const start = () => drag.beginDrag(pointerDown(100), leader, [leader])
+  const startRange = () => drag.beginDrag(pointerDown(240), leader, [leader, { ...leader, kfId: 'k2', originalMs: 400 }], { select: onLoneClick })
   const emit = (type: string, data: Record<string, unknown>) => listeners.get(type)?.(data as unknown as Event)
   const frame = () => { const pending = Array.from(frames.values()); frames.clear(); pending.forEach(callback => callback(16)) }
-  return { start, emit, frame, frames, listeners, onPreview, onCommit, onCancel, onLoneClick, order, target }
+  return { start, startRange, emit, frame, frames, listeners, onPreview, onCommit, onCancel, onLoneClick, order, target }
 }
 
 describe('keyframe drag event integration', () => {
+  it('moves a band from its grab position and clamps its keys as one group', () => {
+    const h = harness()
+    h.startRange()
+    h.emit('pointermove', { clientX: 260 })
+    h.frame()
+    expect(h.onPreview).toHaveBeenLastCalledWith({ k1: 120, k2: 420 })
+    h.emit('pointermove', { clientX: 999 })
+    h.emit('pointerup', { shiftKey: false })
+    expect(h.onCommit).toHaveBeenCalledExactlyOnceWith([
+      { timelineId: 'intro', trackTarget: 'layers.box.opacity', kfId: 'k1', fromMs: 100, toMs: 700 },
+      { timelineId: 'intro', trackTarget: 'layers.box.opacity', kfId: 'k2', fromMs: 400, toMs: 1000 },
+    ])
+  })
+
   it('takes keyboard focus before the transaction and selects a lone click exactly once', () => {
     const h = harness()
     h.start()

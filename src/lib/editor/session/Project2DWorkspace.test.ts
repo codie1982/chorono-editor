@@ -4,7 +4,8 @@ import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { acquireSceneText } from '../../export/text'
 import type { ChronoScene } from '../../types'
 import { initHistory, pushHistory, redoHistory, undoHistory } from '../history'
-import { activateProject2DScene, project2DPlayhead, project2DSceneList, rememberProject2DPlayhead, renameInactiveProject2DScene } from './Project2DWorkspace'
+import { activateProject2DScene, duplicateProject2DScene, project2DPlayhead, project2DSceneList, removeProject2DScene,
+  rememberProject2DPlayhead, renameInactiveProject2DScene, restoreProject2DScene } from './Project2DWorkspace'
 import { makeSessionProject, readSessionProject } from './SessionProject'
 
 /** A and B deliberately reuse timelines and layer IDs to exercise scope. */
@@ -14,6 +15,29 @@ function frame(name: string, time: number, scene = emptyScene()): ChronoScene {
     tracks: [{ id: 'track', target: 'layers.rect.opacity', keyframes: [{ id: 'key', timeMs: time - 10, value: 0.5, easing: { type: 'linear' as const } }] }] }
   return { ...scene, layers: [layer], timelines: [timeline] }
 }
+
+it('duplicates the current source independently and removes/restores the active slot with its original history', () => {
+  const source = frame('Original', 1200)
+  const starting = initHistory({ ...source, composition: { ...source.composition, id: 'Opening' } })
+  const edited = pushHistory(starting, { ...starting.present, layers: [{ ...source.layers[0], name: 'Edited' }] })
+  const duplicated = { ...edited, workspace2D: duplicateProject2DScene(edited, 'main', 'copy') }
+  const copy = duplicated.workspace2D.scenes[1].history!
+  expect(copy.present.composition.id).toBe('Opening Copy')
+  expect(copy.present.layers).toEqual(edited.present.layers)
+  expect(copy.present.layers[0]).not.toBe(edited.present.layers[0])
+  expect(copy.present.assets).toBe(edited.present.assets)
+  expect(copy.past).toHaveLength(0)
+
+  const { history, removed } = removeProject2DScene(duplicated, 'main', { timeMs: 50, timelineId: 'timeline' })
+  expect(project2DSceneList(history).map(scene => scene.id)).toEqual(['copy'])
+  expect(removed.entry.history.past).toBe(edited.past)
+  expect(removed.entry.playhead?.timeMs).toBe(50)
+  expect(() => removeProject2DScene(history, 'copy', { timeMs: 0 })).toThrow(/at least one/)
+  const restored = { ...history, workspace2D: restoreProject2DScene(history, removed) }
+  expect(project2DSceneList(restored).map(scene => scene.id)).toEqual(['main', 'copy'])
+  expect(restored.present).toBe(history.present)
+  expect(activateProject2DScene(restored, 'main').present.layers[0].name).toBe('Edited')
+})
 
 it('isolates timelines and both Undo/Redo stacks across switching and portable reopen', async () => {
   const empty = emptyScene(), intro = { ...empty, composition: { ...empty.composition, id: 'Intro' } }
@@ -61,6 +85,44 @@ it('isolates timelines and both Undo/Redo stacks across switching and portable r
     entry.id = 'main'
     expect(() => readSessionProject(source)).toThrow(/scene identity|duplicate source/)
   } finally { output.release() }
+})
+
+it('starts a new viewport with a white background and restores the previous scene appearance on return', () => {
+  const source = emptyScene()
+  const image = { version: 1 as const, assetId: 'paper' }
+  source.composition = { ...source.composition, width: 960, height: 540, frameRate: 24, durationMs: 2500,
+    backgroundColor: '#234567', backgroundFill: { type: 'image', image }, backgroundInExport: false,
+    audioVolume: .4, audioMuted: true }
+  source.assets = [{ id: 'paper', name: 'Paper', type: 'image', url: 'data:image/png;base64,AA==' }]
+  source.layers = [newRectLayer()]
+  const current = activateProject2DScene(initHistory(source), 'second', { name: 'Fresh' })
+  expect(current.present.composition).toEqual({ ...emptyScene().composition,
+    id: 'Fresh', width: 960, height: 540, frameRate: 24, durationMs: 2500 })
+  expect(current.present.layers).toEqual([])
+  expect(current.present.timelines).toHaveLength(1)
+  expect(current.present.timelines[0].durationMs).toBe(2500)
+  expect(current.present.assets).toBe(source.assets)
+  expect(activateProject2DScene(current, 'main').present.composition).toEqual(source.composition)
+})
+
+it('adopts configured canvas and timeline settings without changing another scene', () => {
+  const source = emptyScene(), initial = initHistory(source)
+  const settings = { width: 960, height: 540, frameRate: 24, durationMs: 5000, backgroundColor: '#243049' }
+  const created = activateProject2DScene(initial, 'motion', { name: 'Motion', settings })
+  expect(created.present.composition).toMatchObject({ id: 'Motion', ...settings })
+  expect(created.present.timelines[0].durationMs).toBe(5000)
+  const reopened = readSessionProject(JSON.parse(JSON.stringify(makeSessionProject(created, 'project')))).history
+  expect(reopened.present.composition).toMatchObject(settings)
+  expect(activateProject2DScene(reopened, 'main').present.composition).toEqual(source.composition)
+  expect(() => activateProject2DScene(initial, 'invalid', { name: 'Invalid', settings: { ...settings, width: 10000 } })).toThrow(/valid canvas/)
+})
+
+it('assigns an unused demo name on blank creation and still requires a name when renaming', () => {
+  const source = emptyScene()
+  source.composition.id = 'AMBER ORBIT'
+  const created = activateProject2DScene(initHistory(source), 'motion', { name: ' \t ' })
+  expect(created.present.composition.id).toBe('Paper Horizon')
+  expect(() => renameInactiveProject2DScene(created, 'main', ' ')).toThrow(/Enter a scene name/)
 })
 
 it('saves a single scene playhead and resolves a removed timeline by fallback', () => {

@@ -1,6 +1,7 @@
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { bakeCharacter } from '../character/bakeCharacter'
 import type { BakedCharacterFrame } from '../character/bakedCharacter'
+import { utilityViewportDisplay } from '../inspection/viewportDisplay'
 import { modelFraming } from './modelFraming'
 import { BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
@@ -54,6 +55,10 @@ export class ThreeModelBackend {
           configure(data, 1, 1, lookup)
           return world.textureFaceIds(data, target, options)
         },
+        pickTextureAssignment: (data, x, y, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view)
+          return world.pickTextureAssignment(data, x, y, w, h)
+        },
         pickTextureFace: (data, target, x, y, w, h, view, lookup) => {
           configure(data, w, h, lookup, view)
           return world.pickTextureFace(data, target, x, y, w, h)
@@ -92,6 +97,11 @@ export class ThreeModelBackend {
         gizmo: (data, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.gizmo(w, h) },
         measure: (data, selection, view, lookup) => { configure(data, 600, 400, lookup, view); return world.measure(selection) },
         frame: (data, view, lookup) => { configure(data, 1, 1, lookup, view); return world.frame() },
+        importedPositionFrame: (data, selection, lookup) => {
+          if (disposed) throw new Error('3D resource lease has expired.')
+          validateModelPlacement(data)
+          return world.importedPositionFrame(data, selection, lookup)
+        },
         poly: {
           project: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectPoly(id, w, h) },
           pick: (data, id, mode, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pickPoly(id, mode, x, y, w, h) },
@@ -111,6 +121,16 @@ export class ThreeModelBackend {
       },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),
+      textureSource: textureIndex => {
+        if (disposed) return undefined
+        const texture = source.textures[textureIndex]
+        const drawable = modelTextureImage(texture?.image)
+        if (!drawable) return undefined
+        const transformed = texture.matrixAutoUpdate
+          ? texture.offset.x !== 0 || texture.offset.y !== 0 || texture.repeat.x !== 1 || texture.repeat.y !== 1 || texture.rotation !== 0
+          : texture.matrix.elements.some((value, index) => value !== (index % 4 === 0 ? 1 : 0))
+        return { width: drawable.width, height: drawable.height, uvSet: texture.channel, transformed }
+      },
       drawTexturePreview: (context, textureIndex, width, height) => {
         if (disposed) return undefined
         const drawable = modelTextureImage(source.textures[textureIndex]?.image)
@@ -135,12 +155,15 @@ export class ThreeModelBackend {
         const environment = data.content?.environment
         const intensity = lighting.pbrEnvironment * (environment?.intensity ?? 1)
         const exposure = 2 ** lighting.pbrExposure * (environment?.exposure ?? 1)
-        const shadows = sceneShadowsEnabled(data, !!inspection)
+        const utilityDisplay = utilityViewportDisplay(inspection?.display)
+        const shadows = !utilityDisplay && sceneShadowsEnabled(data, !!inspection && inspection.display !== 'realtime')
         const extendedRange = isExtendedCanvasContext(context)
-        const live = allowClustered && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
+        // The interactive canvas shader is applied by the WebGL material path.
+        const live = allowClustered && !utilityDisplay && !inspection?.uvTexturePreview && !world.requiresRestUvwSampling()
+          && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
         const livePixels = live ? world.withRenderView((scene, camera) =>
           clustered.draw(scene, camera, w, h, { exposure, shadows, environment: intensity }), lighting) : null
-        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, exposure, intensity > 0, (renderer, studio) => {
+        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, utilityDisplay ? 1 : exposure, !utilityDisplay && intensity > 0, (renderer, studio) => {
           renderer.shadowMap.enabled = shadows
           world.draw(renderer, studio, intensity, lighting)
         }, extendedRange)
@@ -154,9 +177,11 @@ export class ThreeModelBackend {
         configure(data, width, height, resources, undefined, true)
         return world.inspectGlb(data)
       },
-      exportGlb: async (data, width, height, resources) => {
-        configure(data, width, height, resources, undefined, true)
-        return world.exportGlb()
+      exportGlb: async (data, width, height, resources, renderParticleFrames) => {
+        const captureResources = renderParticleFrames && resources
+          ? Object.assign((id: string) => resources(id), resources, { simulationFrames: undefined }) : resources
+        configure(data, width, height, captureResources, undefined, true)
+        return world.exportGlb(renderParticleFrames)
       },
       dispose: () => {
         if (disposed) return

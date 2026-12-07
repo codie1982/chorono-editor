@@ -23,6 +23,8 @@ export interface CanvasDragPreview {
   cloneOffset?: { x: number; y: number }
   /** Complete canonical geometry-stack command; bypasses layer TRS/key editing. */
   geometryCommand?: EditorCommand
+  /** Frame-local positions for a native spline point animation gesture. */
+  splinePointPositions?: import('@/components/splineEdit/useSplinePointAuthoring').SplinePointPositions
 }
 
 /** Backward-compatible aliases; object and motion-key gestures share one

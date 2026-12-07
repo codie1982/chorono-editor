@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import SceneCanvas from '@/components/SceneCanvas'
 import ArrayModal from '@/components/modals/ArrayModal'
+import { MirrorWindow } from '@/components/array/MirrorWindow'
 import { useArrayAuthoring } from '@/components/array/useArrayAuthoring'
 import { useEditorState, type EditorStateReturn } from '@/app/hooks/useEditorState'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
@@ -36,7 +37,8 @@ function Subject({ fixture }: { fixture: Fixture }) {
   useEffect(() => { snap.setEnabled(false) }, [])
   useLayoutEffect(() => { runtime = { editor, array, selected, snap: snap.settings.enabled } })
   return <><nav data-array-controls style={{ display: 'flex', gap: 8, padding: 8 }}>
-    <button onClick={array.open}>Open Array</button><button onClick={editor.undo}>Undo</button><button onClick={editor.redo}>Redo</button>
+    <button onClick={() => array.open()}>Open Array</button><button onClick={() => array.open('mirror')}>Open Mirror</button>
+    <button onClick={editor.undo}>Undo</button><button onClick={editor.redo}>Redo</button>
     <button onClick={() => { const source = editor.getScene().layers.find(layer => layer.id === 'assembly')!
       editor.dispatchCommand(makeUpdateLayerCmd(source.id, { ...source, transform: { ...source.transform, x: source.transform.x + 1 } }, source)) }}>Manual source edit</button>
   </nav><output aria-label="Array scene summary">Layers {editor.scene.layers.length} · Keys {editor.scene.timelines.reduce((n, timeline) => n + timeline.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), 0)}</output>
@@ -44,7 +46,7 @@ function Subject({ fixture }: { fixture: Fixture }) {
     <SceneCanvas scene={editor.scene} editor={editor} assets={assets} snap={snap} selectedLayerId={primary} selectedLayerIds={ids}
       onSelectLayer={id => { if (id) { setSelected(new Set([id])); setPrimary(id) } }} onSelectLayers={next => { setSelected(new Set(next)); setPrimary(next[0] ?? '') }}
       timeMs={timeMs} overrides={frame} isPlaying={false} toolMode="select" selectedTimeline={editor.scene.timelines[0] ?? null} arrayAuthoring={array} />
-  </section>{array.active && <ArrayModal authoring={array} />}
+  </section>{array.active && (array.mirror ? <MirrorWindow authoring={array} /> : <ArrayModal authoring={array} />)}
   <pre data-testid="array-scene-debug">{JSON.stringify({ selected: Array.from(selected), layers: editor.scene.layers.map(layer => ({ id: layer.id, name: layer.name, parentId: layer.parentId ?? null })) }, null, 2)}</pre></>
 }
 
@@ -103,8 +105,16 @@ async function click(name: string) { flushSync(() => control(name).click()); awa
 /** Dispatch native input/select changes through React's public handler. */
 async function value(name: string, next: number | string) {
   const el = control(name) as HTMLInputElement | HTMLSelectElement
+  const group = el.closest<HTMLDetailsElement>('details')
+  if (group && !group.open) group.querySelector('summary')?.click()
+  if (el instanceof HTMLInputElement && el.type === 'text') {
+    el.focus()
+    assert(document.activeElement === el, `Cannot focus array control '${name}'.`)
+  }
   flushSync(() => { Object.getOwnPropertyDescriptor(el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value')!.set!.call(el, String(next))
-    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })) }); await frames()
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })) });
+  if (el instanceof HTMLInputElement && el.type === 'text') el.blur()
+  await frames()
 }
 /** Read a canonical rendered pivot without using Array's solver math. */
 function anchor(scene: ChronoScene, id: string, timeMs = 500): Point {
@@ -164,7 +174,7 @@ async function linearApply(mount: (source?: Fixture) => Promise<void>) {
 async function patternChecks(mount: (source?: Fixture) => Promise<void>) {
   for (const pattern of ['Grid', 'Radial', 'Path'] as const) {
     await mount(); const before = structuredClone(live().editor.getScene()); await click('Open Array'); await click(`Array ${pattern}`)
-    if (pattern === 'Grid') { await value('Array Columns', 2); await value('Array Rows', 2); await value('Array Column move X', 80); await value('Array Row move Y', 90) }
+    if (pattern === 'Grid') { await value('Array X columns', 2); await value('Array Y rows', 2); await value('Array X spacing', 80); await value('Array Y spacing', 90) }
     else { await value('Array Count', 3); if (pattern === 'Radial') { await value('Array Center X', 550); await value('Array Center Y', 350); await value('Array Radius', 120) } }
     const plan = live().array.plan; assert(plan, `${pattern} plan unavailable: ${live().array.error}`)
     equal(live().editor.getScene(), before, `${pattern} preview mutated source.`); await click('Apply array')
@@ -232,6 +242,26 @@ async function timingCheck(mount: (source?: Fixture) => Promise<void>) {
   record('Time offset shifts every relevant timeline without rewriting source keys', { perOccurrenceMs: 50, occurrences: maps.length })
 }
 
+/** Verify the shared scope with the actual 2D Mirror panel and command. */
+async function mirrorCheck(mount: (source?: Fixture) => Promise<void>) {
+  await mount()
+  const before = structuredClone(live().editor.getScene())
+  await click('Open Mirror')
+  await value('Mirror origin X', 650)
+  const plan = live().array.plan
+  assert(plan?.summary.newOccurrences === 1, `Mirror preview failed: ${live().array.error}`)
+  equal(live().editor.getScene(), before, 'Mirror preview wrote source records.')
+  await click('Apply Mirror')
+  assert(!live().array.active, 'Mirror left the tool open.')
+  const after = live().editor.getScene(), copy = plan.buildCommand().idMaps[0].assembly
+  const source = anchor(before, 'assembly'), mirrored = anchor(after, copy)
+  close(mirrored.x, 1300 - source.x, 'Mirror x under the external parent')
+  close(mirrored.y, source.y, 'Mirror y under the external parent')
+  flushSync(() => live().editor.undo())
+  equal(live().editor.getScene(), before, 'Mirror undo changed the original forest.')
+  record('Mirror reflects the selected forest and publishes one Undo', { planeX: 650, copy })
+}
+
 /** Cancel/Escape and manual-source conflict operate on the real adapter; no
  * transient preview data is admitted to scene or undo history. */
 async function cancellationChecks(mount: (source?: Fixture) => Promise<void>) {
@@ -275,7 +305,7 @@ async function main() {
   inspect.onclick = async () => { await mount(); await click('Open Array') }
   run.onclick = async () => { run.disabled = inspect.disabled = true; checks.length = 0; document.getElementById('checks')!.textContent = ''; const started = performance.now(); let manifest: unknown
     try { document.getElementById('status')!.textContent = 'Running actual Array controls…'; const metadata = await (await fetch('array-interactions-sources.json')).json(); manifest = { sourceManifest: 'array-interactions-sources.json', bundleSha256: metadata.bundleSha256, sourceFiles: metadata.sources.length }
-      await linearApply(mount); await patternChecks(mount); await spaceChecks(mount); await handleCheck(mount); await timingCheck(mount); await cancellationChecks(mount); await boundedInvalidChecks(mount)
+      await linearApply(mount); await patternChecks(mount); await spaceChecks(mount); await handleCheck(mount); await timingCheck(mount); await mirrorCheck(mount); await cancellationChecks(mount); await boundedInvalidChecks(mount)
       document.getElementById('status')!.textContent = `PASS · ${checks.length} checks`; document.getElementById('report')!.textContent = JSON.stringify({ passed: true, checks, manifest, elapsedMs: performance.now() - started, dpr: devicePixelRatio, userAgent: navigator.userAgent, scope: 'Native DOM controls through real ArrayModal, SceneCanvas and production authoring adapter; no user document.' }, null, 2)
     } catch (error) { document.getElementById('status')!.textContent = 'FAIL'; document.getElementById('report')!.textContent = JSON.stringify({ passed: false, error: String(error), checks, manifest }, null, 2) }
     finally { run.disabled = inspect.disabled = false }

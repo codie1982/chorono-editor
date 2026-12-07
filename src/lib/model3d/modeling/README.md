@@ -17,6 +17,16 @@ geçmez; güncel kanıt [oluşturma sözleşmesinde](creation/README.md) izlenir
 
 ## Başucu kitapları ve çalışma kartı
 
+### Edit Mesh sürükleme ve sayısal komutları
+
+`codex/editor-v0.6.0` başlangıç revizyonu `efa230c2`. 3D Teknik El Kitabı §7.2, §7.4 ve §7.7 (s.24–28) ile Edit ve Modifier kitabı E01, E03, P01 ve P02 (s.8–9) bu akışı tanımlar.
+
+- Select aracında seçili Edge üzerinde `⌘` ile Chamfer, `Shift` ile Fillet sürüklenir. Chamfer mevcut düz yüzey setback'ini kullanır. Fillet, yerel metreyle yarıçap ve 2–8 profil dilimi alır. İki incident normal arasındaki `α` açıya göre kiriş düzlemleri kapalı dışbükey mesh'i keser. Yarıçap komşu köşeye ulaştığında işlem reddedilir. 1 m küpün tek kenarında 0.1 m yarıçaplı üç dilim 14 vertex, 21 edge, 9 polygon üretir. Sekiz yeni nokta, analitik çember üzerinde 1e-9 m toleransla doğrulandı.
+- Edge modunda `Shift+C` Connect önizlemesini açar. Karşılıklı quad kenarlarının paylaşılan vertex'leri `i/(k+1)` oranına yerleşir. Birim küpte `count=2` seçili halka doğrultusunda −1/6 ve +1/6 m noktalarını üretir. Yeni aralık 1–8 ve ilk kayıtların varsayılanı bir orta noktadır. Materyal, UV chart ayrımı ve şerit yüzlerinin ebeveynliği korunur. Etkin Edge önizlemesinde `↑`, `↓` ve tekerlek Connect adedini, Chamfer genişliğini veya Fillet dilim sayısını ayarlar.
+- Seçili Face üzerinde `Shift` sürükleme Extrude yüksekliğini belirler. `⌘` sürükleme Bevel yüksekliğini belirler. Tuş/buton bırakıldıktan sonra viewport içinde yatay hareket kapak ölçeğini değiştirir. Tıklama veya Enter önizlemeyi uygular. Her iki aşama da aynı komut ve tek Undo kullanır. Cap scale 0.01–10 aralığında boyutsuzdur ve kapak vertex'lerinin ortalaması etrafında uygulanır. 1 m Plane, 0.5 m yükseklik ve 0.75 ölçek ile 0.75 m genişliğinde bir kapak üretir. Sayısal Inspector ve Quick Appearance aynı preview değerlerini kullanır.
+
+Kısa Shift tıklaması seçimi kullanır. Uygun bir seçili bileşen bulunmadığında gezinme kısayolları çalışır. MCP `edit_model3d_poly` aynı doğrulamayı, geri almayı ve portable yeniden oynatmayı kullanır. Gesture ve seçimin ekran durumu sahneye kaydedilmez. QuickJS SceneAPI için özel bir mesh düzenleme girişi bulunmuyor. [Komut ve sayısal doğrulamalar](poly/surfaceToolsCommands.test.ts)
+
 | Konu | 3D Teknik El Kitabı v1 | 3D Model Edit ve Modifier Teknik El Kitabı v1 |
 | --- | --- | --- |
 | Model ve ölçü birimleri, mesh bağlantısı, seçim | [§§2–3, s. 6–10](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=6) · [§§5–6, s. 16–23](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=16) | [§§2–3, s. 4–5](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=4) |
@@ -33,6 +43,41 @@ UI durumları, komut ve kayıt davranışı, sayısal fixture ve beklenen sonucu
 Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulamasını belirt.
 
 Görseldeki mesh seçim, Edit Edges ve Subdivision kontrolleri için [Inspector teknik eki](inspector/README.md) kitap kapsamını, mevcut uygulamayı ve yeni araç sözleşmelerini kaydeder.
+
+## Primitive segmentleri
+
+**Modeling → Inspector → Geometry** altında Box için X, Y ve Z, Plane için
+X ve Z, Sphere için boylam ve enlem, Cylinder ve Cone için çevre ve yükseklik
+ayarlanır. Sayılar tam sayı aralıklardır. Metin onayı veya sayısal sürüklemenin
+bırakılması tek draft komutuyla kaynak geometriyi değiştirir. Apply & return
+proje Undo adımını oluşturur.
+
+Kaynakta segment belirtilmediğinde v1 üreticinin tam yüz, köşe ve UV kayıtları
+korunur. Box ve Plane eksen başına 1, Sphere 24×16, Cylinder ve Cone 24×1
+başlangıç değerlerini kullanır. Bu değerlerden sapıldığında v2 üretici seçilir.
+İki düz yüzün ortak Box kenarı aynı tamsayı ızgara noktalarına bağlanır. Düz
+yüzlerde UV aralıkları yerel metreyle, eğri gövdelerde UV aralıkları birim
+UV şeridiyle ölçülür. Sphere kutupları ve Cone tepesi tek geometrik verteks
+kullanır. Silindir ve koni kapakları düz n-gon olarak kalır. Topoloji sınırı
+primitive başına 4096 yüz ve eksen başına 128 aralıktır.
+
+MeshSnapshot, UVW Map, yüz materyalleri, seçim, Convert ve PrimitiveScene
+üreticinin aynı mantıksal verisini kullanır. Reference Clone kaynak objenin
+segmentlerini alır. Düzenlenmiş UV, yüz materyali, bileşen seçimi, Skin,
+yüz boyaması veya bake ile bağlı kaynaklarda Geometry kontrolü bağlantıyı
+korumak için değişikliğin neden engellendiğini gösterir. Segment sayısı
+yapısal modelleme girdisidir. MCP `edit_model3d_object` içindeki `set_segments`
+aynı kaynak komutunu çağırır. Sayı değişikliği Timeline, 3D Wire, State Machine
+ve QuickJS SceneAPI üzerinden sürülmez. Proje JSON segment sayılarını saklar.
+GLB değerlendirilen üçgenleri taşır.
+
+Referanslar ana 3D el kitabı §§2.3–2.6 ve §3.1, s. 7–9 ve §8.1, s. 30,
+Model Edit el kitabı §§2–3, s. 4–5, O02, s. 10 ve §9, s. 11. Yerel metre,
+manifold yelpazelere ve topoloji parmak izine mevcut mesh sözleşmesi sahip
+çıkar. Box 2×3×4 için bağımsız hesap 2(2×3 + 3×4 + 2×4) = 52 quad ve
+312 GLB üçgen köşesi verir. Otomatik kabul, v1 kaynak
+eşitliğini, beş şeklin manifold ve winding kontrollerini, UV sürekliliğini,
+topolojiye bağlı kaynakları, proje Undo, kopya ve GLB erişicisini kapsar.
 
 ## Mevcut taban ve yeniden kullanım
 
@@ -151,6 +196,14 @@ Nesne oluşturma artı imleciyle gösterilir. 3D paneller sekme çubuğundan vey
 Window menüsünden Electron penceresine çıkarılır. Pencerenin başlığı
 taşınabilir, Dock panel paneli kayıtlı dock konumuna döndürür.
 
+**Işık konumu ve hedefi.** Point, Spot, Directional ve Area ışıklarında
+gövdeyi ve hedefi **Move** ile ayrı ayrı taşıyabilirsin. **Rotate** gövdeyi
+sabit tutup hedefi ışığın çevresinde döndürür. Inspector, **Position** ve
+**Target** koordinatlarını sahnenin görüntü biriminde gösterir. Point ışığın
+hedefi **View from Light** yönünü belirler. Işık her yöne yayılır. Spot ve
+Directional ışıklar hedefe bakar. Area hedefi viewport’taki kapsama alanını
+yönlendirir.
+
 **Bileşen seçimi ve taşıma.** Edge Loop düzenli quad komşuluğundan devam eder;
 Edge Ring quad'ın karşı kenarını izler. Select Parallel Edges son seçili
 kenarın iki yönüne beş derece tolerans uygular. Vertex, Edge, Face, Border ve
@@ -159,6 +212,20 @@ vertex'lerin ortalamasıdır. XYZ tutamaçları yerel ekseni, XY/XZ/YZ tutamaçl
 iki ekseni taşır. Ekrana kenardan bakan düzlemler gizlenir. M48 Move işlemleri
 ardışık sürüklemeleri seyrek XYZ ofsetlerinde birleştirir ve UV/topoloji
 kimliklerini korur. Her sürükleme bir Undo adımıdır.
+
+**Edit Mesh kısayolları.** Edge modunda ilk kenarı seç ve ikinci kenara
+`Shift` ile tıkla. Benzersiz en kısa Ring veya Loop güzergâhı fareyle önceden
+görülebilir. Eşit uzunluktaki güzergâhlar normal eklemeli seçim davranışına
+geçer. Viewport odaktayken `Shift+C` Connect önizlemesini açar. Etkin Edge
+önizlemesinde `↑`, `↓` ve kaydırma tekerleği Connect adedini, Chamfer
+genişliğini veya Fillet segmentini ayarlar.
+
+Select aracıyla seçili kenarda `⌘` sürüklemesi Chamfer, `Shift` sürüklemesi
+Fillet başlatır. Seçili yüzde `Shift` Extrude, `⌘` Bevel başlatır. Bevel'in
+ilk sürüklemesi yüksekliği belirler. Ardından yatay fare hareketi kapağı
+ölçekler, tıklama veya Enter uygular. Geometri komutları aynı önizleme ve Undo
+sahibini kullanır. Kısa Shift tıklaması seçime gider. Uygun bileşenin dışında
+aynı hareketler kamera gezinmesini kullanır.
 
 Select aracı, tüm bileşen modlarında **Square**, **Circle** ve **Lasso** ile
 bölge seçer. Inside bileşenin tamamını, Touching kesişmesini kullanır. Shift
@@ -726,10 +793,12 @@ pin/pack/slot, stable ID, inversion/bütçe ve Undo/portable/bake kabulünü iç
 ## M06 / Bevel ilk profil · uygulandı
 
 Başvuru: ana kitap §7.4 fiziksel s. 26; modifier kitabı E03 s. 8 ve M06 s. 14.
-Giriş, dışa dönük kapalı konveks ve düzlemsel bir polyhedron'dur. İlk profil
-bütün keskin mantıksal kenarları işler; açık/konkav, coplanar kenarlı ve tam
-incident ofset çözümü olmayan köşeler tanıyla reddedilir. Karmaşık miter ve
-seçime göre kısmi pah bu profilin dışındadır.
+Giriş dışa dönük, kapalı ve dışbükey bir polyhedron’dur. Bütün keskin
+kenarlar işlenir. Düzlemsel yüzlerin önceki algoritması korunur. Bir
+vertex Move sonrası düzlem dışına çıkan basit quad, iki üçgeni de dıştan
+destek düzlemi olan köşegen boyunca değerlendirme sırasında bölünür.
+Açık/içbükey yüzeyler, eşdüzlemli kenarlar ve çöken ofset topolojisi tanıyla
+reddedilir. Seçime göre kısmi pah farklı bir araçtır.
 
 `BevelModifier`, var olan stack/preview/Undo/portable/render bağlarını kullanır.
 `bevel/bevelGeometry.ts` Shell'in incident düzlem least-squares çözümünü
@@ -741,11 +810,25 @@ yüz temaslarını yerinden oynatmaz. Width=0 ve disable identity'dir. Komşu
 merkezlerin ters sırası, UV örnek noktasının eski yüzün dışına çıkması, geçersiz
 topoloji ve tam yüzey kesişimi yayın öncesi reddedilir; gizli clamp yapılmaz.
 
+Düzlem dışı quad yolu, her paneli birim normal `nᵢ` ve yerel metre
+uzaklığı `bᵢ` ile temsil eder. Yarıçap `r` için top merkezleri
+`nᵢ·C ≤ bᵢ−r` eşitsizliklerinin ortak çekirdeğindedir. Üç kaydırılmış
+düzlemin kesişimleri Cramer kuralıyla çözülür. Boyutsuz determinant
+eşiği `1e−10`, kabul uzaklığı `max(1e−10 m, çap × 1e−9)` değeridir.
+Dört veya daha fazla düzlemin birleştiği bir kaynak köşe, aynı kaynak
+köşeden gelen birden fazla geçerli top merkezi üretebilir. Facet kaybı,
+ilgisiz köşelerin birleşmesi veya pin kaybı genişliğin küçültülmesini
+ister. En fazla 2 milyon düzlem/kesişim denetimi yapılır. Son temas
+noktası `C+r·nᵢ` ve şeritler §7.4’teki (07.04) dairesel profil ile
+birleştirilir. Kaynak Edit Poly ve normal düzlemsel Bevel dizileri aynı
+kalır.
+
 UV0–UV3 eski yüzlerde barycentric parçalı doğrusal örneklenir. Yeni şeritler
 normalize kenar/yay uzunluğu, köşeler ayrı disk chart kullanır; bütün yeni
 kenarlar explicit seam'dir. Eski yüz/corner kimlikleriyle pin, winding ve pack
 kuralları korunur; ada sınırı değişen packing grubu UV editöründe rebind
-gerektirebilir. Kategorik slotlar incident ana yüzden gelir. Normaller yeni
+gerektirebilir. Bölünen quad’ın yeni facet’i kaynak yüzün UV köşelerini,
+winding ve pack kuralını devralır. Kategorik slotlar incident ana yüzden gelir. Normaller yeni
 geometriye göre düz/radyal yeniden üretilir; eski özel split normal alanı
 yeniden kullanılmaz. Maske topolojiyi kırpmaz, ana vertex üyeliği alt vertexlere
 geçer. 8192 vertex/yüz, 32768 corner ve 2M collision çifti sınırı geçerlidir.
@@ -754,7 +837,81 @@ Küp, tek segmentte 24/48/26 kapalı topoloji ve
 `V = 1 − 6r² + (16/3)r³` hacmi verir. İki/üç/sekiz segment, sabit temas,
 manifold/Euler, sıfır-genişlik, UV seam/pin/slot, atomik reddetme, Undo/Redo,
 portable, clone, draft ve Collapse testleri `stack/bevel.test.ts` içindedir.
+Bir metrelik kutunun üst köşesi ±20 cm taşındığında, alt karşı köşenin
+10 cm yarıçaplı üç teması `(−.5,−.4,−.4)` ve eksen permütasyonlarıdır.
+Testler bu koordinatları, bir/üç segmentte kapalı Euler 2 topolojiyi,
+üç eksende Move ile iki UV kanalını, pin/slot/maskeyi ve atomik içbükey
+reddini doğrular.
 
+
+## UVW Map ve modifier alt modları
+
+`stack/UvMapModifier.ts`, M42'nin yüz köşesi başına eşleme sözleşmesini
+mevcut `PolyModifier` yığınına bağlar. `uvProjectionFrame.ts` içindeki
+ortak çerçeve, sayısal alanları ve 3D tutamaçları aynı Project işlemiyle
+birleştirir. Native kayıtta gizmo nesneye göre metre, XYZ Euler derece ve
+tam boyutlarla tanımlanır. Fit boyutu açıkça hesaplar. Planar, Box ve
+Cylindrical ayrı fiziksel tekrar boyutları kabul eder. U/V Tile ve Offset
+oluşan UV değerlerine uygulanır. UDIM karo adresi, Texture Edit ve atlas
+kaynağının seçimidir.
+
+**Gizmo** alt modunda 3D araç çubuğu ve W/E/R, taşıma, döndürme ve
+ölçeklemeyi projeksiyon çerçevesine uygular. Geçersiz Planar önizlemede
+Inspector denenen yöntemi ve ekseni gösterir. Box her yüz için baskın
+normal eksenini kullanır. Alt mod geçişleri aynı Commit/Cancel önizlemesine bağlıdır.
+Önizleme, taslak modifier ayarlarını playhead'deki model karesine uygular.
+Animasyonla örneklenen nesne ve sahne dönüşümleri sürükleme boyunca korunur.
+
+Bir 40 × 30 × 20 cm kutuya 10 cm desen ölçeği verildiğinde ön, yan ve üst
+yüzlerin tekrar sayıları 4 × 2, 3 × 2 ve 4 × 3'tür. Cylindrical'da yeni Cap
+seçeneği açıkça kapak adalarını seçer. Eski seçenek değeri bulunmayan
+reçeteler yan şeridin 2/3 yüksekliğini korur. Küre ve Shrink Wrap
+seçeneklerinde boylam dalı her yüzün köşelerinde süreklilik gözetir.
+Shrink Wrap pozitif eksen kutbunu karonun merkezine, karşı kutbu kare
+çevresine yerleştirir. Face bir mantıksal dörtgeni tam kareye ve tek
+üçgeni üçgensel yarıya eşler. Seçili yüz kapsamı girdi topolojisi
+parmak iziyle doğrulanır. Modifier gizmosu tekrar uygulandığında aynı
+kanalın doku bağlantıları ve kapsam dışındaki düzenlemeleri korunur.
+
+XYZ to UVW native yığınında rest-space Vec3 koordinatlarını damalı
+prosedürel materyale taşır. Gizmo alt modundaki U/V Tile ve Offset
+bu koordinatları, Mapping alt modundaki Checker Cells ise tekrar
+frekansını ayarlar. Yığın satırından sonraki XForm, Bend, Path Deform ve
+Skin gibi topolojiyi koruyan aşamalar damayı yüzeyle birlikte taşır.
+Topoloji değiştiren aşamalar XYZ to UVW satırının önüne yerleştirilir.
+WebGL görünümü ve raster sahne, aynı Vec3 örnekleyicisini kullanır.
+GLB, tüm yüzleri kaplayan tek opak materyali ve tek karoda çakışmasız
+bake UV kanalını doğrular. Bu profilde damayı 256–1024 px sRGB Base
+Color dokusu olarak dışa aktarma kopyasına işler. Katmanlı kaynak,
+UVW Map ve sahnenin canlı materyali yerinde kalır. Geometri kapsamı,
+materyal veya UV düzeni profili aştığında tanı gösterilir. Collapse
+işlemi hâlâ sahne içinde uygulanmış bir 2D doku bake'i gerektirir.
+
+Native Inspector ve MCP `edit_model3d_modifier_stack` aynı doğrulama
+ve Undo komutuna bağlıdır. Inspector sayısal ve gizmo değişikliklerini
+uygulamadan önce önizler. Yeni parametreler bu profilde statiktir. Timeline, Wire Parameters, State Machine ve SceneAPI için
+UVW Map düzenleme girişi kapsam dışıdır. Sürüm uyumluluğu ve GPU
+örnekleme yüzeyi kabul kaydında ayrı izlenir. Kaynak ayarları portable
+projede korunur. Çizim Vec3'ü ve gizmo etkileşim durumu runtime'a aittir.
+
+Sayısal kaynaklar M42/M43 s.23 ve UV Texture Teknik Kitapçık v2 §4.1–4.5,
+§8.1, §12.3'tür. Eski el kitabındaki Z-yukarı örnek, yerel seçilebilir
+eksenler ve Y-yukarı sahne sözleşmesine uyarlanır. Doğrulama örnekleri
+[UVW Map testlerinde](stack/uvMap.test.ts) ve
+[projeksiyon testlerinde](../uv/uvProjectionFrame.test.ts) bulunur.
+
+**UV Layout** tuvalinde Vertex, Edge, Face ve Island seçimleri U/V eksenleriyle
+birlikte çerçevelenir. Move serbest veya eksen boyunca taşır. Rotate çerçeve
+merkezini, Scale eksen ve köşe tutamaçlarını kullanır. Sürükleme canlı önizleme,
+fareyi bırakma tek taslak Undo adımı üretir. Esc önizlemeyi iptal eder.
+Aynı bileşen düğmesine yeniden basmak modu ve seçimi kapatır.
+
+Seçili yüz projeksiyonunda Apply, yeni UV sınırını ve yüz seçimini birlikte
+hazırlar. Sınırdaki UV koordinatları aynı olsa bile yüz bağımsız taşınabilir.
+Elle yapılan affine dönüşüm kaynakta zaten örtüşen yüzleri birbirinden
+ayırmaya izin verir. Yeni örtüşmeler, katlanan yüzler ve sabit pin ihlalleri
+doğrulamada reddedilir. Mevcut köşe, UV kanalı ve dikiş kayıtları taşınabilir
+projede saklanır.
 
 ## Q1-D / Inset, Target Weld ve Dissolve · uygulandı
 
@@ -798,6 +955,67 @@ Edit Poly satırlarında Inset mesafesi düzenlenir; Weld/Dissolve hedefi salt o
 `editPolyTools.test.ts` ve `editPolyCommands.test.ts` iki UV, pin/pack/slot,
 kapalı küp, kimlik, giriş değişmezliği, native Undo/Redo, portable, draft, clone,
 Collapse ve tangent kabulünü içerir. Yayınlanmış Player/runtime desteği değişmedi.
+
+## Edit Mesh · Edge, Face, Border ve Element işlemleri
+
+Teknik kaynaklar [3D ana kitap, s. 24–27 ve 29](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=24)
+ve [Model Edit/Modifier kitabı, s. 8–10 ve 24](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=8).
+E03, P02/P03, B01/B02, O01 ve M48 kartları seçim alanını, matematiği, yüz
+yönünü ve kararlı kimlikleri tarif eder. Bu profil şu girişleri uygular.
+
+| Araç | Seçim ve hesap | Bağımsız kabul örneği |
+| --- | --- | --- |
+| Edge Chamfer | Kapalı, dışbükey, dışa yönlü ve düzlemsel yüzlü mesh. Keskin kenarlar ortak köşe paylaşmaz. Bir şerit için komşu dış normallerin açıortayı kullanılır. Yüz üzerindeki `w` metre ofsetinin destek düzlemine izdüşümü `w × sqrt((1 − n₀·n₁)/2)` olur. Komşu köşeye ulaşan kesim reddedilir. | Birim küpte X=Z=0,5 kenarı 0,1 m ile kesildiğinde yeni köşelerde X+Z=0,9 ve kapalı V/E/F=10/15/7. |
+| Edge Fillet | Chamfer ile aynı dışbükey girdi. Yerel metreyle yarıçap `r`. Incident normallerin oluşturduğu `α` açısında 2–8 kiriş, uçları sabit kalan dairesel profili örnekler. Düzlem izdüşümü `r × cos(α/(2s))`. Komşu köşeye ulaşan bir kesim atomik olarak reddedilir. | Birim küpün tek kenarında 0,1 m yarıçap ve üç segment için V/E/F=14/21/9. Yeni noktalar 1e−9 m toleransla aynı çemberdedir. |
+| Edge Connect | Tek quad, açık şerit veya kapalı halka. `count` değeri 1–8. Kesimler `i/(count+1)` oranında, her mantıksal kenarda bir kez üretilir. | Birim küpün dört kenarlı halkasında iki kesim V/E/F=16/28/14. Sekiz yeni köşenin kesim koordinatları ±1/6 m. |
+| Edge ve Border Extrude | Edge modunda tek ardışık açık kenar zinciri, Border modunda tam açık döngü. Her köşe için `p′ = p + d × u`. `d` işaretli yerel metre ve `u` otomatik normal veya birim yerel eksen. | Düzlemden tek kenar 0,5 m yukarı extrude edilince iki köşe Y=0,5 ve V/E/F=6/7/2. Tam döngüde V/E/F=8/12/5 ve dört açık kenar kalır. |
+| Face Bevel | Tek düzlemsel dışbükey yüz. Önce onaylı düzlemsel miter inset/outset, ardından işaretli yerel metrelerle yüz normali boyunca aynı kapak kimliği taşınır. | 1 m düzlemde 0,1 m inward inset ve 0,5 m yükseklik sonrası kapak genişliği 0,8 m. |
+| Border Cap | Tek tam düzlemsel açık döngü. Yeni yüzün sırası, ortak yarım kenar yönünü tersleyecek biçimde kurulur. | Dört açık kenarlı extrude kapatılınca V/E/F=8/12/6. |
+| Edge, Face ve Border Bridge | İki ayrı açık kenar, eşit köşeli iki iç yüz veya eşit köşeli iki tam açık döngü. Tek şerit sabit yönle dikilir. Döngülerde toplam eşleşme mesafesinin karesini azaltan döngüsel sıra ve bütün köşe adımı cinsinden Twist kullanılır. | Paralel dört köşe döngüsü tek bağlı kapalı V/E/F=8/12/6, iki küpün karşılıklı iç yüzleri V/E/F=16/28/14. |
+| Element Attach ve Detach | Attach statik ikinci objeyi `M_target⁻¹ × M_source` ile hedefin yerel uzayına aktarır. Corner normali ters transpoz ile dönüşür. Detach kaynak üzerinde en az bir ada bırakarak seçili tam adaları yeni objeye taşır. | Dönük ve farklı ölçekli iki küp birleştiğinde taşınan her köşenin sahne konumu, iki UV seti ve materyali korunur. Detach sonrası iki obje de altı yüzde kalır. |
+
+Chamfer ve Mirror `clipConvexPolyStage` ile ortak kesim, UV ve kimlik iletimini
+kullanır. Chamfer ve M06 Bevel ortak `convexPolyhedronFrame` ile düzlemsellik,
+dışbükeylik ve yön kontrolü yapar. Face Bevel `planarFaceOffset` ve var olan
+`extrudeFace` hattını kullanır. Cap, Bridge ve boundary Extrude
+`meshSurfacePatch` ile yeni topoloji, düz normal, explicit UV ve yüz materyali
+üretir. Yeni köşeler, kenarlar ve yüzler kararlı kimlikler alır. Var olan UV
+kısıtları geçersizleşirse işlem tanıyla durur. 8192 köşe/yüz, 32768 corner ve
+2M kesişim çifti bütçesi geçerlidir.
+
+Edit Mesh Inspector, Mesh Tools ve viewport sağ tık menüsü aynı seçim
+önkoşullarını kullanır. Üretilen geometri yalnız önizlemede görünür. Escape
+iptal eder, Enter veya Commit tek draft Undo yazar. Metrik alanlar proje
+birimini gösterir. Face Bevel için sıfır yükseklik ve Chamfer için sıfır
+genişlik identity'dir. `edit_model3d_poly` kayıtları v1 olarak Edit Poly
+kaynağına eklenir. Örneğin açık tek kenar için
+`{kind:'extrude-boundary',mode:'edge',selectionIds:[edgeId],parameters:{distance:0.5,direction:'y'}}`.
+Önceki Connect ve Bevel kayıtları sırasıyla bir kesim ve kapak ölçeği 1 ile
+yürütülür. E01 ve E03 geometri başvuruları ana kitap s. 26–27 ve Model Edit
+kitabı s. 8'dir. `edit_model3d_poly` UI ile aynı portable kayıt ve Undo
+sözleşmesini kullanır. Bu kısa yollar viewport'a aittir. Timeline, Wire,
+State Machine ve QuickJS SceneAPI için ayrı mesh etkileşimi eklenmedi.
+
+Attach ve Detach `transfer_model3d_mesh` üzerinden aynı atomik edit komutuna
+girer. Örneğin `{layerId,objectId,edit:{kind:'attach-object',sourceId}}`.
+İşlem değerlendirilen mesh'i editable base olarak kaydeder. Attach kaynak
+objeyi tüketir. Animasyon, dış parametre, referans klonu, atanmış texture set,
+skin, simülasyon bağı ve UV packing sahipliği önce ilgili editörde ele
+alınmalıdır. İki objenin UV setleri numarayla eşleşir, eksik set UV0'ı alır ve
+çakışan UV görüntü rehberleri reddedilir. Standalone Player uyumluluğu önceki
+editable mesh profiline tabidir.
+
+`poly/surfaceToolsCommands.test.ts` ölçü, Euler/veri bütünlüğü, geçersiz
+seçim ve aralıklar, Undo/Redo, portable replay ve MCP okuma kapısını doğrular.
+Mirror ve M06 Bevel'in mevcut regresyonları ortak geometri değişikliklerini
+kapsar.
+
+1 Aralık 2026 kabulü, `codex/editor-v0.6.0` tabanı `7c1a85e2` üzerindeki
+entegrasyon çalışma ağacında tamamlandı. 719 test dosyasında 5.162 test,
+MCP ve üretim derlemeleri, CPU modelleme kabulü ve paketli 3D smoke geçti.
+Ayrı macOS profiliyle Edge Extrude önizleme ve iptal, Face Bevel Undo/Redo,
+Attach/Detach ve portable proje kaydı doğrulandı. Inspector ve Mesh Tools
+yerleşimi 1440×900 ve 820×900 boyutlarında incelendi.
 
 ## Q1-G / Spline üreticileri ve deformasyon · ilk profil
 
@@ -942,6 +1160,22 @@ IBM, bind-before-Skin ve angle driver testlerini taşır.
 `nativeSkinCommands.test.ts` Subdivision→Skin, iki UV/material, native Undo/Redo,
 portable/draft/clone/Collapse/tangent, projected skeleton ve export notunu sınar.
 
+**Skin Bend Test.** Ana kitap §8 (s. 30–31) ve §9 (s. 41), Model Edit kitabı
+§9 (s. 11–12) ve M36 (s. 22) uyarınca LBS, yerel metre ve bağ matrisi korunur.
+Geçici açı yerel Euler derecesidir. Bir worker yalnız son istenen açı için
+viewport yığınını hesaplar. Dört görünüm aynı geçici mesh sonucunu kullanır.
+Testi bitirme veya hedef değiştirme bekleyen işi iptal eder. Sınır aşıldığında
+geçerli sahne pozu ve neden gösterilir. Test pozu geçmişe, Wire, Timeline,
+MCP veya export kaynağına yazılmaz. Kaynak Skin düzenlemesi preview ve render
+yığınlarını doğrulamaya devam eder.
+
+Skin çarpışma sorgusu, elenmesi kesin olan X sınır kutusu çiftlerini atlar.
+Kalan adaylarda aynı 1e−8 m temas toleransı, robust üçgen sorgusu ve 2M işlem
+sınırı uygulanır. 2.976 üçgenli Subdivision → Skin regresyonu, merkezdeki Z
+ekseninde 90° için `(x, y, z) → (−y, x, z)` sonucunu, UV ve kenar kimliklerini
+doğrular. Worker zamanlaması testi en fazla bir eşzamanlı örnek, son açı ve
+iptal sonrası durumun korunmasını kontrol eder.
+
 
 ## İleri Mirror / Subdivision profili · 28 Kasım 2026
 
@@ -1057,3 +1291,17 @@ sürer. [Birleşik kabul](../../../../docs/acceptance/model3d-v063-combined.json
 [ölçümler](../../../../docs/acceptance/model3d-v063-performance.json) ve
 [paket kanıtları](../../../../docs/acceptance/model3d-v063-electron.json) source
 commit, fiziksel cihaz, gerçek dosya boyutu/hash ve kapsam ayrımlarını taşır.
+
+### Viewport hızlı menüsü ve kamera taşıma
+
+Viewport'ta **Space** tuşu, imlecin yakınında segmentli hızlı menüyü açar.
+Ok tuşları segmentler arasında geçer. **Add object…** ve **Scene cameras**
+aynı menü içinde kendi seçeneklerini açar. **Escape** önce üst menüye,
+ardından viewport'a döner. Dar bölmeler aynı eylemleri kaydırılabilir bir
+listede gösterir.
+
+Seçili kamerayı X/Y/Z eksenlerinden veya mavi gövde tutamacından taşı.
+Gövde tutamacı, kameranın o anki derinliğinde viewport'a paralel hareket
+eder. **Targeted** modunda sarı hedef noktası bağımsızdır. **Free** modunda
+gövde hareketi yönünü korur. Editör pozisyonu metre olarak saklar ve
+Inspector'da etkin görüntü birimini kullanır. Bir sürükleme tek Undo adımıdır.

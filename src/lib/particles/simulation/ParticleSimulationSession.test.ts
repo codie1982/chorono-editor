@@ -55,3 +55,36 @@ it('gives a thin occurrence its own runtime identity while sharing editable grap
   } finally { session.dispose() }
   expect(budget.getSnapshot().chargedBytes).toBe(0)
 })
+
+it('keeps a selected terminal row inside its exact generation, including capture and rewind', async () => {
+  const before = particle2DFixture(), original = before.layers[1], cfg = original.particleEmitter!, source = cfg.simulation!
+  const layer = { ...original, startMs: 100, particleEmitter: { ...cfg, simulation: { ...source, settings: { ...source.settings, durationSeconds: 1.5 } } } }
+  const scene = { ...before, layers: [before.layers[0], layer] }, budget = new ResourceBudget({ maxBytes: 192 * 1024 ** 2 })
+  const session = new ParticleSimulationSession(budget)
+  try {
+    await session.prepareFrame(scene, layer, 100)
+    session.beginCapture(layer.id, { startTick: 0, endTick: 12, maxBytes: 16 * 1024 * 1024, maxEvents: 10000 })
+    await session.prepareFrame(scene, layer, 600)
+    session.select(layer.id, '501')
+    const after = await session.prepareFrame(scene, layer, 1300)
+    expect(after.particles).toHaveLength(0)
+    expect(session.selectedDeath(layer.id)).toMatchObject({ tick: 10, particle: { alive: false, deathTimeSeconds: 1 },
+      event: { type: 'death', reason: 'lifetime' } })
+    session.showCaptureTick(layer.id, 11)
+    expect(session.selectedDeath(layer.id)?.tick).toBe(10)
+    session.showCaptureTick(layer.id, 9)
+    expect(session.selectedDeath(layer.id)).toBeUndefined()
+    session.showCaptureTick(layer.id, null)
+    const rewound = await session.prepareFrame(scene, layer, 1000)
+    expect(rewound.particles[0].alive).toBe(true)
+    expect(session.selectedDeath(layer.id)).toBeUndefined()
+    session.reset(layer.id)
+    const restarted = await session.prepareFrame(scene, layer, 100)
+    expect(restarted.identity.generation).not.toBe(after.identity.generation)
+    expect(session.getStatus(layer.id).selectedParticleId).toBeUndefined()
+    session.showCaptureTick(layer.id, 11)
+    expect(session.getStatus(layer.id).selectedParticleId).toBe('501')
+    expect(session.selectedDeath(layer.id)?.particle.generation).toBe(after.identity.generation)
+  } finally { session.dispose() }
+  expect(budget.getSnapshot().chargedBytes).toBe(0)
+})

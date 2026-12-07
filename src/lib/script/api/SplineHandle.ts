@@ -7,6 +7,8 @@ import { elementIds, newElementIds, type SplineElementIds } from './splineElemen
 export type { SplineElementIds } from './splineElements'
 import { prepareSplineSourceOperation } from '@/lib/editor/spline/operations/sourceOperation'
 import type { SplineSourceOperation } from '@/lib/editor/spline/operations/types'
+import { splineEditFrameScene, type SplineEditFrameOptions } from '@/lib/editor/spline/operations/editFrameScene'
+import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import { editableSplineLayer } from '@/lib/spline/edit/authoringGuard'
 import { makeAddLayerCmd } from '@/lib/editor/commands-layer'
 import { moveSplinePoint, moveSplineHandle, insertPointOnSegment, deleteSplinePoint,
@@ -72,11 +74,19 @@ export class SplineHandle {
   }
   /** Explicit Point/Edge/Object source operation shared by Console and MCP
    * QuickJS. Solvers are asynchronous native MCP plans, not synchronous calls.
-   * Returns detached native result IDs; never mutates panel selection. */
-  edit(operation:SplineSourceOperation):unknown {
+   * Returns detached result IDs. Optional frame settings evaluate cutter and
+   * selection transforms with a known Timeline set without moving UI time. */
+  edit(operation: SplineSourceOperation, options?: SplineEditFrameOptions): unknown {
     assertSafeScriptData(operation)
-    const prepared=prepareSplineSourceOperation(this.ctx.host.getScene(),this.layerId,operation)
-    if(prepared.command)this.ctx.host.applyCommand(prepared.command)
+    assertSafeScriptData(options)
+    if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options)
+      || Object.keys(options).some(key => key !== 'timeMs' && key !== 'timelineIds')))
+      throw new Error('Unknown spline operation frame option.')
+    const scene = this.ctx.host.getScene()
+    const timeMs = options?.timeMs ?? 0
+    const overrides = options ? evaluateSceneFrame(splineEditFrameScene(scene, options), timeMs).overrides : undefined
+    const prepared = prepareSplineSourceOperation(scene, this.layerId, operation, timeMs, overrides)
+    if (prepared.command) this.ctx.host.applyCommand(prepared.command)
     return copyScriptData(prepared.result)
   }
   private point(data:SplinePathData,id:string) {

@@ -15,13 +15,16 @@ export interface SplineDrawResult { layerId: string; mode: 'point' | 'object'; i
  * driven or singular targets before any source/history change. With an optional
  * joinEndpointId the incoming contour contains start + intermediate points ONLY;
  * the reached existing endpoint is connected by ID, never appended as a clone.
- * Joins use existing single-contour Object/lock/reference safety contracts. */
+ * Joins use existing single-contour Object/lock/reference safety contracts.
+ * A new fracture guide is a normal, initially hidden Spline source layer.
+ * The Destruction viewport draws its editable boundary as diagnostic UI. */
 export function splineDrawingCommand(scene: ChronoScene, targetId: string | null, data: SplinePathData,
   position: { x: number; y: number }, openPath: boolean, name: string, timeMs: number, overrides?: OverrideMap,
-  endpointId?: string, closed = false, joinEndpointId?: string) {
+  endpointId?: string, closed = false, joinEndpointId?: string, newLayerIntent?: 'fractureGuide') {
   if (joinEndpointId && (!endpointId || !targetId)) throw new Error('A drawn connection must start at an existing endpoint in the edited spline.')
   if (!targetId) {
-    const layer = newSplineLayerFromData(data, { name, openPath, ...position })
+    const layer = newSplineLayerFromData(data, { name: newLayerIntent === 'fractureGuide' ? 'Fracture Guide' : name, openPath, ...position })
+    if (newLayerIntent === 'fractureGuide') layer.hidden = true
     return { command: makeAddLayerCmd(layer), result: { layerId: layer.id, mode: 'object', ids: Object.keys(data.subShapes) } as SplineDrawResult }
   }
   const target = scene.layers.find(layer => layer.id === targetId)

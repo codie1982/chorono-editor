@@ -2,8 +2,9 @@ import type { UvPoint } from './modelUvChannels'
 
 export type UvPosition = readonly [x: number, y: number, z: number]
 export type UvProjectionAxis = 'x' | 'y' | 'z'
-type AngularProjection = { kind: 'cylinder' | 'sphere'; axis: UvProjectionAxis }
-export type UvProjectionOptions = { kind: 'planar'; axis: 'auto' | UvProjectionAxis } | { kind: 'box' } | AngularProjection
+type AngularProjection = { kind: 'cylinder'; axis: UvProjectionAxis; caps?: boolean }
+  | { kind: 'sphere' | 'shrinkWrap'; axis: UvProjectionAxis }
+export type UvProjectionOptions = { kind: 'planar'; axis: 'auto' | UvProjectionAxis } | { kind: 'box' | 'face' } | AngularProjection
 export interface UvProjectionFace {
   id: string
   corners: readonly { id: string; position: UvPosition }[]
@@ -13,6 +14,8 @@ export interface UvProjectionFace {
 export interface UvProjectionFraming {
   readonly aspect?: readonly [width: number, height: number]
   readonly size?: number
+  readonly dimensions?: UvPosition
+  readonly physicalSize?: UvPoint
 }
 
 type Axis = 0 | 1 | 2
@@ -28,22 +31,27 @@ export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvPr
   if (!faces.length) throw new Error('Select at least one face.')
   const weights = projectionWeights(framing.aspect)
   if (framing.size !== undefined && (!Number.isFinite(framing.size) || framing.size <= 0)) throw new Error('Projection size must be positive.')
+  if (framing.dimensions?.some(value => !(value > 0) || !Number.isFinite(value)) ||
+      framing.physicalSize?.some(value => !(value > 0) || !Number.isFinite(value))) throw new Error('Projection dimensions must be positive.')
   const normals = faces.map(face => polygonNormal(face))
-  if (options.kind === 'cylinder' || options.kind === 'sphere')
+  if (options.kind === 'face') return projectFaceTiles(faces, normals)
+  if (options.kind === 'cylinder' || options.kind === 'sphere' || options.kind === 'shrinkWrap') {
+    if (options.kind !== 'cylinder' && framing.physicalSize) throw new Error('Physical repeat size is supported for Planar, Box, and Cylindrical mapping.')
     return projectAngularUvFaces(faces, normals, meshFaces, options, weights, framing)
+  }
   const totals: UvPosition = [0, 1, 2].map(axis => normals.reduce((sum, normal) => sum + Math.abs(normal[axis]), 0)) as [number, number, number]
   const axis = options.kind === 'planar' && options.axis !== 'auto' ? ('xyz'.indexOf(options.axis) as Axis) : dominantAxis(totals)
   const planarSign = normals.reduce((sum, normal) => sum + normal[axis], 0) < 0 ? -1 : 1
 
-  const groups = new Map<string, { points: [id: string, uv: UvPoint][]; min: [number, number]; max: [number, number] }>()
+  const groups = new Map<string, { direction: Axis; points: [id: string, uv: UvPoint][]; min: [number, number]; max: [number, number] }>()
   faces.forEach((face, index) => {
     const normal = normals[index]
     const direction = options.kind === 'box' ? dominantAxis(normal) : axis
-    if (Math.abs(normal[direction]) <= Math.hypot(...normal) * 1e-8)
-      throw new Error(`Face ${face.id} is edge-on to this projection. Choose a different axis or Box.`)
+    if (options.kind === 'planar' && Math.abs(normal[direction]) <= Math.hypot(...normal) * 1e-8)
+      throw new Error(`Face ${face.id} is edge-on to Planar projection on ${'XYZ'[direction]}. Change the projection axis or gizmo, or choose Box.`)
     const sign = options.kind === 'box' ? normal[direction] < 0 ? -1 : 1 : planarSign
     const key = `${direction}/${sign}`
-    const group = groups.get(key) ?? { points: [], min: [Infinity, Infinity], max: [-Infinity, -Infinity] }
+    const group = groups.get(key) ?? { direction, points: [], min: [Infinity, Infinity], max: [-Infinity, -Infinity] }
     for (const { id, position } of face.corners) {
       const uv = projectInFrame(position, [direction, sign])
       group.points.push([id, uv])
@@ -60,9 +68,39 @@ export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvPr
   if (!(scale > 0) || !Number.isFinite(scale)) throw new Error('The selected faces have no usable projection bounds.')
 
   return Object.fromEntries(bounds.flatMap(group => {
-    const center: UvPoint = framing.size === undefined
+    const center: UvPoint = framing.size === undefined && !framing.dimensions && !framing.physicalSize
       ? [(group.min[0] + group.max[0]) / 2, (group.min[1] + group.max[1]) / 2] : [0, 0]
-    return group.points.map(([id, [u, v]]) => [id, [.5 + (u - center[0]) * weights[0] / scale, .5 + (v - center[1]) * weights[1] / scale] as UvPoint])
+    const plane = framing.dimensions && projectedDimensions(framing.dimensions, group.direction)
+    const dimensions = framing.physicalSize ?? plane
+    return group.points.map(([id, [u, v]]) => [id, dimensions
+      ? [.5 + (u - center[0]) / dimensions[0], .5 + (v - center[1]) / dimensions[1]] as UvPoint
+      : [.5 + (u - center[0]) * weights[0] / scale, .5 + (v - center[1]) * weights[1] / scale] as UvPoint])
+  }))
+}
+
+/** Dimensions of U and V axes for a signed box/planar frame. */
+function projectedDimensions([width, height, depth]: UvPosition, axis: Axis): UvPoint {
+  return axis === 0 ? [depth, height] : axis === 1 ? [width, depth] : [width, height]
+}
+
+const triangularTile: readonly UvPoint[] = [[0, 0], [1, 0], [0, 1]]
+const quadrilateralTile: readonly UvPoint[] = [[0, 0], [1, 0], [1, 1], [0, 1]]
+
+/** Repeat the image on each logical polygon. A known quad covers the full
+ * square, while a standalone triangle uses one half. Larger polygon faces
+ * retain their outline in a uniformly fitted, outward-oriented tile. */
+function projectFaceTiles(faces: readonly UvProjectionFace[], normals: readonly UvPosition[]): Readonly<Record<string, UvPoint>> {
+  return Object.fromEntries(faces.flatMap((face, i) => {
+    let points = face.corners.length === 3 ? triangularTile : quadrilateralTile
+    if (face.corners.length > 4) {
+      const axis = dominantAxis(normals[i])
+      const polygon = face.corners.map(corner => projectInFrame(corner.position, [axis, normals[i][axis] < 0 ? -1 : 1]))
+      const minU = Math.min(...polygon.map(point => point[0])), maxU = Math.max(...polygon.map(point => point[0]))
+      const minV = Math.min(...polygon.map(point => point[1])), maxV = Math.max(...polygon.map(point => point[1]))
+      const span = Math.max(maxU - minU, maxV - minV)
+      points = polygon.map(([u, v]) => [.5 + (u - (minU + maxU) / 2) / span, .5 + (v - (minV + maxV) / 2) / span])
+    }
+    return face.corners.map(({ id }, corner) => [id, points[corner]] as const)
   }))
 }
 
@@ -115,21 +153,28 @@ function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: read
   const axis = 'xyz'.indexOf(options.axis) as Axis
   const frame: Frame = [axis, 1]
   const bounds = angularBounds(meshFaces, frame)
-  const center: UvPosition = framing.size === undefined ? bounds.center : [0, 0, 0]
-  const height = framing.size ?? bounds.height, radius = framing.size === undefined ? bounds.radius : framing.size / 2
+  const center: UvPosition = framing.size === undefined && !framing.dimensions && !framing.physicalSize ? bounds.center : [0, 0, 0]
+  const transverse = framing.dimensions && projectedDimensions(framing.dimensions, axis)
+  const height = framing.dimensions?.[axis] ?? framing.size ?? bounds.height
+  const radius = transverse ? Math.max(...transverse) / 2 : framing.size === undefined ? bounds.radius : framing.size / 2
   const cylinder = options.kind === 'cylinder'
-  const chartHeight = cylinder ? 2 / 3 : 1
+  const legacyCaps = cylinder && options.caps === undefined
+  const chartHeight = legacyCaps ? 2 / 3 : 1
   const circumference = 2 * Math.PI * radius, verticalSize = cylinder ? height : circumference / 2
   const pixelScale = Math.max(circumference * weights[0], verticalSize * weights[1] / chartHeight)
-  const uSpan = framing.aspect ? circumference * weights[0] / pixelScale : 1
-  const vSpan = framing.aspect ? verticalSize * weights[1] / pixelScale : chartHeight
+  if (cylinder && framing.physicalSize && transverse && Math.abs(transverse[0] - transverse[1]) > radius * 1e-8)
+    throw new Error('Physical repeat size on a cylinder requires equal radial dimensions.')
+  const uSpan = framing.physicalSize ? circumference / framing.physicalSize[0] : framing.aspect ? circumference * weights[0] / pixelScale : 1
+  const vSpan = framing.physicalSize ? height / framing.physicalSize[1] : framing.aspect ? verticalSize * weights[1] / pixelScale : chartHeight
   const result: Record<string, UvPoint> = {}
   faces.forEach((face, index) => {
     const corners = face.corners.map(({ id, position }) => {
       const local: UvPosition = [position[0] - center[0], position[1] - center[1], position[2] - center[2]]
       const [u, v] = projectInFrame(local, frame)
-      const radial = Math.hypot(u, v)
-      return { id, u, v, axial: local[axis], radial }
+      const mappedU = transverse ? u * 2 * radius / transverse[0] : u
+      const mappedV = transverse ? v * 2 * radius / transverse[1] : v
+      const radial = Math.hypot(mappedU, mappedV)
+      return { id, u, v, mappedU, mappedV, axial: local[axis], radial }
     })
     const normal = normals[index]
     const axisAligned = Math.abs(normal[axis]) >= Math.hypot(...normal) * (1 - 1e-8)
@@ -137,15 +182,18 @@ function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: read
     const capHeight = bounds.center[axis] - center[axis] + (top ? bounds.height / 2 : -bounds.height / 2)
     const cap = cylinder && axisAligned && corners.every(corner => Math.abs(corner.axial - capHeight) <= bounds.height * 1e-8)
     if (cap) {
-      for (const { id, u, v } of corners) result[id] = [
-        (top ? .25 : .75) + u * weights[0] / (8 * radius), 5 / 6 + (top ? v : -v) * weights[1] / (8 * radius),
-      ]
+      if (options.caps === false) return
+      for (const { id, u, v } of corners) {
+        const [spanU, spanV] = framing.physicalSize ?? transverse ?? [2 * radius, 2 * radius]
+        result[id] = legacyCaps ? [(top ? .25 : .75) + u * weights[0] / (8 * radius), 5 / 6 + (top ? v : -v) * weights[1] / (8 * radius)]
+          : [.5 + u * weights[0] / spanU, .5 + (top ? v : -v) * weights[1] / spanV]
+      }
       return
     }
 
-    const turns = corners.map(({ u, v, radial }) => {
+    const turns = corners.map(({ mappedU, mappedV, radial }) => {
       if (radial <= radius * 1e-8) return undefined
-      const angle = Math.atan2(v, u) / (2 * Math.PI)
+      const angle = Math.atan2(mappedV, mappedU) / (2 * Math.PI)
       if (Math.abs(angle) < 1e-9) return 0
       return angle < 0 ? 1 + angle : angle
     })
@@ -154,7 +202,14 @@ function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: read
       const turn = turns[corner]
       const longitude = turn === undefined ? pole : turn < start ? turn + 1 : turn
       const latitude = cylinder ? axial / height : Math.atan2(axial, turn === undefined ? 0 : radial) / Math.PI
-      result[id] = [.5 + (longitude - .5) * uSpan, chartHeight / 2 + latitude * vSpan]
+      if (options.kind === 'shrinkWrap') {
+        const turnOut = longitude * (2 * Math.PI), x = Math.cos(turnOut), y = Math.sin(turnOut)
+        const shell = Math.max(Math.abs(x), Math.abs(y))
+        const halfRadius = (.5 - latitude) / 2
+        result[id] = [.5 + halfRadius * x / shell, .5 + halfRadius * y / shell]
+      } else {
+        result[id] = [.5 + (longitude - .5) * uSpan, chartHeight / 2 + latitude * vSpan]
+      }
     })
   })
   return result

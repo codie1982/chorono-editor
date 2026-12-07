@@ -2,12 +2,14 @@ const fs = require('node:fs')
 const io = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
-const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree, ensureProjectDirectory } = require('./files.cjs')
 
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
-const { ensureModeFolders, attachModeAssets, changeAssetFolder } = require('./assetFolders.cjs')
+const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
+const { projectRenderOutputs } = require('../render/projectOutputs.cjs')
+const { AutomaticBackups } = require('./automaticBackups.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -21,12 +23,15 @@ class ProjectStore {
   #pending = Promise.resolve()
   #destination
   #recentFile
+  #defaultFolderFile
   defaultFolder
 
   constructor(profile, documents) {
     this.#recentFile = path.join(profile, 'recent-projects.json')
+    this.#defaultFolderFile = path.join(profile, 'default-project-folder.json')
     this.defaultFolder = path.join(documents, 'Chorono Projects')
     this.renderEnvironments = new RenderEnvironments(profile)
+    this.backups = new AutomaticBackups(profile)
   }
 
   /** Serialize user commands so index updates and version writes cannot race. */
@@ -51,6 +56,22 @@ class ProjectStore {
         return { ...item, ...manifest, available: true }
       } catch { return { ...item, available: false } }
     }))
+  }
+
+  /** Read the profile's picker-authorized default without changing the open project. */
+  async configuredDefaultFolder() {
+    try {
+      const folder = JSON.parse((await readBounded(this.#defaultFolderFile, 8192)).toString('utf8'))
+      if (typeof folder === 'string' && path.isAbsolute(folder)) return folder
+    } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error }
+    return this.defaultFolder
+  }
+
+  /** Save a canonical directory from the native picker. Null restores the app default. */
+  async setDefaultFolder(folder) {
+    const canonical = folder === null ? null : await io.realpath(folder)
+    if (canonical && !(await io.stat(canonical)).isDirectory()) throw new Error('Choose a project folder.')
+    await writeAtomic(this.#defaultFolderFile, JSON.stringify(canonical))
   }
 
   /** Picked folders are authorized by Electron dialogs, never renderer input. */
@@ -85,7 +106,7 @@ class ProjectStore {
     const entered = input.name.trim()
     const name = safeName(entered || generateProjectName())
     if (input.custom && !this.#destination) throw new Error('Choose a destination folder.')
-    const parent = input.custom ? this.#destination : this.defaultFolder
+    const parent = input.custom ? this.#destination : await this.configuredDefaultFolder()
     if (!input.custom) await io.mkdir(parent, { recursive: true })
     const canonical = await io.realpath(parent)
     if (input.custom && canonical !== parent) throw new Error('Choose the destination again because it has moved.')
@@ -114,6 +135,8 @@ class ProjectStore {
     const root = await io.realpath(folder)
     const manifest = await this.#manifest(root)
     const scene = (await readBounded(projectPath(root, SCENE), SCENE_LIMIT)).toString('utf8')
+    // Older projects can still be opened from a read-only volume.
+    await ensureProjectDirectory(root, 'assets/raw').catch(() => undefined)
     return { project: await this.#remember(root, manifest), scene }
   }
 
@@ -252,25 +275,70 @@ class ProjectStore {
     await writeAtomic(source, text)
   }
 
+  /** Write only a portable backup of committed source for the active folder.
+   * The broker validates source and policy under the normal project queue. */
+  async saveAutomaticBackup(key, text, historyHashes = []) {
+    const root = this.#root(key)
+    const preferences = await this.backups.preferences()
+    if (!preferences.enabled) return null
+    const manifest = await this.#manifest(root)
+    if (manifest.id !== this.#active.id) throw new Error('Open this project again before backing it up.')
+    const scene = parseScene(text)
+    if (scene.editorSession?.sessionId !== manifest.id) throw new Error('The backup belongs to a different project.')
+    if (!Array.isArray(historyHashes) || historyHashes.length > SCENE_LIMIT / 64 ||
+      historyHashes.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) throw new Error('Invalid backup render environment references.')
+    const missing = await this.renderEnvironments.mirror(root, scene, historyHashes)
+    if (missing.length) throw new Error(`Automatic backup failed. ${missing.length} referenced HDR environment file(s) are missing.`)
+    return this.backups.write(root, text, preferences.retainedCopies)
+  }
+
+  /** New sessions can show the most recent backup already on disk. */
+  async latestAutomaticBackup(key) {
+    const latest = (await this.backups.list(this.#root(key)))[0]
+    return latest ? { savedAt: latest.savedAt } : null
+  }
+
+  /** Read a verified manual version or automatic backup for the shared loader. */
   async readVersion(key, relative) {
     const root = this.#root(key)
-    if (typeof relative !== 'string' || !relative.startsWith('versions/') || !VERSION_NAME.test(relative.slice(9))) throw new Error('Invalid version.')
+    const manual = typeof relative === 'string' && relative.startsWith('versions/') && VERSION_NAME.test(relative.slice(9))
+    if (!manual && !(await this.backups.owns(root, relative))) throw new Error('Invalid version.')
     return (await readBounded(projectPath(root, relative), SCENE_LIMIT)).toString('utf8')
   }
 
   async tree(key) {
     const root = this.#root(key)
     const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    const outputRoot = tree.find(item => item.path === 'output')
+    const render = outputRoot?.children?.find(item => item.path === 'output/render')
+    if (render) {
+      render.name = 'Render Output'
+      render.children = [...await projectRenderOutputs(root), ...(render.children ?? [])]
+    }
+    const versions = tree.find(item => item.path === 'versions')
+    const backups = await this.backups.list(root).catch(() => [])
+    if (versions) {
+      versions.children = (versions.children ?? []).filter(item => item.path !== 'versions/automatic')
+      if (backups.length) versions.children.unshift({ name: 'automatic', path: 'versions/automatic', children: backups })
+    } else if (backups.length) {
+      tree.push({ name: 'versions', path: 'versions', children: [{ name: 'automatic', path: 'versions/automatic', children: backups }] })
+    }
     await attachModeAssets(root, tree.find(item => item.path === 'assets'))
-    return identifySceneFolders(root, tree)
+    const files = await identifySceneFolders(root, tree)
+    describeAssetLocations(files)
+    return files
   }
 
-  /** The active project alone can change its editable mode folders. Existing
-   * projects materialize the mode categories on their first folder operation. */
+  /** Edit folders and files only inside the active project's media library. */
   async changeAssetFolder(key, operation) {
     const root = this.#root(key)
     await ensureModeFolders(root)
     await changeAssetFolder(root, operation)
+  }
+
+  /** Copy native picker or drag sources into the active project's asset folder. */
+  async importAssetFiles(key, destination, paths) {
+    await importAssetFiles(this.#root(key), destination, paths)
   }
 
   reveal(key, relative) { return projectPath(this.#root(key), relative) }

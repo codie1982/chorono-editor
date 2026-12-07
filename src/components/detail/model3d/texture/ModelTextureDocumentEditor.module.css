@@ -15,6 +15,7 @@
   background: var(--ie-panel);
   border-bottom: 1px solid var(--ie-border);
 }
+.previewSurface { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 .canvas {
   flex: 1;
   width: 100%;
@@ -25,4 +26,20 @@
 }
 .canvas:active {
   cursor: grabbing;
+}
+.header span {
+  min-width: 0;
+}
+.header small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ie-muted);
+}
+.header button {
+  flex: none;
+}
+.error {
+  padding: 6px 10px;
 }

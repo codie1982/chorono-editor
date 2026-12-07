@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState,
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
+import { offsetViewportPositions, type PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
+import { captureViewportRecording, type ViewportRecordClock } from '@/lib/editor/viewportRecording'
 import type { Guide } from '@/lib/snap/AlignmentGuides'
 import type { SnapEngine } from '@/lib/snap/SnapEngine'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -47,6 +49,10 @@ export interface UseCanvasDragOptions {
   setDragOverrides: (values: Map<string, number>) => void
   /** Build animation writes before the source edit commits, in the same undo. */
   buildLayerCommitCommands?: (changes: readonly CanvasLayerChange[]) => EditorCommand[]
+  planTransform?: PlanViewportTransform
+  /** Defined in Manual for previewing translated position keys on this timeline. */
+  manualTimelineId?: string
+  recordClock?: ViewportRecordClock
   /** Legacy notification, used only without the atomic animation builder. */
   onAfterLayerCommit?: (prev: Layer, next: Layer) => void
   onSelectLayer: (id: string | null, shiftHeld?: boolean) => void
@@ -108,12 +114,16 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
         const targets = prepareSceneSnapContext(base, start.timeMs ?? 0, start.overrides, [], start.snapLayerIds, true, true)
         snapVertices = targets.splineVertices?.filter(v => v.layerId !== drag.layerId || !excluded.has(v.pointId))
       }
+      const recording = start.recordClock && !(drag.kind === 'move' && drag.cloneMode)
+        ? captureViewportRecording(base, start.recordClock) : null
+      const splinePose = drag.kind === 'splinePoint' || drag.kind === 'splineGeometry' || drag.kind === 'splineHandle' ? drag.pointPose : undefined
       const clonePlan = drag.kind === 'move' && drag.cloneMode ? prepareCloneDrag(base, drag) : null
       const initialRect = start.canvasRef.current?.getBoundingClientRect(), initialScale = start.readScale()
       const initialWorld = initialRect ? { x: (drag.startClientX - initialRect.left) * initialScale.sx,
         y: (drag.startClientY - initialRect.top) * initialScale.sy } : null
       sessionRef.current = new CanvasDragSession(drag, {
         getEditor: () => latest.current.editorRef.current, eventTarget: window,
+        hasRecordingSamples: recording ? () => recording.hasSamples || !!splinePose?.hasVectorSamples : undefined,
         diagnostics: { owner: `object-${drag.kind}`, details: {
           layerId: drag.layerId, contextKey: start.contextKey ?? '', timeMs: start.timeMs ?? 0,
           canvasLeft: initialRect?.left ?? null, canvasTop: initialRect?.top ?? null,
@@ -139,8 +149,14 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
               pointerWorld,
               dimensions: live.compositionRef.current, bounds, engine: live.engineRef.current,
               zoom: Math.min(1 / scale.sx, 1 / scale.sy) })
-            return drag.kind === 'move' && clonePlan
-              ? previewCloneDrag(snapshot, drag, clonePlan, transformed, event) : transformed
+            if (drag.kind === 'move' && clonePlan) return previewCloneDrag(snapshot, drag, clonePlan, transformed, event)
+            if (drag.kind === 'move' && start.manualTimelineId !== undefined &&
+                transformed.changes.some(change => change.positionDelta)) {
+              const { timeline } = offsetViewportPositions(snapshot, transformed.changes, start.manualTimelineId)
+              if (timeline) transformed.scene = { ...transformed.scene,
+                timelines: snapshot.timelines.map(item => item.id === timeline.id ? timeline : item) }
+            }
+            return transformed
           }
           const snap = live.snapRef.current
           const zoom = Math.min(1 / scale.sx, 1 / scale.sy), engine = live.engineRef.current
@@ -153,6 +169,17 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
             componentSpace: start.transformSpace, snapRadiusWorld: engine?.radiusWorld(zoom) })
         },
         show: (preview, event) => {
+          if (recording && splinePose && preview.splinePointPositions) {
+            const { scalarPaths, positions } = splinePose
+            splinePose.recordVectorPositions(preview.splinePointPositions)
+            const before = splinePose.values(scalarPaths, positions)
+            const after = splinePose.values(scalarPaths, preview.splinePointPositions)
+            recording.sampleScalars(Array.from(after).flatMap(([target, value]) => {
+              const previousValue = before.get(target)
+              return typeof value === 'number' && typeof previousValue === 'number' && value !== previousValue
+                ? [{ layerId: drag.layerId, target, value, previousValue, initialValue: previousValue, initialEasing: 'linear' as const }] : []
+            }))
+          } else recording?.sample(preview.changes)
           const live = latest.current
           live.setGuides(preview.guides)
           setSnapPoint(preview.snapPoint ?? null)
@@ -160,7 +187,8 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
           live.setDragHud(preview.label ? { x: event.clientX, y: event.clientY, label: preview.label } : null)
         },
         commit: (snapshot, preview) => commitCanvasDrag(latest.current.editorRef.current, snapshot, drag, preview, {
-          buildLayerCommitCommands: start.buildLayerCommitCommands,
+          buildLayerCommitCommands: start.buildLayerCommitCommands, planTransform: start.planTransform,
+          recording: recording?.read(),
           onAfterLayerCommit: start.onAfterLayerCommit, onSelectLayer: latest.current.onSelectLayer,
           onSelectLayers: latest.current.onSelectLayers, onWarning: latest.current.onWarning,
           onAfterCloneDrag: latest.current.onAfterCloneDrag }),

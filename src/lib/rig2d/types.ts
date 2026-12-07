@@ -3,12 +3,37 @@ import type { Layer } from '../types'
 import type { Vec2 } from '../geometry/CoordinateSystem'
 import { pruneFootContacts } from './contact2d/validation'
 
+/** Drawn segment on an independent Group layer. The origin is the layer anchor
+ * and the end lies along positive local X, measured in layer-local pixels.
+ * Existing layer transform, pivotLink2d and twoBoneIK2d own motion and links. */
+export interface RigBone2D {
+  readonly schemaVersion: 1
+  readonly length: number
+}
+
 /** Rigid link between sibling pivots. Bind coordinates are parent-local pixels
  * and degrees at the authoring frame. The layer retains its editable TRS. */
 export interface PivotLink2D {
   readonly driverId: string
   readonly bindPivot: Vec2
   readonly bindRotationDeg: number
+}
+
+/** Editor guide for an ordinary animatable empty group. Segment length is
+ * authored once in local pixels along +X; target controls have no segment.
+ * Version-one length-only records remain segment guides through the reader;
+ * new authoring writes an explicit segment kind. No source rewrite occurs. */
+export type BoneGuide2D = { readonly schemaVersion: 1 } & (
+  { readonly kind?: 'segment'; readonly length: number } | { readonly kind: 'target'; readonly length?: never }
+)
+
+/** Portable authoring recognition for a bone or target guide. */
+export function assertBoneGuide2D(layer: Layer): void {
+  const bone = layer.bone2d
+  if (bone === undefined) return
+  if (!bone || layer.type !== 'group' || layer.camera25d || bone.schemaVersion !== 1 ||
+    bone.kind !== 'target' && (bone.kind !== undefined && bone.kind !== 'segment' || typeof bone.length !== 'number' || !Number.isFinite(bone.length) || bone.length <= 1e-8))
+    throw new Error('Invalid 2D bone guide: a finite, positive v1 segment length is required for independent Group segments.')
 }
 
 /** Inclusive local geometric angles in clockwise degrees. Bounds may cross 180°

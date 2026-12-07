@@ -5,6 +5,7 @@ import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import { MAX_UV_BRUSH_RADIUS, type UvBrushFalloff } from '@/lib/model3d/uv/unwrap/uvBrushStroke'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 import type { useModelUvProjection } from './useModelUvProjection'
 
@@ -19,8 +20,8 @@ export function ModelUvBrushControls({ projection, disabled }: { projection: Ret
   return <section className={styles.section} aria-label="UV Brush">
     <details>
       <summary className={styles.muted}>UV Brush</summary>
-      <button type="button" className={styles.listButton} aria-pressed={enabled} disabled={locked}
-        onClick={() => brush.setEnabled(!enabled)}>Brush on atlas</button>
+      <ModelUvAction label="Brush on atlas" icon="edit" hint="Activate the UV brush on the atlas." aria-pressed={enabled}
+        disabled={locked} onClick={() => brush.setEnabled(!enabled)} />
       {enabled && <>
         <label className={styles.field}>Brush mode<select value={settings.mode} disabled={locked}
           onChange={event => change({ mode: event.target.value as UvBrushSettings['mode'] })}>
@@ -43,8 +44,8 @@ export function ModelUvBrushControls({ projection, disabled }: { projection: Ret
             onChange={u => setCenter([u, center[1]])} />
           <ModelNumber label="Brush center V" value={center[1]} min={0} max={1} step={.01} disabled={locked}
             onChange={v => setCenter([center[0], v])} />
-          <button type="button" className={styles.listButton} disabled={!brush.canDraw}
-            onClick={() => brush.preview([center])}>Preview dab</button>
+          <ModelUvAction label="Preview dab" icon="eye" hint="Preview one brush sample at the entered U/V coordinates."
+            disabled={!brush.canDraw} onClick={() => brush.preview([center])} />
         </details>
       </>}
       {brush.error && <p role="alert">{brush.error}</p>}
@@ -55,10 +56,10 @@ export function ModelUvBrushControls({ projection, disabled }: { projection: Ret
       </p>}
       <div className={styles.uvActions}>
         {brush.result && <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply brush stroke</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel brush stroke</button>
+          <ModelUvAction label="Apply brush stroke" icon="apply" hint="Commit the UV brush preview." onClick={projection.apply} />
+          <ModelUvAction label="Cancel brush stroke" icon="cancel" hint="Discard the UV brush preview." onClick={projection.cancel} />
         </>}
-        {brush.solving && <button type="button" className={styles.listButton} onClick={brush.stop}>Stop brush solve</button>}
+        {brush.solving && <ModelUvAction label="Stop brush solve" icon="stop" hint="Stop the current brush solve." onClick={brush.stop} />}
       </div>
     </details>
   </section>

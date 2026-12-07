@@ -100,3 +100,28 @@ describe('Object tool session history', () => {
     act(() => host.get().editor.undo()); expect(host.get().editor.getScene()).toEqual(simplified) // identical Smooth did not add history
   })
 })
+
+describe('Shared Edge settings', () => {
+  it('uses the saved split position, retains it through Undo and honors a context hit before resetting with the document', () => {
+    const host = mount(), edgeId = Object.keys(host.scene.layers[0].spline!.segments)[0]
+    act(() => host.get().controller.enter('edge', [edgeId]))
+    act(() => host.get().controller.setEdgeSetting('splitPercent', 30))
+    act(() => host.get().controller.setEdgeSetting('divideParts', 2.5))
+    expect(host.get().editor.canUndo).toBe(false)
+    expect(host.get().controller.edgeSettings.divideParts).toBe(2)
+    const split = (t?: number) => act(() => host.get().actions.componentTools.find(tool => tool.id === 'split')!.run(t === undefined ? undefined : { edgeId, t }))
+    const source = host.scene.layers[0].spline!
+    const splitXs = () => Object.values(host.get().editor.getScene().layers[0].spline!.points)
+      .filter(point => !source.points[point.id]).map(point => point.x)
+    split()
+    expect(splitXs()).toEqual([30, 30])
+    act(() => host.get().editor.undo())
+    expect(host.get().editor.getScene()).toEqual(host.scene)
+    expect(host.get().controller.edgeSettings.splitPercent).toBe(30)
+    act(() => host.get().controller.enter('edge', [edgeId]))
+    split(.65)
+    expect(splitXs()).toEqual([65, 65])
+    act(() => host.get().editor.resetScene(structuredClone(host.scene)))
+    expect(host.get().controller.edgeSettings.splitPercent).toBe(50)
+  })
+})

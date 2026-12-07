@@ -76,6 +76,7 @@ export function registerIntrospectActions(reg: ActionRegistry): void {
       lines.push(`authoring (self): ${JSON.stringify(describeAuthoring(scene, ['layer', l.id]))}`)
       if (l.type === 'group' || l.type === 'spline') lines.push(`authoring (subtree): ${JSON.stringify(describeAuthoring(scene, ['layer', l.id], true))}`)
       if (l.size) lines.push(`size: ${l.size.width}×${l.size.height}`)
+      if (l.bone2d) lines.push(`bone2d: ${JSON.stringify(l.bone2d)} (length in local pixels); driver: ${l.pivotLink2d?.driverId ?? 'root'}`)
       if (l.shapeKind || l.shape) lines.push(`shape: ${l.shapeKind ?? l.shape}`)
       if (l.style?.fill) lines.push(`fill: ${JSON.stringify(l.style.fill)}`)
       if (l.style?.stroke) lines.push(`stroke: ${JSON.stringify(l.style.stroke)}`)

@@ -15,7 +15,12 @@ function registerProjects({ window, origin, profile, documents }) {
   }
 
   const handlers = {
-    list: async () => ({ defaultFolder: store.defaultFolder, projects: await store.cards() }),
+    list: async () => ({ defaultFolder: await store.configuredDefaultFolder(), projects: await store.cards() }),
+    chooseDefaultFolder: async () => {
+      const folder = await pickFolder('Choose the default location for new projects', await store.configuredDefaultFolder(), true)
+      if (folder) await store.setDefaultFolder(folder)
+    },
+    resetDefaultFolder: () => store.setDefaultFolder(null),
     chooseDestination: async () => {
       const folder = await pickFolder('Choose a location for the new project', undefined, true)
       return folder ? store.chooseDestination(folder) : null
@@ -31,6 +36,10 @@ function registerProjects({ window, origin, profile, documents }) {
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
     save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
+    backupPreferences: () => store.backups.preferences(),
+    setBackupPreferences: value => store.backups.setPreferences(value),
+    saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
+    latestAutomaticBackup: key => store.latestAutomaticBackup(key),
     rename: (key, name) => store.rename(key, name),
     duplicate: key => store.duplicate(key),
     trash: key => store.trash(key, async project => {
@@ -44,6 +53,7 @@ function registerProjects({ window, origin, profile, documents }) {
     revealProject: async key => shell.showItemInFolder(await store.revealProject(key)),
     tree: key => store.tree(key),
     changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
+    importAssetFiles: (key, destination, paths) => store.importAssetFiles(key, destination, paths),
     readVersion: (key, relative) => store.readVersion(key, relative),
     readAsset: (key, relative) => store.readAsset(key, relative),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),

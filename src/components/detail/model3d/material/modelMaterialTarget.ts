@@ -1,9 +1,9 @@
 import type { ModelContentInstance, ModelInventory, ModelMaterial } from '@/lib/model3d/content/types'
-import type { ModelSelection } from '@/lib/model3d/inspection/types'
 import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
+import type { ModelMaterialInventory, OpenModelMaterial } from '@/lib/model3d/material/modelMaterialAssignment'
 import { primitiveSlotSurface } from '@/lib/model3d/modeling/poly/primitiveMaterialSlots'
 import { importedMaterialSurface } from '@/lib/model3d/material/importedMaterialBindings'
-import { updatePrimitive, type PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { updatePrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { Model3DData } from '@/lib/model3d/types'
 
 export interface ModelMaterialTarget {
@@ -22,12 +22,12 @@ export function modelMaterialName(inventory: ModelInventory | undefined, id: str
 /** Resolve one editable PBR source for the graph and node library.
  * The supplied draft may include a read-only baseline for a legacy import.
  * Applying a patch returns owned scene data through the same command path. */
-export function modelMaterialTarget(data: Model3DData, selection: ModelSelection | undefined, primitive: PrimitiveObject | undefined,
-  inventory: ModelInventory | undefined, slot: string | undefined): ModelMaterialTarget | undefined {
-  const nativeId = primitive && slot ? primitive.materialSlots?.[slot] : undefined
+export function modelMaterialTarget(data: Model3DData, material: OpenModelMaterial | undefined,
+  inventoryFor: ModelMaterialInventory): ModelMaterialTarget | undefined {
+  const nativeId = material?.kind === 'native' ? material.id : undefined
   const nativeAsset = nativeId ? data.modeling?.materials?.[nativeId] : undefined
-  if (primitive && nativeId && nativeAsset) return {
-    title: `${primitive.name} · ${nativeAsset.name}`,
+  if (nativeId && nativeAsset) return {
+    title: nativeAsset.name,
     surface: nativeAsset.surface,
     keyRoot: `model3d.modeling.materials.${nativeId}.surface`,
     apply(patch) {
@@ -35,6 +35,7 @@ export function modelMaterialTarget(data: Model3DData, selection: ModelSelection
         [nativeId]: { ...nativeAsset, surface: { ...nativeAsset.surface, ...patch } } } } }
     },
   }
+  const primitive = material?.kind === 'surface' && data.modeling?.objects.find(object => object.id === material.objectId)
   if (primitive) return {
     title: primitive.name,
     surface: primitiveSlotSurface(data.modeling, primitive, 'base'),
@@ -44,22 +45,22 @@ export function modelMaterialTarget(data: Model3DData, selection: ModelSelection
       return updatePrimitive(data, primitive.id, value => ({ ...value, color: color ?? value.color, material: { ...value.material, ...material } }))
     },
   }
-  if (!selection || !inventory || !slot) return undefined
-  const instance = data.content?.instances[selection.instanceId]
-  if (!instance) return undefined
+  if (material?.kind !== 'imported') return undefined
+  const { instanceId, id: slot } = material
+  const inventory = inventoryFor(instanceId)
+  const instance = data.content?.instances[instanceId]
+  if (!instance || !inventory || instance.revision !== inventory.revision) return undefined
   const surface = importedMaterialSurface(instance, inventory, slot)
   if (!surface) return undefined
-  const node = instance.nodes[selection.nodeId]
-  const name = node?.name ?? inventory.nodes.find(value => value.id === selection.nodeId)?.name ?? instance.name
   return {
-    title: `${name} · ${modelMaterialName(inventory, slot, instance)}`,
+    title: `${instance.name} · ${modelMaterialName(inventory, slot, instance)}`,
     surface,
-    keyRoot: `model3d.content.instances.${selection.instanceId}.materials.${slot}`,
+    keyRoot: `model3d.content.instances.${instanceId}.materials.${slot}`,
     textures: { names: inventory.textures, colorSpaces: inventory.textureColorSpaces },
     apply(patch) {
-      const next = structuredClone(data)
-      next.content!.instances[selection.instanceId].materials[slot] = { ...structuredClone(surface), ...patch }
-      return next
+      return { ...data, content: { ...data.content!, instances: { ...data.content!.instances,
+        [instanceId]: { ...instance, materials: { ...instance.materials, [slot]: { ...surface, ...patch } } },
+      } } }
     },
   }
 }

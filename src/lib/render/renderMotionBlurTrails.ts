@@ -32,7 +32,7 @@ export function renderMotionBlurTrails(
   output?: boolean,
 ): void {
   const mb = layer.motionBlur
-  if (!mb?.enabled || mb.baked) return
+  if (!mb?.enabled || mb.baked || timeMs <= 0 || mb.maxOpacity <= 0) return
 
   const intervalMs = mb.frameInterval > 0
     ? mb.frameInterval
@@ -50,11 +50,16 @@ export function renderMotionBlurTrails(
   if (speed < mb.velocityThreshold) return
 
   const { trailCount, maxOpacity } = mb
+  const frames = new Map<number, OverrideMap>([[prevTimeMs, prevOverrides]])
 
   // Render farthest trail first so nearest renders on top
   for (let i = trailCount; i >= 1; i--) {
     const trailTimeMs    = Math.max(0, timeMs - i * intervalMs)
-    const trailOverrides = evaluateSceneFrame(scene, trailTimeMs, { paramValues }).overrides
+    let trailOverrides = frames.get(trailTimeMs)
+    if (!trailOverrides) {
+      trailOverrides = evaluateSceneFrame(scene, trailTimeMs, { paramValues }).overrides
+      frames.set(trailTimeMs, trailOverrides)
+    }
     // Linear fade: nearest trail = maxOpacity, farthest ≈ maxOpacity/trailCount
     const trailOpacity   = maxOpacity * (1 - (i - 1) / trailCount)
 

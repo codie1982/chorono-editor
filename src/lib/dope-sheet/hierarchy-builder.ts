@@ -37,6 +37,7 @@ export function buildHierarchy(scene: ChronoScene, timeline: Timeline | null,
     parents.length = depth + 1
     const parent = parents[depth], node: TrackNode = { id: `layer:${layer.id}`, name: layer.name,
       type: layer.type === 'group' ? 'group' : 'object', depth: depth + 1, layerId: layer.id,
+      ...(row.showTracks && layer.type === 'audio' && layer.audio && { audioClip: true }),
       parentId: parent.id, trackTarget: `layers.${layer.id}`, children: [], expanded: true, hasKeys: false, isParent: true }
     parent.children.push(node.id); nodes.push(node); parents.push(node)
     const groups = new Map<string, Track[]>()

@@ -1,9 +1,9 @@
 import type { ChronoScene } from '../../types'
 import type { EditorCommand } from '../commands-keyframe'
-import type { SceneGuide } from '../../geometry/guides/SceneGuide'
+import type { SceneGuide, SceneGuideData } from '../../geometry/guides/SceneGuide'
 
 export type { SceneGuide, SceneGuideData } from '../../geometry/guides/SceneGuide'
-import { makeGuideData } from '../../geometry/guides/sceneGuideData'
+import { assertSceneGuides, makeGuideData } from '../../geometry/guides/sceneGuideData'
 export { assertSceneGuides, readSceneGuides, MAX_SCENE_GUIDES, MAX_GUIDE_POSITION } from '../../geometry/guides/sceneGuideData'
 
 /** Reject an event captured from stale guide DOM before opening a transaction
@@ -19,7 +19,14 @@ export function assertCurrentSceneGuide(guides: readonly SceneGuide[], expected:
  * Coordinate changes to locked guides are rejected, while unlock/hide/delete
  * remain explicit commands. Returned command owns copies of the input records. */
 export function makeSceneGuidesCmd(base: ChronoScene, guides: readonly SceneGuide[], label = 'Edit guides'): EditorCommand {
-  const previous = base.editorGuides, next = makeGuideData(previous, guides)
+  return makeSceneMeasurementsCmd(base, makeGuideData(base.editorGuides, guides), label)
+}
+
+/** Commit one validated measurement payload. Existing guide lines, viewport
+ * settings and helper IDs use the same history guard and exact Undo. */
+export function makeSceneMeasurementsCmd(base: ChronoScene, value: SceneGuideData, label: string): EditorCommand {
+  const previous = base.editorGuides, next = structuredClone(value)
+  assertSceneGuides(next)
   return { label,
     execute: scene => {
       if (scene.editorGuides !== previous) throw new Error('The guides changed. Start the edit again from the current scene.')

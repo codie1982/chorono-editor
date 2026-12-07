@@ -4,6 +4,13 @@ import type { MediaFrameBridge } from './types'
 import type { FontBindings } from '../../asset/fonts'
 import type { MeshDeformationBindings } from '../../asset/meshDeformation'
 import type { ParticleFrameBindings } from '../../particles/simulation/ParticleFrameBindings'
+import type { FluidPlaybackClip } from '../../simulation/fluid/FluidPlaybackClip'
+import type { GasPlaybackClip } from '../../simulation/gas/GasPlaybackClip'
+
+export interface SimulationMediaBindings {
+  fluidPlaybackForAsset(assetId: string): FluidPlaybackClip | undefined
+  gasPlaybackForAsset(assetId: string): GasPlaybackClip | undefined
+}
 
 export interface MediaElementRecord {
   assetId: string; layerId?: string; element: HTMLImageElement | HTMLVideoElement
@@ -22,9 +29,11 @@ export class MediaElementSnapshot extends Map<string, HTMLImageElement | HTMLVid
   declare readonly meshDeformations?: MeshDeformationBindings
   declare readonly particleFrames?: ParticleFrameBindings
   declare readonly modelForAsset?: (assetId: string) => Model3DResource | undefined
+  declare readonly fluidPlaybackForAsset?: (assetId: string) => FluidPlaybackClip | undefined
+  declare readonly gasPlaybackForAsset?: (assetId: string) => GasPlaybackClip | undefined
   /** Preserve Map serialization/iteration shape: bridge and owner records are
    * non-enumerable runtime state, never accidental JSON source metadata. */
-  constructor(records: readonly MediaElementRecord[], media?: MediaFrameBridge, fonts?: FontBindings, meshDeformations?: MeshDeformationBindings, modelForAsset?: (assetId: string) => Model3DResource | undefined, particleFrames?: ParticleFrameBindings) {
+  constructor(records: readonly MediaElementRecord[], media?: MediaFrameBridge, fonts?: FontBindings, meshDeformations?: MeshDeformationBindings, modelForAsset?: (assetId: string) => Model3DResource | undefined, particleFrames?: ParticleFrameBindings, simulations?: SimulationMediaBindings) {
     super()
     Object.defineProperties(this, {
       media: { value: media, enumerable: false },
@@ -32,6 +41,8 @@ export class MediaElementSnapshot extends Map<string, HTMLImageElement | HTMLVid
       meshDeformations: { value: meshDeformations, enumerable: false },
       particleFrames: { value: particleFrames, enumerable: false },
       modelForAsset: { value: modelForAsset, enumerable: false },
+      fluidPlaybackForAsset: { value: simulations?.fluidPlaybackForAsset, enumerable: false },
+      gasPlaybackForAsset: { value: simulations?.gasPlaybackForAsset, enumerable: false },
       images: { value: new Map<string, MediaElementRecord>(), enumerable: false },
       videos: { value: new Map<string, MediaElementRecord>(), enumerable: false },
     })

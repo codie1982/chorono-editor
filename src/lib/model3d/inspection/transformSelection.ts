@@ -1,63 +1,98 @@
+import { MathUtils, Vector3 } from 'three'
 import { SHAPE_SELECTION_INSTANCE, updateNativeShape } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelSelection } from './types'
 import { PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
-import { MIN_SCENE_AIM_DISTANCE, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject } from '../source/modelSceneObjects'
-import { positionSceneCamera, rotateFreeCamera } from '../source/modelCameraAim'
+import { SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, type ModelSceneObject, type ScenePoint } from '../source/modelSceneObjects'
+import { dragCameraPosition, dragCameraTarget, rotateSceneCamera } from '../source/modelCameraAim'
+import { dragLightPosition, dragLightTarget, effectiveSceneLightTarget, rotateSceneLight } from '../source/modelLightAim'
+import { MODEL_INSTANCE_NODE_ID } from './modelSelection'
+import { withModelContent } from '../content/modelContent'
+import type { ModelInventory } from '../content/types'
+
+export type ModelScenePivot = 'position' | 'target'
+
+/** Read the handle in scene-world metres. Old point lights with a coincident
+ * target retain their source while the editor supplies a usable aim guide. */
+export function modelScenePivot(object: ModelSceneObject, pivot: ModelScenePivot): ScenePoint {
+  return pivot === 'target' && object.kind === 'light' ? effectiveSceneLightTarget(object) : object[pivot]
+}
+
+/** Write one absolute scene-world point using the camera or light's aim
+ * invariant. The caller owns validation, history and selection state. */
+export function moveModelScenePivot(object: ModelSceneObject, pivot: ModelScenePivot, point: ScenePoint): ModelSceneObject {
+  if (object.kind === 'camera') return pivot === 'position' ? dragCameraPosition(object, point) : dragCameraTarget(object, point)
+  return pivot === 'position' ? dragLightPosition(object, point) : dragLightTarget(object, point)
+}
+
+import type { ModelVector } from '../content/types'
+import { modelAxes, modelSceneBasis, orientModelRotation, type ModelAxis } from './modelTransformSpace'
 
 export type ModelTransformTool = 'move' | 'rotate' | 'scale'
-export type ModelAxis = 'x' | 'y' | 'z'
+export type { ModelAxis } from './modelTransformSpace'
+export interface ModelTransformBasis { direction?: ModelVector; uniformScale?: boolean }
 
-/** Apply one 3D gizmo sample to detached source. Move deltas are local model
- * units, rotate deltas are degrees and scale deltas are positive factors.
- * Primitive scale is uniform in v4; imported nodes have XYZ scale. No input is
- * mutated, and missing selections fail before the draft command is prepared. */
-export function transformSelection(data: Model3DData, selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, delta: number): Model3DData {
+const limit = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+
+/** Translate in an editable parent coordinate system, with per-component bounds. */
+function translatePosition(value: ModelVector, direction: ModelVector, delta: number, max: number): ModelVector {
+  return { x: limit(value.x + direction.x * delta, -max, max), y: limit(value.y + direction.y * delta, -max, max),
+    z: limit(value.z + direction.z * delta, -max, max) }
+}
+
+/** Apply one 3D gizmo sample to detached source. Move deltas use source units
+ * (scene-local metres on an assembly), rotation uses degrees, and scale uses
+ * positive factors. Scale is uniform on an assembly or primitive and axis-specific
+ * on an imported node. The prepared primary inventory lazily hydrates legacy
+ * imports on the first non-neutral sample. Missing targets fail without mutation. */
+export function transformSelection(data: Model3DData, selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis,
+  delta: number, primaryInventory?: ModelInventory, basis?: ModelTransformBasis): Model3DData {
   if (!Number.isFinite(delta) || tool === 'scale' && delta <= 0) throw new Error('Invalid 3D transform gesture.')
-  const limit = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
-  if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return updateSceneObject(data, selection.nodeId, object => {
-    if (tool === 'move') {
-      const position = { ...object.position, [axis]: limit(object.position[axis] + delta, -1e5, 1e5) }
-      if (object.kind === 'camera') {
-        const moved = positionSceneCamera(object, position)
-        return Math.hypot(position.x - moved.target.x, position.y - moved.target.y, position.z - moved.target.z) >= MIN_SCENE_AIM_DISTANCE ? moved : object
-      }
-      const step = position[axis] - object.position[axis]
-      return { ...object, position, target: { ...object.target, [axis]: object.target[axis] + step } }
-    }
-    if (object.kind === 'camera' && object.aim === 'free') {
-      return tool === 'rotate' ? rotateFreeCamera(object, axis, delta) : object
-    }
-    const d = { x: object.position.x - object.target.x, y: object.position.y - object.target.y, z: object.position.z - object.target.z }
-    let moved = d
-    if (tool === 'scale') moved = { x: d.x * delta, y: d.y * delta, z: d.z * delta }
-    else {
-      const a = delta * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
-      moved = axis === 'x' ? { x: d.x, y: d.y * c - d.z * s, z: d.y * s + d.z * c }
-        : axis === 'y' ? { x: d.x * c + d.z * s, y: d.y, z: -d.x * s + d.z * c }
-          : { x: d.x * c - d.y * s, y: d.x * s + d.y * c, z: d.z }
-    }
-    if (object.kind === 'light' && object.lightType === 'area' && tool === 'rotate') {
-      return { ...object, target: { x: object.position.x - moved.x, y: object.position.y - moved.y, z: object.position.z - moved.z } }
-    }
-    return { ...object, position: { x: object.target.x + moved.x, y: object.target.y + moved.y, z: object.target.z + moved.z } }
-  })
+  const direction = basis?.direction ?? modelSceneBasis[axis]
+  if (!modelAxes.every(component => Number.isFinite(direction[component]))) throw new Error('Invalid 3D transform axis.')
+  const rotate = (value: ModelVector, max: number) => basis?.direction && delta !== 0
+    ? translatePosition(orientModelRotation(value, direction, delta), direction, 0, max)
+    : { ...value, [axis]: limit(value[axis] + delta, -max, max) }
+  if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) {
+    if (tool === 'scale') return data
+    return updateSceneObject(data, selection.nodeId, object => {
+      if (tool === 'move') return moveModelScenePivot(object, 'position',
+        translatePosition(object.position, direction, delta, 1e6))
+      return object.kind === 'camera' ? rotateSceneCamera(object, basis?.direction ?? axis, delta) : rotateSceneLight(object, axis, delta)
+    })
+  }
   if (selection.instanceId === SHAPE_SELECTION_INSTANCE) return updateNativeShape(data, selection.nodeId, object => {
     if (tool === 'scale') return { ...object, scale: limit(object.scale * delta, .001, 1000) }
-    const field = tool === 'move' ? 'position' : 'rotation'
-    return { ...object, [field]: { ...object[field], [axis]: limit(object[field][axis] + delta, -1e5, 1e5) } }
+    return tool === 'move' ? { ...object, position: translatePosition(object.position, direction, delta, 1e5) }
+      : { ...object, rotation: rotate(object.rotation, 1e5) }
   })
   if (selection.instanceId === PRIMITIVE_SELECTION_INSTANCE) return updatePrimitive(data, selection.nodeId, object => {
     if (tool === 'scale') return { ...object, scale: limit(object.scale * delta, .001, 1000) }
-    const field = tool === 'move' ? 'position' : 'rotation'
-    return { ...object, [field]: { ...object[field], [axis]: limit(object[field][axis] + delta, -1e5, 1e5) } }
+    return tool === 'move' ? { ...object, position: translatePosition(object.position, direction, delta, 1e5) }
+      : { ...object, rotation: rotate(object.rotation, 1e5) }
   })
-  const content = data.content, instance = content?.instances[selection.instanceId], node = instance?.nodes[selection.nodeId]
-  if (!content || !instance || !node) throw new Error('Selected 3D node is no longer available.')
+  const base = !data.content && primaryInventory && data.assetId && selection.instanceId === 'primary'
+    ? withModelContent(data, primaryInventory) : data
+  const content = base.content, instance = content?.instances[selection.instanceId]
+  if (!content || !instance) throw new Error('Selected 3D model is no longer available.')
+  const neutral = delta === (tool === 'scale' ? 1 : 0)
+  if (selection.nodeId === MODEL_INSTANCE_NODE_ID) {
+    if (neutral) return data
+    if (instance.frozen) throw new Error('Unfreeze the imported model before transforming it.')
+    const field = tool === 'move' ? 'position' : 'rotation'
+    const placement = tool === 'scale' ? { scale: limit(instance.scale * delta, .001, 1000) }
+      : { [field]: tool === 'move' ? translatePosition(instance.position, direction, delta, 1e6) : rotate(instance.rotation, 1e6) }
+    return { ...base, content: { ...content, instances: { ...content.instances, [selection.instanceId]: { ...instance, ...placement } } } }
+  }
+  const node = instance.nodes[selection.nodeId]
+  if (!node) throw new Error('Selected 3D node is no longer available.')
+  if (neutral) return data
   const field = tool === 'move' ? 'position' : tool === 'rotate' ? 'rotation' : 'scale'
-  const value = tool === 'scale' ? limit(node.scale[axis] * delta, .001, 1000)
-    : limit(node[field][axis] + delta, -1e6, 1e6)
-  return { ...data, content: { ...content, instances: { ...content.instances, [selection.instanceId]: {
-    ...instance, nodes: { ...instance.nodes, [selection.nodeId]: { ...node, [field]: { ...node[field], [axis]: value } } },
+  const value = tool === 'move' ? translatePosition(node.position, direction, delta, 1e6)
+    : tool === 'rotate' ? rotate(node.rotation, 1e6) : basis?.uniformScale
+      ? { x: limit(node.scale.x * delta, .001, 1000), y: limit(node.scale.y * delta, .001, 1000), z: limit(node.scale.z * delta, .001, 1000) }
+      : { ...node.scale, [axis]: limit(node.scale[axis] * delta, .001, 1000) }
+  return { ...base, content: { ...content, instances: { ...content.instances, [selection.instanceId]: {
+    ...instance, nodes: { ...instance.nodes, [selection.nodeId]: { ...node, [field]: value } },
   } } } }
 }

@@ -9,10 +9,11 @@ import { length, readJoint, rotate, subtract } from './pose'
 
 import { validLimit } from './jointLimits'
 import type { IKAngleLimit, IKJoint } from './types'
+import { isVec2, type Vec2 } from '../geometry/CoordinateSystem'
 
 export type LinkAction =
   | { kind: 'link'; driverId: string }
-  | { kind: 'ik'; lowerId: string; targetId: string }
+  | { kind: 'ik'; lowerId: string; targetId: string; tip?: Vec2 }
   | { kind: 'setJointLimit'; joint: IKJoint; limit?: IKAngleLimit }
   | { kind: 'unlink' | 'flip' | 'clearIK' | 'preferPose' | 'clearPreference' }
 
@@ -50,14 +51,17 @@ export function makePivotCommand(scene: ChronoScene, id: string, action: LinkAct
       throw new Error('Link the lower segment to the upper segment and choose a separate end target.')
     const values = frame ?? evaluateSceneFrame(scene, timeMs).overrides
     const root = readJoint(layer, values), elbow = readJoint(lower, values), end = readJoint(target, values)
-    const first = subtract(elbow.pivot, root.pivot), last = subtract(end.pivot, elbow.pivot)
+    if (action.tip !== undefined && !isVec2(action.tip)) throw new Error('Use a finite lower-local IK tip.')
+    const first = subtract(elbow.pivot, root.pivot)
+    const last = action.tip ? rotate({ x: action.tip.x * elbow.sx, y: action.tip.y * elbow.sy }, elbow.angle)
+      : subtract(end.pivot, elbow.pivot)
     if (Math.min(length(first), length(last), Math.abs(elbow.sx), Math.abs(elbow.sy)) < 1e-8)
       throw new Error('Place the pivots at distinct joints and the target at the tip. The lower segment needs nonzero scale.')
     if (Array.from(index.ancestorIds([lower.id])).some(key => index.get(key)?.locked || index.get(key)?.frozen))
       throw new Error('Unlock the lower segment before enabling IK.')
-    const local = rotate(last, -elbow.angle)
-    const reach = subtract(end.pivot, root.pivot)
-    patch(layer, { twoBoneIK2d: { lowerId: lower.id, targetId: target.id, tip: { x: local.x / elbow.sx, y: local.y / elbow.sy },
+    const local = rotate(last, -elbow.angle), tip = action.tip ?? { x: local.x / elbow.sx, y: local.y / elbow.sy }
+    const reach = action.tip ? { x: first.x + last.x, y: first.y + last.y } : subtract(end.pivot, root.pivot)
+    patch(layer, { twoBoneIK2d: { lowerId: lower.id, targetId: target.id, tip,
       bend: reach.x * first.y - reach.y * first.x >= 0 ? 1 : -1 } })
   } else if (action.kind === 'unlink') {
     if (!layer.pivotLink2d) throw new Error('This layer has no pivot link.')

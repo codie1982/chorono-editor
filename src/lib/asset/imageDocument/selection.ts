@@ -5,10 +5,25 @@ import type { ImageClip,ImageClipPath,LayeredImageDocument } from './types'
 import type { ImageEdit } from './operations'
 import { imageId } from './operations'
 import { imageLayerMatrix } from './coordinates'
+import { imageCoverageBounds, rasterImageCoverage, sampleImageCoverage, type ImageCoverage } from './f1/coverage'
 
 /** Pixel bounds in document space. An optional compound path carries the
  * actual selected shape for clipping, hit tests and edit commands. */
-export interface ImageSelection { x:number;y:number;width:number;height:number;path?:ImageClipPath }
+export interface ImageSelection { x:number;y:number;width:number;height:number;path?:ImageClipPath;coverage?:ImageCoverage }
+
+/** Promote native scalar coverage to a selection without conflating an empty
+ * explicit selection with no active selection. The coverage remains borrowed. */
+export function imageSelectionFromCoverage(coverage: ImageCoverage): ImageSelection {
+  return { ...imageCoverageBounds(coverage), coverage }
+}
+
+/** Borrow an existing scalar selection or rasterize the legacy outline on the
+ * document grid. Hard legacy rectangles are aligned with pixel edges. */
+export function imageSelectionCoverage(selection: ImageSelection, width: number, height: number, pixelExact = false): ImageCoverage {
+  return selection.coverage ?? rasterImageCoverage(width, height, selection.path
+    ? { kind: 'rings', rings: selection.path.rings }
+    : { kind: 'rect', start: selection, end: { x: selection.x + selection.width, y: selection.y + selection.height } }, pixelExact)
+}
 
 /** Clamp a drag rectangle to document pixel edges, rounding outward. A click
  * without area clears the selection. Coordinates are document px, Y down;
@@ -49,7 +64,7 @@ export function imageLassoSelection(points:readonly Vec2[],width:number,height:n
 
 /** Map the entire document selection into a paint, mask or cel coordinate
  * space, preserving the legacy rectangle form and compound path parity. */
-export function imageSelectionClip(selection:ImageSelection,matrix:Matrix2D):ImageClip {
+export function imageSelectionClip(selection:ImageSelection,matrix:Matrix2D):ImageClipPath|readonly Vec2[] {
   return selection.path?{rings:selection.path.rings.map(ring=>ring.map(point=>matrix.applyToPoint(point)))}
     :imageSelectionPoints(selection).map(point=>matrix.applyToPoint(point))
 }
@@ -58,6 +73,7 @@ export function imageSelectionClip(selection:ImageSelection,matrix:Matrix2D):Ima
 export function imageSelectionContains(selection:ImageSelection,point:Vec2):boolean {
   const {x,y,width,height,path}=selection
   if(point.x<x||point.x>x+width||point.y<y||point.y>y+height)return false
+  if(selection.coverage)return sampleImageCoverage(selection.coverage,point.x,point.y)>0
   return !path||path.rings.reduce((inside,ring)=>inside!==ringContains(ring,point),false)
 }
 
@@ -74,14 +90,14 @@ export function translateImageSelection(selection:ImageSelection,delta:Vec2):Ima
  * Replay captures before clearing, so overlapping source/destination is safe.
  * Masks and group composites are separate targets and explicitly unsupported.
  * A zero translation returns null; invalid inputs fail before source changes. */
-export function imagePixelMoveEdit(document:LayeredImageDocument,layerId:string,frame:string,selection:ImageSelection,delta:{x:number;y:number},copy=false):ImageEdit|null{
+export function imagePixelMoveEdit(document:LayeredImageDocument,layerId:string,frame:string,selection:ImageSelection,delta:{x:number;y:number},copy=false,clip?:ImageClip):ImageEdit|null{
   if(![selection.x,selection.y,selection.width,selection.height,delta.x,delta.y].every(Number.isFinite)||selection.width<=0||selection.height<=0)throw new Error('Select a nonempty region with a finite translation.')
   const layer=document.layers.find(l=>l.id===layerId)
   if(!layer||layer.kind!=='raster')throw new Error('Choose a raster image layer to move pixels.')
   const offset={x:Math.round(delta.x),y:Math.round(delta.y)}
   if(!offset.x&&!offset.y)return null
   const inverse=imageLayerMatrix(document,layerId).invert()
-  return {kind:'operation',id:layerId,frame,mask:false,operation:{kind:'pixels',id:imageId(),clip:imageSelectionClip(selection,inverse),delta:inverse.applyToVector(offset),copy}}
+  return {kind:'operation',id:layerId,frame,mask:false,operation:{kind:'pixels',id:imageId(),clip:clip??imageSelectionClip(selection,inverse),delta:inverse.applyToVector(offset),copy}}
 }
 
 export const IMAGE_SELECTION_SCALE_LIMITS={min:.01,max:8} as const
@@ -92,7 +108,7 @@ export const IMAGE_SELECTION_SCALE_LIMITS={min:.01,max:8} as const
  * Returns the source edit and document-space preview rings, or null for an
  * identity transform. Source recipes and selection inputs are not mutated. */
 export function imagePixelTransformEdit(document:LayeredImageDocument,layerId:string,frame:string,
-  selection:ImageSelection,degrees:number,scaleX:number,scaleY:number):{edit:ImageEdit;outline:ImageClipPath['rings'];bounds:ImageSelection|null}|null {
+  selection:ImageSelection,degrees:number,scaleX:number,scaleY:number,clip?:ImageClip):{edit:ImageEdit;outline:ImageClipPath['rings'];bounds:ImageSelection|null;transform:Matrix2D}|null {
   if(![selection.x,selection.y,selection.width,selection.height,degrees,scaleX,scaleY].every(Number.isFinite)
     ||selection.width<=0||selection.height<=0||Math.abs(degrees)>360
     ||![scaleX,scaleY].every(scale=>scale>=IMAGE_SELECTION_SCALE_LIMITS.min&&scale<=IMAGE_SELECTION_SCALE_LIMITS.max)){
@@ -109,8 +125,8 @@ export function imagePixelTransformEdit(document:LayeredImageDocument,layerId:st
   const outline=rings.map(ring=>ring.map(point=>transform.applyToPoint(point)))
   const visible=imageSelectionFromRings(outline,document.width,document.height)
   const bounds=visible&&{...visible,path:selection.path?visible.path:undefined}
-  return {outline,bounds,edit:{kind:'operation',id:layerId,frame,mask:false,operation:{
-    kind:'pixels',id:imageId(),clip:imageSelectionClip(selection,inverse),delta:{x:0,y:0},
+  return {outline,bounds,transform,edit:{kind:'operation',id:layerId,frame,mask:false,operation:{
+    kind:'pixels',id:imageId(),clip:clip??imageSelectionClip(selection,inverse),delta:{x:0,y:0},
     copy:false,matrix:inverse.multiply(transform).multiply(layer).toArray()
   }}}
 }

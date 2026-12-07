@@ -4,6 +4,7 @@ import type { ShapeStyle } from '../../../types'
 import type { SplineTopologyAction } from '../topologyCommand'
 import type { OutlineSettings } from '../../../spline/outline'
 import type { OperationSettings } from '../../boolean/operationPlan'
+import type { SplineDrawOptions } from './drawLine'
 
 export interface SplineSelection { mode: SplineEditMode; ids: string[] }
 /** Explicit source operations, independent from temporary panel selection,
@@ -12,7 +13,7 @@ export interface SplineSelection { mode: SplineEditMode; ids: string[] }
 export type SplineSourceOperation =
   | { kind: 'topology'; selection: SplineSelection; action: SplineTopologyAction }
   | { kind: 'append'; primitive: SplinePrimitiveKind; params: SplineGeneratorParams; x?: number; y?: number; name?: string }
-  | { kind: 'draw'; points: { x: number; y: number }[]; startPointId?: string; endPointId?: string; autoClose?: boolean; name?: string }
+  | ({ kind: 'draw'; points: { x: number; y: number }[] } & SplineDrawOptions)
   | { kind: 'transform'; selection: SplineSelection; transform: { x?: number; y?: number; rotation?: number; scaleX?: number; scaleY?: number } }
   | { kind: 'movePoint'; pointId: string; x: number; y: number }
   | { kind: 'pointType'; pointIds: string[]; pointType: SplinePointType }

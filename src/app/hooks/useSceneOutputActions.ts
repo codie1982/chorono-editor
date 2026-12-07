@@ -9,6 +9,11 @@ import { useSessionIdentity } from '@/components/editorSession/SessionOutputCont
 import { sessionOutputFilename } from '@/lib/editor/session/sessionIdentity'
 import type { HistoryState } from '@/lib/editor/history'
 
+interface SceneOutputCallbacks {
+  onExported?(): void
+  onError?(message: string): void
+}
+
 /** File menu output orchestration only. Domain serialization/admission belongs
  * to export/text. The common operation hook handles document/unmount cancellation
  * and double clicks; native clipboard completion is awaited before releasing its
@@ -17,7 +22,7 @@ import type { HistoryState } from '@/lib/editor/history'
 export function useSceneOutputActions(scene:ChronoScene,documentSignal:AbortSignal,getHistory?:()=>HistoryState){
   const session=useSessionIdentity()
   const operation=useOutputOperation(documentSignal)
-  const save=useCallback((kind:SceneTextKind)=>operation.run(
+  const save=useCallback((kind:SceneTextKind,callbacks?:SceneOutputCallbacks)=>operation.run(
     signal=>acquireTextDownload(scene,kind,kind==='editor-json'&&session&&getHistory?{session:{sessionId:session.getId(),history:getHistory()}}:{}, {signal}),lease=>{
       const result=lease.value
       // Retain the existing runtime file naming and toast behavior.
@@ -26,15 +31,20 @@ export function useSceneOutputActions(scene:ChronoScene,documentSignal:AbortSign
       toast.success(kind==='runtime-json'?'Runtime JSON exported':`Exported ${filename}`,{
         detail:result.warnings.length?result.warnings.join(' '):undefined,
       })
-    },message=>toast.error('Export failed',{detail:message}),kind),[scene,operation.run,session?.getId,getHistory])
+      callbacks?.onExported?.()
+    },message=>{
+      if(callbacks?.onError)callbacks.onError(message)
+      else toast.error('Export failed',{detail:message})
+    },kind),[scene,operation.run,session?.getId,getHistory])
   const saveSceneJson=useCallback(()=>save('editor-json'),[save])
-  const exportSceneHtml=useCallback(()=>save('html'),[save])
-  const exportRuntimeJson=useCallback(()=>save('runtime-json'),[save])
-  const exportWebPlayerJson=useCallback(()=>save('web-player-json'),[save])
+  const exportSceneHtml=useCallback((callbacks?:SceneOutputCallbacks)=>save('html',callbacks),[save])
+  const exportRuntimeJson=useCallback((callbacks?:SceneOutputCallbacks)=>save('runtime-json',callbacks),[save])
+  const exportWebPlayerJson=useCallback((callbacks?:SceneOutputCallbacks)=>save('web-player-json',callbacks),[save])
   const copySceneJson=useCallback(()=>operation.run(
     signal=>acquireSceneText(scene,'editor-json',{}, {signal}),async(lease,context)=>{
       await navigator.clipboard.writeText(lease.value.text)
       if(context.isCurrent())toast.success('Scene JSON copied to clipboard')
     },message=>toast.error('Clipboard write failed',{detail:message}),'clipboard'),[scene,operation.run])
-  return {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson,busy:operation.busy}
+  return {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson,
+    busy:operation.busy,cancel:operation.cancel,cancelling:operation.cancelling}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newSplineLayerFromData, newStarLayer } from '@/lib/defaults'
+import { newRectLayer, newSplineLayerFromData, newStarLayer } from '@/lib/defaults'
 import { mergeSplineData } from '@/lib/spline/factory/mergeSplineData'
 import { createCircleSpline } from '@/lib/spline/primitives/createCircleSpline'
 import { FractureSourceRegionCompiler } from '../FractureSourceRegionCompiler'
@@ -38,6 +38,27 @@ describe('VoronoiRegionFractureGenerator', () => {
     expect(first.fragments.reduce((sum, fragment) => sum + fragment.areaPx2, 0))
       .toBeCloseTo(sourceRegion.areaPx2, 5)
     expect(() => validator.validate(first)).not.toThrow()
+  })
+
+  it('partitions the default rectangle exactly at the seed-one two-site bisector', () => {
+    const layer = { ...newRectLayer(), id: 'two-site-source' }
+    const sourceRegion = sourceCompiler.compile(layer)
+    const input = { generationId: 'two-site-region', sourceOwnerId: layer.id, sourceRegion, fragmentCount: 2, seed: 1 }
+    const result = generator.generate(input)
+    expect(result.generationAttempt).toBe(0)
+    expect(result.fragments).toHaveLength(2)
+    const [first, second] = result.fragments
+    const shared = first.boundaryRings[0].points.filter(point => second.boundaryRings[0].points.some(peer =>
+      Math.hypot(peer.x - point.x, peer.y - point.y) < 1e-8))
+    expect(shared.length).toBeGreaterThanOrEqual(2)
+    const [a, b] = result.seeds
+    shared.forEach(({ x, y }) => expect((x - a.x) ** 2 + (y - a.y) ** 2).toBeCloseTo((x - b.x) ** 2 + (y - b.y) ** 2, 5))
+    const ring = sourceRegion.rings[0].points
+    const sourceArea = ring.reduce((area, point, index) =>
+      area + (point.x * ring[(index + 1) % ring.length].y - point.y * ring[(index + 1) % ring.length].x) / 2, 0)
+    expect(result.fragments.reduce((sum, fragment) => sum + fragment.areaPx2, 0)).toBeCloseTo(sourceArea, 5)
+    expect(() => validator.validate(result)).not.toThrow()
+    expect(generator.generate(input)).toEqual(result)
   })
 
   it('preserves a source hole without convex-hull filling', () => {

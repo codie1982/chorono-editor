@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
@@ -40,14 +40,20 @@ export function useDockPanelWindows(scope: string, enabled: boolean) {
     return closeAll
   }, [enabled, scope, closeAll])
 
-  /** Must run within a user gesture. A refused popout leaves the dock intact. */
-  const openWindow = (panel: PanelDefinition) => {
-    if (!enabled) return
+  /** Open or focus a registered panel and report whether a window is available.
+   * The optional callback observes an external window close. Owned close,
+   * redocking and workspace teardown leave the caller's panel state alone. */
+  const openWindow = useCallback((panel: PanelDefinition, onUserClose?: () => void): boolean => {
+    if (!enabled) return false
     setError('')
     const current = windows.current.get(panel.id)
-    if (current && !current.child.closed) { current.child.focus(); return }
+    if (current && !current.child.closed) {
+      current.child.document.title = `${panel.title} · Chorono Editor`
+      current.child.focus()
+      return true
+    }
     const child = window.open('about:blank', `chorono-panel-${scope}-${panel.id}`)
-    if (!child) { setError(`Could not open ${panel.title} in a window.`); return }
+    if (!child) { setError(`Could not open ${panel.title} in a window.`); return false }
     const doc = child.document
     doc.title = `${panel.title} · Chorono Editor`
     doc.documentElement.lang = document.documentElement.lang
@@ -67,10 +73,12 @@ export function useDockPanelWindows(scope: string, enabled: boolean) {
       if (windows.current.get(panel.id) !== entry) return
       windows.current.delete(panel.id)
       sync()
+      onUserClose?.()
     }, { once: true })
     sync()
     child.focus()
-  }
+    return true
+  }, [enabled, scope, sync])
 
   const activeWindows = useMemo(() => enabled ? openWindows.filter(entry => entry.scope === scope) : [], [enabled, openWindows, scope])
   return { enabled, error, openWindows: activeWindows, openWindow, closeWindow, closeAll }
@@ -91,7 +99,7 @@ export function dockWindowSections({ layout, registry, panels, show, hide, reset
 }): ToolbarMenuSection[] {
   const panelGroups = new Map<string, ToolbarMenuSection['items'][number][]>()
   const timing = new Set(['timeline', 'curveEditor', 'dopeSheet', 'motionKeys', 'curveModifiers', 'motionBinding'])
-  const resources = new Set(['assets', 'particles', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'runtimePreview', 'player'])
+  const resources = new Set(['assets', 'particles', 'physicsSimulations', 'destruction', 'jobsBake', 'resourceMonitor', 'runtimePreview', 'player'])
   const windows: ToolbarMenuSection['items'][number][] = []
   registry.forEach(panel => {
     const essential = required.includes(panel.id)
@@ -131,8 +139,9 @@ export function dockWindowSections({ layout, registry, panels, show, hide, reset
 
 /** Mount each registered panel once in its native window. Use the panel's
  * owner document for menus and dismiss listeners. */
-export function DockPanelWindowPortals({ panels, registry, onDock }: {
+export function DockPanelWindowPortals({ panels, registry, onDock, disabled, extraActions }: {
   panels: PanelWindows; registry: PanelRegistry; onDock(id: string): void
+  disabled?: boolean; extraActions?(id: string): ReactNode
 }) {
   return <>{panels.error && <p className="desktop-window-error" role="alert">{panels.error}</p>}
     {panels.openWindows.map(({ id, body }) => {
@@ -142,7 +151,11 @@ export function DockPanelWindowPortals({ panels, registry, onDock }: {
           <section className="flex h-dvh min-h-0 flex-col overflow-hidden" aria-label={panel.title} data-panel={id}>
             <header className="desktop-surface flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1">
               <h1 className="truncate text-sm font-semibold">{panel.title}</h1>
-              <button type="button" className="desktop-menu-trigger" onClick={() => { panels.closeWindow(id); onDock(id) }}>Dock panel</button>
+              <div className="flex shrink-0 items-center gap-2">
+                {extraActions?.(id)}
+                <button type="button" className="desktop-menu-trigger" disabled={disabled}
+                  onClick={() => { panels.closeWindow(id); onDock(id) }}>Dock panel</button>
+              </div>
             </header>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{panel.render()}</div>
           </section>

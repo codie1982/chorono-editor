@@ -13,8 +13,9 @@ let quitting = false
 function handleWindowOpen({ url, frameName }, allowPanels) {
   const target = new URL(url)
   if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
+    const snapPanel = frameName.endsWith('-modeling-snap')
     return { action: 'allow', overrideBrowserWindowOptions: {
-      width: 500, height: 640, minWidth: 320, minHeight: 280, useContentSize: true,
+      width: snapPanel ? 440 : 500, height: snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
       backgroundColor: '#0b1220', title: 'Chorono Panel', autoHideMenuBar: true,
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }
@@ -31,7 +32,8 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
  */
 async function launchEditor() {
   const partition = session.fromPartition('persist:chorono-editor')
-  host = startEditorHost(process.resourcesPath, error => {
+  const profile = app.getPath('userData')
+  host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) fail(error)
   })
   host.connect(partition)
@@ -51,7 +53,6 @@ async function launchEditor() {
         ? '--chorono-analytics-production' : '--chorono-analytics-test'],
     },
   })
-  const profile = app.getPath('userData')
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const allowed = url => new URL(url).origin === host.origin
@@ -68,7 +69,13 @@ async function launchEditor() {
     child.webContents.setWindowOpenHandler(details => handleWindowOpen(details, false))
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+    { label: 'Chorono Editor', submenu: [
+      { role: 'about' }, { type: 'separator' },
+      { label: 'Settings…', accelerator: 'CommandOrControl+,', click: () => editorWindow?.webContents.send('chorono:open-settings') },
+      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+      { type: 'separator' }, { role: 'quit' },
+    ] },
+    { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]))
   editorWindow.once('ready-to-show', () => editorWindow?.show())
   editorWindow.once('closed', () => { editorWindow = undefined })

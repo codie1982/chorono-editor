@@ -4,29 +4,35 @@
 Material, Texture and Export, with a two-door GLB for checking material
 slots and sharing.
 
-Material Graph edits the selected primitive or imported material in its
-owning model draft. Add nodes from Node Library and connect a named output
-to an input by dragging or by selecting both socket buttons. Selecting a
-connected input exposes Disconnect. Delete also disconnects a focused
-input. Apply commits the draft to the project.
+Material Graph edits the open material in its owning model draft. The right
+dock's Node Properties tab shows the selected card's PBR or node settings.
+Use the searchable Add Node list in the Graph toolbar or the canvas context
+menu. Connect typed sockets from either direction by dragging or selecting
+both sockets. A wire dragged from an input onto empty space opens a menu of
+compatible source nodes. Creation, placement and the new link commit as one
+Undo step. A wire click selects and highlights it. Clicking the selected wire
+again or choosing Disconnect removes it. Delete disconnects a focused input.
 
 Drag a library entry onto the graph to place its upper-left corner at the
-drop point. In the compact panel, right-click the graph and choose a node
-type to place it at the original click. With the graph focused, Shift+F10
-opens the same menu at the viewport center. An Image Texture request binds
-or positions the matching texture slot. Right-click placement offers each
-compatible slot's current image or the first compatible embedded image.
-Choose another image from that card's settings. The current node settings
-pane stays stable during placement to keep the new card under the pointer.
+drop point. Right-click empty canvas and choose Add Node to place a card at
+the original click. Shift+F10 opens the relevant menu at the focused control.
+Node menus offer Focus Node, Duplicate and Remove Node. A port menu offers
+Connect, Add Compatible Node and Disconnect where applicable. An Image
+Texture request binds or positions the matching legacy texture slot. The
+menu offers the slot's current image or the first compatible embedded image.
+Choose another embedded image in Node Properties.
 
-Drag any node header to place it anywhere on the graph canvas. A focused
-header also moves with the arrow keys. Hold Shift for a larger step. The
-graph stores the new position on release as one undoable edit. Press
-Escape during the drag to restore the original position.
+Drag editable node headers or move them with the arrow keys. Hold Shift for
+a larger step. The graph saves the position on release as one undoable edit.
+Escape restores the starting position during a drag. Double-click a card to
+frame the entire node. Use its close button, Delete or Backspace to remove
+an authored node and its links. Material Output stays anchored. Auto Layout
+orders connected cards by their link flow and stacks unconnected cards below
+the output column. Layout changes are saved together in one Undo step.
 
 Drag the background or hold the middle mouse button to pan. Scroll to
-zoom around the pointer, or use the zoom buttons to zoom around the
-graph center. Fit frames all visible cards. Click the zoom percentage to
+zoom around the pointer, or use the graph viewport's bottom-left controls to
+zoom around its center. Fit frames all visible cards. Click the zoom percentage to
 return to the default origin and 100% scale. With the graph background
 focused, arrow keys pan, + and − zoom, and F fits the cards. The camera
 is local to the material editing session and is shared by wide and
@@ -67,11 +73,16 @@ Socket centers are measured relative to their cards. Cables and cards
 share the same graph positions and camera transform, so a move does not
 require remeasuring the DOM at every pointer event.
 
-Base Material exposes Base Color, Specular, Roughness and Metallic. Its
-values come from the current sampled base surface, including existing
-layers. Older files keep their appearance and can edit those layers from
-the Base Material node settings. An unconnected Material Output input
-inherits its corresponding base value.
+A new graph opens with Material Output. Its Base Color, Specular, Roughness
+and Metallic inputs use the material values until connected, and its map inputs
+are available immediately. The editor hides redundant same-port Base Material
+links from older graphs. A connected input also shows its
+sampled value in the card and a shortcut to its source in the inspector.
+The Material Output, Material and legacy Base Material cards expose editable
+values beside their sockets. Inline controls and the inspector use the same
+material commands and registered keyframe channels. Legacy Base Material
+routes through other ports or cards keep the card visible and read the sampled base surface,
+including existing layers.
 
 Add two Color nodes, set them to red and blue, and connect their single
 outputs to Color 1 and Color 2 on Mix Color. Connect the Mix Color output
@@ -85,6 +96,17 @@ separate PBR texture inputs. These bindings use the model's UVs and
 embedded asset revision. Color and Mix Color ports carry uniform color
 values. An Image Texture drives its texture input independently of the
 uniform Base Color multiplier.
+
+Choosing a project image in Material or publishing its Texture Edit copy
+routes it through **Image Texture → Base Color Map**. The graph node reads
+that assignment's existing Texture Set image and UV channel. Its optional
+Fallback Map retains the previous graph source for other users of the same
+material. Older Texture Sets still apply their assignment overlay under the
+legacy contract. On graph-routed sets, disconnecting the graph removes its
+use of the image while keeping the texture available to edit or reconnect.
+The same pose binding feeds viewport and GLB. Wire motion and target
+highlight are transient editor state. Material source changes use the normal
+private scene draft Undo and Apply lifecycle.
 
 Graph v2 also saves Bitmap, UV Transform and Channel Extract as typed,
 connectable cards. Bitmap references an image in the model revision and
@@ -123,6 +145,29 @@ embeds the evaluated map with its UV set and transform. Native primitives
 use their generated UV0. Procedural coverage can resize to a color map's
 pixel dimensions while sharing its UV mapping and sampler. Large repeat
 counts and more octaves share the same fixed bake resolution.
+
+### Material assignment in the editor
+
+**New Material** creates an unassigned catalog entry. **Open Material**
+keeps an entry open while the object selection changes. **Assign Material**
+binds the active slot on the primary selected mesh and the default slot on
+each other selected mesh in one private detail Undo step. **Replace Material…**
+updates the viewed slot. **Used By** shows direct slots and reference clone
+occurrences, with select, isolate and freeze commands.
+
+Native meshes share a scene catalog entry. Imported meshes in one instance
+share an instance catalog entry. Across these scopes, a portable recipe is
+copied and **Used By** marks the destination as a material copy. Later edits
+apply to the open entry. Reassign to deliver an updated copy. Templates and
+embedded texture indices resolve only against the matching imported asset
+revision. A locked mesh or incompatible embedded source rejects the batch.
+Texture Sets and UV bindings continue to belong to their destination slots.
+
+The editor uses the existing serialized PBR surfaces and material binding
+commands, so preview, Player and GLB evaluate the assigned source normally.
+The `copiedFrom` marker identifies the originating catalog entry for the
+editor's usage list. The assignment and explorer controls are editor actions.
+Existing Timeline and Wire Parameters channels keep their authored ownership.
 
 `evaluateMaterialGraph.ts` evaluates the serialized graph for both node
 previews and `applyPbrSurface`. Pose-owned physical materials consume the

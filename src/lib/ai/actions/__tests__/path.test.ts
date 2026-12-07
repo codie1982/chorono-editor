@@ -75,6 +75,6 @@ describe('AI path & motion actions', () => {
     scene.layers = [shape('ball'), shape('notpath')]
     expect(() =>
       run(reg, scene, 'assign_motion_path', { layerId: 'ball', pathLayerId: 'notpath' }),
-    ).toThrow(/not a path layer/)
+    ).toThrow(/Path or Spline/)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyScene, newRectLayer } from '@/lib/defaults'
+import { emptyScene, newAudioLayer, newRectLayer } from '@/lib/defaults'
 import type { Keyframe, Timeline } from '@/lib/types'
 import { DOPE_SHEET_ROW_HEIGHT } from '@/components/dope-sheet/types'
 import { buildHierarchy } from './hierarchy-builder'
@@ -48,6 +48,20 @@ describe('shared Dope Sheet visible rows', () => {
     const empty = flattenDopeSheetRows(buildHierarchy(scene, timeline, false, false, 'missing', null), timeline, new Set())
     expect(empty).toHaveLength(1)
     expect(empty[0].tracks).toEqual([])
+  })
+
+  it('projects only audio clips routed into the active scope', () => {
+    const { scene, timeline } = fixture()
+    const project = { ...newAudioLayer('project-audio', 800), id: 'project-audio' }
+    const local = { ...newAudioLayer('local-audio', 800), id: 'local-audio' }
+    const foreign = { ...newAudioLayer('foreign-audio', 800), id: 'foreign-audio' }
+    local.audio!.timelineId = timeline.id
+    foreign.audio!.timelineId = 'another-timeline'
+    scene.layers.push(project, local, foreign)
+    expect(buildHierarchy(scene, timeline, false, false, '', null).filter(node => node.audioClip).map(node => node.layerId))
+      .toEqual([project.id, local.id])
+    expect(buildHierarchy(scene, timeline, false, false, '', null, undefined, undefined, new Set([local.id]))
+      .filter(node => node.audioClip).map(node => node.layerId)).toEqual([local.id])
   })
 
   it('uses one row height and content coordinate scale for marquee hits', () => {

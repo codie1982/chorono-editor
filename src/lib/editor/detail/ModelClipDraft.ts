@@ -11,10 +11,13 @@ import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
+import { modelParticlePlaybackAssetIds } from '../../model3d/simulation/modelSimulation'
+import { isModelParticlePlaybackAsset } from '../../model3d/simulation/modelPlaybackAssets'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
 import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
 import type { EditorCommand } from '../commands-keyframe'
+import { pruneModelWires } from '../../model3d/wiring/modelWireSource'
 
 /** Owns the projection/conversion boundary for one model detail draft. The main
  * source is borrowed, never copied into the local Timeline. Private targets use
@@ -82,26 +85,33 @@ export class ModelClipDraft {
     }
     if (draft.layers.length !== 1 || draft.layers[0].id !== this.owner.id) throw new Error('The model draft changed its owner.')
     this.validateLayer(draft.layers[0], draft.assets)
+    const modelSource = draft.layers[0].model3d!
+    const particleAssets = new Set(modelParticlePlaybackAssetIds(modelSource))
+    const originalParticleAssets = new Set(modelParticlePlaybackAssetIds(this.layer.model3d))
+    for (const id of Array.from(particleAssets)) {
+      if (!originalParticleAssets.has(id) && !draft.assets.some(asset => asset.id === id && isModelParticlePlaybackAsset(asset)))
+        throw new Error('An applied 3D particle bake must reference a particle playback asset.')
+    }
     const generated = draft.assets.slice(this.initial.assets.length)
     if (draft.assets.length < this.initial.assets.length || this.initial.assets.some((asset, index) => draft.assets[index] !== asset))
       throw new Error('The model draft changed project assets outside its content.')
     if (generated.length) {
       const ids = new Set(this.initial.assets.map(asset => asset.id))
       assertEditableImages(draft.assets)
-      const model = draft.layers[0].model3d!
-      const required = new Set(modelTextureAssetIds(model))
-      const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
+      const required = new Set(modelTextureAssetIds(modelSource))
+      const documentAssets = modelTextureDocumentAssetIds(modelSource, draft.assets)
       for (const asset of generated) {
         const bake = required.has(asset.id) && validGeneratedTextureAsset(asset)
         const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
-        if (ids.has(asset.id) || !bake && !image)
-          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection.')
+        const playback = particleAssets.has(asset.id) && isModelParticlePlaybackAsset(asset)
+        if (ids.has(asset.id) || !bake && !image && !playback)
+          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection, or particle clips linked to a 3D system.')
         ids.add(asset.id)
       }
     }
     if (Object.keys(draft.initialState).some(key => key !== 'activeClipId')) throw new Error('The model draft changed unrelated state.')
     const hasExtendedChannels = draft.timelines.some(timeline => timeline.tracks.some(track =>
-      /\.model3d\.(modeling|lighting)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
+      /\.model3d\.(modeling|lighting|sceneObjects)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
     const hasCharacterKeys = draft.timelines.some(timeline => timeline.tracks.some(track =>
       isJointQuaternionTarget(track.target) || modelFaceAddress(parseTrackTarget(track.target)?.propertyPath ?? '')))
     const previousVersion = this.owner.model3d?.animation?.version ?? 1
@@ -114,7 +124,9 @@ export class ModelClipDraft {
       }) }
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
-    const model = { ...this.owner.model3d!, ...draft.layers[0].model3d!,
+    // The draft owns both collections, including removal of their last entry.
+    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, ...previousModel } = this.owner.model3d!
+    const model = { ...previousModel, ...draft.layers[0].model3d!,
       ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
           : animation.clips.length || this.owner.model3d!.version === 2 ? { version: 2 as const, animation } : { version: 1 as const }) }
@@ -126,24 +138,37 @@ export class ModelClipDraft {
 
 /** Scoped private clip lifecycle command; stable prepared IDs survive local
  * undo/redo. Whole source snapshots here contain only one projected owner, not
- * the main scene. Source assets stay borrowed. Referenced bake images enter
+ * the main scene. Source assets stay borrowed. Referenced generated assets enter
  * and leave with the validated draft history.
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {
   let before: ChronoScene | undefined
-  return { label, execute(scene) { const next = change(scene); session.model(next); before = scene; return next }, undo: scene => before ?? scene }
+  return { label, execute(scene) {
+    const next = change(scene)
+    const previous = scene.layers[0]?.model3d
+    const layer = next.layers[0]
+    // Structural edits may remove a channel while retaining the existing wire list.
+    const source = layer?.model3d
+    const model3d = source && source !== previous && source.wires === previous?.wires ? pruneModelWires(source) : source
+    const normalized = model3d === source ? next : { ...next, layers: [{ ...layer, model3d }, ...next.layers.slice(1)] }
+    session.model(normalized)
+    before = scene
+    return normalized
+  }, undo: scene => before ?? scene }
 }
 
 /** Create and activate a private clip. When passed a prepared import inventory,
  * promote a legacy model and expose its node channels in the same undo step.
  * Opening or inspecting the model never changes its version or source.
  */
-export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory): EditorCommand & { clipId: string } {
-  const clip = { ...newTimeline(), id: `clip_${crypto.randomUUID()}`, name: 'Clip',
-    durationMs: 1000, autoplay: false, layerIds: [session.owner.id], tracks: [] }
+export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory,
+  settings: { id?: string; name?: string; durationMs?: number; loop?: boolean } = {}): EditorCommand & { clipId: string } {
+  const clip = { ...newTimeline(), id: settings.id ?? `clip_${crypto.randomUUID()}`,
+    name: settings.name?.trim(), durationMs: settings.durationMs ?? 1000,
+    ...(settings.loop !== undefined && { loop: settings.loop }), autoplay: false, layerIds: [session.owner.id], tracks: [] }
   return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene,
     layers: inventory ? scene.layers.map(layer => layer.model3d && !layer.model3d.content
       ? { ...layer, model3d: withModelContent(layer.model3d, inventory) } : layer) : scene.layers,
-    timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
+    timelines: [...scene.timelines, { ...clip, name: clip.name ?? `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
   })), clipId: clip.id }
 }

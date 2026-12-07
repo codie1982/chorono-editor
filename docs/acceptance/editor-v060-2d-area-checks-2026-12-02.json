@@ -1,0 +1,133 @@
+{
+  "date": "2026-12-02",
+  "branch": "codex/editor-v0.6.0",
+  "baseCommit": "efa230c2",
+  "source": "Working tree including uncommitted changes",
+  "regression": {
+    "files": 738,
+    "tests": 5262,
+    "passed": true,
+    "nextBuild": true,
+    "mcpBuild": true,
+    "diffCheck": true
+  },
+  "coverage": {
+    "mesh2d": {
+      "automated": "creation/conversion, Vertex/Edge/Face/Border/Object, topology edits, transform, modifier, serialization and Undo tests",
+      "browser": {
+        "passed": true,
+        "checks": [
+          "Bézier Pen, Freehand, Spiral, drawn hole to mesh, Split Edge, vertex drag and independent Undo",
+          "Delete Face/Fill textured PNG, context Split Edge, Mesh panel/1–5, outer and inner Border, Object, Soft Selection controls, Target Weld, 12 quad faces/31 edges, visible vertices, red face, native face drag with one Edit Mesh/Undo, fixed TRS/UV/ghost, component Select All, portable/Bake"
+        ]
+      }
+    },
+    "mesh2d_uv": {
+      "automated": "texture assignment, fit, sampling, affine mapping, skin/deformation UV preservation and GPU packing",
+      "browser": {
+        "offsetPx": 48,
+        "originalRGBA": [
+          56,
+          189,
+          248,
+          255
+        ],
+        "shiftedRGBA": [
+          236,
+          72,
+          153,
+          255
+        ],
+        "portable": true,
+        "geometryPreserved": true
+      }
+    },
+    "ik_skin": {
+      "automated": "target binding, joint limits, IK/FK matching, weight channels, skin bind and paint",
+      "browser": {
+        "ik": {
+          "poseMatchTolerancePx": 1e-07,
+          "weightKeys": true,
+          "undo": true,
+          "portable": true
+        },
+        "skin": {
+          "passed": true,
+          "checks": [
+            "native skin deforming textured mesh",
+            "opposite Timeline pose",
+            "fixed root",
+            "exact loop and portable pixels",
+            "weight brush single Undo"
+          ],
+          "metrics": "Root drift: 0.00000 px · 175 vertices · bounds 100.0 × 300.0"
+        }
+      }
+    },
+    "particles": {
+      "automated": "preset, graph links, seed, collider, seek, exact inspection and bake lifecycle",
+      "browser": "PASS 2D ID 501: x(.5)=.849m, v=-1m/s, hit=.45s, normal=(-1,0); full capture 0–6\nPASS prepared real Canvas2D output at exact inspected collision tick; source unchanged\nPASS managed admission: 16418664 live bytes before 402718720-byte bake peak reservation\nPASS Bake → Apply → portable reopen → solver-off exact playback, stale detection and one Undo\nPASS 3D sphere: TOI=.7s, XYZ normal=(-1,0,0), same graph/session/inspection\nPASS real imported-font O glyph: hole/triangle surface and native rendered ink placement agree\nPASS 40 legacy Canvas2D golden comparisons against frozen 5096c619 renderer/evaluator\n{\"confettiBurst\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"d960cc2ba55776b8a5131b572dff5ab2b461a109754b9ee685971c01f8e37c36\",\"c2b5710c4e951620cc3a12576663c6829915271027fe6cb53b6ff3b0f7d22dfd\",\"d5bee254384ea9ebca9092f09e682062d9de5acd30f0e8fb8b53f5a59d3ad860\",\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"],\"successSparkles\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"1769ef4263c8d0190260a3f9b608fc4d33cd8c340a25011fdc0d9b4855d80a1e\",\"f0dc5fe52c3b9067559233371cab59ec7a8bddf0061707d35b001d04e7f30e0b\",\"4c6b937afc93a5c232e1cdcfec70acf7abd84319be47634c9611ab6f39676007\",\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"],\"magicDust\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"7da3437d2abd3f350e9191aa223176b4d47e132f7364d8f5d6646d5e8217f923\",\"93a86e73ce01ae2044442aa94b9360326cc88a7fc8214abc111b5c2fb31d2583\",\"4f87fb53a3f101e330b36113a3f8cde8c93189dc0ef3963b11c08fb0720f936f\",\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"],\"smokePuff\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"bab2b4bc0206351d548a05149d59ce3428508c1631dea8a309a630b213380a4a\",\"4ac5393f63f690254f7b293cf9c0829042d854f44c4ab08b429177c91a4533b4\",\"a2f674298fb9b1f706568963330f9cee0779779124ed6deb54adeff0e714f92e\",\"df8790668d2e11a71fa412d0a3b128d59a0e8e10460605cd2236835fe3f6f229\"],\"fireFame\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"45f0b9cc4a683663613951821c52d68ccdc031f629f82cdc5c165761f9570be1\",\"2497df80544667e711c4c5cf15e2b20a7c087b90454c60907ed0670aaefe6ac3\",\"7811a1c8259573a8c4471577c4daed0048e74ea482a9f29287c6026fcc50e56a\",\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"],\"snowFall\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"af30a7b711b8925680ef76e1492f05667e1e316fbd51606f019a654724ab1dc8\",\"b2c3ffc73869acad14418111c3a9e3ef1b1ece5a2811472351ecdd78b04b5f70\",\"d1538e80e2d07333078f63309e105388f3edc71fb49cc64e6ff7b8a7d5d3ec7b\",\"4801289622d63476bc742cb6289688fab35716f29434e1161e67cf38e6e5b454\"],\"rainLines\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"c1b02e77f5f07cd5cfaeef1b98256e018d86b57505aa0b7ba5fb09ed36933281\",\"92f15218343dbf9af808cffd55ebbe9b2445a44d8464892f32263172e899e9bc\",\"8ebdc80a1b761bbf0e1f192db063c6470d61b95a768dd3b1c1f9555d0679d607\",\"24d3d977bebe8ff49b80173590c4cfae85627398a48ee379f523924d14eb92bb\"],\"rocketTrail\":[\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\",\"f0dbcacc81002c4f84728c731f88d5f420a08836c5871aef9c11e024b5e027b1\",\"efd07bed027b88d667443cf392e463497af21a22444a7082ff72899fdc6e21a8\",\"629903eeefceab3cf574d89681091618a4dcda0a4545167893de811602c5b249\",\"30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"]}"
+    },
+    "destruction_voronoi": {
+      "automated": "source validation, deterministic seeds, image/mesh UV transfer, impact, explosion, bond damage, forced break and cluster lifecycle",
+      "browser": {
+        "fracture": {
+          "pieces": 8,
+          "seed": 42,
+          "assembledDifferentChannels": 0,
+          "uvPreserved": true
+        },
+        "impactTimeMs": 766.6666666666673
+      }
+    },
+    "physics": {
+      "automated": "static/dynamic bodies, gravity, friction/restitution, collision, worker parity, preview/apply/discard/Undo and portable playback",
+      "browser": {
+        "start": {
+          "centerX": 450,
+          "centerY": 100,
+          "angleDeg": 0
+        },
+        "end": {
+          "centerX": 450,
+          "centerY": 350.02500006812517,
+          "angleDeg": 0
+        }
+      }
+    }
+  },
+  "limitations": [
+    "Native Electron MCP session discovery returned HTML instead of JSON. This run used isolated Chrome fixtures containing production components and renderers.",
+    "Physics browser bake used the supported inline execution path. Dedicated worker contracts were exercised by the regression suite.",
+    "The six-area matrix includes automated domain checks and selected browser interactions. It does not establish exhaustive manual coverage of every native panel control.",
+    "The English MCP notification change is in source and requires a new desktop package to appear in the running app."
+  ],
+  "sourceChange": {
+    "file": "src/app/page.tsx",
+    "description": "Translated disconnected MCP notification title and both conditional descriptions to English."
+  },
+  "reference": {
+    "handbook": "Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf",
+    "version": "1.1",
+    "pages": [
+      3,
+      4,
+      24,
+      25,
+      26,
+      28,
+      29,
+      47,
+      48,
+      51,
+      52
+    ],
+    "independentChecks": [
+      "Skin root drift 0.00000 px",
+      "IK/FK pose match within 1e-7 px",
+      "48 local-pixel UV translation changes checked RGBA from (56,189,248,255) to (236,72,153,255)",
+      "Eight fragment source/event render has zero different RGBA channels",
+      "Particle x(0.5 s)=0.849 m and contact time=0.45 s"
+    ]
+  }
+}

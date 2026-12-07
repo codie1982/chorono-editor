@@ -1,11 +1,13 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { useGraphNavigation, type GraphCamera } from '@/components/graph/useGraphNavigation'
 import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph/ParticleNodeCatalog'
 import type { ParticleGraphLink, ParticleGraphNode, ParticleNodeKind } from '@/lib/particles/graph'
 import type { ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
+import { particleNodeLabel } from './particleNodeLabel'
 
 const action = 'min-h-11 rounded border border-gray-600 bg-gray-800 px-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400'
 interface Props {
@@ -25,9 +27,27 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
   const [kind, setKind] = useState<ParticleNodeKind>('source.emitRate')
   const [wire, setWire] = useState<ParticleGraphLink['from'] | null>(null)
   const [draft, setDraft] = useState<Record<string, { x: number; y: number }>>({})
-  const { nodes, links } = source.asset.topology
+  const { nodes, links, spatialMode } = source.asset.topology
+  const addKind = spatialMode !== 'plane2d' && kind === 'output.distanceToPoint' ? 'source.emitRate' : kind
+  const query = search.toLowerCase()
+  const matchingKinds = PARTICLE_NODE_KINDS.filter(candidate => {
+    if (spatialMode !== 'plane2d' && candidate === 'output.distanceToPoint') return false
+    const definition = particleNodeDefinition({ id: 'search', kind: candidate })
+    return candidate === addKind || JSON.stringify({ kind: candidate, label: particleNodeLabel(candidate), ...definition }).toLowerCase().includes(query)
+  })
   const position = (id: string) => draft[id] ?? source.asset.positions[id] ?? { x: Math.max(0, source.asset.topology.nodes.findIndex(node => node.id === id)) * 300, y: 40 }
-  const cards = nodes.map(node => ({ ...position(node.id), width: 260, height: 52 + Math.max(particleNodeDefinition(node)?.inputs.length ?? 0, particleNodeDefinition(node)?.outputs.length ?? 0) * 44 }))
+  const cards = nodes.map(node => ({ id: node.id, ...position(node.id), width: 260, height: 52 + Math.max(particleNodeDefinition(node)?.inputs.length ?? 0, particleNodeDefinition(node)?.outputs.length ?? 0) * 44 }))
+  /** Persist the complete arrangement as one editor undo step. */
+  const autoLayout = () => {
+    const definitions = new Map(nodes.map(node => [node.id, particleNodeDefinition(node)]))
+    const positions = layoutDirectedGraph(cards, links.map(link => ({
+      from: link.from.node, to: link.to.node,
+      fromOrder: definitions.get(link.from.node)?.outputs.findIndex(port => port.id === link.from.port),
+      toOrder: definitions.get(link.to.node)?.inputs.findIndex(port => port.id === link.to.port),
+    })))
+    edit({ kind: 'move', positions })
+    navigation.fit(cards.map(card => ({ ...card, ...positions[card.id] })))
+  }
   const duplicate = () => {
     const idMap = Object.fromEntries(selected.map(id => [id, crypto.randomUUID()]))
     edit({ kind: 'copy', ids: selected, idMap }); select(Object.values(idMap))
@@ -46,9 +66,12 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
   return <section aria-label="Particle node graph" className={fill ? 'flex min-h-0 min-w-0 flex-col bg-[var(--desktop-panel)]' : 'border-y border-gray-700'}>
     <div className={fill ? 'flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--desktop-line)] p-2' : 'flex flex-wrap gap-1 p-2'}>
       <input aria-label="Search nodes" className={`${action} ${fill ? 'min-w-0 flex-1 basis-36' : ''}`} placeholder={fill ? 'Filter node types' : 'Search node or socket type'} value={search} onChange={event => setSearch(event.target.value)} />
-      <select aria-label="Node to add" className={action} value={kind} onChange={event => setKind(event.target.value as ParticleNodeKind)}>{PARTICLE_NODE_KINDS.filter(candidate => candidate === kind || JSON.stringify({ kind: candidate, ...particleNodeDefinition({ id: 'search', kind: candidate }) }).toLowerCase().includes(search.toLowerCase())).map(kind => <option key={kind}>{kind}</option>)}</select>
-      <button className={action} onClick={() => { const id = crypto.randomUUID(); edit({ kind: 'add', node: { id, kind }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } }); select([id]) }}>Add node</button>
+      <select aria-label="Node to add" className={action} value={addKind} onChange={event => setKind(event.target.value as ParticleNodeKind)}>
+        {matchingKinds.map(kind => <option key={kind} value={kind}>{particleNodeLabel(kind)}</option>)}
+      </select>
+      <button className={action} onClick={() => { const id = crypto.randomUUID(); edit({ kind: 'add', node: { id, kind: addKind }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } }); select([id]) }}>Add node</button>
       <button className={action} onClick={() => navigation.fit(cards)}>Fit</button>
+      <button className={action} disabled={!nodes.length} onClick={autoLayout}>Auto Layout</button>
       <button className={action} disabled={!selected.length} onClick={copy}>Copy</button>
       <button className={action} disabled={!canPaste} onClick={paste}>Paste</button>
       <button className={action} disabled={!selected.length} onClick={duplicate}>Duplicate</button>
@@ -85,7 +108,8 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
         })}</svg>
         {nodes.map(node => {
           const definition = particleNodeDefinition(node)!, p = position(node.id)
-          return <article key={node.id} tabIndex={0} aria-label={node.kind} aria-selected={selected.includes(node.id)} className={`absolute w-[260px] rounded border bg-gray-900 text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${selected.includes(node.id) ? 'border-blue-400' : 'border-gray-600'}`} style={{ left: p.x, top: p.y }}
+          const label = particleNodeLabel(node.kind)
+          return <article key={node.id} tabIndex={0} aria-label={label} aria-selected={selected.includes(node.id)} className={`absolute w-[260px] rounded border bg-gray-900 text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${selected.includes(node.id) ? 'border-blue-400' : 'border-gray-600'}`} style={{ left: p.x, top: p.y }}
             onFocus={event => { if (event.target === event.currentTarget) select([node.id]) }}
             onClick={event => { if (event.target === event.currentTarget) select(event.shiftKey ? Array.from(new Set([...selected, node.id])) : [node.id]) }}>
             <div className="flex h-[52px] cursor-move items-center rounded-t bg-gray-800 px-2 text-xs font-semibold" onPointerDown={event => {
@@ -96,8 +120,8 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
               const origin = Object.fromEntries(ids.map(id => [id, position(id)]))
               const moved = (delta: { x: number; y: number }) => Object.fromEntries(ids.map(id => [id, { x: origin[id].x + delta.x / navigation.camera.zoom, y: origin[id].y + delta.y / navigation.camera.zoom }]))
               navigation.start(event, delta => setDraft(moved(delta)), delta => { setDraft({}); if (delta) edit({ kind: 'move', positions: moved(delta) }) }, () => setDraft({}))
-            }}>{node.kind}</div>
-            <div className="grid grid-cols-2">{[definition.inputs, definition.outputs].map((ports, side) => <div key={side}>{ports.map(port => <button key={port.id} className="flex h-11 w-full flex-col justify-center px-2 text-left text-[10px] hover:bg-blue-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label={`${node.kind} ${side ? 'output' : 'input'} ${port.id} ${port.type.kind} ${port.type.unit ?? ''} ${port.type.space ?? ''}`}
+            }}>{label}</div>
+            <div className="grid grid-cols-2">{[definition.inputs, definition.outputs].map((ports, side) => <div key={side}>{ports.map(port => <button key={port.id} className="flex h-11 w-full flex-col justify-center px-2 text-left text-[10px] hover:bg-blue-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label={`${label} ${side ? 'output' : 'input'} ${port.id} ${port.type.kind} ${port.type.unit ?? ''} ${port.type.space ?? ''}`}
               title="Select output then input to connect; Delete disconnects a focused input"
               onKeyDown={event => { if (!side && ['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); edit({ kind: 'disconnect', target: { node: node.id, port: port.id } }) } }}
               onDoubleClick={() => { if (!side) edit({ kind: 'disconnect', target: { node: node.id, port: port.id } }) }}

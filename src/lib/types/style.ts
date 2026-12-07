@@ -10,6 +10,8 @@ export interface GradientStop {
   color: string
   /** Stop alpha 0–100, multiplied by any alpha in color. Omitted means 100. */
   opacity?: number
+  /** Position of the 50% color mix between this stop and the next by offset. Default 0.5. */
+  midpoint?: number
 }
 
 export interface GradientFill {

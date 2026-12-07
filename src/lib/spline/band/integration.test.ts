@@ -5,11 +5,11 @@ import { prepareSplineBand } from '../../editor/spline/band/bandPlan'
 import { SplineBandBackend } from './SplineBandBackend'
 import { defaultBandSettings } from './types'
 import { prepareAddModifier, makeExecuteModifierStackCmd, makeToggleModifierCmd, makeBakeModifierStackCmd } from '../../editor/modifiers/commands'
-import { modifierStackService } from '../../modifiers'
+import { modifierStackService, projectModifierLayer } from '../../modifiers'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { defaultRuntimeSceneCompiler } from '../../export/runtime/RuntimeSceneCompiler'
 import { makeUpdateLayerCmd } from '../../editor/commands-layer'
-import { splinePaintGroups, withSplineObjectPaint } from '../paint/objectPaint'
+import { splinePaintGroups, splinePaintTargets, withSplineObjectPaint } from '../paint/objectPaint'
 import { layerPaintAssetIds } from '../../paint/paintSource'
 import { exportSVG } from '../../export/vector/SVGExporter'
 import type { SplinePathData } from '../../types/spline'
@@ -47,32 +47,38 @@ describe('native and stack Outline integration', () => {
     expect(stack.source).toEqual({ kind: 'spline', spline: layer.spline })
     expect(modifierStackService.execute(first.layers[0], stack)).toEqual(first.layers[0])
     const edit = makeExecuteModifierStackCmd(first, layer.id, { [add.modifierId]: { widthPx: 20, alignment: 'outside' } }), wider = edit.execute(first)
-    expect(wider.layers[0].spline).not.toEqual(first.layers[0].spline); expect(edit.undo(wider)).toBe(first)
+    expect(wider.layers[0].spline).toEqual(first.layers[0].spline)
+    const visual = projectModifierLayer(wider.layers[0], true).spline
+    expect(visual).not.toEqual(projectModifierLayer(first.layers[0], true).spline); expect(edit.undo(wider)).toBe(first)
     const off = makeToggleModifierCmd(wider, layer.id, add.modifierId, false).execute(wider); expect(off.layers[0].spline).toEqual(layer.spline)
     const bake = makeBakeModifierStackCmd(wider, layer.id), baked = bake.execute(wider)
-    expect(baked.layers[0].modifierStack).toBeUndefined(); expect(baked.layers[0].spline).toEqual(wider.layers[0].spline); expect(bake.undo(baked)).toBe(wider)
+    expect(baked.layers[0].modifierStack).toBeUndefined(); expect(baked.layers[0].spline).toEqual(visual); expect(bake.undo(baked)).toBe(wider)
   })
   it('preserves custom band appearance across Execute, load, clone and runtime compilation', () => {
     const { scene, layer } = fixture(), add = prepareAddModifier(scene, layer.id, 'strokeToPath'), added = add.command.execute(scene), output = added.layers[0]
-    const object = Object.values(output.spline!.subShapes)[0]
+    const [object] = splinePaintTargets(output)
+    expect(object.closed).toBe(true)
+    expect(output.spline!.subShapes[object.id]).toBeUndefined()
     const painted = makeUpdateLayerCmd(layer.id, withSplineObjectPaint(output, object.id, { fill: { type: 'solid', color: '#ff7700' } }), output).execute(added)
     const changed = makeExecuteModifierStackCmd(painted, layer.id, { [add.modifierId]: { widthPx: 12 } }).execute(painted)
-    expect(changed.layers[0].spline!.subShapes[object.id].paint!.style).toEqual(painted.layers[0].splinePaintOverrides!.objects[object.id])
+    const visual = projectModifierLayer(changed.layers[0], true).spline!
+    expect(visual.subShapes[object.id].paint!.style).toEqual(painted.layers[0].splinePaintOverrides!.objects[object.id])
     expect(parseSceneJson(JSON.stringify(changed), true).layers[0]).toEqual(changed.layers[0])
     expect(cloneLayerForDuplicate(changed.layers[0]).spline).toEqual(changed.layers[0].spline)
-    expect(defaultRuntimeSceneCompiler.compile(changed).layers[0].spline).toEqual(changed.layers[0].spline)
+    expect(defaultRuntimeSceneCompiler.compile(changed).layers[0].spline).toEqual(visual)
+    expect(exportSVG(changed).svg).toContain('fill="#ff7700"')
   })
   it('retains generated paint through disabling/re-enabling and permits explicit return to source stroke', () => {
     const { scene, layer } = fixture(), add = prepareAddModifier(scene, layer.id, 'strokeToPath'), added = add.command.execute(scene)
-    const objectId = Object.keys(added.layers[0].spline!.subShapes)[0]
+    const [{ id: objectId }] = splinePaintTargets(added.layers[0])
     const painted = makeUpdateLayerCmd(layer.id, withSplineObjectPaint(added.layers[0], objectId, { fill: { type: 'solid', color: '#ff7700' } }), added.layers[0]).execute(added)
     const off = makeToggleModifierCmd(painted, layer.id, add.modifierId, false).execute(painted)
     const on = makeToggleModifierCmd(off, layer.id, add.modifierId, true).execute(off)
-    expect(on.layers[0].spline!.subShapes[objectId].paint!.style!.fill!.color).toBe('#ff7700')
+    expect(splinePaintTargets(off.layers[0])).toEqual([])
+    expect(splinePaintTargets(on.layers[0])[0].paint!.style!.fill!.color).toBe('#ff7700')
     const reset = makeUpdateLayerCmd(layer.id, withSplineObjectPaint(on.layers[0], objectId, null), on.layers[0]).execute(on)
-    expect(splinePaintGroups(reset.layers[0])[0].layer.style!.fill!.color).toBe(layer.style!.stroke!.color)
-    const rebuilt = modifierStackService.execute(reset.layers[0], reset.layers[0].modifierStack!)
-    expect(rebuilt.spline!.subShapes[objectId].paint).toEqual({ version: 1, source: 'stroke' })
+    expect(splinePaintGroups(projectModifierLayer(reset.layers[0], true))[0].layer.style!.fill!.color).toBe(layer.style!.stroke!.color)
+    expect(projectModifierLayer(reset.layers[0], true).spline!.subShapes[objectId].paint).toEqual({ version: 1, source: 'stroke' })
   })
   it('renders source and band through distinct paint groups; SVG is actual fill geometry with holes', () => {
     const result = native(fixture(createDonutSpline({ outerRadius: 60, innerRadius: 25 })), true), layer = result.scene.layers[0]

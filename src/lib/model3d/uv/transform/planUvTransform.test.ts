@@ -4,6 +4,7 @@ import type { UvPosition } from '../uvProjection'
 import { buildUvTopology, type UvMeshFace } from '../uvTopology'
 import { inspectUvWinding } from '../uvWinding'
 import { planUvTransform } from './planUvTransform'
+import { uvAffineDrag } from './uvAffine'
 
 const rectangle: readonly UvPoint[] = [[.25, .25], [.75, .25], [.75, .75], [.25, .75]]
 
@@ -114,5 +115,31 @@ describe('UV transform, winding and snap', () => {
     const request = { topology: topologyFor(mesh([[0, 1, 2], [3, 4, 5]], coordinates)), pins: {},
       resolution: [100, 100] as const, scope: island }
     expect(() => planUvTransform({ ...request, operation: { kind: 'mirror', pivot: [.5, .5], axis: 'u' } })).toThrow('overlap')
+  })
+
+  it('moves a projected face during staged overlap repair and rejects a new intersecting pair', () => {
+    const triangle: readonly UvPoint[] = [[.1, .1], [.35, .1], [.1, .35]]
+    const coordinates: readonly UvPoint[] = [...triangle, ...triangle, [.7, .1], [.95, .1], [.7, .35]]
+    const request = { topology: topologyFor(mesh([[0, 1, 2], [3, 4, 5], [6, 7, 8]], coordinates)),
+      pins: {}, resolution: [1024, 1024] as const, scope: { mode: 'face', ids: ['f0'] } as const }
+    const move = (du: number) => planUvTransform({ ...request, operation: {
+      kind: 'affine', options: uvAffineDrag('move', 'u', [0, 0], [0, 0], [du, .5]),
+    } })
+    expect(Object.keys(move(.125).corners)).toEqual(['c0', 'c1', 'c2'])
+    expect(move(.125).points?.p0).toEqual([.225, .1])
+    expect(Object.keys(move(.3).points!)).toEqual(['p0', 'p1', 'p2'])
+    expect(() => move(.625)).toThrow(/f2.*f0.*overlap/)
+  })
+
+  it('constrains move and scale to the handle axes, with a positive scale through the pivot', () => {
+    const center: UvPoint = [.5, .5]
+    expect(uvAffineDrag('move', 'v', center, [.5, .75], [.75, .875]).offset).toEqual([0, .125])
+    expect(uvAffineDrag('rotate', 'both', center, [.75, .5], [.5, .75]).angle).toBe(90)
+    expect(uvAffineDrag('rotate', 'both', center, [.75, .5], [.5, .625], [1024, 2048])).toMatchObject({
+      angle: 90, units: 'texels',
+    })
+    expect(uvAffineDrag('scale', 'u', center, [.75, .5], [.625, .75]).scale).toEqual([.5, 1])
+    expect(uvAffineDrag('scale', 'both', center, [.75, .75], [.625, .625]).scale).toEqual([.5, .5])
+    expect(uvAffineDrag('scale', 'v', center, [.5, .75], [.5, .25]).scale).toEqual([1, .0001])
   })
 })

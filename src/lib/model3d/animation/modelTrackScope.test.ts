@@ -21,4 +21,13 @@ describe('private 3D animation scope', () => {
     expect(modelPathFromTrack('layers.owner.transform.position.x')).toBeNull()
     expect(modelTrackBelongsToSelection('layers.owner.transform.position.x')).toBe(false)
   })
+
+  it('includes camera, light and rig paths only for the owning object', () => {
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.sceneObjects.objectsById.shot.position.z',
+      { instanceId: '@scene', nodeId: 'shot' })).toBe(true)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.sceneObjects.objectsById.spot.intensity',
+      { instanceId: '@scene', nodeId: 'shot' })).toBe(false)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.content.instances.asset_1.rig.ik.targetOffset.y', node)).toBe(true)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.content.instances.asset_10.rig.ik.targetOffset.y', node)).toBe(false)
+  })
 })

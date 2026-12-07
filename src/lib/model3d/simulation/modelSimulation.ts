@@ -5,6 +5,8 @@ import { newModelLayer } from '../source/modelDefaults'
 import type { Model3DData } from '../types'
 import { assertParticleSimulationDraft } from '@/lib/particles/simulation/ParticleProgramCompiler'
 import type { ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
+import type { ParticlePlaybackBinding } from '@/lib/particles/playback/ParticlePlaybackClip'
+import { assertParticlePlaybackBinding } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertModelEmitterBindings, type ModelEmitterBindings } from './modelEmitterSource'
 import { withParticleSimulation } from '@/lib/particles/simulation/ParticleGraphEditing'
 
@@ -21,6 +23,18 @@ export interface ModelSimulationSystem {
   name: string
   source: ParticleSimulationSource
   emitterBindings?: ModelEmitterBindings
+  /** Applied clip identity only. Dense fixed-tick records live in the project asset library. */
+  playback?: ParticlePlaybackBinding
+}
+
+/** Asset references retained by this model, including stale clips available for explicit inspection. */
+export function modelParticlePlaybackAssetIds(data?: Model3DData): string[] {
+  return Array.from(new Set(data?.simulation?.systems.flatMap(system => system.playback ? [system.playback.assetId] : [])))
+}
+
+/** Stable proxy for the project-model namespace shared by live preview, Bake and Render. An empty namespace supports stand-alone fixtures. */
+export function modelSimulationLayerId(namespace: string, id: string): string {
+  return namespace ? `${namespace}__${id}` : id
 }
 
 /** Validate editable world sources at load/commit; incomplete graphs remain editable. */
@@ -30,9 +44,10 @@ export function assertModelSimulation(value: ModelSimulationSource): void {
   if (value.version !== 1 || !Array.isArray(value.systems) || value.systems.length > 8
     || new Set(value.systems.map(s => s.id)).size !== value.systems.length) throw new Error('Invalid 3D simulation systems')
   for (const system of value.systems) {
-    if (!system || Object.keys(system).some(k => !['id', 'name', 'source', 'emitterBindings'].includes(k)) || !/^[A-Za-z0-9_-]{1,96}$/.test(system.id) || typeof system.name !== 'string' || system.name.length > 128) throw new Error('Invalid 3D system identity')
+    if (!system || Object.keys(system).some(k => !['id', 'name', 'source', 'emitterBindings', 'playback'].includes(k)) || !/^[A-Za-z0-9_-]{1,96}$/.test(system.id) || typeof system.name !== 'string' || system.name.length > 128) throw new Error('Invalid 3D system identity')
     assertParticleSimulationDraft(system.source)
     assertModelEmitterBindings(system)
+    if (system.playback !== undefined) assertParticlePlaybackBinding(system.playback)
     if (system.source.asset.topology.spatialMode !== 'world3d') throw new Error('3D simulation requires world3d coordinates')
   }
 }
@@ -47,7 +62,7 @@ export function modelSimulationScene(base: ChronoScene, data: Model3DData, names
   if (data.animation?.clips.some(clip => clip.tracks.some(track => Array.from(bound).some(id =>
     track.target.includes(`model3d.modeling.objectsById.${id}.`) && !/\.(visible|color)$/.test(track.target)))))
     throw new Error('Animated 3D primitive colliders are not supported by this static world adapter')
-  const key = (id: string) => namespace ? `${namespace}__${id}` : id
+  const key = (id: string) => modelSimulationLayerId(namespace, id)
   const proxies = (data.modeling?.objects ?? []).map(object => ({
     ...newModelLayer(key(object.id)), model3d: { ...newModelLayer(key(object.id)).model3d!,
       position: object.position, rotation: object.rotation, scale: object.scale },
@@ -62,8 +77,9 @@ export function modelSimulationScene(base: ChronoScene, data: Model3DData, names
         halfExtents: g.kind === 'box' ? [g.width / 2, g.height / 2, g.depth / 2] as const : [1, 1, 1] as const,
         radius: g.kind === 'sphere' ? g.radius : 1 } }
     })
-    return withParticleSimulation({ ...newParticleEmitterLayer(), id: key(system.id), name: system.name, transform: { ...DEFAULT_TRANSFORM } },
+    const layer = withParticleSimulation({ ...newParticleEmitterLayer(), id: key(system.id), name: system.name, transform: { ...DEFAULT_TRANSFORM } },
       { ...system.source, colliders })
+    return system.playback ? { ...layer, particleEmitter: { ...layer.particleEmitter!, playback: system.playback } } : layer
   })
   return { ...base, layers: [...systems, ...proxies], timelines: [] }
 }

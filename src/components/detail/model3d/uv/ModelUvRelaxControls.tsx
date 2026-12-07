@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { UvRelaxGoal } from '@/lib/model3d/uv/unwrap/RelaxUvRegion'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Configure a one-shot UV Relax preview over the selected faces. The shared
@@ -49,13 +50,12 @@ export function ModelUvRelaxControls({ projection, disabled }: { projection: Ret
       </div>}
       <div className={styles.uvActions}>
         {relax.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply Relax</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel Relax</button>
-        </> : relax.solving ? <button type="button" className={styles.listButton} onClick={relax.stop}>Stop Relax</button>
-          : <button type="button" className={styles.primary} disabled={locked || !projection.selected.size}
-            onClick={() => relax.preview({ goal, strength, iterations, preserveBoundary, density: useDensity && relax.physical && supportsDensity ? density : undefined })}>
-            Preview Relax
-          </button>}
+          <ModelUvAction label="Apply Relax" icon="apply" hint="Commit the currently relaxed UVs." onClick={projection.apply} />
+          <ModelUvAction label="Cancel Relax" icon="cancel" hint="Discard the relaxed UV preview." onClick={projection.cancel} />
+        </> : relax.solving ? <ModelUvAction label="Stop Relax" icon="stop" hint="Stop the current relax solve." onClick={relax.stop} />
+          : <ModelUvAction label="Preview Relax" icon="spark" hint="Preview relaxing the current UV selection."
+            disabled={locked || !projection.selected.size}
+            onClick={() => relax.preview({ goal, strength, iterations, preserveBoundary, density: useDensity && relax.physical && supportsDensity ? density : undefined })} />}
       </div>
     </details>
   </section>

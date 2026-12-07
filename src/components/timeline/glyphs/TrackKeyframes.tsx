@@ -1,5 +1,5 @@
 'use client'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { EasingType, Track } from '@/lib/types'
 import { sampleTrackValueRange, valueToY } from '@/lib/timeline/valueGraph'
 import type { DragSnapshot } from '../hooks/useKeyframeDrag'
@@ -8,6 +8,7 @@ import { KeyGlyphLayer } from './KeyGlyphLayer'
 
 interface Props {
   rectangle?: boolean
+  children?: ReactNode
   track: Track; width: number; height: number; graph: boolean; locked: boolean
   msToX: (ms: number) => number; previewMs: Record<string, number>; selected: Set<string>
   onSelect(id: string, shift: boolean): void
@@ -52,5 +53,5 @@ export default function TrackKeyframes(props: Props) {
         onPointerDown={event => pointerDown(point.sourceIndex, event)}
         onContextMenu={props.onContextMenu ? event => props.onContextMenu!(track.target, key.id, event) : undefined}
         onDoubleClick={!props.locked && props.onDoubleClick ? event => props.onDoubleClick!(track.target, key.id, event) : undefined} />
-    }} />
+    }}>{props.children}</KeyGlyphLayer>
 }

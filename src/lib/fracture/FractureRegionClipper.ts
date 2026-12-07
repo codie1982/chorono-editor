@@ -2,6 +2,7 @@ import {
   Mesh2DBoundaryRingExtractor,
   Mesh2DTopologyHasher,
   Mesh2DTopologyValidator,
+  type MeshUVSampler,
 } from '@/lib/geometry/mesh2d'
 import type { Mesh2DGeometry, Mesh2DTopology } from '@/lib/types/mesh2d'
 import type { FractureBounds2D, FracturePoint2D } from '@/lib/types/fracture'
@@ -18,6 +19,12 @@ interface ClippedVertex extends FracturePoint2D {
 interface ClippedPiece {
   readonly sourceTriangleIndex: number
   readonly vertices: readonly ClippedVertex[]
+}
+
+/** One conforming cut triangle and its owning authored index-stream offset. */
+export interface FracturePartitionTriangle {
+  readonly sourceTriangleOffset: number
+  readonly points: readonly [FracturePoint2D, FracturePoint2D, FracturePoint2D]
 }
 
 export interface FractureRegionBoundaryRing {
@@ -84,6 +91,46 @@ export class FractureRegionClipper {
       indices,
       `${idPrefix}-component-${componentIndex}`,
     )))
+  }
+
+  /**
+   * Materialize a complete source-local triangle partition split by barriers.
+   * Callers supply a conforming triangulation and verified source ownership.
+   * A barrier disconnects adjacency only along its exact edge. Geometry keeps
+   * one UV field per original source face, so seams survive the cut. A tangent
+   * or nonseparating path cannot publish previously disconnected components.
+   */
+  assembleCut(
+    source: Mesh2DGeometry,
+    cells: readonly FracturePartitionTriangle[],
+    barriers: readonly (readonly [FracturePoint2D, FracturePoint2D])[],
+    uvSampler: MeshUVSampler,
+    idPrefix: string,
+    label: 'Spline Cut' | 'Mask Map' = 'Spline Cut',
+  ): readonly FractureClippedRegionComponent[] {
+    const pieces = cells.map(({ sourceTriangleOffset, points }): ClippedPiece => ({
+      sourceTriangleIndex: sourceTriangleOffset / 3,
+      vertices: points.map(point => {
+        const uv = uvSampler.sampleOnTriangle(sourceTriangleOffset, point.x, point.y)
+        if (!uv) throw new Error(label + ' cannot transfer UVs across an unresolved source triangle edge.')
+        return { ...point, u: uv[0], v: uv[1] }
+      }),
+    }))
+    const barrierKeys = new Set(barriers.map(([start, end]) => edgeKey(start, end)))
+    const groups = connectedPieceGroups(pieces, barrierKeys)
+    if (groups.length <= connectedPieceGroups(pieces).length) {
+      throw new Error(label === 'Spline Cut'
+        ? 'Spline Cut does not split the source. Extend the open path across suitable material boundaries.'
+        : 'Mask Map does not split the source. Adjust placement or gap tolerance so the cracks divide the material.')
+    }
+    return Object.freeze(groups.map((indices, componentIndex) => {
+      const component = this.buildComponent(pieces, indices, `${idPrefix}-component-${componentIndex}`)
+      return Object.freeze({ ...component, geometry: Object.freeze({
+        ...component.geometry,
+        ...(source.textureWrap ? { textureWrap: source.textureWrap } : {}),
+        ...(source.textureReferenceBounds ? { textureReferenceBounds: Object.freeze({ ...source.textureReferenceBounds }) } : {}),
+      }) })
+    }))
   }
 
   private buildComponent(
@@ -157,13 +204,15 @@ export class FractureRegionClipper {
   }
 }
 
-function connectedPieceGroups(pieces: readonly ClippedPiece[]): readonly (readonly number[])[] {
+/** Group conforming cells across shared geometric edges, with optional cut barriers. */
+function connectedPieceGroups(pieces: readonly ClippedPiece[], blockedEdges?: ReadonlySet<string>): readonly (readonly number[])[] {
   const ownersByEdge = new Map<string, number[]>()
   pieces.forEach((piece, pieceIndex) => {
     piece.vertices.forEach((vertex, index) => {
       const next = piece.vertices[(index + 1) % piece.vertices.length]
       if (samePoint(vertex, next)) return
       const key = edgeKey(vertex, next)
+      if (blockedEdges?.has(key)) return
       ownersByEdge.set(key, [...(ownersByEdge.get(key) ?? []), pieceIndex])
     })
   })

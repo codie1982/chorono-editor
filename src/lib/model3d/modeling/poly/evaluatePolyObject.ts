@@ -1,15 +1,26 @@
 import type { PrimitiveObject } from './primitiveSource'
-import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
+import { primitiveMeshGeneratorVersion, primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
 import { editableMeshSnapshot } from './editableMeshSource'
 import { meshUvSource } from '../../uv/meshUvSource'
 import { polyStackEvaluator } from '../stack/PolyStackEvaluator'
 import { assertPolyStackSource, polyModifierRecords, type PolyStage } from '../stack/polyStackSource'
 
+const transientViewportStages = new WeakMap<PrimitiveObject, PolyStage>()
+
+/** Associate an isolated, already-evaluated viewport result with the exact
+ * immutable temporary object that the worker evaluated. The caller owns that
+ * object and must never publish it to source/history. Weak keys release the
+ * stage after the panes relinquish their frame. Render and prefix queries
+ * still run their own normal evaluations. */
+export function rememberTransientViewportStage(object: PrimitiveObject, stage: PolyStage): void {
+  transientViewportStages.set(object, stage)
+}
+
 /** Resolve the retained base, preserving the primitive generator namespace
  * across explicit Convert. Source records are borrowed without mutation. */
 export function baseMeshSnapshot(object: PrimitiveObject): MeshSnapshot {
   if (!object.editableMesh) return primitiveMeshSnapshot(object.geometry)
-  return { ...editableMeshSnapshot(object.editableMesh), generatorVersion: 1, sourceKind: object.geometry.kind } as MeshSnapshot
+  return { ...editableMeshSnapshot(object.editableMesh), generatorVersion: primitiveMeshGeneratorVersion(object.geometry), sourceKind: object.geometry.kind } as MeshSnapshot
 }
 
 /** Evaluate the ordered 3D stack, adapting legacy M48 on read. stopBefore
@@ -18,6 +29,10 @@ export function baseMeshSnapshot(object: PrimitiveObject): MeshSnapshot {
  * fails with Needs Rebind; position-only changes replay against stable IDs.
  * Borrowed immutable CPU results use bounded checkpoints, without GPU ownership. */
 export function evaluatePolyObject(object: PrimitiveObject, stopBefore?: number, quality: 'viewport' | 'render' = 'viewport'): PolyStage {
+  if (stopBefore === undefined && quality === 'viewport') {
+    const stage = transientViewportStages.get(object)
+    if (stage) return stage
+  }
   assertPolyStackSource(object)
   const records = polyModifierRecords(object)
   if (!records.some(record => record.enabled && record.type === 'subdivision' && record.settings.renderLevels !== undefined && record.settings.renderLevels !== record.settings.levels)) quality = 'viewport'

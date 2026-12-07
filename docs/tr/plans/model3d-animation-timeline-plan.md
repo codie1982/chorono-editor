@@ -1,10 +1,16 @@
 # 3D Animation Timeline, Dope Sheet ve Curve Editor planı
 
-**28 Kasım 2026 kapsam eşlemesi:** Rig ayrı çalışma alanı olmaktan çıkarıldı.
-İskelet/Ağırlık/Poz-Yüz/Hareket, Animation içindeki görevlerdir.
-[Birleşik karakter planı](3d-animation-character-plan.md) AN-F1’i v0.6.5’e
-alır; bu belge mevcut timeline/kanal sözleşmesinin sahibidir. Aşağıdaki
-16 Kasım uygulama kayıtları yeni rig araçlarının kabulü sayılmaz.
+**5 Aralık 2026 görünüm güncellemesi.** Kurulum için **IK / Rig** ayrı
+çalışma alanıdır ve **Animation** öncesinde görünür. Skeleton, Skin ve
+Pose / Face seçili yerel modeli veya içe aktarılmış örneği odaklar. Animation
+tüm sahneyi gösterir ve seçili klipte kayıtlı karakter kontrollerini, kameraları
+ve ışıkları düzenler. Bu belge özel timeline ve kanal sözleşmesinin sahibidir.
+[Birleşik karakter planı](3d-animation-character-plan.md)
+
+**5 Aralık 2026 belge uzlaştırması.** Yerel kopyadaki eski tek Animation
+alanı önerisi, yukarıdaki güncel kurulum/klip ayrımıyla güncellenmiştir.
+Auto Key, Motion Paths, Dope Sheet ve Curve Editor uygulama kayıtları
+korunur. [Karşılaştırma ve geri alınabilir eski metinler](../../acceptance/editor-v060-local-documents-2026-12-05.json)
 
 **Durum:** ilk uygulama, 16 Kasım 2026. Özel 3D klip, kanal sahipliği,
 Timeline/Dope Sheet/Curve Editor ve aşağıdaki kayıtlı kanallar çalışır. Son
@@ -29,6 +35,61 @@ Kullanım: nesneyi Scene Explorer/viewport'ta seç, Animation'da özel klibi aç
 Properties'te bir kanalın key düğmesine veya Set Key'e bas, Dope Sheet'te
 özellikleri aç ve Curve Editor'da sayısal eğrileri düzenle. Panel ayırıcıyla
 timeline yüksekliği ayarlanabilir.
+
+## Animation çalışma alanı ve düzenleme davranışı
+
+- **Layout** dört düzen sunar. Timeline ve Dope Sheet, viewport altında
+  açılır. Curve Editor viewport'un sağında açılır. Timeline + Curves bu
+  yerleşimleri aynı anda gösterir. Dört düzen aynı seçili nesneyi, klibi,
+  playhead'i ve anahtar seçimini kullanır. Panel ölçüleri ve düzen tercihi
+  yerel görünüm ayarıdır.
+- Bir klip seçildiğinde **Auto Key** açılabilir. Başlangıç durumu kapalıdır.
+  Açıkken viewport çerçevesi kırmızı ve düğme etkin görünür. Kayıt, değişen
+  geçerli kanallara klibin yerel `timeMs` değerinde anahtar yazar veya
+  aynı zamandaki anahtarı günceller. Sürükleme ve sayısal alan hareketleri
+  tamamlandığında bir Undo adımı oluşur. Inspector elmasları ve Set Key
+  her iki durumda da kullanılabilir. İlk anahtar mevcut klip tutma
+  davranışına tabidir.
+- Auto Key kapalıyken Move, düzenlenen nesnenin seçili klipteki mevcut
+  konum değerlerine `istenen − örneklenen` farkını ekler. Aynı fark kayıtlı
+  taban konumuna uygulanır. Anahtar kimliği, zaman, easing ve diğer kanallar
+  korunur. Örneğin taban 2, örnek 5, yeni konum 6 ise 2 ve 8 konum
+  anahtarları 3 ve 9 olur. Anahtarlanmış dönme gibi diğer kanallar Inspector
+  elması, Timeline veya Auto Key ile düzenlenir.
+- **C** menüsü kameraları listeler ve **Add Camera** ile
+  **Create Camera from View** sunar. Kamera kartı etkin kareyi çizdirir ve
+  seçildiğinde viewport bakışını değiştirir. Render kamera ataması
+  Inspector'daki mevcut sahne ayarından yapılır.
+- **Motion Paths** etkin klipteki konumu örnekler. Ekranda görünen anahtar
+  zamanında bir noktayı sürüklemek XYZ konumunu aynı yerel zamanda
+  günceller. Örneğin 90° Y dönüşü ve 2 ölçek altında `(1, 0, 0)` yerel
+  konumu `(10, 0, 0)` sahne ötelemesiyle dünya uzayında `(10, 0, −2)`
+  olur. Yerel nesne, kamera, ışık ve içe aktarılmış örnekler desteklenir.
+  glTF düğümünde düzenleme farkı örneklenen parent dönüşümüyle yerel
+  uzaya çevrilir. Normalizasyon, kalibrasyon ve hareketli parent dikkate
+  alınır. Kilitli düğümün anahtarına gidilebilir. **Ghost** duraklatılmış karede
+  seçili geometrinin önceki üç kare örneğini geçici olarak çizer.
+  Hareket izi, hayalet kareler ve kamera küçük resimleri kaynak JSON'a girmez.
+- Rig kurulumu statik kaynak pozu üzerinden çalışır. Animation kayıtlı
+  Face Rig rolleri ile IK target/pole ofsetlerini ve influence değerini
+  kullanır. Kameranın veya ışığın sahneden silinmesi ve IK eşlemesinin
+  kaldırılması, o kaynağa ait özel anahtarları aynı Undo adımında kaldırır.
+  Kayıtlı anahtarlar ortak kare değerlendirmesinden geçer. Auto Key, layout
+  ve overlay için MCP, SceneAPI veya dışa aktarma komutu eklenmez.
+- **Curve Editor** sayısal aralığa Sine, seed'li Noise ve Expression
+  uygular. Önizleme ardından **Bake to Keys** sonucu bir Undo adımında
+  klibin anahtarlarına yazar. Tangent profilleri, sayısal anahtar araçları
+  ve desteklenen Out of Range ayarları özel 3D klipte açılır.
+  [Curve araçlarının kapsamı](../procedural-authoring.md)
+- **Dope Sheet** Insert, Insert Hold, Delete, Reverse, Scale Time ve
+  aralık kopyala/yapıştır işlemlerini klibin kanallarında çalıştırır.
+  Yumuşak seçim, range tutamaçları ve zaman notları yerel zaman
+  sözleşmesini kullanır. Ortak 2D panelin ses satırları 3D özel klibin
+  kaynak şemasına girmez. [Dope Sheet sözleşmesi](../../../src/lib/dope-sheet/README.md)
+
+3D teknik el kitabı §16.1 ve §16.2 ortak veri ve etkin Auto Key durumunu,
+§16.6 ise dünya uzayındaki hareket izini tarif eder. Buradaki portabl kaynak
+mevcut milisaniye sözleşmesini kullanır. [3D teknik el kitabı, s. 66–70](../references/chorono-3d-teknik-el-kitabi-v1.pdf#page=66)
 
 ## Uygulanan giriş noktaları
 
@@ -64,12 +125,12 @@ görünür ve keylenebilir olacak. 3D sahnenin dışındaki 2D kutu transform/op
 keyleri bu panelde görünmeyecek; onlar ana 2D Timeline'da kalacak. İki klibin
 değeri aynı çıktı karesinde mevcut frame değerlendirme sırasıyla birleşecek.
 
-Mevcut `ModelContentTimeline` özel klip, Set Key, key satırları ve Curve
-görünümü sunuyor. `MODEL_CONTENT_PATHS` sahne yerleşimi ve çıktı kamerasını;
-`modelContentPaths` imported instance/node için XYZ kanallarını zaten tanıyor.
-`ModelClipDraft` iç klipleri ana Timeline'dan ayrı sahipleniyor. Eksikler:
-authored primitive kanalları yok, key listesi düz, gerçek 3D Dope Sheet
-bağlanmamış, Curve/Dope etiketleri nesne ağacını ve eksenleri göstermiyor.
+Mevcut `ModelContentTimeline` özel klip, seçili nesnenin kanal ağacı,
+Set Key, Dope Sheet ve Curve görünümünü sunar. `MODEL_CONTENT_PATHS`
+sahne yerleşimi ve çıktı kamerasını, `modelContentPaths` imported
+instance/node için XYZ kanallarını tanır. Yerel primitive kanalları
+kararlı nesne adresleriyle çözülür. `ModelClipDraft` iç klipleri ana
+Timeline'dan ayrı sahiplenir.
 
 ## Görünüm ve etkileşim
 
@@ -90,9 +151,10 @@ bağlanmamış, Curve/Dope etiketleri nesne ağacını ve eksenleri göstermiyor
 - Properties'te keylenebilir alanın yanında mevcut zamanda key var/yok durumu
   ve tek kanallı **Set Key** eylemi bulunur. Üst Set Key seçili nesnenin veya
   seçili kanal grubunun uygun alanlarına uygulanır; `All` bütün 3D sahneye
-  sessizce key basmaz. Seçili klip varken mevcut inspector düzenleme davranışı
-  yerel zamanda key yazar; bu durum UI'da açıkça gösterilir. Klip yokken alan
-  statik kaynağı düzenler. İnceleme kamerası ve viewport gezinmesi key yazmaz.
+  sessizce key basmaz. Seçili klipte **Auto Key** açıkken değişen uygun alanlar
+  yerel zamanda key yazar. Kapalıyken yukarıdaki taban poz ve konum key'i
+  taşıma davranışı geçerlidir. Klip yokken alan statik kaynağı düzenler.
+  İnceleme kamerası ve viewport gezinmesi key yazmaz.
 - Key sürükleme, çoklu seçim, silme, easing, numerik değer düzenleme, Undo,
   Cancel/Apply ve tek ana Undo adımı mevcut ortak Timeline komutlarıyla çalışır.
   Clip seçimi, panel açık/kapalı durumu ve seçili keyler kaynakta tutulmaz.
@@ -183,8 +245,8 @@ adaptörüyle açılır; eksik algoritma için çalışan key düğmesi gösteri
 
 **Kapsam sınırı:** Native glTF bone keylerini Chorono keylerine topluca dönüştürme,
 animasyonlu topoloji ve yeni 2D katman türü bu timeline alt planında yoktur.
-Rig/weight araçları birleşik karakter planında Animation içinde AN-F1 olarak
-geliştirilir; eski kapsam dışı ifadesi ürün düzeyinde yasak değildir.
+Rig ve weight kurulumu **IK / Rig** çalışma alanında görünür. Karakter
+geliştirme kapsamı birleşik planda AN-F1 olarak izlenir.
 AN-F1 scalar/quaternion skeleton/face kanalları ve basit crossfade ekler;
 eski Euler derece keyleri korunur. Genel Motion Layer Manager, maskeli
 Mixer ve time-warp editörü AN-F2’dir. Mevcut Curve Editor kaldırılmaz.

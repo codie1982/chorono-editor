@@ -1,6 +1,27 @@
 import type { Mesh2DGeometry } from '@/lib/types/mesh2d'
 import { Mesh2DTopologyValidator } from './Mesh2DTopologyValidator'
 
+/** A material point in the validated triangle with the same ordered vertex IDs. */
+export interface MeshSurfaceCoordinate {
+  readonly topologyHash: string
+  readonly indices: readonly [number, number, number]
+  readonly vertexIds: readonly [string, string, string]
+  readonly r: number
+  readonly v: number
+}
+
+/** Evaluate the existing barycentric coefficients against current local px.
+ * Mesh topology changes are explicit and never bind to a different triangle. */
+export function resolveMeshSurfaceCoordinate(mesh: Mesh2DGeometry, coordinate: MeshSurfaceCoordinate) {
+  const { indices: [a, b, c], vertexIds, r, v } = coordinate
+  if (mesh.topology.topologyHash !== coordinate.topologyHash ||
+    mesh.topology.vertexIds[a] !== vertexIds[0] || mesh.topology.vertexIds[b] !== vertexIds[1] ||
+    mesh.topology.vertexIds[c] !== vertexIds[2]) throw new Error('Particle emission surface topology changed')
+  const p = mesh.positions
+  return { x: p[a * 2] * (1 - r) + p[b * 2] * r * (1 - v) + p[c * 2] * r * v,
+    y: p[a * 2 + 1] * (1 - r) + p[b * 2 + 1] * r * (1 - v) + p[c * 2 + 1] * r * v }
+}
+
 /**
  * Area-weighted uniform sampling of actual validated Mesh2D triangles. Owns
  * only a cumulative area table and borrows immutable local positions/topology.
@@ -26,12 +47,16 @@ export class Mesh2DSurfaceSampler {
 
   /** Inputs are independent uniform values in [0,1); output is an owned local-pixel point. */
   sample(u: number, v: number): { x: number; y: number } {
+    return resolveMeshSurfaceCoordinate(this.geometry, this.coordinate(u, v))
+  }
+
+  /** Capture the sampled triangle and local barycentric coordinates once. */
+  coordinate(u: number, v: number): MeshSurfaceCoordinate {
     if (![u, v].every(n => Number.isFinite(n) && n >= 0 && n < 1)) throw new RangeError('Surface samples must lie in [0,1)')
     const target = u * this.total, index = this.cumulative.findIndex(area => area > target)
     const previous = index ? this.cumulative[index - 1] : 0, r = Math.sqrt((target - previous) / (this.cumulative[index] - previous))
-    const p = this.geometry.positions, t = this.geometry.topology.triangleIndices
-    const a = t[index * 3] * 2, b = t[index * 3 + 1] * 2, c = t[index * 3 + 2] * 2
-    return { x: p[a] * (1 - r) + p[b] * r * (1 - v) + p[c] * r * v,
-      y: p[a + 1] * (1 - r) + p[b + 1] * r * (1 - v) + p[c + 1] * r * v }
+    const { triangleIndices: t, vertexIds, topologyHash } = this.geometry.topology
+    const a = t[index * 3], b = t[index * 3 + 1], c = t[index * 3 + 2]
+    return { topologyHash, indices: [a, b, c], vertexIds: [vertexIds[a], vertexIds[b], vertexIds[c]], r, v }
   }
 }

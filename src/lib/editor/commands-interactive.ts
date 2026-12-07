@@ -1,3 +1,4 @@
+import { assertWireDefinition } from '../wiring/WireAdmission'
 // ── Interactive Runtime Commands ──────────────────────────────────────────────
 // CRUD commands for Parameters, Triggers, Bindings and Segments. All follow
 // the EditorCommand pattern (pure execute/undo on the scene tree) so they
@@ -134,11 +135,26 @@ function withWires(
   return { ...scene, parameterWires: mutate(scene.parameterWires ?? []) }
 }
 
-export function makeAddParameterWireCmd(wire: ParameterWire): EditorCommand {
+/** Add an admitted Wire through editor history. Undo restores the original
+ * collection shape and order, including an absent legacy collection. */
+export function makeAddParameterWireCmd(wire: ParameterWire, validate = true): EditorCommand {
+  let hadCollection = false
   return {
     label: 'Add Parameter Wire',
-    execute: (scene) => withWires(scene, (ws) => [...ws, wire]),
-    undo:    (scene) => withWires(scene, (ws) => ws.filter((w) => w.id !== wire.id)),
+    execute: (scene) => {
+      if (validate) {
+        if (scene.parameterWires?.some(item => item.id === wire.id)) throw new Error('Wire id must be unique.')
+        assertWireDefinition(scene, wire)
+      }
+      hadCollection = scene.parameterWires !== undefined
+      return withWires(scene, ws => [...ws, wire])
+    },
+    undo: (scene) => {
+      const remaining = (scene.parameterWires ?? []).filter(item => item.id !== wire.id)
+      if (hadCollection || remaining.length) return { ...scene, parameterWires: remaining }
+      const { parameterWires: _wires, ...source } = scene
+      return source
+    },
   }
 }
 
@@ -150,15 +166,20 @@ export function makeDeleteParameterWireCmd(wire: ParameterWire): EditorCommand {
   }
 }
 
+/** Update a saved Wire through history. Disabling remains available for
+ * missing endpoints, so users can recover old or deleted sources. */
 export function makeUpdateParameterWireCmd(
   wireId: string,
   prev: ParameterWire,
   next: ParameterWire,
+  validate = true,
 ): EditorCommand {
   return {
     label: 'Update Parameter Wire',
-    execute: (scene) => withWires(scene, (ws) =>
-      ws.map((w) => (w.id === wireId ? next : w))),
+    execute: (scene) => {
+      if (validate && next.enabled) assertWireDefinition(scene, next)
+      return withWires(scene, ws => ws.map(w => w.id === wireId ? next : w))
+    },
     undo:    (scene) => withWires(scene, (ws) =>
       ws.map((w) => (w.id === wireId ? prev : w))),
   }

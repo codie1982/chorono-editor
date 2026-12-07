@@ -1,5 +1,8 @@
 import type { ChronoScene, Keyframe, Track } from '@/lib/types'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
+import { particleParameterChannel } from '../particles/simulation/ParticleParameterChannels'
+import { assertParticleParameterKey } from './authoring/particleKeys'
+import { modifierParameterChannel } from '../modifiers/parameterAnimation'
 import { readPropertyPath } from '../scene/properties/readPropertyPath'
 import { assertTrackValues } from '../animation/typedValues'
 import { nextKfId } from '@/lib/defaults'
@@ -27,7 +30,9 @@ export function makeAddAnimationCmd(
       if (!timeline || !layer) return scene
       assertTimelineEditTarget(scene, timelineId, target, context)
       if (timeline.tracks.some(t => t.target === target)) return scene
-      const value = readPropertyPath(layer, propertyPath)
+      const particle = particleParameterChannel(layer, propertyPath)
+      const value = modifierParameterChannel(layer, propertyPath)?.value ?? particle?.value ?? readPropertyPath(layer, propertyPath)
+      if (particle) assertParticleParameterKey(scene, target, particle.value)
       if (keyId && value === undefined) throw new Error('Set this property on the layer before adding its first key; missing payloads are not created.')
       const keyframes: Keyframe[] = keyId ? [{
         id: keyId,
@@ -35,7 +40,7 @@ export function makeAddAnimationCmd(
         value: value as import('../types').AnimatableValue,
         easing: { type: 'easeOut' },
       }] : []
-      added = { target, keyframes }
+      added = { target, ...(particle ? { label: `${particle.nodeId} · ${particle.label}` } : {}), keyframes }
       if (keyId) assertTrackValues(added, value)
       return { ...scene, timelines: scene.timelines.map(t => t.id === timelineId ? { ...t, tracks: [...t.tracks, added!] } : t) }
     },

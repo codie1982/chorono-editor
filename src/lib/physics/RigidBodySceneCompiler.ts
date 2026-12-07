@@ -1,18 +1,21 @@
-import { hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
+import { canonicalJson, hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
 import { SimulationClock } from '@/lib/simulation/SimulationClock'
 import type { ChronoScene } from '@/lib/types'
 import type {
   RigidBodyAuthoring,
   RigidBodyBakeRecipe,
   RigidBodySnapshot,
+  RigidBakeEnvironment,
 } from '@/lib/types/physics'
 import {
   RigidBodyLayerCompiler,
   type PreparedCompoundColliderGeometry,
   type PreparedConvexColliderGeometry,
 } from './RigidBodyLayerCompiler'
+import { prepareRigidWorldEnvironment } from './RigidWorldEnvironment'
+import { captureRigidKinematicSource, prepareRigidKinematicPose } from './RigidKinematicMotion'
 
-export { isRigidRectangleLayerCandidate } from './RigidBodyLayerCompiler'
+export { getRigidBodyCollider, isRigidRectangleLayerCandidate } from './RigidBodyLayerCompiler'
 
 export interface RigidBodyBakeInput {
   readonly timelineId: string
@@ -23,10 +26,12 @@ export interface RigidBodyBakeInput {
   readonly pixelsPerMeter?: number
   readonly gravityMetersPerSecondSquared?: { readonly x: number; readonly y: number }
   readonly bodies: readonly RigidBodyAuthoring[]
+  readonly environmentHelperIds?: readonly string[]
 }
 
-export type RigidBodySnapshotBakeInput = Omit<RigidBodyBakeInput, 'bodies'> & {
+export type RigidBodySnapshotBakeInput = Omit<RigidBodyBakeInput, 'bodies' | 'environmentHelperIds'> & {
   readonly bodies: readonly RigidBodySnapshot[]
+  readonly environment?: RigidBakeEnvironment
 }
 
 /**
@@ -46,13 +51,28 @@ export class RigidBodySceneCompiler {
    * order. Unsupported hierarchy/drivers fail instead of being approximated.
    */
   compile(scene: ChronoScene, input: RigidBodyBakeInput): RigidBodyBakeRecipe {
+    return this.compileSnapshots(scene, { ...input, ...this.captureWorldBodies(scene, input) })
+  }
+
+  /** Capture explicit Physics Scene bodies and helpers for composition with a
+   * prepared topology event. Snapshots are detached and keep world order. */
+  captureWorldBodies(scene: ChronoScene, input: RigidBodyBakeInput): Pick<RigidBodySnapshotBakeInput, 'bodies' | 'environment'> {
+    const prepared = prepareRigidWorldEnvironment(scene, input.bodies, input.environmentHelperIds ?? [],
+      finitePositive(input.pixelsPerMeter ?? 100, 'Pixels per metre'))
     const ids = new Set<string>()
-    const bodies = input.bodies.map(authoring => {
+    const bodies = prepared.bodies.map(authoring => {
       if (!authoring.layerId || ids.has(authoring.layerId)) throw new Error(`Rigid body layer id is missing or duplicated: ${authoring.layerId}`)
       ids.add(authoring.layerId)
-      return this.compileBodySnapshot(scene, authoring)
+      if (authoring.motionType !== 'kinematic') return this.compileBodySnapshot(prepared.scene, authoring)
+      const timeline = scene.timelines.find(candidate => candidate.id === input.timelineId)
+      if (!timeline) throw new Error(`Rigid bake timeline does not exist: ${input.timelineId}`)
+      const snapshot = this.layerCompiler.compile(scene, authoring, undefined, timeline.id)
+      const layer = scene.layers.find(candidate => candidate.id === authoring.layerId)!
+      const kinematic = captureRigidKinematicSource(layer, timeline)
+      const initial = prepareRigidKinematicPose(snapshot, kinematic)(input.startTimeMs)
+      return { ...snapshot, kinematic, centerPx: { x: initial.centerX, y: initial.centerY }, angleDeg: initial.angleDeg }
     })
-    return this.compileSnapshots(scene, { ...input, bodies })
+    return { bodies, environment: prepared.environment }
   }
 
   /**
@@ -96,31 +116,33 @@ export class RigidBodySceneCompiler {
     })
     const bodies = input.bodies
     const sourceRevision = hashRigidBodySource(input.timelineId, bodies)
-    const recipeHash = hashCanonicalRecords('rigid-bake-recipe-v1', [
-      `source:${sourceRevision}`, `timeline:${input.timelineId}`, `start:${startTimeMs}`,
-      `duration:${durationMs}`, `step:${stepHz}`, `sample:${sampleFps}`, `ppm:${pixelsPerMeter}`,
-      `gravity:${gravity.x},${gravity.y}`, 'solver:matter-js@0.20.0',
-    ])
-    return {
+    const recipe: Omit<RigidBodyBakeRecipe, 'recipeHash'> = {
       version: 1, kind: 'rigidPose',
       source: { kind: 'rigidScene', ownerId: input.timelineId, revision: sourceRevision },
-      recipeHash, timelineId: input.timelineId, startTimeMs, durationMs, stepHz, sampleFps,
+      timelineId: input.timelineId, startTimeMs, durationMs, stepHz, sampleFps,
       pixelsPerMeter, gravityMetersPerSecondSquared: { x: gravity.x, y: gravity.y },
       solverId: 'matter-js', solverVersion: '0.20.0', bodies,
+      ...(input.environment ? { environment: input.environment } : {}),
     }
+    return { ...recipe, recipeHash: hashRigidBodyBakeRecipe(recipe) }
   }
 
   /** Recompiles a stored recipe's authored inputs and compares its provenance. */
   isCurrent(recipe: RigidBodyBakeRecipe, scene: ChronoScene): boolean {
     try {
+      const derived = new Set(recipe.environment?.colliderLayerIds ?? [])
       const current = this.compile(scene, {
         timelineId: recipe.timelineId, startTimeMs: recipe.startTimeMs, durationMs: recipe.durationMs,
         stepHz: recipe.stepHz, sampleFps: recipe.sampleFps, pixelsPerMeter: recipe.pixelsPerMeter,
         gravityMetersPerSecondSquared: recipe.gravityMetersPerSecondSquared,
-        bodies: recipe.bodies.map(body => ({
+        environmentHelperIds: recipe.environment?.helperIds,
+        bodies: recipe.bodies.filter(body => !derived.has(body.layerId)).map(body => ({
           layerId: body.layerId, motionType: body.motionType, collider: body.collider,
           material: body.material, initialVelocityPxPerSecond: body.initialVelocityPxPerSecond,
           initialAngularVelocityDegPerSecond: body.initialAngularVelocityDegPerSecond,
+          ...(body.contactMaterial ? { contactMaterial: body.contactMaterial } : {}),
+          ...(body.initialActivation ? { initialActivation: body.initialActivation } : {}),
+          ...(body.collisionFilter ? { collisionFilter: body.collisionFilter } : {}),
         })),
       })
       return current.source.revision === recipe.source.revision && current.recipeHash === recipe.recipeHash
@@ -139,6 +161,8 @@ export function hashRigidBodyBakeRecipe(recipe: Omit<RigidBodyBakeRecipe, 'recip
     `ppm:${recipe.pixelsPerMeter}`,
     `gravity:${recipe.gravityMetersPerSecondSquared.x},${recipe.gravityMetersPerSecondSquared.y}`,
     `solver:${recipe.solverId}@${recipe.solverVersion}`,
+    ...(recipe.environment ? [`environment:${canonicalJson(recipe.environment)}`] : []),
+    ...(recipe.appliedFracture ? [`applied-fracture:${canonicalJson(recipe.appliedFracture)}`] : []),
     ...(recipe.fractureEvents ?? []).flatMap(event => [
       `fracture:${event.id}`, `fracture-time:${event.timeMs}`, `fracture-tick:${event.tick}`,
       `fracture-source:${event.sourceBodyId}`, `fracture-fragments:${event.fragmentBodyIds.join(',')}`,
@@ -154,6 +178,9 @@ export function hashRigidBodyBakeRecipe(recipe: Omit<RigidBodyBakeRecipe, 'recip
         `fracture-explosion-spin:${event.explosion.spinVelocityDegPerSecond}`,
         `fracture-explosion-random:${event.explosion.variation},${event.explosion.seed}`,
       ] : []),
+      ...(event.waitForTrigger !== undefined ? [`fracture-wait:${event.waitForTrigger}`] : []),
+      ...(event.radialImpulse ? [`fracture-radial-impulse:${canonicalJson(event.radialImpulse)}`] : []),
+      ...(event.outcome ? [`fracture-outcome:${event.outcome}`] : []),
       ...(event.realization ? [
         `fracture-impact-body:${event.realization.contactBodyId}`,
         `fracture-impact-speed:${event.realization.relativeNormalSpeedPxPerSecond}`,
@@ -201,6 +228,10 @@ export function hashRigidBodySource(timelineId: string, bodies: readonly RigidBo
       ...(body.visual.centerOfMassLocalPx ? [`visual-com:${body.visual.centerOfMassLocalPx.x},${body.visual.centerOfMassLocalPx.y}`] : []),
       `material:${body.material.densityKgPerSquareMeter},${body.material.friction},${body.material.restitution},${body.material.airFriction}`,
       `velocity:${body.initialVelocityPxPerSecond.x},${body.initialVelocityPxPerSecond.y},${body.initialAngularVelocityDegPerSecond}`,
+      ...(body.contactMaterial ? [`contact-material:${body.contactMaterial}`] : []),
+      ...(body.initialActivation && body.initialActivation !== 'immediately' ? [`initial-activation:${body.initialActivation}`] : []),
+      ...(body.collisionFilter ? [`collision-filter:${body.collisionFilter.category},${body.collisionFilter.mask}`] : []),
+      ...(body.kinematic ? [`kinematic:${canonicalJson(body.kinematic)}`] : []),
     ]),
   ])
 }

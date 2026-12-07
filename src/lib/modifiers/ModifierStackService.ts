@@ -1,4 +1,4 @@
-import { sourceEditingIndex } from './sourceEditing'
+import { splineEditingPrefix } from './sourceEditing'
 import { meshModifierRestIdentity } from './mesh/restIdentity'
 import type { Layer } from '../types'
 import type { ModifierGeometry, GeometryModifierStackData } from './geometryTypes'
@@ -39,24 +39,29 @@ export class ModifierStackService {
     return structuredClone({ version: 1, source, modifiers })
   }
 
+  /** Resolve the authored source for a modern editable modifier chain. Empty
+   * prefixes borrow native records; conversion outputs use the normal prefix
+   * evaluator. Generated output stays available through projectModifierLayer. */
+  splineInput(layer: Layer, stack: GeometryModifierStackData): import('../types/spline').SplinePathData | undefined {
+    const prefix = splineEditingPrefix(stack, this.registry)
+    if (prefix === undefined) return undefined
+    const input = prefix === 0 ? stack.source : this.evaluator.execute(stack, { layerId: layer.id }, prefix)
+    return input.kind === 'spline' ? input.spline : undefined
+  }
+
   /** Validate the complete result while retaining identity/placement/paint.
-   * For an admitted input-editing owner, the authored Layer keeps the input
-   * spline, not the generated boundary snapshot. Frame/output consumers use
-   * withGeometry/projectModifierLayer. Legacy result storage is unchanged. */
+   * The authored Layer keeps its editable source for modern Spline chains.
+   * Frame/output consumers materialize the evaluated result separately. */
   execute(layer: Layer, stack: GeometryModifierStackData): Layer {
     const result = this.withGeometry(layer, stack, this.evaluator.execute(stack, { layerId: layer.id }))
-    const index = sourceEditingIndex(stack, this.registry)
-    if (index !== undefined) {
-      const input = index === 0 ? stack.source : this.evaluator.execute(stack, { layerId: layer.id }, index)
-      if (input.kind !== 'spline') throw new Error('The editable Outline input must be a Spline.')
-      return { ...result, spline: input.spline }
-    }
+    const spline = this.splineInput(layer, stack)
+    if (spline) return { ...result, spline }
     return result
   }
   /** Explicitly materialize evaluated boundaries and drop the recipe. Unlike
-   * execute (authoring), Bake never substitutes an editable upstream source. */
-  bake(layer: Layer): Layer {
-    const stack = this.stackFor(layer)
+   * execute (authoring), Bake never substitutes an editable upstream source.
+   * A caller may pass an explicitly sampled playhead recipe for this bake. */
+  bake(layer: Layer, stack = this.stackFor(layer)): Layer {
     let geometry = this.evaluator.execute(stack, { layerId: layer.id })
     if (geometry.kind === 'mesh2d' && stack.source.kind === 'mesh2d'
       && geometry.mesh.geometry.topology.topologyHash === stack.source.mesh.geometry.topology.topologyHash) {
@@ -114,11 +119,11 @@ export class ModifierStackService {
  * is admitted separately: its authored Layer carries original input points.
  * Conversion-only splines keep their existing authored-override contract. */
 export function modifierOutputReadOnly(layer: Layer | null | undefined): boolean {
-  if (layer?.modifierStack && sourceEditingIndex(layer.modifierStack, geometryModifierRegistry) !== undefined) return false
+  if (modifierEditsInputSpline(layer)) return false
   return !!layer?.modifierStack?.modifiers.some(item => item.enabled && !geometryModifierRegistry.get(item.type).descriptor.preservesSourceEditing)
 }
 
 /** Source-vs-evaluated geometry boundary for native Edit consumers. */
 export function modifierEditsInputSpline(layer?: Layer | null): boolean {
-  return !!layer?.modifierStack && sourceEditingIndex(layer.modifierStack, geometryModifierRegistry) !== undefined
+  return !!layer?.modifierStack && splineEditingPrefix(layer.modifierStack, geometryModifierRegistry) !== undefined
 }

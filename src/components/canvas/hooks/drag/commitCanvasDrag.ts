@@ -1,6 +1,8 @@
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
+import type { PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
+import type { ViewportRecordingSample } from '@/lib/editor/viewportRecording'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { prepareCloneDrag, cloneDragOffsets } from './cloneDragPreview'
@@ -8,6 +10,8 @@ import type { ActiveDrag } from '../../types/canvasDragTypes'
 import type { CanvasDragPreview, CanvasLayerChange } from './dragTypes'
 
 export interface CanvasDragCommitOptions {
+  planTransform?: PlanViewportTransform
+  recording?: ReadonlyMap<string, readonly ViewportRecordingSample[]>
   buildLayerCommitCommands?: (changes: readonly CanvasLayerChange[]) => EditorCommand[]
   onAfterLayerCommit?: (prev: Layer, next: Layer) => void
   onSelectLayer: (id: string | null, shiftHeld?: boolean) => void
@@ -23,15 +27,23 @@ export interface CanvasDragCommitOptions {
  * The optional legacy notification runs only when no atomic builder is supplied. */
 export function commitCanvasDrag(editor: EditorStateReturn, base: ChronoScene, drag: ActiveDrag,
   preview: CanvasDragPreview, options: CanvasDragCommitOptions): void {
+  if ((drag.kind === 'splinePoint' || drag.kind === 'splineGeometry' || drag.kind === 'splineHandle') && drag.pointPose && preview.splinePointPositions) {
+    drag.pointPose.commit(editor, base, preview.splinePointPositions, options.recording)
+    return
+  }
   if (preview.geometryCommand) { editor.commitTransaction(preview.geometryCommand); return }
   if (drag.kind === 'move' && drag.cloneMode) {
     commitClone(editor, base, drag, preview, options)
     return
   }
-  const commands = preview.changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev))
-  commands.push(...(options.buildLayerCommitCommands?.(preview.changes) ?? []))
+  const commands = options.planTransform
+    ? options.planTransform(base, preview.changes, options.recording)
+    : [
+      ...preview.changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev)),
+      ...(options.buildLayerCommitCommands?.(preview.changes) ?? []),
+    ]
   editor.commitTransaction(makeBatchCmd(dragLabel(drag.kind, preview.changes.length), commands))
-  if (!options.buildLayerCommitCommands) preview.changes.forEach(change => options.onAfterLayerCommit?.(change.prev, change.next))
+  if (!options.planTransform && !options.buildLayerCommitCommands) preview.changes.forEach(change => options.onAfterLayerCommit?.(change.prev, change.next))
 }
 
 /** Commit the same forest command used by the visible preview. Legacy direct

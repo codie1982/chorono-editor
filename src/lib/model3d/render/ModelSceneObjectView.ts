@@ -1,5 +1,6 @@
 import { DirectionalLight, Group, Mesh, MeshBasicMaterial, PointLight, SphereGeometry, SpotLight, type Light, type Object3D } from 'three'
 import { isPunctualSceneLight, MODEL_SPOT_HALF_ANGLE, type ModelPunctualLight, type ModelSceneObject } from '../source/modelSceneObjects'
+import { effectiveSceneLightTarget } from '../source/modelLightAim'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { ModelSceneGuideView, type ModelSceneGuideOptions } from './ModelSceneGuideView'
 
@@ -12,7 +13,7 @@ export class ModelSceneObjectView {
   readonly guide = new ModelSceneGuideView()
   private readonly markerGeometry = new SphereGeometry(.17, 8, 6)
   private readonly markerMaterial = new MeshBasicMaterial()
-  private readonly byId = new Map<string, Object3D>()
+  private readonly byId = new Map<string, { marker: Object3D; source: ModelSceneObject }>()
   private authored: readonly ModelPunctualLight[] = []
   private shadowStorage?: ResourceReservation
 
@@ -38,7 +39,7 @@ export class ModelSceneObjectView {
         marker.position.set(object.position.x, object.position.y, object.position.z)
         marker.userData.choronoSceneObjectId = object.id
         marker.userData.choronoFrozen = object.frozen === true
-        this.markers.add(marker); this.byId.set(object.id, marker)
+        this.markers.add(marker); this.byId.set(object.id, { marker, source: object })
       }
       if (isPunctualSceneLight(object) && (inspection ? object.visible !== false : object.renderable !== false))
         this.lights.add(createLight(object))
@@ -47,7 +48,14 @@ export class ModelSceneObjectView {
   }
 
   /** Return an editor marker for picking, framing and selected bounds. */
-  marker(id: string): Object3D | undefined { return this.byId.get(id) }
+  marker(id: string): Object3D | undefined { return this.byId.get(id)?.marker }
+
+  /** Return the visible aim point for framing both ends of a light or camera. */
+  frameTarget(id: string): Readonly<ModelSceneObject['target']> | undefined {
+    const object = this.byId.get(id)?.source
+    if (object?.kind === 'light') return effectiveSceneLightTarget(object)
+    return object?.kind === 'camera' && object.aim === 'free' ? undefined : object?.target
+  }
 
   /** Copy authored light records into a detached export group. */
   exportLights(): Group {
@@ -78,7 +86,8 @@ function createLight(source: ModelPunctualLight): Light {
   light.castShadow = source.shadows
   if (light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight) light.shadow.mapSize.set(512, 512)
   if (light instanceof DirectionalLight || light instanceof SpotLight) {
-    light.lookAt(source.target.x, source.target.y, source.target.z)
+    const target = effectiveSceneLightTarget(source)
+    light.lookAt(target.x, target.y, target.z)
     light.target.position.set(0, 0, -1); light.add(light.target)
   }
   return light

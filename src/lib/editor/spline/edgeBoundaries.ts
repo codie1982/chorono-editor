@@ -15,7 +15,9 @@ import { assertLayerAncestors } from '../../scene/hierarchy/assertLayerAncestors
  * they are read-only. No scene mutation or renderer/browser resource ownership.
  * Basic Shapes/Mesh are not spline boundary targets. Finite 2,048-edge budget. */
 export function readSplineEdgeBoundaries(scene: ChronoScene, target: Layer, timeMs = 0, overrides?: OverrideMap): SplineEdgeBoundary[] {
-  const boundaries = splineEdgeBoundaries(target.spline!), index = new LayerIndex(scene.layers), scope = editorSoloScope(scene.layers, false, index)
+  const boundaries: SplineEdgeBoundary[] = splineEdgeBoundaries(target.spline!).map(boundary =>
+    ({ ...boundary, source: { layerId: target.id, edgeId: boundary.key } }))
+  const index = new LayerIndex(scene.layers), scope = editorSoloScope(scene.layers, false, index)
   const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides, world = createLayerWorldMatrixResolver(scene, timeMs, frame, index), targetWorld = world(target)
   if (Math.abs(targetWorld.determinant()) < 1e-9) throw new Error('Trim/Extend needs a nonsingular layer transform.')
   const inverse = targetWorld.invert()
@@ -25,7 +27,8 @@ export function readSplineEdgeBoundaries(scene: ChronoScene, target: Layer, time
     if (Array.from(index.ancestorIds([layer.id])).some(id => index.get(id)?.hidden)) continue
     const evaluated = materializeLayerOverrides(layer, frame), matrix = inverse.multiply(world(layer))
     for (const boundary of splineEdgeBoundaries(evaluated.spline!)) {
-      boundaries.push({ key: `${layer.id}/${boundary.key}`, controls: boundary.controls.map(point => matrix.applyToPoint(point)) })
+      boundaries.push({ key: `${layer.id}/${boundary.key}`, objectKey: `${layer.id}/${boundary.objectKey}`,
+        controls: boundary.controls.map(point => matrix.applyToPoint(point)), source: { layerId: layer.id, edgeId: boundary.key } })
       if (boundaries.length > 2048) throw new Error('Trim/Extend boundary budget exceeded; hide or isolate unrelated splines.')
     }
   }

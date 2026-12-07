@@ -65,7 +65,7 @@ sonunda kapatıldı; tekrar üretim komutu aşağıdadır.
 
 Public domain girişi `src/lib/mesh2d/skin2d/index.ts`; native command ve MCP
 metadata sahibi `src/lib/editor/geometryAuthoring/MeshSkinActions.ts`.
-Edit dock içindeki `MeshSkinPanel` ve canvas `SkinWeightOverlay` aynı authoring
+Rig dock içindeki `MeshSkinPanel` ve canvas `SkinWeightOverlay` aynı authoring
 hesaplarını kullanır. Var olan `pivotLink2d` ve `twoBoneIK2d` anlamları değişmez.
 
 `Mesh2DData.skin` v1; topology hash, rest identity, bone layer ID'leri,
@@ -111,15 +111,22 @@ rest görünümünü koruyabilir; final raster admission bozuk skin'i reddeder.
 
 1. Mesh'e yeterli Grid/Delaunay bölünmesi ekle ve topolojiyi sabitle.
 2. Mesh ile aynı grupta kontrol katmanlarını kur; gerekiyorsa pivot link/IK bağla.
-3. Edit → Skin weights: kemikleri seç; **Bind and initialize weights**.
-4. Active bone seç; Vertex/Edge/Face seçimiyle sayısal ağırlık uygula veya
+3. **Rig → Skin** içinde kemikleri seç ve **Bind and initialize weights** düğmesine bas.
+4. **Rig → Weights** içinde Active bone seç. Flat görünümde Vertex/Edge/Face seçimiyle sayısal ağırlık uygula veya
    **Paint and show weights** ile viewport'ta boya. Escape taslağı iptal eder.
-5. Kemik rotasyon/hedef kanallarını mevcut Timeline üzerinden animasyonla.
+5. **Pins** altında seçili vertex'leri veya bir sınır grubunu sabitle.
+   Geçerli pinler Skin hareketi sırasında Mesh'in yerel rest konumunda kalır.
+6. Kemik rotasyon/hedef kanallarını ve Skin Influence değerini mevcut Timeline
+   üzerinden animasyonla. Kemik ve hedef işaretleri viewport rehberidir.
 
 Otomatik ağırlık, bind uzayındaki segmentlere uzaklıktan en yakın dört etkiyi
 önerir. Düzenleme yarıçapı en uzun segmentin %20'si, en az 1 local px'dir;
-düzenlenmiş inverse-square dağılım normalize edilir. Bu bir anatomik veya
-kök-pin solver'ı değildir: sabit kök bölgesini ilgili kemiğe %100 bağla.
+düzenlenmiş inverse-square dağılım normalize edilir. Sabit pinler, LBS
+sonucunun yerine yerel rest konumunu kullanır. Bu, Mesh topoloji kitapçığının
+§10.1, s.23'teki local LBS birleşimine uygulanır. Simülasyon kitapçığının
+§XPBD, s.34–36'daki kinematik veya ters kütleli pin çözümü fizik ailesine aittir.
+10 px yalnız bir kemiğe verildiğinde, o kemiğe %50 bağlı pinsiz komşu
+5 px ilerler ve pinli vertex aynı yerel koordinatı korur.
 Birbirine yakın bağımsız uzuvlar manuel bölge/ağırlık düzeltmesi gerektirebilir.
 
 Fırça bir stroke boyunca her vertex için en büyük falloff'u bir kez uygular;
@@ -191,3 +198,198 @@ Eğimli kartlar perspektif UV/GPU depth kullanır; yerel XYZ yüzey ve Bend/Twis
 Yeni F1/D1–D3/W1 dilimlerinde ayak teması, yüzey izi ve gerçek esnek zincir
 hesabı geliştirilir. Corrective/ileri yüz rig'i ayrı authoring kapsamıdır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
 Çiçek/16 çim/kol/saç ile Ada/Piko provaları birleşik kabulün zorunlu parçalarıdır.
+
+## Mesh2D dinamik yüzey maskesi
+
+Dinamik Yüzey, bir Mesh2D katmanının görünümünü hareket veya partikül temasına göre
+değiştirir. Zaman damgalı fırça olayları mesh dokusunun UV alanında saklanır.
+Oynatma maskeyi kompozisyon zamanından örnekler. Bükülen vertex konumları
+değişirken aynı UV üzerindeki iz yüzeyle birlikte hareket eder.
+
+### Kullanım
+
+1. 2D Graphics'te bir **Mesh2D Grid** ile bir hareket kaynağı oluşturun.
+   Örneğin bir dikdörtgeni gridin üstünde 0 ile 1.000 ms arasında hareket ettirin.
+2. Mesh'i seçin, **Properties → Dynamic Surface** bölümünü açın. **Paint**
+   ön ayarını uygulayın ve dikdörtgeni listeden veya **Pick source in Canvas**
+   ile seçin. **Tire Track** daha dar bir fırçayla yönlü iz üretir. Boyut ve
+   mesafe kompozisyon pikseli, fırça kaydırmaları yönlü fırça eksenlerindeki pikseli,
+   kuruma yarı ömrü milisaniye cinsindendir.
+3. **Prepare Mask Preview** ile damgaları üretin ve zaman çizgisinde sonucu
+   kontrol edin. **Apply Mask Bake** maskeyi tek bir geri alınabilir işlemde
+   Mesh2D'ye bağlar. **Jobs & Bake** işin durumunu ve iptal seçeneklerini gösterir.
+4. **Open UV Mask** sonucu Texture Mode'da açar. Bu görünümde zamana göre
+   maskeyi inceleyebilir ve geçerli kareyi bağımsız bir PNG asset'i olarak
+   kaydedebilirsiniz. Mesh üzerinde **Baked mask** ile sonucu açıp kapatabilirsiniz.
+
+**Rain** ön ayarı, mevcut bir planar partikül playback bake'i ile ilk mesh
+içi partikül örneğini kullanır. Doğrudan çarpışma verisini kullanmak için
+**Particle hit** kuralını seçin ve simülasyonda bu Mesh2D'yi etkileşim hedefi
+yapın. Emitter'ın uygulanan playback bake'i seçilen zaman aralığını
+kapsamalıdır. Canlı Skin kullanan çarpışma hedeflerinde partikül solver'ı
+önceden değerlendirilmiş bir Mesh2D deformasyon klibi gerektirir. **Follow source** seçilen anda tek damga gösterir. **Distance
+trail** kat edilen mesafeye göre damgaları biriktirir.
+
+### Veri ve çalışma süresi
+
+- `src/lib/mesh2d/surfaceMask` kaynak tarifi, projeksiyon, bake, doğrulama,
+  serileştirme ve maskenin sayısal oynatımına sahip. Geometri ve zaman
+  değerlendirmesinde mevcut planar mesh, keyframe, skin ve partikül playback
+  yollarını kullanır. Partikül solver'ı yüzey bake işi tarafından yürütülmez.
+- Hareket yolu 60 Hz örneklerden oluşur. Mesafe kuralı ara damga zamanı ve
+  konumunu örnekler arasında hesaplar. Damganın merkezi ve yön vektörleri
+  o andaki deforme üçgenden barycentric ağırlıklarla rest UV'ye taşınır.
+  Normalize UV sağa ve aşağı artar. Partikül playback zamanı yayına
+  başlangıçla birleştirilir ve metre koordinatları kompozisyon pikseline çevrilir.
+- `BakeService` ve mevcut executor kuyruğu hazırlık, iptal, eski sonuç tespiti
+  ve Apply yaşam döngüsünü yönetir. Önizleme editör belgesine yazılmaz.
+  Apply, değişmez v1 `meshSurfaceMask` asset'ini ve mesh bağını birlikte
+  yazar. Undo önceki bağı ve asset listesini geri yükler. Sahne JSON'u
+  damgaları tek taşınabilir asset içinde saklar. Atlas ve ara kareler
+  kaynak belgeye veya undo kayıtlarına yazılmaz.
+- Damgalar zaman sırasıyla uygulanır. Birikim `A + (1 − A) × a` ve kuruma
+  `A × 2^(−Δt / yarıÖmür)` ile hesaplanır. Kuruma devre dışıyken
+  kalıcı iz oluşur. Aynı zaman ve kaynak aynı sonucu üretir. Geriye
+  aramada önceki bir ara durumdan veya boş maskeden yeniden örneklenir.
+- Mesh renderer maskeyi mevcut UV üçgenleriyle Canvas2D yüzeyine çizer.
+  Seçilen renk ya da görsel, mesh'in mevcut alfasını koruyarak temel görünümü
+  kaplar. Bu işlem katman efektlerinden önce yapılır. Editör raster çıktısı
+  aynı yolu kullanır. Dokunun mevcut konum/fit/flip ayarları maske UV'lerini
+  değiştirmez.
+
+### Destek ve kabul
+
+İlk profil düz Mesh2D ve üretilmiş planar, örtüşmeyen, normalize UV
+düzenlerini destekler. Uygulanabilir UV boyutları 128, 256 ve 512'dir.
+Damga, örnek ve piksel işi için sınırlar vardır. Özel UV adaları, 2.5D ve
+3D malzeme tepkisi, yükseklik/normal haritası ve maskeden fiziksel
+deformasyon bu profilin kapsamı dışındadır. Yerleşik Player, Runtime
+ve vektör çıktısı için destek durumu [uyumluluk matrisinde](../../compatibility/playback.json)
+kayıtlıdır.
+
+[Chorono Simülasyon ve Deformasyon Teknik Kitapçığı](references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf),
+iç sürüm 1.1, s. 24–26, 28–29, 47–49 ve 51–53.
+Üçgen projeksiyonu ve rest UV örnekleme s. 24–25 ile, sabit örnek saatleri
+ve geri arama s. 26 ve 28–29 ile, türetilmiş veri sahipliği ve kaynak
+doğrulaması s. 47–49 ile, iş sınırları s. 51–53 ile eşlendi. Bu profil
+yüzey görünümü için Canvas2D kullanır. Kitapçıktaki diğer solver ve
+malzeme profilleri mevcut kabulün parçası değildir.
+
+Bağımsız kontroller `surfaceMask.test.ts` içindedir. UV `(.3, .2)`,
+örnek üçgen büküldüğünde `(30, 20)` konumundan `(50, 22)` konumuna taşınır.
+Aynı texelde 0,4 ve 0,5 alfa birikimi 0,7'dir. Bir yarı ömür sonra 0,35
+elde edilir. Sekiz bit alfa örnekleri sırasıyla 178 ve 89'dur.
+
+v0.6.0 çalışma ağacında 719 dosyada 5.162 test, TypeScript denetimi, MCP ve
+Next derlemesi, sibling uyumluluk denetimi ve macOS ARM64 Electron paketlemesi
+geçti. Paketli editörün deneme sahnesinde 13 hareket damgası üretildi.
+Canvas ve Final Native PNG örneği aynı RGBA değerini verdi (196, 98, 74, 255).
+Skin ağırlıkları uygulandığında aynı örnek kompozisyonda (55, 78)
+noktasından (125, 78) noktasına taşındı. Texture Mode zaman taraması, PNG
+asset'i, Discard, Undo ve taşınabilir sahneyi yeniden açma denendi.
+Ayrı sayısal testte 2 m/s hız, 0,1 m partikül yarıçapı ve 0,02 m collider
+kalınlığı 445 ms temas üretti. Temas gövde kenarına geri taşındığında
+damga UV (0, 0,5) konumuna düştü.
+
+## v0.6.0 Mesh2D düzenleme ve modifier akışları
+
+**Add → Mesh & Surface → Structured Grid** ile çizim aracını açın.
+Viewport'ta iki köşe arasında sürükleyerek en ve boyu belirleyin. Shift kare
+çizer. Snap iki köşeye uygulanır. Bıraktığınızda tek işlem kaydedilir. Tek
+tıklama 240 × 160 px grid yerleştirir. Esc taslağı iptal eder ve çizimden çıkar.
+
+Yeni grid bir yatay ve bir dikey bölümle başlar. Bölüm sayıları **Properties → Transform** içinde X/Y değerlerinin altındaki
+**Horizontal Segments** ve **Vertical Segments** alanlarından düzenlenir.
+Kaydedilmiş bölüm sayıları yüklemede korunur. Geçerli bir değişiklik grid
+tarifini ve varsa modifier sonucunu aynı kaynak düzenlemesi içinde yeniler.
+Pin, skin, deformasyon veya vertex Z bağıyla kullanılan rest geometri
+yeniden bölümlendirme öncesinde bağın kaldırılmasını gerektirir.
+
+### Mesh Edit
+
+| Kısayol | Mod | Seçim |
+| --- | --- | --- |
+| 1 | Vertex | Tekil vertex veya çoklu seçim |
+| 2 | Edge | Tekil kenar, Ring veya Loop |
+| 3 | Face | Tekil yüz veya düz quad sırası |
+| 4 | Border | Dış sınır ya da kapalı iç sınır (delik) |
+| 5 | Object | Mesh'in tamamı |
+
+Edge ve Face modlarında iki öğe arasında seçim yapmak için ilk öğeyi seçip
+ikinciye Shift ile tıklayın. Edge modunda quad topolojisi yolu belirler.
+En kısa iki yol eşitse **Edge Ring** veya **Edge Loop** seçimini açıkça
+yapın. Ctrl/Cmd ile tek tek öğe ekleyip çıkarabilirsiniz. Vertex, Edge,
+Face ve Border modlarında **Soft Selection** grafiği komşuların dönüşüm
+ağırlığını gösterir. Falloff uzaklığı yerel piksel cinsindedir. Pinch ve
+Bubble eğriyi değiştirir.
+
+Vertex modunda **Weld**, eşik içindeki grupları ayrı ayrı ortalar.
+**Target Weld** için önce taşınacak vertex'i, sonra yerinde kalacak hedefi
+seçin. **Extrude** sınır köşesini dışa uzatır ve **Chamfer** dışbükey sınır
+köşesini iki kenar boyunca keser. Her işlem mevcut **Edit Mesh** tarifine
+tek Undo adımı olarak girer. Kaynak ve doku koordinatları, geçerli
+geometri güncellemesiyle birlikte serileştirilir.
+
+Grid, sınır sırası ve vertex işlemlerinin sayısal sözleşmesi
+[Mesh2D Topology v1](references/mesh2d-topology-v1.pdf) s. 6–7, 9–14, 25,
+28 ve 32 ile eşlendi. İşlemler `MeshFaceTopology`,
+`Mesh2DBoundaryRingExtractor` ve `MeshModelingTopology` üzerinden
+yürür. 40 × 40 px karede 10 px Chamfer 50 px² alan çıkarır. Köşeyi
+`(-5, -5)` konumuna uzatan Extrude 200 px² alan ekler. Bu değerler
+`topologyEdit.test.ts` içinde üçgenlerin bağımsız alan hesabıyla doğrulanır.
+
+### UV Map ve Dinamik Mesh
+
+**Edit & Modifiers → Add modifiers → UV Map** ile planar doku
+yerleşimini ekleyin. Seçili modifier üzerinde yerel piksel cinsinden
+Offset, ölçek, derece cinsinden dönüş, normalize pivot ve Flip alanları
+bulunur. UV gizmosunu seçip yerleşimi tuvalden düzenleyebilir, örnek
+checker desenini açabilirsiniz. Gizmo ve gerçek doku aynı örnekleme
+dönüşümüne dayanır. Önceden kaydedilmiş doku yerleşimi yeni UV'ler
+örneklendikten sonra uygulanmaya devam eder.
+
+**Tile** açıkken doku U ve V yönlerinde tekrarlanır. Bir UV bileşeninde
+tekrar, örnekleme sırasında `u − floor(u)` ile aynı periyodik konuma karşılık
+gelir. Örneğin −0,25 ve 0,75 aynı texel'i adresler. **Tile** kapalıyken
+görüntü dışı alan saydam kalır. Örnek checker da aynı seçeneği izler.
+Temas maskeleri kendi [0, 1] UV atlasını bir kez örnekler. Tile değişikliği konum, tepe kimliği, bağlantı ve UV sayılarını
+değiştirmez. Canvas2D çizimi bir tekrar deseni kullanır. WebGL2 ve desteklenen
+WebGL1 dokuları yerel repeat örnekleyicisini kullanır. Eni veya boyu ikinin kuvveti olmayan WebGL1 görüntüleri Canvas2D yoluna geçer. [Teknik referans](references/mesh2d-topology-v1.pdf) (s.19, 27).
+
+**Dynamic Mesh** modifier'ını izi alacak mesh'e ekleyin. **Contact
+targets** listesinden sahnedeki nesneleri ve playback bake'i uygulanmış
+2D partikül sistemlerini seçin. **Contact pattern** için alfa kanallı
+bir görsel seçildiğinde hedefin teması bu desenle çarpılır. **Prepare
+contact map** önizleme üretir, **Apply contact bake** zamanlı maskeyi
+sahneye bağlar. **Save contact map as PNG asset** o andaki gri tonlu
+maskeyi kaydeder. Beyaz bölgeler Texture A'yı, siyah bölgeler Texture
+B'yi gösterir.
+
+Dynamic Mesh, `src/lib/mesh2d/surfaceMask` altında mevcut BakeService
+yaşam döngüsünü kullanır. Değerlendirilmiş alıcı üçgenleri UV atlasına
+yazılır. Atlas texel merkezleri üçgenin barycentric ağırlıklarıyla
+güncel kompozisyon XY konumuna taşınır. Nesne hedefleri 60 Hz
+örneklenir. Uygulanmış partikül kaydının aradaki geçerli tick'leri de
+temas zaman sırasına eklenir. Ortak zamanlar tek örnek işlenir ve
+partikül pozisyonu playback ile aynı önceki-tick kuralından okunur.
+Temas örnekleri en büyük alfa değeriyle birikir ve v2 maske asset'ine
+kaydedilir. Önceki Dynamic
+Surface v1 kayıtları kendi oynatım yolundan okunur. İlk profil düz
+Mesh2D üzerinde 128, 256 veya 512 texel atlası destekler. Bake boyunca
+geometri deforme olabilir. UV düzeninin veya topolojinin değişmesi
+yeniden bake gerektirir. Gerçek zamanlı renderer ve yerel raster
+çıktısı aynı maskeyi örnekler.
+
+Tarayıcı kabulünde 240 px genişliğinde bir alıcıya 48 px UV Map kaydırması
+verildi. 400 ms'de kompozisyon (80, 100) px konumundaki partikül izi
+128 × 128 atlasın (17, 80) texeline yazıldı. Temas öncesi, temas anı,
+kaydırılmamış texel ve geri arama örnekleri sırasıyla 255, 0, 255 ve
+255'ti. Sahne yeniden açıldığında UV kimliği korundu. Kaydırma 24 px'e
+değiştirildiğinde raster çıktı maskenin yeniden bake edilmesini istedi.
+
+Partikül içeren eski temas haritaları oynatılmaya devam eder. Yeni
+örnekleme kuralını kullanmak için yeniden hazırlayıp uygulayın. İş
+iptal edildiğinde veya temas girdileri değiştiğinde daha önce uygulanan
+harita korunur. Aynı haritada farklı hızlarda partikül kayıtları varsa ara
+tick'lerde yalnızca o anda ilerleyen kayıtlar okunur.
+Örnekleme ve Apply yaşam döngüsü için [simülasyon kitapçığı](references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf) s. 9, 24–26 ve 44–46.

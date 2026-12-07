@@ -8,10 +8,14 @@ ekranlar yerleşim taslaklarıdır. Bu plan yerleşimi mevcut Chorono davranış
 marka dili ve aşama sırasıyla bağlar.
 [El kitabı §4.1–4.3, s. 11–12](../references/chorono-3d-teknik-el-kitabi-v1.pdf#page=11)
 
-**28 Kasım 2026 güncellemesi:** Rig ayrı çalışma alanı değildir. Animation
-içinde İskelet, Ağırlık, Poz/Yüz, Hareket görevleri açılır.
+**5 Aralık 2026 uzlaştırması:** Kurulum **IK / Rig → Skeleton, Skin,
+Pose / Face** altında, klip düzenleme **Animation** alanında açılır.
+28 Kasım'daki tüm görevleri Animation içinde toplama taslağı bu gezinme
+kararıyla güncellenmiştir.
 [Üç fazlı plan](3d-animation-character-plan.md) UI/UX seçenekleri ve ayrıntılı
-F1/F2/F3 kapsamının sahibidir; AN-F1 v0.6.5 release kapsamına alınmıştır.
+F1/F2/F3 kapsamının sahibidir. AN-F1'in v0.6.5 teslim/kabul kimlikleri
+korunur; ilgili kaynaklar v0.6.0 entegrasyonunda birleşmiştir. Bu, yeni bir
+release kabulü değildir. [Sekiz belgenin karşılaştırma ve koruma kaydı](../../acceptance/editor-v060-local-documents-2026-12-05.json)
 
 ## 1. Mevcut yüzey ve yeniden kullanım
 
@@ -33,8 +37,9 @@ F1/F2/F3 kapsamının sahibidir; AN-F1 v0.6.5 release kapsamına alınmıştır.
   taşır. İkinci sıra çalışma alanı veya alt görünüm seçicidir. Kutulu 3D
   detayda **Kompozisyona dön** görünür kalır. Bağımsız kabuk, G3D0 ürün
   kabulünde Project Hub ve ana mod sözleşmesine bağlanır. İki giriş aynı
-  model kaynak ve komutlarını açar. Animation içindeki İskelet/Ağırlık
-  görevleri model varlığını, Poz/Yüz ve Hareket poz/klip kaynağını düzenler.
+  model kaynak ve komutlarını açar. IK / Rig içindeki Skeleton/Skin
+  görevleri model varlığını, Pose / Face kayıtlı poz kontrollerini,
+  Animation seçili klibin anahtarlarını düzenler.
   Final çıktı ve shot/sequence Render sahipliğinde kalır.
 - Solda varlık/nesne hiyerarşisi, ortada ana çalışma yüzeyi, sağda seçim ve
   araç Inspector'ı bulunur. Sayısal alanlar veya seçim listeleri kendi
@@ -207,9 +212,9 @@ Otomatik retopology/remesh deneyleri ayrı kabulden sonra mevcut varlıktan
 türetilen alternatif kaynak ve aktarım raporuyla gösterilir.
 [El kitabı §13.1–13.7, s. 55–57](../references/chorono-3d-teknik-el-kitabi-v1.pdf#page=55)
 
-### Animation: İskelet, Ağırlık ve Poz/Yüz · AN-F1/F2, Q4 ve G3D4
+### IK / Rig: Skeleton, Skin ve Pose / Face · AN-F1/F2, Q4 ve G3D4
 
-Bu görevler ayrı Rig workspace açmaz. AN-F1 temel kurulum/skin/face/pose
+Bu görevler IK / Rig çalışma alanında açılır. AN-F1 temel kurulum/skin/face/pose
 araçlarını; AN-F2 IK/FK Match, gelişmiş constraint ve corrective araçlarını
 açar. Q1-O/Q2 dar iç denemeleri genel araç teslimi değildir.
 

@@ -1,44 +1,51 @@
 'use client'
 
-import { useEffect, useId, useState, type KeyboardEvent } from 'react'
-import { addModelParticleDemo } from '@/lib/model3d/simulation/modelParticleDemo'
-import type { ModelInventory } from '@/lib/model3d/content/types'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import type { GraphCamera } from '@/components/graph/useGraphNavigation'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 import type { useModelSimulation } from './useModelSimulation'
 import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
-import { changeModelParticleSystem, editModelParticleSystemGraph, type ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
+import { addModelParticleSource, changeModelParticleSystem, editModelParticleSystemGraph, type ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 import { ModelParticleAction } from './ModelParticleAction'
-import { ModelParticleGraph } from './ModelParticleGraph'
+import { ModelParticleGraph, type AddParticleGraphSource } from './ModelParticleGraph'
 import { ModelParticleNodeInspector } from './ModelParticleNodeInspector'
 import { ModelParticleCapture } from './ModelParticleCapture'
+import { ModelParticleBakePanel } from './ModelParticleBakePanel'
+import type { useModelParticleBake } from './useModelParticleBake'
 import { ParticleSimulationInspector } from '@/components/particles/ParticleSimulationInspector'
 import styles from './ModelSimulation.module.css'
 
 export type ModelSimulationRuntime = ReturnType<typeof useModelSimulation>
-type InspectorView = 'system' | 'node' | 'inspect' | 'capture'
+type InspectorView = 'system' | 'node' | 'inspect' | 'capture' | 'bake'
 const views = [
   { id: 'system', label: 'System Settings' },
   { id: 'node', label: 'Node Settings' },
   { id: 'inspect', label: 'Inspect Particles' },
+  { id: 'bake', label: 'Bake' },
   { id: 'capture', label: 'Record & Export' },
 ] as const
 
-/** A dock surface over the model draft. All three panels share one selection,
- * and authored changes retain the model workspace's Undo and Apply boundary. */
-export function ModelSimulationPanel({ model, runtime, onChange, disabled, inventory, surface }: {
+/** A dock surface over the model draft. Graph tabs own local navigation state
+ * and share their active selection with the viewport and Inspector. Authored
+ * changes retain the model workspace's Undo and Apply boundary. */
+export function ModelSimulationPanel({ model, runtime, bake, onChange, disabled, surface }: {
   model: ModelClipEditor; runtime: ModelSimulationRuntime; onChange(data: Model3DData): void
-  disabled: boolean; inventory?: ModelInventory; surface: 'systems' | 'graph' | 'inspector'
+  bake?: ReturnType<typeof useModelParticleBake>
+  disabled: boolean; surface: 'graph' | 'inspector'
 }) {
   const data = model.previewLayer.model3d!, systems = data.simulation?.systems ?? []
   const { active: system, selected, select, activate } = runtime
   const [error, setError] = useState('')
   const [view, setView] = useState<InspectorView>('system')
   const tabId = useId()
+  const activeTab = useRef<HTMLButtonElement>(null)
+  const graphCameras = useRef(new Map<string, GraphCamera>())
   const node = system?.source.asset.topology.nodes.find(n => n.id === selected[0])
   useEffect(() => { setView('system'); setError('') }, [system?.id])
-  useEffect(() => { if (node) setView('node') }, [node?.id])
+  useEffect(() => { if (node) setView('node') }, [system?.id, node?.id])
+  useEffect(() => { activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [system?.id])
 
   /** Report a rejected graph/source edit on its originating surface. */
   const run = (operation: () => void) => {
@@ -58,42 +65,57 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
     try { onChange(changeModelParticleSystem(data, system.id, current => editModelParticleSystemGraph(current, operation, bindings))) }
     catch (failure) { return failure instanceof Error ? failure.message : String(failure) }
   }
-
-  if (surface === 'systems') return <fieldset disabled={disabled} className={styles.shelf} aria-label="Simulation systems">
-    <div className={styles.section}>
-      <ModelParticleAction fullWidth icon="plus" label="Create Particle System" className={styles.primary}
-        hint="Create an editable 3D graph with emission, gravity, motion, and a particle output." disabled={systems.length >= 8} onClick={() => run(() => {
-        const id = crypto.randomUUID()
-        onChange({ ...data, simulation: { version: 1, systems: [...systems, {
-          id, name: `Particle System ${systems.length + 1}`, source: createParticleSimulation(id, 'world3d'),
-        }] } })
-        activate(id)
-      })} />
-      <ModelParticleAction fullWidth icon="spark" label="Load Bounce & Sparks Demo"
-        hint="Add a floor, bouncing particles, and sparks that spawn on impact." disabled={!inventory || systems.length >= 8} onClick={() => run(() => {
-        const id = crypto.randomUUID()
-        onChange(addModelParticleDemo(data, inventory!, id))
-        activate(id)
-      })} />
-      {error && <p className={styles.error} role="alert">{error}</p>}
-    </div>
-    {systems.length ? <ul className={styles.systemList} aria-label="Particle systems">
-      {systems.map(s => <li key={s.id}>
-        <button type="button" className={styles.systemRow} aria-pressed={system?.id === s.id} onClick={() => activate(s.id)}>
-          <span>{s.name}</span>
-          <small>{s.source.asset.topology.nodes.length} nodes · {s.source.settings.stepHz} Hz</small>
-        </button>
-      </li>)}
-    </ul> : <p className={styles.muted}>The demo adds a floor, bouncing particles and sparks on impact.</p>}
-  </fieldset>
-
+  /** Add and wire an emission source within one undoable edit. */
+  const addSource: AddParticleGraphSource = (node, position) => {
+    if (!system || disabled) return 'The particle system is read-only.'
+    try { onChange(changeModelParticleSystem(data, system.id, current => addModelParticleSource(current, node, position))) }
+    catch (failure) { return failure instanceof Error ? failure.message : String(failure) }
+  }
+  /** Create a graph with its own source identity and activate its new tab. */
+  const createSystem = () => run(() => {
+    const id = crypto.randomUUID()
+    let number = systems.length + 1
+    while (systems.some(s => s.name === `Particle System ${number}`)) number += 1
+    onChange({ ...data, simulation: { version: 1, systems: [...systems, {
+      id, name: `Particle System ${number}`, source: createParticleSimulation(id, 'world3d'),
+    }] } })
+    activate(id)
+  })
+  /** Match the dock's arrow and Home/End navigation without capturing modified shortcuts. */
+  const moveSystemTab = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = systems.findIndex(candidate => candidate.id === system?.id)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? systems.length - 1
+      : event.key === 'ArrowLeft' ? (index + systems.length - 1) % systems.length
+      : event.key === 'ArrowRight' ? (index + 1) % systems.length : -1
+    if (next < 0 || event.altKey || event.ctrlKey || event.metaKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    activate(systems[next].id)
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
+  }
   if (surface === 'graph') return <fieldset disabled={disabled} className={styles.graph} aria-label="Particle graph editor">
+    <div className={styles.graphHeader}>
+      {systems.length > 0 && <div className={styles.systemTabs} role="tablist" aria-label="Particle systems" onKeyDown={moveSystemTab}>
+        {systems.map(candidate => {
+          const active = candidate.id === system?.id
+          return <button key={candidate.id} type="button" className={styles.systemTab} role="tab"
+            ref={active ? activeTab : undefined} id={`${tabId}-${candidate.id}`} aria-selected={active}
+            tabIndex={active ? 0 : -1} aria-controls={active ? `${tabId}-graph` : undefined}
+            title={candidate.name} onClick={() => activate(candidate.id)}>{candidate.name}</button>
+        })}
+      </div>}
+      <ModelParticleAction icon="plus" label="Create Particle System" className={styles.createSystem}
+        hint={systems.length >= 8 ? 'The scene supports up to 8 particle systems.' : 'Create a new graph with its own particle sources and output.'}
+        disabled={disabled || systems.length >= 8} onClick={createSystem} />
+    </div>
     {diagnostic}
-    {system ? <ModelParticleGraph key={system.id} source={system.source} edit={edit} emitterBindings={system.emitterBindings} selected={selected} select={select} disabled={disabled} />
-      : <div className={styles.empty}><strong>Particle Graph</strong><p>Create a particle system in the Systems panel.</p></div>}
+    {system ? <div className={styles.graphPanel} role="tabpanel" id={`${tabId}-graph`} aria-labelledby={`${tabId}-${system.id}`}>
+      <ModelParticleGraph key={system.id} cameraKey={system.id} cameras={graphCameras.current} source={system.source} edit={edit}
+        addSource={addSource} emitterBindings={system.emitterBindings} selected={selected} select={select} disabled={disabled} />
+    </div> : <div className={styles.empty}>Create a particle system to start its graph.</div>}
   </fieldset>
 
-  if (!system) return <div className={styles.empty}><strong>Simulation Inspector</strong><p>Select a particle system to edit or inspect it.</p></div>
+  if (!system) return <div className={styles.empty}>Create a system in Particle Graph to edit or inspect it here.</div>
   const { source } = system
   const layerId = runtime.layerId(system.id)
   const status = runtime.session.getStatus(layerId)
@@ -113,7 +135,9 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
   return <fieldset disabled={disabled} className={styles.inspector} aria-label="Simulation inspector">
     <header className={styles.title}>
       <h2>{system.name}</h2>
-      <span>{status.recorded ? 'Recorded' : status.state === 'ready' ? 'Ready' : status.state === 'preparing' ? 'Preparing' : status.state === 'failed' ? 'Needs attention' : 'Idle'}</span>
+      <span>{status.stale ? 'Bake source changed' : status.recorded ? 'Recorded' :
+        status.state === 'ready' ? status.playback ? 'Baked' : 'Ready' :
+          status.state === 'preparing' ? 'Preparing' : status.state === 'failed' ? 'Needs attention' : 'Idle'}</span>
     </header>
     <div className={styles.tabs} role="tablist" aria-label="Simulation inspector views" onKeyDown={moveTab}>
       {views.map(item => <button type="button" key={item.id} role="tab" id={`${tabId}-${item.id}`} aria-selected={view === item.id}
@@ -163,6 +187,9 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
       {view === 'capture' && <ModelParticleCapture key={system.id} session={runtime.session} layerId={layerId}
         stepHz={source.settings.stepHz} maxTick={Math.round(source.settings.durationSeconds * source.settings.stepHz)}
         onSeek={model.playback.handleSeek} onPause={model.playback.handlePause} />}
+      {view === 'bake' && bake && <ModelParticleBakePanel bake={bake} system={system} disabled={disabled}
+        ownerName={systems.find(candidate => candidate.id === bake.systemId)?.name} stale={status.stale}
+        onPreview={timeMs => { model.playback.handlePause(); model.playback.handleSeek(timeMs) }} />}
     </div>
   </fieldset>
 }

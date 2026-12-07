@@ -8,17 +8,27 @@ import { emptyScene } from '../../defaults'
 describe('versioned MCP discovery and callable compatibility', () => {
   it('publishes focused workflows while retaining the historical discovery profile', async () => {
     const standard = await getToolCatalog(), legacy = await getToolCatalog('legacy')
-    expect(standard).toHaveLength(101)
-    expect(legacy).toHaveLength(138)
+    expect(standard).toHaveLength(143)
+    expect(legacy).toHaveLength(179)
     expect(new Set(standard.map(tool => tool.name)).size).toBe(standard.length)
     expect(standard.map(tool => tool.name)).toEqual(expect.arrayContaining([
-      'get_handoff_context', 'get_scene', 'get_layer', 'create_layer', 'upsert_keyframes', 'render_preview',
+      'get_handoff_context', 'get_scene', 'get_layer', 'create_layer', 'upsert_keyframes', 'edit_timeline_keys', 'offset_layer_position', 'render_preview',
+      'add_rig_bone_2d', 'add_rig_ik_target_2d',
       'evaluate_frame', 'batch_actions', 'import_asset', 'render_2d', 'bake_rigid_bodies',
       'bake_voronoi_fracture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake',
       'get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job',
       'commit_bake_job', 'inspect_physics_bake', 'clear_physics_bake', 'update_model3d', 'export_audio', 'undo',
-      'edit_particle_graph', 'get_mesh2d_skin', 'configure_depth25d', 'edit_model3d_modifier_stack',
+      'edit_particle_graph', 'get_mesh2d_skin', 'configure_depth25d', 'edit_model3d_modifier_stack', 'transfer_model3d_mesh',
       'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
+      'create_model3d_scene', 'get_model3d_mesh', 'edit_model3d_object', 'get_model3d_animation', 'edit_model3d_animation',
+      'get_model3d_native_rig', 'edit_model3d_native_rig', 'get_model3d_wires', 'edit_model3d_wire',
+      'clone_layers', 'mirror_layers', 'edit_2d_effect_stack', 'edit_2d_masks',
+      'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_spline_dimension',
+      'set_mesh2d_grid', 'get_mesh2d_selection', 'set_mesh2d_uv_map', 'create_mesh2d_bone_chain',
+      'set_dynamic_mesh', 'prepare_dynamic_mesh_bake', 'get_physics_world', 'edit_physics_world', 'prepare_physics_world_bake',
+      'set_particle_appearance', 'measure_particle_geometry', 'prepare_fracture_geometry', 'apply_fracture_geometry',
+      'discard_fracture_geometry', 'inspect_fracture_geometry', 'prepare_applied_fracture_bake',
+      'edit_physics_simulation', 'prepare_physics_simulation_bake', 'list_wire_parameters', 'add_parameter_wire',
     ]))
     expect(standard.some(tool => tool.name === 'get_scene_json')).toBe(false)
     expect(legacy.map(tool => tool.name)).toEqual(expect.arrayContaining([
@@ -43,16 +53,17 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('separates lightweight and exact-schema discovery from the old full response', async () => {
     const full = await getCapabilities() as any
-    expect(full.tools).toHaveLength(138)
+    expect(full.tools).toHaveLength(179)
     expect(full.scripting).toContain('scene.add')
     expect(full.catalog).toMatchObject({ version: 1, profile: 'standard' })
-    expect(full.catalog.advertisedToolNames).toHaveLength(101)
+    expect(full.catalog.advertisedToolNames).toHaveLength(143)
     expect(await getCapabilities('standard', { toolName: 'start_model3d_render' })).toMatchObject({ callableInBatch: false, advertised: true })
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', timeMs: 250 })).resolves.toBeDefined()
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', settings: { width: 64 } })).rejects.toThrow('Invalid arguments')
     const summary = await getCapabilities('standard', { summary: true }) as any
     expect(summary.tools).toBeUndefined()
     expect(summary.scripting).toBeUndefined()
+    expect(summary.scriptAuthoring.rigBoneMethods).toEqual(['addRigBone', 'addRigIKTarget'])
     expect(summary.objectKinds.every((kind: any) => kind.properties === undefined)).toBe(true)
     expect(summary.objectKinds).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: 'mesh2d', category: 'Mesh & Surface' }),
@@ -60,6 +71,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
     const detail = await getCapabilities('standard', { toolName: 'replace_layer_fields' }) as any
     expect(detail).toMatchObject({ implementationName: 'patch_object', canonicalName: 'replace_layer_fields', advertised: false, callableInBatch: true })
     expect(detail.tool.description.toLowerCase()).toContain('replac')
+    expect(await getCapabilities('standard', { toolName: 'list_wire_parameters' })).toMatchObject({ advertised: true, callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'evaluate_timeline_values' })).toMatchObject({ callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'run_script' })).toMatchObject({ callableInBatch: false })
     expect(await getCapabilities('standard', { toolName: 'export_audio' })).toMatchObject({ callableInBatch: false })

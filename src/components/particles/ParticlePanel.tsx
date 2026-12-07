@@ -15,12 +15,16 @@
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 import { ParticleSimulationInspector } from './ParticleSimulationInspector'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
+import type { DocumentationTopic } from '@/components/help/documentation'
 
 import type { ChronoScene, Layer } from '@/lib/types'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
 import type { ParticleBakeController } from '@/lib/particles/bake/ParticleBakeController'
 import { ParticleSimulationPanel } from './ParticleSimulationPanel'
+import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
+import { withParticleSimulation } from '@/lib/particles/simulation/ParticleGraphEditing'
 import type { ParticleSimulationSession } from '@/lib/particles/simulation/ParticleSimulationSession'
+import { renderParticleTimelineNumber } from './ParticleTimelineNumberField'
 import ParticlePresetPicker from '@/components/PropertiesPanel/ParticlePresetPicker'
 
 interface Props {
@@ -36,6 +40,15 @@ interface Props {
 }
 
 export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onSelectLayer, bake, session, timeMs, onSeek, onPause }: Props) {
+  if (selectedLayer?.simulationOutput) {
+    const name = selectedLayer.simulationOutput === 'liquid' ? 'Liquid' : 'Smoke'
+    return (
+    <div className="h-full overflow-auto bg-gray-900">
+      <PanelHeader title={name} topic={name === 'Liquid' ? 'editor/physics/liquid' : 'editor/physics#simulate-smoke-and-flame'} />
+      <p className="p-3 text-xs text-gray-400">Edit this simulation in Physics → {name}.</p>
+    </div>
+    )
+  }
   const isParticle = selectedLayer?.type === 'particleEmitter'
 
   if (!isParticle) {
@@ -59,11 +72,11 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
   const instanceEmitter = selectedLayer.instanceOf ? resolveInstanceLayer(selectedLayer, scene.layers)?.particleEmitter : undefined
   if (instanceEmitter?.mode === 'simulation' && instanceEmitter.simulation) {
     const source = instanceEmitter.simulation
-    return <div className="h-full overflow-auto bg-gray-900 text-gray-200"><PanelHeader title="Particle instance" /><p className="p-3 text-xs">This occurrence reads its source graph and has independent runtime IDs. Edit the source or create an independent copy before baking.</p><button className="min-h-11 px-3 text-blue-300" disabled={!onSelectLayer} onClick={() => onSelectLayer?.(selectedLayer.instanceOf!)}>Select source emitter</button>
-      {session && <ParticleSimulationInspector session={session} layerId={selectedLayer.id} stepHz={source.settings.stepHz} totalTicks={source.settings.stepHz * source.settings.durationSeconds} timeMs={timeMs ?? 0} startMs={selectedLayer.startMs ?? 0} onSeek={onSeek} onPause={onPause} />}</div>
+    return <div className="h-full overflow-auto bg-gray-900 text-gray-200"><PanelHeader title="Particle instance" topic="editor/layers/particles/graph" /><p className="p-3 text-xs">This occurrence reads its source graph and has independent runtime IDs. Edit the source or create an independent copy before baking.</p><button className="min-h-11 px-3 text-blue-300" disabled={!onSelectLayer} onClick={() => onSelectLayer?.(selectedLayer.instanceOf!)}>Select source emitter</button>
+      {session && <ParticleSimulationInspector scene={scene} session={session} layerId={selectedLayer.id} stepHz={source.settings.stepHz} totalTicks={source.settings.stepHz * source.settings.durationSeconds} timeMs={timeMs ?? 0} startMs={selectedLayer.startMs ?? 0} onSeek={onSeek} onPause={onPause} />}</div>
   }
 
-  if (selectedLayer.particleEmitter?.mode === 'simulation' && selectedLayer.particleEmitter.simulation) return <div className="h-full overflow-y-auto bg-gray-900"><PanelHeader title="Particle simulation" /><ParticleSimulationPanel key={selectedLayer.id} scene={scene} layer={selectedLayer} onLayerChange={onLayerChange} session={session} bake={bake} timeMs={timeMs} onSeek={onSeek} onPause={onPause} /></div>
+  if (selectedLayer.particleEmitter?.mode === 'simulation' && selectedLayer.particleEmitter.simulation) return <div className="h-full overflow-y-auto bg-gray-900"><PanelHeader title="Particle simulation" topic="editor/layers/particles/graph" /><ParticleSimulationPanel key={selectedLayer.id} scene={scene} layer={selectedLayer} onLayerChange={onLayerChange} session={session} bake={bake} timeMs={timeMs} onSeek={onSeek} onPause={onPause} /></div>
 
   const cfg     = selectedLayer.particleEmitter
   const shape   = cfg?.emitter?.shape
@@ -76,6 +89,14 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
       <div className="flex flex-col gap-3 px-3 py-3">
         {/* Preset picker */}
         <ParticlePresetPicker layer={selectedLayer} onLayerChange={onLayerChange} />
+        {!selectedLayer.instanceOf && <button type="button"
+          className="min-h-9 self-start rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"
+          title="Edit emission sources, collisions and bake in the Particle Graph"
+          onClick={() => onLayerChange(withParticleSimulation(
+            selectedLayer, cfg?.simulation ?? createParticleSimulation(crypto.randomUUID()),
+          ))}>
+          Use Particle Graph
+        </button>}
 
         {/* Source Layer (only when emit shape is 'sourceLayer') */}
         {isFromLayer && (
@@ -92,6 +113,7 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
         <SchemaPanel
           layer={selectedLayer}
           onLayerChange={onLayerChange}
+          numericControl={renderParticleTimelineNumber}
           filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance'}
         />
       </div>
@@ -101,7 +123,9 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
 
 // ── Header ────────────────────────────────────────────────────────────────────
 
-function PanelHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+function PanelHeader({ title, subtitle, topic = 'editor/layers/particles' }: {
+  title: string; subtitle?: string; topic?: DocumentationTopic
+}) {
   return (
     <div className="px-3 py-2 border-b border-gray-700 shrink-0 flex items-center gap-2 bg-gray-950/60">
       <span className="text-xl" aria-hidden>✨</span>
@@ -113,7 +137,7 @@ function PanelHeader({ title, subtitle }: { title: string; subtitle?: string }) 
           <span className="text-[10px] text-gray-500 font-mono">{subtitle}</span>
         )}
       </div>
-      <DocumentationHelp topic="editor/layers/particles" className="ml-auto" />
+      <DocumentationHelp topic={topic} className="ml-auto" />
     </div>
   )
 }

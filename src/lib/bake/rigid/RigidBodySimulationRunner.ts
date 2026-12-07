@@ -9,6 +9,7 @@ import type {
   RigidBodySimulationExecutor,
   RigidBodySimulationResult,
 } from './RigidBodySimulationExecutor'
+import { isRigidPoseEventSample, rigidPoseSampleTimeMs, rigidSimulationSampleCapacity } from './RigidPoseSampleSchedule'
 
 const DEFAULT_YIELD_EVERY_TICKS = 64
 const MAX_RETAINED_EVENTS = 100_000
@@ -37,16 +38,20 @@ export class RigidBodySimulationRunner implements RigidBodySimulationExecutor {
     }
   }
 
-  /** Allocates and fills one detached dense pose result. */
+  /** Allocate admitted buffers once. Applied fracture also records one
+   * post-step pose at each realized off-grid topology tick. Return a view over
+   * the used rows so the worker can transfer ownership without a staging copy. */
   async simulate(
     recipe: RigidBodyBakeRecipe,
     context: RigidBodySimulationContext,
   ): Promise<RigidBodySimulationResult> {
     checkCancelled(context.signal)
     const clock = new SimulationClock(recipe)
-    const valueCount = safePoseValueCount(clock.sampleCount, recipe.bodies.length)
+    const capacity = rigidSimulationSampleCapacity(recipe, clock)
+    const valueCount = safePoseValueCount(capacity, recipe.bodies.length)
     const poses = new Float64Array(valueCount)
-    const sampleTimesMs = clock.sampleTimesMs()
+    const sampleTimesMs = new Float64Array(capacity)
+    let sampleCount = 1
     const backend = this.backendFactory()
     const events: RigidBodySolverEvent[] = []
     try {
@@ -59,16 +64,26 @@ export class RigidBodySimulationRunner implements RigidBodySimulationExecutor {
       for (let tick = 1; tick <= clock.totalTicks; tick++) {
         checkCancelled(context.signal)
         backend.step(clock.stepDurationMs)
-        events.push(...backend.drainEvents())
+        const tickEvents = backend.drainEvents()
+        events.push(...tickEvents)
         if (events.length > MAX_RETAINED_EVENTS) throw new RangeError('Rigid solver event budget exceeded')
-        if (clock.isSampleTick(tick)) writeSample(poses, clock.sampleIndexForTick(tick), recipe, backend)
+        if (clock.isSampleTick(tick) || (recipe.appliedFracture && tickEvents.some(isRigidPoseEventSample))) {
+          if (sampleCount >= capacity) throw new RangeError('Rigid solver exceeded the admitted topology pose schedule')
+          sampleTimesMs[sampleCount] = rigidPoseSampleTimeMs(clock, tick)
+          writeSample(poses, sampleCount, recipe, backend)
+          sampleCount++
+        }
         if (tick % this.yieldEveryTicks === 0 || tick === clock.totalTicks) {
           context.reportProgress({ tick, totalTicks: clock.totalTicks })
           await yieldToHost()
         }
       }
       checkCancelled(context.signal)
-      return { execution: this.execution, sampleTimesMs, poses, events: freezeEvents(events) }
+      return {
+        execution: this.execution, events: freezeEvents(events),
+        sampleTimesMs: sampleTimesMs.subarray(0, sampleCount),
+        poses: poses.subarray(0, sampleCount * recipe.bodies.length * 3),
+      }
     } finally {
       backend.dispose()
     }

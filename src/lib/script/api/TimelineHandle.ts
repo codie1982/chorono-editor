@@ -1,4 +1,4 @@
-import type { Timeline, Track, EasingDefinition, EasingType, AnimatableValue } from '../../types'
+import type { Timeline, Track, EasingDefinition, EasingType, AnimatableValue, Vec2 } from '../../types'
 import type { ApiContext } from './LayerHandle'
 import { LayerHandle } from './LayerHandle'
 import { nextModifierId, makeAddCurveModifierCmd, makeBakeTrackToKeyframesCmd } from '../../editor/commands-track'
@@ -6,6 +6,8 @@ import type { CurveModifier } from '../../animation/modifiers/types'
 import { copyScriptData } from './scriptData'
 import { ensureLayerInTimeline } from '../../timeline/keyframeOps'
 import { assertTimelineEditTarget } from '../../timeline/authoring/timelinePropertyScope'
+import { prepareTimelineKeyEdit, type TimelineKeyEdit } from '../../timeline/authoring/editTimelineKeys'
+import { prepareLayerPositionOffset } from '../../editor/viewportTransformEdits'
 
 export class TimelineHandle {
   constructor(public readonly id: string, private readonly ctx: ApiContext) {}
@@ -32,6 +34,19 @@ export class TimelineHandle {
   key(layer: LayerHandle | string, property: string, timeMs: number, value: AnimatableValue, easing?: EasingType | EasingDefinition): this {
     const handle = new LayerHandle(typeof layer === 'string' ? layer : layer.id, { ...this.ctx, resolveTimelineId: () => this.id })
     handle.key(property, timeMs, value, easing)
+    return this
+  }
+
+  /** Edit existing key IDs simultaneously or toggle one exact local time. */
+  editKeys(edit: TimelineKeyEdit): this {
+    this.ctx.host.applyCommand(prepareTimelineKeyEdit(this.ctx.host.getScene(), this.id, edit, this.ctx.timelineContext))
+    return this
+  }
+
+  /** Shift the source transform and its existing X/Y keys by one parent-space delta. */
+  offsetLayerPosition(layerId: string, delta: Vec2): this {
+    if (this.ctx.timelineContext?.kind === 'content') throw new Error('Layer position offset requires the outer scene Timeline.')
+    this.ctx.host.applyCommand(prepareLayerPositionOffset(this.ctx.host.getScene(), this.id, layerId, delta))
     return this
   }
 

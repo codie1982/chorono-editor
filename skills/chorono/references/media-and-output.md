@@ -58,7 +58,7 @@ The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rot
 
 The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base drag → release → free mouse height → second click; Sphere/Plane and Rectangle/Circle curves use one drag; Ellipse uses two radii. XY/XZ/YZ planes, scene units, numeric completion and Escape cancellation share one local Undo, then one main Apply. Native parametric meshes use source v4, editable meshes/stacks v5, and scenes carrying independent Shape curves v6 (modeling v1 or v2). Shape source is `model3d.shapes` version1; derived lines/cubic snapshots are not ordinary JSON caches. Curves support selection, Inspector, independent Duplicate and portable/raster output. Their initial GLB profile explicitly requires a generated surface; native curves use Classic WebGL2 and are unsupported in Player/runtime/SDK. The Curve3D profile snapshot preserves local controls and displays any increased sampling tolerance; existing sample/collision budgets still apply. See the [creation contract](../../../src/lib/model3d/modeling/creation/README.md).
 
-For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
+For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `transfer_model3d_mesh`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
 
 Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
 
@@ -91,6 +91,29 @@ Motion Inspector, **Character Package** exports the selected imported
 character's original assets, editable rig/keys and baked joint/morph
 clips. **Open Character Package** verifies an offline file. **Save
 editable 3D scene** extracts ordinary portable scene JSON.
+
+### Pose Driver on imported skeletons
+
+Use **IK / Rig → Pose / Face → Pose Driver** and **Angle measurement** to
+select **Start bone**, its child **End bone**, **Reference node**, and a local
+reference direction. The panel reads the angle after the FK or IK pose is
+evaluated. Teach FK test or named bone poses at normalized sample positions.
+For the grip example, angle 90° maps to open pose 0, angle 35° to closed
+pose 1, and position 0.5 contains the cup grip. Set **Hold pose** to 1 and
+**Held pose position** to 0.5 to keep that grip as the arm rises.
+
+Private Animation clips key **Hold weight** and **Held pose position**.
+The numeric 3D Wire catalogue exposes the same `hold` and `holdPosition`
+channels. The measured angle is currently a panel readout. The
+`inspect_model3d_ik` returns the detached authored `poseDriver` record
+or null. Setups and samples use the native editor. The MCP tool exposes no mutation
+or SceneAPI mutation for this record.
+
+Portable source keeps the editable setup. Raster, current-pose GLB and
+Character Package bake share the pose evaluator. Disconnect enabled
+incoming scene wires from outside the selected character before packaging.
+Web Player Scene rejects the live pose driver profile. See the
+[3D rig contract](../../../src/lib/model3d/rig/README.md#pose-driver).
 
 ### Saved IK on imported skeletons
 
@@ -186,13 +209,14 @@ scene read with its expectedRevision/readToken. It appends the same retained-bas
 M48 operation as the native Extrude UI. Zero is a no-op. One convex planar face,
 one segment and an open Plane base are supported. A new cap preserves its face ID
 and source UV values. Side UVs use normalized perimeter and 0..1 height.
-Undo restores the previous source. Further Edit Poly tools remain future capabilities; Mirror and stack baking use the stack tool below.
+Undo restores the previous source. Other component edits use the Edit Poly tool
+documented below. Mirror and stack baking use the stack tool.
 Released Player/runtime packages require the `editable-poly-3d` feature and currently
 report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell|uvwMap`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -204,6 +228,24 @@ Extrude commands; new Extrude appends to an enabled tail Edit Poly or creates
 one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
 Apply Through bakes a prefix while retaining its mask for remaining rows.
 Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.
+
+For native UVW Map, add a row with `type:'uvwMap'` and a stable modifier ID.
+The initial snapshot fits Box to the mesh. Update `channelId`, `mapping`
+and `frame` to project another way. Mapping kinds are `planar`, `box`,
+`cylinder`, `sphere`, `shrinkWrap`, `face` and `xyz`. Angular methods
+take axis x/y/z. Cylinder uses `caps` to opt into planar cap projection.
+The frame uses `space:'gizmo'`, object-local `origin` and optional
+`dimensions` in metres, `rotation` in XYZ degrees and a positive
+`size`. Optional U/V pairs are `tile`, `offset` and `physicalSize`
+in metres per repeat for supported methods. A face subset carries
+`scope:{faceIds,fingerprint}` from the current row input. Use one XYZ row
+with `mapping:{kind:'xyz',cells:8}` for a rest-space 3D checker. Place
+topology operations before that row. Its target UV channel provides the
+layout for a 256–1024 px sRGB GLB export bake. The supported profile has
+one opaque material, complete checker coverage and nonoverlapping UVs
+in tile 1001. Export changes its cloned material only. Collapse still
+requires a baked scene texture.
+
 
 Mirror keeps legacy `{offset}` local-X separate copies (default -1 m). Advanced
 optional settings: `axes` (unique x/y/z), `offsetY/Z` metres, `bisect`,
@@ -246,8 +288,9 @@ retain source values with reversed winding; rim charts use boundary arclength.
 
 Bevel settings are `{width,segments}`; defaults are `.05 m` radius and one
 segment. Width is the circular rolling-ball radius, not edge-to-edge distance.
-Segments 1–8 preserve face contacts and add radial junction patches. The first
-profile includes every sharp edge of a closed outward convex planar polyhedron.
+Segments 1–8 preserve face contacts and add radial junction patches. Bevel
+includes every sharp edge of a closed outward convex polyhedron. A simple
+warped quad can be split along its outward supporting diagonal for evaluation.
 Open, concave, coplanar-edge or incompatible corner neighborhoods require
 preparation; excessive width/overlap and budgets reject before source mutation.
 Each output face has independent UV charts; retained faces interpolate existing
@@ -284,12 +327,37 @@ Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
 After a fresh scene read, pass exactly one version1 request:
 `{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
 `{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
-or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+`{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
+`{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
+Connect accepts two or more distinct logical edges in a compatible planar convex
+quad strip or ring. Optional `parameters.count` adds 1–8 evenly spaced cuts
+per matched quad. Omit it for the original single midpoint cut. Incident faces
+share the new vertices and interpolate corner UVs independently. Crossing or
+unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+Component Edit Poly offers single-strip `chamfer-edges` and circular-profile
+`fillet-edges` on disjoint sharp edges in a closed convex mesh. Fillet accepts
+`parameters:{radius,segments}`, with radius in object-local metres and 2–8
+segments. It also offers `extrude-boundary` in Edge/Border mode with
+signed local-metre distance and normal or local-axis direction,
+single-face `bevel-face` with signed height (`distance`), planar `inset`, and
+optional uniform `capScale` (0.01–10, default 1) about the cap centroid,
+`cap-border` on one complete planar loop and `bridge` for two open edges,
+two equal-arity interior faces or two complete matching boundary loops.
+Bridge uses integer `twist` steps for face and border loops. Get current logical
+IDs and use the published tool schema.
+
+Use `transfer_model3d_mesh({layerId,objectId,edit})` for static native meshes.
+`{kind:'attach-object',sourceId}` consumes the source mesh, preserving its
+evaluated placement, UV and materials as elements of the target.
+`{kind:'detach-element',faceIds}` moves whole connected elements to a new
+object and leaves at least one behind. Both bake evaluated modifier stacks
+and publish a single Undo. Resolve external object bindings first.
 
 The native3D stack also accepts `splineExtrude`, `sweep`, `lathe`, `bend`,
 `pathDeform`. Add one row, then update settings using the actual capability

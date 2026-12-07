@@ -50,6 +50,55 @@ function pixelProof(scene:ChronoScene,assets:AssetElementMap):number{
   }
   return checks
 }
+/** Compare independently known texels from a repeated asymmetric image in
+ * actual flat and spatial renders. The Z=0 fixture keeps expected screen
+ * coordinates independent of the projection implementation. */
+async function tiledPixelProof(scene: ChronoScene) {
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 4
+  const brush = tile.getContext('2d')!
+  brush.fillStyle = '#ef0000'; brush.fillRect(0, 0, 2, 4)
+  brush.fillStyle = '#008c00'; brush.fillRect(2, 0, 2, 4)
+  const image = new Image()
+  image.src = tile.toDataURL()
+  await image.decode()
+  const assets: AssetElementMap = new Map([['flower-art', image]])
+
+  const render = (repeat: boolean, flat: boolean) => {
+    const testScene: ChronoScene = { ...scene, timelines: [], layers: scene.layers.map(layer => {
+      if (!layer.mesh2d?.spatial) return layer
+      const { geometry, spatial, appearance } = layer.mesh2d
+      if (!appearance) throw new Error('Missing test mesh appearance')
+      const uvs = geometry.uvs.map((value, index) => index % 2 === 0 ? value - .5 : value)
+      return { ...layer, modifierStack: undefined, mesh2d: {
+        ...layer.mesh2d, spatialOperations: undefined,
+        geometry: { ...geometry, uvs, textureWrap: repeat ? 'repeat' : undefined },
+        spatial: { ...spatial, z: spatial.z.map(() => 0), envelope: 0 },
+        appearance: { ...appearance, sampling: 'nearest' },
+      } }
+    }) }
+    const canvas = document.createElement('canvas')
+    canvas.width = 400; canvas.height = 300
+    const ctx = canvas.getContext('2d')!
+    canvasRenderer.render(ctx, flat ? depth25DInspectionScene(testScene, 'flat2d') : testScene,
+      0, null, assets, { renderMode: 'preview', background: 'transparent' })
+    return ctx
+  }
+
+  for (const flat of [true, false]) {
+    const tiled = render(true, flat)
+    // Source U at X=173 is -.225 → .775 (green). X=233 addresses .275 (red).
+    for (const [x, expected] of [[173, [0, 140, 0, 255]], [233, [239, 0, 0, 255]]] as const) {
+      const actual = tiled.getImageData(x, 106, 1, 1).data
+      if (actual.some((value, index) => Math.abs(value - expected[index]) > 2)) {
+        throw new Error(`Tile ${flat ? 'Flat' : 'Perspective'} sample ${x}: ${actual} versus ${expected}`)
+      }
+    }
+    const outsideAlpha = render(false, flat).getImageData(173, 106, 1, 1).data[3]
+    if (outsideAlpha !== 0) throw new Error(`Legacy clip alpha changed: ${outsideAlpha}`)
+  }
+}
+
 function App(){
   const [initial]=useState(fixture),editor=useEditorState(initial.scene),snap=useSnapSettings({persist:false}),[time,setTime]=useState(0),[image,setImage]=useState<HTMLImageElement|null>(null),[selection,setSelection]=useState<MeshSelectionSummary|null>(null),[status,setStatus]=useState(''),[output,setOutput]=useState<{url:string;release:()=>void}|null>(null)
   const scene=editor.scene,layer=scene.layers.find(l=>l.id==='surface')!,view=editor.viewportProjection??'perspective',frame=useMemo(()=>evaluateSceneFrame(scene,time),[scene,time]),assets:AssetElementMap=useMemo(()=>new Map(image?[['flower-art',image]]:[]),[image])
@@ -62,6 +111,10 @@ function App(){
     <label>Inspect<select aria-label="Depth inspection" value={view} onChange={e=>editor.setViewportProjection?.(e.target.value as 'flat2d'|'perspective')}><option value="perspective">Perspective</option><option value="flat2d">Flat 2D</option></select></label>
     <button onClick={()=>{try{const before=scene,next=parseSceneJson(JSON.stringify(scene));editor.dispatchCommand({label:'Roundtrip vertex depth',execute:()=>next,undo:()=>before});setStatus('Portable XYZ source reopened')}catch(error){setStatus(String(error))}}}>Portable depth round trip</button>
     <button onClick={()=>{try{setStatus(`Identity UV: ${pixelProof(scene,assets)} native pixel channels passed`)}catch(error){setStatus(String(error))}}}>Check identity UV pixels</button>
+    <button onClick={async () => {
+      try { await tiledPixelProof(scene); setStatus('Tile pixels passed: Flat 2D, Perspective and legacy clipping') }
+      catch (error) { setStatus(String(error)) }
+    }}>Check tiled UV pixels</button>
     <button onClick={async()=>{try{const result=await acquireRasterImage(scene,assets,{format:'png',timeMs:time});setOutput({url:URL.createObjectURL(result.value.blob),release:()=>result.release()});setStatus(`Output PNG ${result.value.width} × ${result.value.height}; warnings ${result.value.warnings.length}`)}catch(error){setStatus(String(error))}}}>Render depth PNG</button>
     </header><div className="flex min-h-0 flex-1"><div className="min-w-0 flex-1"><SceneCanvas scene={scene} editor={editor} assets={assets} snap={snap} selectedLayerId="surface" onSelectLayer={()=>{}} timeMs={time} overrides={frame.overrides} selectedTimeline={scene.timelines[0]} toolMode="select" geometryEditActive geometryEditMode="point" meshSelection={selection} onMeshSelectionChange={setSelection}/></div>
     <aside className="w-96 shrink-0 space-y-3 overflow-auto border-l border-slate-700 p-3"><MeshSpatialControls layer={layer} scene={scene} view={view} vertexIds={selection?.ids} onSelectVertices={select} dispatch={editor.dispatchCommand} timelineId="motion" keyTimeMs={time} overrides={frame.overrides}/><ModifierStackPanel {...modifierProps} layer={layer}/></aside></div>

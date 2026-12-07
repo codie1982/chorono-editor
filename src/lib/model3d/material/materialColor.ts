@@ -1,15 +1,14 @@
+import { linearToSrgb, srgbToLinear } from '../../color/srgb'
+
 /** Linear sRGB components in [0, 1]. The portable display format is #RRGGBB. */
 export type MaterialColor = readonly [number, number, number]
 
 /** Convert one normalized sRGB sample to linear light. */
-export function decodeMaterialChannel(srgb: number): number {
-  return srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4
-}
+export const decodeMaterialChannel = srgbToLinear
 
 /** Quantize one linear sample to an 8-bit sRGB component. */
 export function encodeMaterialChannel(linear: number): number {
-  const srgb = linear <= .0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - .055
-  return Math.max(0, Math.min(255, Math.round(255 * srgb)))
+  return Math.max(0, Math.min(255, Math.round(255 * linearToSrgb(linear))))
 }
 
 /** Decode a validated six-digit sRGB color without quantizing the linear result. */

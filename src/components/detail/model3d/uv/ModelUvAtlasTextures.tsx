@@ -1,107 +1,115 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Asset } from '@/lib/asset/types'
 import type { ModelUvTextureLink } from '@/lib/model3d/uv/uvTextureAssets'
-import { ImageHandler } from '@/lib/import/handlers/asset/ImageHandler'
-import { releaseImportSources } from '@/lib/import/resources/importSources'
-import type { ImportResult } from '@/lib/import/types'
+import { STATIC_IMAGE_ACCEPT } from '@/lib/import/acceptFormats'
+import DropdownButton from '@/components/TopToolbar/DropdownButton'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { ModelTextureAssetLibrary } from '../texture/ModelTextureAssetLibrary'
+import { useModelTextureImports } from '../texture/useModelTextureImports'
 import styles from '../ModelTaskWorkspace.module.css'
+
+export interface UvMaterialTextureRow {
+  readonly key: string
+  readonly name: string
+  readonly binding: string
+  readonly editUnavailable?: string
+  readonly active: boolean
+  preview(): void
+  edit(): void
+  material(): void
+}
 
 export interface UvTextureActions {
   readonly scope: string
   readonly disabled: boolean
   readonly assets: readonly Asset[]
+  readonly activeReferenceId?: string
+  readonly singleImage: boolean
+  readonly destinationLabel: string
+  readonly replacedImageName?: string
+  readonly materialImages: readonly UvMaterialTextureRow[]
+  selectReference(id: string): void
+  create(tile: number): void
   add(tile: number, images: readonly Asset[]): void
-  open(link: ModelUvTextureLink, asset: Asset, select: (id: string) => void): void
+  open(link: ModelUvTextureLink, asset: Asset): void
   remove(link: ModelUvTextureLink): void
 }
 
-/** Own the multi-file chooser while the exact atlas tile is open. The draft
- * adopts all results in one command, or releases them all on failure/cancel. */
-export function ModelUvAtlasTextures({ id, tile, links, activeId, actions, onSelect }: {
+/** Import into the destination selected in the UV inspector. An atlas
+ * reference accepts multiple assets; each material input owns one image. */
+export function ModelUvAtlasTextures({ id, tile, links, actions, showImages = true }: {
   id: string
   tile: number
   links: readonly ModelUvTextureLink[]
-  activeId?: string
   actions: UvTextureActions
-  onSelect(id: string): void
+  showImages?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
-  const job = useRef<AbortController>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  useEffect(() => () => job.current?.abort(), [])
-  const choices = actions.assets.filter(asset => asset.type === 'image' && !links.some(link => link.assetId === asset.id))
-
-  /** Import static image files using the existing metadata and source leases. */
-  const importFiles = async (files: readonly File[]) => {
-    if (job.current || actions.disabled || !files.length) return
-    const controller = new AbortController(), results: ImportResult[] = []
-    job.current = controller
-    setBusy(true); setError('')
-    try {
-      const importer = new ImageHandler()
-      for (const file of files) {
-        if (file.type && !['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(file.type))
-          throw new Error(`Choose a PNG, JPEG, WebP or AVIF image for ${file.name}.`)
-        results.push(await importer.handle(file, undefined, undefined, { signal: controller.signal }))
-      }
-      if (controller.signal.aborted) return
-      const assets = results.flatMap(result => result.assets)
-      actions.add(tile, assets)
-      onSelect(assets.at(-1)!.id)
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      results.forEach(releaseImportSources)
-      job.current = undefined
-      if (!controller.signal.aborted) setBusy(false)
-    }
-  }
+  const [library, setLibrary] = useState(false)
+  const { busy, error, setError, importImages } = useModelTextureImports()
+  const choices = actions.assets.filter(asset => asset.type === 'image' && (actions.singleImage
+    ? !asset.editableImage || asset.editableImage.frames.length === 1
+    : !links.some(link => link.assetId === asset.id)))
   const edit = (link: ModelUvTextureLink, asset: Asset) => {
     if (actions.disabled || busy) return
-    onSelect(asset.id)
-    actions.open(link, asset, onSelect)
+    actions.selectReference(asset.id)
+    actions.open(link, asset)
   }
-  return <section id={id} aria-label="UV textures" className={styles.uvAtlasTextures}>
+  return <div id={id}>
     <div className={styles.uvActions}>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple hidden
+      <input ref={input} type="file" accept={STATIC_IMAGE_ACCEPT} multiple={!actions.singleImage} hidden
         onChange={event => {
           const files = Array.from(event.currentTarget.files ?? [])
           event.currentTarget.value = ''
-          void importFiles(files)
+          if (!actions.disabled) void importImages(files, assets => actions.add(tile, assets))
         }} />
-      <button type="button" className={styles.listButton} disabled={actions.disabled || busy} onClick={() => input.current?.click()}>Add texture…</button>
-      {!!choices.length && <select aria-label="Add project texture" className={styles.listButton} value="" disabled={actions.disabled || busy}
-        onChange={event => {
-          const asset = choices.find(choice => choice.id === event.target.value)
-          if (!asset) return
-          try { actions.add(tile, [asset]); onSelect(asset.id); setError('') }
-          catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
-        }}>
-        <option value="" disabled>Use project image…</option>
-        {choices.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-      </select>}
+      <DropdownButton label={showImages ? 'Add texture…' : 'Choose source…'} appearance="desktop-menu" disabled={actions.disabled || busy}
+        sections={[{ label: actions.destinationLabel, items: [
+          { kind: 'action', label: 'Create Texture', icon: <WelcomeIcon name="plus" size={15} />, onSelect: () => actions.create(tile) },
+          { kind: 'action', label: 'Asset Library…', icon: <WelcomeIcon name="assets" size={15} />, onSelect: () => setLibrary(open => !open) },
+          { kind: 'action', label: 'Import Image…', icon: <WelcomeIcon name="folder" size={15} />, onSelect: () => input.current?.click() },
+        ] }]} />
     </div>
-    {!!links.length && <ul className={styles.uvTextureList} aria-label="Textures on this tile">
+    {actions.replacedImageName && <p className={styles.muted}>Replaces {actions.replacedImageName} in this input.</p>}
+    {library && <ModelTextureAssetLibrary assets={choices} disabled={actions.disabled || busy} onSelect={asset => {
+      try {
+        actions.add(tile, [asset])
+        setError('')
+        setLibrary(false)
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    }} />}
+    {showImages && (!!links.length || !!actions.materialImages.length) && <ul className={styles.uvTextureList} aria-label="Textures on this tile">
+      {actions.materialImages.map(row => <li key={row.key} className={styles.uvTextureRow}>
+        <button type="button" className={styles.listButton} aria-pressed={row.active}
+          onClick={row.preview} onDoubleClick={() => { if (!actions.disabled && !busy && !row.editUnavailable) row.edit() }}>
+          <strong>{row.name}</strong><span>{row.binding}</span>
+          {row.editUnavailable && <span>{row.editUnavailable}</span>}
+        </button>
+        <button type="button" className={styles.listButton} aria-label={`Edit ${row.name}`} title={row.editUnavailable ?? `Open ${row.name} in Texture Edit`}
+          disabled={actions.disabled || busy || !!row.editUnavailable} onClick={row.edit}><WelcomeIcon name="edit" size={15} /> Edit Texture</button>
+        <button type="button" className={styles.listButton} disabled={actions.disabled || busy} onClick={row.material}>Open in Material</button>
+      </li>)}
       {links.map(link => {
         const asset = actions.assets.find(value => value.id === link.assetId)
         if (!asset) return null
         return <li key={link.assetId} className={styles.uvTextureRow}>
-          <button type="button" className={styles.listButton} aria-pressed={activeId === asset.id}
-            onClick={() => onSelect(asset.id)} onDoubleClick={() => edit(link, asset)}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); event.stopPropagation(); edit(link, asset) } }}>
-            {asset.name}
+          <button type="button" className={styles.listButton} aria-pressed={actions.activeReferenceId === asset.id}
+            onClick={() => actions.selectReference(asset.id)} onDoubleClick={() => edit(link, asset)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); event.stopPropagation(); edit(link, asset) }
+            }}>
+            <strong>{asset.name}</strong><span>Atlas Reference</span>
           </button>
-          <button type="button" className={styles.listButton} aria-label={`Edit ${asset.name}`} disabled={actions.disabled || busy}
-            onClick={() => edit(link, asset)}>Edit</button>
-          <button type="button" className={styles.listButton} aria-label={`Remove ${asset.name} from UV tile`} disabled={actions.disabled || busy}
-            onClick={() => actions.remove(link)}>Remove</button>
+          <button type="button" className={styles.listButton} aria-label={`Edit ${asset.name}`} title={`Open ${asset.name} in Texture Edit`} disabled={actions.disabled || busy}
+            onClick={() => edit(link, asset)}><WelcomeIcon name="edit" size={15} /></button>
+          <button type="button" className={styles.listButton} aria-label={`Remove ${asset.name} from UV tile`} title={`Remove the image link from UV tile ${tile}`} disabled={actions.disabled || busy}
+            onClick={() => actions.remove(link)}><WelcomeIcon name="trash" size={15} /></button>
         </li>
       })}
     </ul>}
     {busy && <p role="status">Importing textures…</p>}
     {error && <p role="alert">{error}</p>}
-  </section>
+  </div>
 }

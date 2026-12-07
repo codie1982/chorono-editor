@@ -2,12 +2,14 @@ import { computeLocalTime } from './timeline/playbackTime'
 export { computeLocalTime, computeTimelineCycleEnd, hasInfinitePlayback } from './timeline/playbackTime'
 import type { Timeline, Track, Keyframe, AnimatableValue } from './types'
 import { resolveOutOfRange } from './animation/out-of-range/resolvers'
+import { evaluateCurveRange } from './animation/out-of-range/evaluateCurveRange'
 import { applyModifiers, hashTrackSeed } from './animation/modifiers/pipeline'
 import { sampleBezier } from './animation/timeWarp/sampler'
 import { sampleController } from './animation/controllers/sample'
 import { sampleCubicBezier } from './animation/bezierEasing'
 import { interpolateAnimatableValues, isColorTarget, isVec2, isScalarNumericTrack } from './animation/typedValues'
 import { compareKeyTime } from './timeline/authoring/keyTimePolicy'
+import { isParticleGraphTimelineTarget } from './particles/simulation/ParticleParameterChannels'
 
 // ── Easing functions ──────────────────────────────────────────────────────────
 const easeIn    = (t: number) => t * t * t
@@ -50,7 +52,9 @@ function applyEasing(kfA: Keyframe, t: number): number {
 
 /** Interpolate continuous values; text/boolean values hold until the next key. */
 function interpolateKeyframes(kfA: Keyframe, kfB: Keyframe, timeMs: number, target: string): AnimatableValue {
-  if (kfA.easing?.type === 'hold' && kfA.tangentMode !== 'linear') return kfA.value
+  if (kfA.easing?.type === 'hold' && kfA.tangentMode !== 'linear') {
+    return kfA.easing.holdSide === 'right' && timeMs > kfA.timeMs ? kfB.value : kfA.value
+  }
 
   const range = kfB.timeMs - kfA.timeMs
   const t = range === 0 ? 1 : Math.max(0, Math.min(1, (timeMs - kfA.timeMs) / range))
@@ -71,6 +75,16 @@ export function evaluateTrack(track: Track, timeMs: number): AnimatableValue | n
  * same immutable keys on every numerical probe. Normal callers retain the
  * existing validation/sort behavior for independently supplied tracks. */
 function evaluateTrackPrepared(track: Track, timeMs: number, prepared?: { keys: Track['keyframes']; scalar: boolean }): AnimatableValue | null {
+  if (track.outOfRange?.version !== 2) return evaluateTrackSignal(track, timeMs, prepared)
+  const source = prepared ?? { keys: [...track.keyframes].sort(compareKeyTime), scalar: isScalarNumericTrack(track) }
+  return evaluateCurveRange(track.outOfRange, source.keys, track.target, timeMs,
+    localTimeMs => evaluateTrackSignal(track, localTimeMs, source, true))
+}
+
+/** The version-2 range owns remapping before calling the original signal
+ * pipeline, so the legacy range stage is bypassed for that callback. */
+function evaluateTrackSignal(track: Track, timeMs: number, prepared?: { keys: Track['keyframes']; scalar: boolean },
+  skipRange = false): AnimatableValue | null {
   // BL-50: procedural controllers bypass the keyframe path entirely. Out-of-
   // range (cycle/loop/pingPong) still pre-warps timeMs so a noise/waveform
   // controller can naturally loop or ping-pong if the user wants. Track
@@ -81,7 +95,7 @@ function evaluateTrackPrepared(track: Track, timeMs: number, prepared?: { keys: 
     // against the timeline-derived range hint when the user explicitly set
     // OOR range overrides. Otherwise we just pass timeMs through.
     let evalTimeProc = timeMs
-    if (track.outOfRange?.rangeStartMs != null && track.outOfRange?.rangeEndMs != null) {
+    if (!skipRange && track.outOfRange?.rangeStartMs != null && track.outOfRange?.rangeEndMs != null) {
       const r = resolveOutOfRange(
         timeMs, track.outOfRange,
         track.outOfRange.rangeStartMs, track.outOfRange.rangeEndMs,
@@ -122,7 +136,7 @@ function evaluateTrackPrepared(track: Track, timeMs: number, prepared?: { keys: 
 
   // BL-45: Apply out-of-range behavior. For undefined outOfRange or single-keyframe
   // tracks (rangeStart === rangeEnd), this is effectively a no-op clamp.
-  const resolved = resolveOutOfRange(timeMs, track.outOfRange, rangeStart, rangeEnd)
+  const resolved = resolveOutOfRange(timeMs, skipRange ? undefined : track.outOfRange, rangeStart, rangeEnd)
   const evalTime = resolved.timeMs
   const offset = resolved.relativeOffset
 
@@ -282,6 +296,7 @@ export function evaluateTimelines(
         : computeLocalTime(tl, globalTimeMs)
 
     for (const track of tl.tracks) {
+      if (isParticleGraphTimelineTarget(track.target)) continue
       const val = evaluateTrack(track, localTime)
       if (val !== null) overrides.set(track.target, val)
     }

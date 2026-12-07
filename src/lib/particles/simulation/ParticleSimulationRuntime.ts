@@ -92,10 +92,12 @@ export class ParticleSimulationRuntime {
     const start = Math.max(0, tick - 1) / this.clock.stepHz, end = tick / this.clock.stepHz, duration = end - start
     this.particles.forEach((p, id) => { if (!p.alive) this.particles.delete(id) })
     const outputs = new Map<string, ParticleRuntimeValue>(), events: ParticleEvent[] = [], hits: ParticleHit[] = [], eventIds = new Map<string, ParticleEvent>()
+    const sampled = this.environment.sampleParameters?.(start)
     let eventSerial = 0
     const context: ParticleTickContext = {
       program: this.program, environment: this.environment, particles: this.particles, tick, start, end, duration,
       generation: this.identity.generation, events, hits, contacts: this.contacts,
+      parameters: node => sampled?.get(node.id) ?? this.program.source.asset.parameters[node.id],
       input: (node, port) => this.program.source.asset.topology.links.filter(link => link.to.node === node.id && link.to.port === port)
         .sort((a, b) => a.from.node < b.from.node ? -1 : a.from.node > b.from.node ? 1 : 0).map(link => {
           const value = outputs.get(`${link.from.node}:${link.from.port}`)
@@ -103,7 +105,7 @@ export class ParticleSimulationRuntime {
           return value
         }),
       output: (node, port, value) => { outputs.set(`${node.id}:${port}`, value) },
-      spawn: (sourceNodeId, position, time, template) => this.spawn(sourceNodeId, position, time, tick, context, template),
+      spawn: (sourceNodeId, position, time, template, recordedEventId) => this.spawn(sourceNodeId, position, time, tick, context, template, recordedEventId),
       emit: raw => {
         const id = raw.id ?? `event:${this.identity.generation}:${tick}:${++eventSerial}`
         const previous = eventIds.get(id)
@@ -134,7 +136,7 @@ export class ParticleSimulationRuntime {
     if (!contactsFinished) this.motionKernel.finish(context)
     const records = Array.from(this.particles.values()).map(p => {
       const { sourceNodeId: _source, bornTick: _born, previousPosition: _previous, proposedPosition: _proposed,
-        activeStart: _start, activeEnd: _end, stateTimeSeconds: _stateTime, ...record } = p
+        activeStart: _start, activeEnd: _end, stateTimeSeconds: _stateTime, surface: _surface, ...record } = p
       return { ...record, localPosition: this.environment.toLocal(p.position, p.stateTimeSeconds, true),
         localVelocity: this.environment.localVelocity(p.position, p.velocity, p.stateTimeSeconds) }
     })
@@ -146,7 +148,7 @@ export class ParticleSimulationRuntime {
 
   /** Allocate a stable birth serial; secondary templates preserve lineage and are never initialized twice. */
   private spawn(sourceNodeId: string, position: ParticleVector, time: number, tick: number, c: ParticleTickContext,
-    template?: { parent: MutableSimulationParticle; event: ParticleEvent; params: ParticleNodeParameters }): MutableSimulationParticle {
+    template?: { parent: MutableSimulationParticle; event: ParticleEvent; params: ParticleNodeParameters }, recordedEventId?: string): MutableSimulationParticle {
     if (Array.from(this.particles.values()).filter(p => p.alive).length >= this.program.source.settings.maxParticles || this.serial >= Number.MAX_SAFE_INTEGER) throw new Error('Particle birth capacity/identity exhausted')
     const zero = spatialScale(position, 0), params = template?.params
     const p: MutableSimulationParticle = { systemInstanceId: this.identity.systemInstanceId, generation: this.identity.generation,
@@ -155,8 +157,8 @@ export class ParticleSimulationRuntime {
       group: params?.group ?? 'main', spawnDepth: template ? template.parent.spawnDepth + 1 : 0, parentParticleId: template?.parent.particleId ?? null,
       hitCount: 0, sourceNodeId, bornTick: tick, previousPosition: position, proposedPosition: position, activeStart: time, activeEnd: time, stateTimeSeconds: time }
     this.particles.set(p.particleId, p)
-    c.emit({ type: 'birth', particleId: p.particleId, parentParticleId: p.parentParticleId, sourceEventId: template?.event.id ?? null,
-      nodeId: sourceNodeId, timeSeconds: time, colliderId: null, reason: template ? 'secondary' : 'source' })
+    c.emit({ type: 'birth', particleId: p.particleId, parentParticleId: p.parentParticleId, sourceEventId: template?.event.id ?? recordedEventId ?? null,
+      nodeId: sourceNodeId, timeSeconds: time, colliderId: null, reason: template ? 'secondary' : 'source', position })
     return p
   }
 }

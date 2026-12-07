@@ -5,7 +5,7 @@ import type { ModelSimulationRuntime } from './ModelSimulationPanel'
 import { modelEmitterPickLabels } from './ModelEmitterSourceControls'
 import { ModelParticleAction } from './ModelParticleAction'
 
-/** Editor-only markers and projected source guides. Markers select the existing graph node, not a scene object. */
+/** Select graph emitters and display projected guides without intercepting scene picks outside the controls. */
 export function ModelEmitterViewportOverlay({ editor, projection, width, height }: {
   editor: ModelSimulationRuntime; projection: readonly ModelEmitterProjection[]; width: number; height: number
 }) {
@@ -28,9 +28,10 @@ export function ModelEmitterViewportOverlay({ editor, projection, width, height 
         <span className={`h-3.5 w-3.5 border-2 border-cyan-200 shadow-lg ${source.mode === 'point' ? 'rounded-full' : 'rounded-sm'} ${selected ? 'bg-cyan-300' : 'bg-slate-950'}`} />
       </button>
     })}
-    {pick && <div className="pointer-events-auto absolute bottom-9 left-2 right-2 flex flex-wrap items-center justify-between gap-2 rounded border border-cyan-500/50 bg-slate-950/95 px-3 py-2 text-xs text-cyan-100">
+    {pick && <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-2 rounded border border-cyan-500/50 bg-slate-950/95 px-3 py-2 text-xs text-cyan-100">
       <span role="status">{editor.pickError || modelEmitterPickLabels[pick]}</span>
-      <ModelParticleAction icon="stop" label="Cancel Pick" hint="Keep the current source binding." onClick={() => editor.choose()} />
+      <ModelParticleAction icon="stop" label="Cancel Pick" className="pointer-events-auto inline-flex"
+        hint="Keep the current source binding." onClick={() => editor.choose()} />
     </div>}
   </div>
 }

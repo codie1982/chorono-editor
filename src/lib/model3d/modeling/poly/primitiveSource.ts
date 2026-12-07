@@ -1,5 +1,7 @@
 import { primitiveReferenceRemovalReason, resolvePrimitiveReference } from './primitiveReference'
 import { evaluatePolyObject } from './evaluatePolyObject'
+import { primitiveMeshSnapshot } from './meshSnapshot'
+import { assertPrimitiveSegments, hasCustomPrimitiveSegments, type PrimitiveSegmentValues } from './primitiveSegments'
 import type { EditPolySource } from './editPolySource'
 import type { PolyModifierStackSource } from '../stack/polyStackSource'
 import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
@@ -14,11 +16,15 @@ import { primitiveSurfaceDefaults, validPbrSurface, type PbrSurfaceOptions } fro
 import { primitiveMaterialAssetId, primitiveMaterialSlotId, validPrimitiveFaceId, type PrimitiveMaterialAsset } from './primitiveMaterialSlots'
 
 export type PrimitiveKind = 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane'
-export type PrimitiveGeometry =
+/** Parametric source in local metres. New multi-axis sampling uses segments;
+ * radialSegments is the retained v5/v6 radial-only profile with v1 topology.
+ * Source validation rejects mixed profiles before mesh allocation. */
+export type PrimitiveGeometry = (
   | { kind: 'box'; width: number; height: number; depth: number }
   | { kind: 'plane'; width: number; depth: number }
-  | { kind: 'sphere'; radius: number }
-  | { kind: 'cylinder' | 'cone'; radius: number; height: number }
+  | { kind: 'sphere'; radius: number; radialSegments?: number }
+  | { kind: 'cylinder' | 'cone'; radius: number; height: number; radialSegments?: number }
+) & { segments?: PrimitiveSegmentValues }
 
 /** Portable polygon primitive owned by one 3D scene. Geometry parameters and
  * placement use metres; rotation uses degrees in Y-up XYZ space.
@@ -100,13 +106,16 @@ export function assertModelingSource(source: ModelModelingSource): void {
       || !validPbrSurface({ ...primitiveSurfaceDefaults, ...object.material, color: object.color }))) throw new Error('Invalid 3D primitive material.')
     const geometry = object.geometry
     if (!geometry || !['box', 'sphere', 'cylinder', 'cone', 'plane'].includes(geometry.kind)) throw new Error('Unknown 3D primitive geometry.')
-    if (geometry.kind === 'box' ? !only(geometry, ['kind', 'width', 'height', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.height, .001, 1000) || !finite(geometry.depth, .001, 1000)
-      : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
-      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
-      : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    if (geometry.kind === 'box' ? !only(geometry, ['kind', 'width', 'height', 'depth', 'segments']) || !finite(geometry.width, .001, 1000) || !finite(geometry.height, .001, 1000) || !finite(geometry.depth, .001, 1000)
+      : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth', 'segments']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
+      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius', 'segments', 'radialSegments']) || !finite(geometry.radius, .001, 500)
+      : !only(geometry, ['kind', 'radius', 'height', 'segments', 'radialSegments']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    assertPrimitiveSegments(geometry)
+    if ('radialSegments' in geometry && geometry.radialSegments !== undefined && source.version !== 2)
+      throw new Error('Legacy radial segments require modeling source version 2.')
     if ((object.editableMesh !== undefined || object.editPoly !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
-    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
+    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh ?? (hasCustomPrimitiveSegments(geometry) ? primitiveMeshSnapshot(geometry) : geometry.kind))
     if (source.version === 1 && object.modifierStack !== undefined) assertNativeSkinStack(object.modifierStack)
     assertPrimitiveSlots(object, source.materials)
     if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }
@@ -128,7 +137,8 @@ function assertPrimitiveMaterials(materials?: ModelModelingSource['materials']):
   if (!record(materials) || Object.keys(materials).length > 64) throw new Error('A 3D scene supports at most 64 modeling materials.')
   const fields = [...surfaceFields, 'color']
   for (const [id, material] of Object.entries(materials)) if (!primitiveMaterialAssetId.test(id) || !material
-    || !only(material, ['name', 'surface']) || typeof material.name !== 'string' || !material.name.trim() || material.name.length > 120
+    || !only(material, ['name', 'surface', 'copiedFrom']) || typeof material.name !== 'string' || !material.name.trim() || material.name.length > 120
+    || material.copiedFrom !== undefined && (typeof material.copiedFrom !== 'string' || material.copiedFrom.length > 200)
     || !material.surface || !only(material.surface, fields) || !validPbrSurface(material.surface)) throw new Error('Invalid modeling material.')
 }
 
@@ -155,11 +165,12 @@ export function newPrimitive(kind: PrimitiveKind, id: string): PrimitiveObject {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1, color: '#8aa9d6' }
 }
 
-/** Promote a prepared 3D scene and append one primitive without mutating its
- * existing imported models, native clips or camera. A full source validation
- * follows through the caller's draft command before publication. */
-export function addPrimitive(data: Model3DData, inventory: ModelInventory, kind: PrimitiveKind, id: string): Model3DData {
-  const base = withModelContent(data, inventory)
+/** Append one primitive without changing existing content or clips. An
+ * already promoted scene needs no decoded inventory. Legacy imports require
+ * the same revision-bound inventory used by Modeling before promotion. */
+export function addPrimitive(data: Model3DData, inventory: ModelInventory | undefined, kind: PrimitiveKind, id: string): Model3DData {
+  if (!data.content && !inventory) throw new Error('Prepare the legacy model in the 3D editor before adding a primitive.')
+  const base = data.content ? data : withModelContent(data, inventory!)
   const modeling = base.modeling ?? { version: 1 as const, objects: [] }
   if (modeling.objects.length + (base.shapes?.objects.length ?? 0) >= MAX_PRIMITIVE_OBJECTS) throw new Error(`A 3D scene supports at most ${MAX_PRIMITIVE_OBJECTS} primitives.`)
   if (modeling.objects.some(object => object.id === id) || base.shapes?.objects.some(object => object.id === id)) throw new Error('3D primitive ID already exists.')

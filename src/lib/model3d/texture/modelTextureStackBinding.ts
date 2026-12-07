@@ -3,7 +3,7 @@ import type { TextureFaceIdSource } from './textureFaceIds'
 import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
-import { modelTextureInputImage, modelTextureTileSizes, textureAssignmentKey, type ModelTextureAssignment, type ModelTextureSet } from './modelTextureSets'
+import { explicitModelBaseColorImage, modelTextureInputImage, modelTextureTileSizes, textureAssignmentKey, type ModelTextureAssignment, type ModelTextureSet } from './modelTextureSets'
 
 /** Source elements are immutable except for the borrowed Texture Mode canvas,
  * whose host increments its revision after each clean composited frame. */
@@ -93,11 +93,13 @@ export function bindActiveMeshBakes(stack: ModelTextureStackBinding, targetKey: 
   return { ...stack, activeBakes }
 }
 
-/** Exact assignment override from Texture Mode. Legacy image links retain
- * their existing Layer Stack routing. Output reports unavailable source images. */
-export function modelBaseColorDocumentReady(binding?: ModelTextureStackBinding): boolean {
-  if (!binding?.set.baseColorDocument) return false
-  const ready = readyImage(binding.image(binding.set.baseColorDocument))
-  if (!ready && binding.requireImage) throw new Error('Wait for the Base Color document image before exporting.')
+/** Check the exact assignment image before its owner samples it. Older sets
+ * use a legacy override. Graph-owned sets are only evaluated at an Image Texture node. */
+export function modelExplicitBaseColorReady(binding?: ModelTextureStackBinding, viaGraph = false): boolean {
+  if (!!binding?.set.baseColorFromGraph !== viaGraph) return false
+  const id = explicitModelBaseColorImage(binding?.set)
+  if (!binding || !id) return false
+  const ready = readyImage(binding.image(id))
+  if (!ready && binding.requireImage) throw new Error('Wait for the Base Color image before exporting.')
   return ready
 }

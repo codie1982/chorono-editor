@@ -3,6 +3,7 @@ import type { OverrideMap } from '../../evaluator'
 import { getLayerValue } from '../../evaluator'
 import { Matrix2D } from '../../geometry/Matrix2D'
 import { supportsPivotLink } from '../../rig2d/frame'
+import { rigBoneLocalSegment } from '../../rig2d/boneGeometry'
 import { meshModifierRestIdentity } from '../../modifiers'
 import { assertMeshSkin2D } from './SkinWeights'
 import type { MeshSkin2D, MeshSkinBone2D, SkinAffine2D } from './types'
@@ -42,10 +43,12 @@ export function bindMeshSkin(mesh: Layer, layers: readonly Layer[], boneIds: rea
   matrix.invert()
   const bindings: MeshSkinBone2D[] = bones.map(bone => {
     const inverse = skinLayerMatrix(bone, overrides).invert()
+    const segment = rigBoneLocalSegment(bone, overrides)
     const child = layers.find(layer => layer.pivotLink2d?.driverId === bone.id && layer.parentId === bone.parentId)
-    const tip = child ? inverse.applyToPoint(skinLayerMatrix(child, overrides).applyToPoint({ x: child.transform.anchorX, y: child.transform.anchorY }))
-      : { x: bone.transform.anchorX + (bone.size?.width || 40), y: bone.transform.anchorY }
-    return { layerId: bone.id, inverseBind: skinAffine(inverse.multiply(matrix)), origin: { x: bone.transform.anchorX, y: bone.transform.anchorY }, tip }
+    const origin = segment?.start ?? { x: bone.transform.anchorX, y: bone.transform.anchorY }
+    const tip = segment?.end ?? (child ? inverse.applyToPoint(skinLayerMatrix(child, overrides).applyToPoint({ x: child.transform.anchorX, y: child.transform.anchorY }))
+      : { x: bone.transform.anchorX + (bone.size?.width || 40), y: bone.transform.anchorY })
+    return { layerId: bone.id, inverseBind: skinAffine(inverse.multiply(matrix)), origin, tip }
   })
   const geometry = mesh.mesh2d!.geometry
   const skin: MeshSkin2D = { schemaVersion: 1, topologyHash: geometry.topology.topologyHash, restIdentity: meshModifierRestIdentity(geometry),

@@ -54,13 +54,36 @@ authoring path owns Undo. A no-op removal leaves the revision unchanged.
 
 ## Native procedural objects
 
-Select a native primitive, then use Animation → Skeleton → Add Skin.
+Select a native primitive, then open **IK / Rig → Skeleton** to draw or bind a chain.
 Skeleton edits or adds joints in object-local metres and XYZ degrees.
 Rebind to Rest captures inverse bind matrices and resets test deltas.
 Weights edits the same stable source vertices across UV seams. Pose / Face
 edits FK deltas and bind-space corrective targets, including a local-angle
 driver. Commit rig records one native draft edit. Apply & return publishes
 the draft to the owning project.
+
+Select a joint in the main viewport or Skeleton list, then use **Move Joint**
+or press **W**. The handles move the joint along the selected world axis or
+plane. In **Skeleton**, the drag adjusts the rest joint. A bound joint
+stages **Update Bind** for acceptance. In **Pose / Face**, moving a native
+joint updates its pose translation in local metres without recapturing
+inverse binds. Release applies one draft edit. Escape during a drag
+discards the temporary pose. The same Pose / Face control moves authored
+Loop Skin joints on an imported GLB mesh in its bind-local coordinate system.
+
+Right-click an authored row in **Skeleton** and choose **Delete Bone**.
+Deleting a parent confirms the full descendant count. One Undo restores
+the entire branch, including affected weights, helpers and correctives.
+A vertex with surviving influences keeps their relative proportions. An
+unweighted vertex uses its undeformed input. A corrective whose driving
+bone was removed keeps its deltas at zero weight for reassignment. An
+imported GLB retains its original bones. This action applies to the
+Chorono-authored skeleton, native Skin, or imported Loop Skin recipe.
+
+Movement and deletion here edit the existing static rig recipe in the
+private 3D draft. The rest and pose fields share the Inspector source and
+portable project representation. The structural controls have no
+Timeline, Wire Parameters, State Machine, MCP or SceneAPI authoring endpoints.
 
 The v0.6.3 Q1-O Skin row and source version are preserved. This branch
 accepts the single Skin row on its existing procedural primitive mesh.
@@ -70,14 +93,32 @@ and current-pose GLB. The render-owned skeleton guide is inspection-only.
 GLB exports the deformed mesh. Portable editor JSON retains the rig source.
 
 
-In Weights, enable **Weight Paint** and paint visible source vertices.
-A stroke uses the largest swept falloff once per vertex from the starting
-weights. Smooth blends connected neighbors from the same snapshot.
-Release records one draft Undo step and Escape cancels the stroke. Use the
-vertex selector and exact weight input as a keyboard alternative. **Lock
-active bone** persists that influence's protection in portable source.
-Set weights and the brush share scalar normalization. The depth-tested
-guide and brush cursor are inspection-only.
+In **IK / Rig → Skin**, choose a joint and select **Bend active bone** to
+test a local FK offset. For example, select the knee and inspect the mesh
+at 90° around the joint's local Z axis. Set the axis and angle in the
+test controls. Switching the active weight influence keeps the test on
+its original joint. **End bend test** restores the current authored pose.
+The bend is view-local, has no keyframe channel and stays outside history
+and portable source.
+
+Enable **Weight Paint** to paint the posed mesh. The viewport projects
+the deformed vertices and returns logical source IDs, so UV seam copies
+share one weight. A stroke uses the largest swept falloff per vertex from
+the starting weights. Smooth blends connected neighbors from the same
+snapshot. Release records one draft Undo step and Escape cancels the
+stroke. Use the vertex selector and exact weight input as a keyboard
+alternative. **Lock active bone** persists the influence protection.
+The depth-tested guide and brush cursor are inspection-only. Ending a
+bend test retains the recorded weights.
+
+The bend test reuses the native Skin stack for the temporary frame.
+The same mesh-local bind and deformation contract applies to picking and
+viewport display (3D technical handbook §14, pp. 58–59, §15, pp. 62–65
+and modeling/modifier specification M36, p. 22). The source command
+receives only the edits made to the authored weights. Its ordinary
+portable, render and current-pose GLB contracts still apply. Bend
+settings are viewport inspection inputs, so they have no Wire, State
+Machine, MCP, SceneAPI, runtime or export bindings.
 
 ## Loop chains on imported GLB geometry
 
@@ -135,6 +176,54 @@ with a second authored clip. The preview uses absolute milliseconds and
 a shared authored fallback for missing channels. It does not modify the
 source clips or add a transport to the serialized model.
 
+### Pose Driver
+
+Open **IK / Rig → Pose / Face → Pose Driver** for one imported instance.
+Under **Angle measurement**, select a **Start bone**, its immediate child
+as **End bone**, and a **Reference node** with a local **Reference direction**.
+The measurement is the unsigned angle in degrees between the sampled bone
+segment and this reference direction in world space. **Angle at pose 0**
+and **Angle at pose 1** map distinct angles to the ends of the normalized
+pose range. The defaults are 90° and 35°.
+
+In **Teach Pose**, capture the **Current FK test pose** of one **Pose target**
+or choose a named pose. A named pose can teach its entire bone selection.
+**Teach pose sample** at a **Sample position** replaces only the taught
+bones at that position. For a hand, teach the open pose at 0, the cup grip
+at 0.5, and the closed pose at 1. At 62.5° the position is 0.5 with
+the default angles. **Hold pose** mixes the measured position with
+**Held pose position**. Set hold to 1 and the held position to 0.5 to
+keep the cup grip as the arm rises to 90°.
+
+Drive **Hold weight** and **Held pose position** in **Animation → Pose and
+IK animation** or connect their numeric `hold` / `holdPosition` channels
+through 3D Wire Parameters. An active Wire owns its target channel. **Measured
+angle** and **Pose position** are readouts for the evaluated frame.
+Changes use the 3D detail draft. **Apply & return** publishes one editor
+Undo entry to the portable project.
+
+[`modelPoseDriver.ts`](modelPoseDriver.ts) binds one v1 record to the
+imported asset revision. The driver accepts up to 32 sample positions
+and 64 driven bones. Each bone interpolates between its own taught local
+quaternions. Invalid ownership or references fail validation. Sampling
+an invalid direction preserves the evaluated base pose and clears the
+readout. [`ModelPose`](../render/ModelPose.ts) applies the driver after
+FK or IK sampling. An explicit FK test offset temporarily overrides the
+driven output of that bone. Angles, readouts and preview offsets remain
+derived.
+
+Raster, current-pose GLB, and Character Package bake use this evaluator.
+Current-pose GLB carries the sampled transform result. Verify numerical FK,
+IK, hold and baked-frame parity in
+[`applyModelPoseDriver.test.ts`](../render/applyModelPoseDriver.test.ts).
+Character Package isolation keeps same-character Wire links. Disconnect
+enabled incoming scene wires from outside the character before packaging.
+MCP's `inspect_model3d_ik` returns the saved `poseDriver` source or null.
+Authoring and
+sample capture are native editor operations. General post-IK Wire output,
+portable rig parts, vehicle controls and live Web Player/runtime support
+remain separate deliverables.
+
 ### Character Package v1
 
 In **Animation → Motion**, open **Character Package** in the Inspector.
@@ -163,5 +252,5 @@ try {
 The baked layout is glTF node-local translation/rotation/scale, visibility
 and mesh-local morph weights. A frame replaces authored node evaluations
 before skinning. Live native clips, quaternion offsets, facial bindings
-and IK are bypassed. Placement belongs to the caller. Package buffers and
+IK and pose drivers are bypassed. Placement belongs to the caller. Package buffers and
 transport state stay outside editable source and Undo.

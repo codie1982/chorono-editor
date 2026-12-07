@@ -45,6 +45,18 @@ imports. The geometry adapter supplies those domain contracts separately.
   one. Non-tail/disabled stage updates and compositions requiring shear refuse
   atomically. Numeric settings use the same ordered Execute pipeline. Clip/pin/fracture ownership rules remain
   enforced by the Mesh adapter; bake/remove incompatible ownership first.
+- `mesh/MeshUVMapModifier.ts`: planar UV Map maps a unit texture rectangle
+  through the inverse of its local-pixel offset, positive scale, clockwise
+  rotation and U/V flips about a normalized pivot. Evaluation changes indexed
+  UVs and records their rest-local bounds. Layer placement, position arrays,
+  connectivity, IDs, pin and deformation rest identity remain independent.
+  Add UV Map to a mesh and click Edit UV or press T in Flat view. The checker
+  provides a live reference until an image is assigned. The same evaluated UVs
+  feed the assigned image in Canvas, GPU and supported exports. Legacy texture
+  placement stays serialized and composes during image sampling. UVs outside
+  the source rectangle are sampled with the existing transparent cutoff.
+  This follows the independent UV attribute and inverse affine technique in
+  the 2D Spline and Mesh topology handbook (§8.7, p. 19 and §11.5, p. 27).
 - `editor/modifiers/commands.ts`: add, settings, execute, enable, move, remove,
   source rebuild and bake. `makeExecuteModifierStackCmd(scene, id, patches)`
   stages all supplied settings, executes the entire stack, and returns one CAS
@@ -92,7 +104,7 @@ const result = pending.execute() // 20; commit only after successful execution
 
 Production classes currently registered: Convert Spline, Convert 2D Mesh,
 Offset, Outline, Chamfer, Fillet, Smooth, Subdivision, Deformation Clip, Offset
-Path, Round Corners, Path Simplify, Path Smoothing, Path Resample, Zig Zag,
+Path, Round Corners, Path Simplify, Path Smoothing, Path Resample, Zig Zag, Noise,
 Pucker & Bloat and the same-spline Repeater.
 Subdivision defaults to constrained Delaunay and separately offers Grid/Karelaj;
 it does not use midpoint 1→4 triangle splitting.
@@ -122,19 +134,30 @@ Modern `SplineModifier` operations apply the native locked-point/handle record
 guard before publishing output. Compatibility descriptors retain their previous
 lock behavior; no old recipe is silently changed by the new adapters.
 
-Modern/plain Spline stacks are visible in the normal framed panel. Legacy-only
-modeling stacks remain in closed Source / History. The generic field kind
-`objects` and `selection.objectIds` select normalized stage-input Objects;
-settings capture the same topology signature as point/contour targets. Native
-selection never silently binds to final generated IDs. Disabling/removing the
-last active geometry operation or Bake returns to editable Object mode while
-retaining the panel session. Mesh creation/execution is unchanged.
+The combined Edit panel uses descriptor fields to filter the add menu in
+Point, Edge and Object mode. `prepareAddModifier(scene, id, 'zigZag',
+{ mode: 'edge', segmentIds: [edgeId] })` captures exact stage-input edges.
+Zig Zag and Noise sample those edges in local arc-length units, pin connected
+endpoints and preserve every unselected segment, including its Bézier
+controls. Edge target identity records connectivity only for the selected IDs.
+Editing unrelated edges retains the recipe. Resetting or reordering an upstream
+stage that replaces a targeted edge requires reselecting that edge.
+
+Zig Zag has amplitude and maximum peak spacing in local pixels, plus a
+0–100% randomness amount and a 31-bit seed. Older settings default to uniform
+peaks and seed 1. Noise (`splineNoise`) uses seeded smooth value noise across
+distance along the curve, sampled at one quarter of its scale in local pixels.
+Object scope can independently preserve sharp corners and open endpoints.
+Zero amplitude preserves inputs, with final lock, topology and polyline
+budgets shared across authoring, preview and export.
 
 ## Data, units and compatibility
 
-`Layer.modifierStack` v1 stores `{ source, modifiers }`; ordinary `spline` or
-`mesh2d` fields are a portable result snapshot. Rendering recomputes from the
-canonical recipe, never treats that snapshot as the next input. An instance ID
+`Layer.modifierStack` v1 stores `{ source, modifiers }`. Editable modern
+Spline layers keep the authored input in their ordinary `spline` field.
+Existing v1 sessions with a derived spline snapshot recover the original
+editable source when the editor opens them. Rendering recomputes from the
+canonical recipe. An instance ID
 is layer-local, stable across save/undo/clone; classes never enter scene JSON.
 Legacy `geometryConversion` v1 remains readable and migrates on the next explicit
 stack edit. Two simultaneous recipes are rejected. Flat scenes retain behavior.
@@ -153,26 +176,49 @@ protect connectivity/rest positions. Deformation clips capture both topology
 and rest identity: upstream changes require explicitly rebinding the clip.
 Disabled clip asset references still count in `AssetIndex` for orphan protection.
 
-Static modifier settings/source do not accept independent geometry timeline,
-expression, binding or wire writers. Outer transform/paint animation remains
-supported; Deformation Clip uses the existing composition-ms resolver and owns
-no dense samples. Animated modifier parameters need a future time contract.
+Registered numeric, boolean and enum settings are Timeline channels. Each
+target uses `layers.<layerId>.modifierStack.<modifierId>.settings.<field>`,
+where the modifier ID survives renaming and reordering. Set values in the
+modifier settings and use the adjacent key icon at the Timeline playhead, or
+choose the setting under **Add animation → Modifiers**. Continuous values use
+the native easing and are clamped to the field's range at frame evaluation.
+Integer samples round to the nearest integer. Boolean and enum fields hold
+until their next key. Deleting a modifier removes only its own channels in the
+same undoable command.
+The editor can explicitly **Collapse stack at playhead** when it has the
+current evaluated frame. It materializes that frame, removes the collapsed
+modifier channels in one command and restores those exact channels on Undo.
+Headless collapse without a frame still requires a static recipe.
 
-Generated points are read-only while geometry operations are active. Disable
-those operations or use undoable Bake stack for direct point editing. A
-conversion-only Spline still accepts point edits as its authored conversion
-override. Source rebuild explicitly clears such overrides.
+Scope selections, underlying geometry, asset references and names remain
+authored settings. The stage uses timeline-local milliseconds and keeps its
+sampled geometry out of portable source and Undo. Instances use the authored
+source geometry and do not inherit the source's independently animated
+parameter tracks. Outer transform and paint animation keep their existing
+channels. Deformation Clip uses the existing composition-ms resolver.
+
+Point, Edge and Object modes edit the original Spline while modern geometry
+modifiers are active. For converted shapes the edit is stored in the Convert
+Spline stage's authored override. Collapse materializes generated points as
+ordinary editable geometry. Source rebuild explicitly clears conversion overrides.
+The Source row shows **Rebuild from source** when a Convert Spline row contains
+an override. It preserves row identities and revalidates downstream targets
+before committing. The Mesh add menu admits whole-mesh modifiers in Object or
+layer mode. Native mesh component edits continue through their scoped tools.
 
 ## Render/output lifecycle and verification
 
 `scene.ts` projects stacks before Boolean operands and instance resolution;
-render, bounds, picking and runtime compilation share that result. Editable JSON
-validates recipes. Runtime compilation strictly flattens source metadata to
-ordinary geometry; malformed recipes cannot export stale snapshots. Viewport
-projection hides a malformed externally supplied layer, whereas strict IO throws.
+render, bounds and picking share the evaluated modifier geometry. Editable
+Scene JSON stores and validates the recipe and its parameter tracks. Raster
+output and a static SVG at a specific time use the evaluated result. Runtime
+JSON flattens static recipes. It rejects animated modifier geometry, as does
+animated SVG. Lottie and the After Effects bridge require ordinary geometry.
+Viewport projection hides a failed recipe, and strict output reports the failure.
 
 The derived-result cache holds at most eight weak-source entries and an estimated
-16 MiB payload. It retains no scenes, workers, DOM or GPU resources.
+16 MiB payload. Sampled recipes and their geometry are owned by the current
+frame. The cache retains no scenes, workers, DOM or GPU resources.
 `clearModifierGeometryCache()` releases it explicitly; entries are otherwise
 bounded/evicted. Source/history contain no dense per-frame caches. Maximum stack
 length is 32; domain source/output budgets apply before publication.
@@ -202,9 +248,10 @@ points, budgets, serialization, lifecycle, output and remaining v2 scope.
 `sourceEditing: 'inputSpline'` is separate from result identity preservation.
 `sourceEditingIndex` admits one terminal owner with only a source-preserving
 conversion prefix. `ModifierStackService.execute` validates the output but
-stores that owner's INPUT spline in the authored Layer; frame projection uses
-`withGeometry` for the generated band. `bake` explicitly materializes output.
-Reconciliation updates base/Convert Spline control ownership, never boundary
-points. Other generated stacks remain readonly. Portable load validates this
-authoring snapshot. The source guide is controller UI state, never paint or
-export geometry. See [live contract](../../../docs/tr/spline-live-outline.md).
+stores the Spline input in the authored Layer; frame projection uses
+`withGeometry` for generated output. `splineEditingPrefix` finds the native
+input or Convert Spline prefix for modern Spline stacks, and reconciliation
+updates that owner. `bake` explicitly materializes output. Portable load
+validates the recipe and retains stricter canonical source admission for
+legacy terminal Live Outline. The source guide belongs to controller UI state.
+See [live contract](../../../docs/tr/spline-live-outline.md).

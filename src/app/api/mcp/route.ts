@@ -51,19 +51,28 @@ async function boundedBody(request: NextRequest) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
+/** Accept explicit pairing and transport replies from the editor window.
+ * Desktop STDIO clients authenticate with the profile token and may only use
+ * client operations. The web editor retains its same-origin pairing flow. */
 export async function POST(request: NextRequest) {
   try {
     const expectedOrigin = localRequest(request)
     if (!enabled()) return NextResponse.json({ error: 'MCP disabled; start npm run dev:mcp' }, { status: 404 })
+    const desktopToken = process.env.CHORONO_DESKTOP_SESSION
+    const editorTransport = !desktopToken || tokenEquals(request.headers.get('x-chorono-desktop-session') ?? '', desktopToken)
+    const authorization = bearer(request)
+    if (!editorTransport && !tokenEquals(authorization, await getLocalToken())) throw new Error('MCP client not authorized')
     const body = await boundedBody(request)
-    if (body.op === 'pair') {
-      if (request.headers.get('origin') !== expectedOrigin) throw new Error('Pairing requires an explicit same-origin editor action')
-      await getLocalToken()
-      return NextResponse.json(pairEditor(String(body.label ?? 'Chorono editor')))
+    if (editorTransport) {
+      if (body.op === 'pair') {
+        if (request.headers.get('origin') !== expectedOrigin) throw new Error('Pairing requires an explicit same-origin editor action')
+        await getLocalToken()
+        return NextResponse.json(pairEditor(String(body.label ?? 'Chorono editor')))
+      }
+      if (body.op === 'reply') { answerEditor(body.sessionId, authorization, body.jobId, body.result, body.error, body.errorData); return NextResponse.json({ ok: true }) }
+      if (body.op === 'disconnect') { disconnect(body.sessionId, authorization); return NextResponse.json({ ok: true }) }
+      if (!tokenEquals(authorization, await getLocalToken())) throw new Error('MCP client not authorized')
     }
-    if (body.op === 'reply') { answerEditor(body.sessionId, bearer(request), body.jobId, body.result, body.error, body.errorData); return NextResponse.json({ ok: true }) }
-    if (body.op === 'disconnect') { disconnect(body.sessionId, bearer(request)); return NextResponse.json({ ok: true }) }
-    if (!tokenEquals(bearer(request), await getLocalToken())) throw new Error('MCP client not authorized')
     if (body.op === 'connect_client') return NextResponse.json({ ...openClientConnection(String(body.clientName ?? 'MCP client'), body.protocolVersion), protocolVersion: MCP_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
     const connectionToken = request.headers.get('x-chorono-mcp-connection') ?? undefined
     if (body.op === 'close_client') {

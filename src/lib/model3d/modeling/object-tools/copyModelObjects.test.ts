@@ -4,7 +4,7 @@ import { cloneNamedRecord } from '../../../clone/cloneNamedRecord'
 import { cloneSingleLayer } from '../../../clone/CloneSingleLayer'
 import { copyModelObjects } from './copyModelObjects'
 import { copyModelTracks } from './copyModelTracks'
-import { makeModelObjectCopyCommand } from '../../../editor/geometryAuthoring/Model3DObjectCopyActions'
+import { makeModelObjectCopyCommand, prepareModelObjectCopy } from '../../../editor/geometryAuthoring/Model3DObjectCopyActions'
 import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, updatePrimitive } from '../poly/primitiveSource'
 import { editPolyModifierStack } from '../stack/polyStackActions'
@@ -139,6 +139,8 @@ it('exposes the same source-read-gated native Copy through MCP', async () => {
   const next = command.execute(basis)
   expect(next.layers[0].model3d!.modeling!.objects).toHaveLength(2)
   expect(command.undo(next)).toEqual(basis)
+  const linked = actionRegistry.get('duplicate_model3d_objects')!.toCommand!({ layerId: 'model', objectIds: ['box'], offset, cloneMode: 'reference' }, basis)!
+  expect(linked.execute(basis).layers[0].model3d!.modeling!.objects[1]).toMatchObject({ referenceOf: 'box', position: offset })
 })
 
 
@@ -153,6 +155,22 @@ describe('native Reference Clone', () => {
     expect(command.undo(applied)).toEqual(basis)
     expect(command.execute(command.undo(applied))).toEqual(applied)
     expect(evaluatePolyObject(resolvePrimitiveReference(object(next, id), next.modeling!.objects))).toEqual(evaluatePolyObject(object(next)))
+  })
+
+  it('uses one prepared occurrence for repeated axis offsets and the final undoable command', () => {
+    const basis = scene()
+    for (const mode of ['copy', 'reference'] as const) {
+      const prepared = prepareModelObjectCopy(basis, 'model', ['box'], mode)
+      const [id] = prepared.result.createdObjectIds
+      const positive = prepared.command({ x: 2, y: 0, z: 0 }).execute(basis)
+      const reverse = prepared.command({ x: -3, y: 0, z: 0 })
+      const committed = reverse.execute(basis)
+      expect(object(positive.layers[0].model3d!, id).position).toEqual({ x: 2, y: 0, z: 0 })
+      expect(object(committed.layers[0].model3d!, id).position).toEqual({ x: -3, y: 0, z: 0 })
+      expect(object(committed.layers[0].model3d!, id).referenceOf).toBe(mode === 'reference' ? 'box' : undefined)
+      expect(object(committed.layers[0].model3d!).position).toEqual({ x: 0, y: 0, z: 0 })
+      expect(reverse.undo(committed)).toEqual(basis)
+    }
   })
 
   it('updates rendered clone geometry when the source changes and keeps detached copies independent', () => {

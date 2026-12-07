@@ -1,6 +1,6 @@
 import type { ImportedUvChannel } from './importedUvChannels'
 import type { UvPoint } from './modelUvChannels'
-import { partitionUvCorners, type UvCornerJoin } from './uvCornerEdit'
+import { partitionUvCorners, type UvCornerJoin, type UvCornerWriteOptions } from './uvCornerEdit'
 
 /** Resolve the explicit point for a decoded triangle corner. Undefined means
  * the corner still borrows the source vertex's UV point. Aliases are flat. */
@@ -12,7 +12,7 @@ export function importedCornerPoint(channel: Pick<ImportedUvChannel, 'corners' |
  * A partial edit detaches the moved members from a shared point. Cut detaches
  * selected corners even when the authored coordinates stay equal. */
 export function patchImportedCornerPoints(channel: ImportedUvChannel, projected: Readonly<Record<string, UvPoint>>,
-  join?: UvCornerJoin, detach = false): ImportedUvChannel {
+  join?: UvCornerJoin, detach: NonNullable<UvCornerWriteOptions['detach']> = false): ImportedUvChannel {
   const corners = { ...channel.corners }, welds = { ...channel.welds }
   const groups = new Map<string, string[]>()
   for (const [alias, root] of Object.entries(welds)) {

@@ -4,6 +4,7 @@ import { actionRegistry } from '../../ai/ActionRegistry'
 import { implementationToolName } from '../tools/ToolCatalogPolicy'
 import { SourceAccessError } from './SourceAccessError'
 import { READ_ACCESS_TTL_MS } from './ReadAccessRegistry'
+import { PREPARE_FRACTURE, APPLY_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE } from '../fracture/tools'
 
 /** Advertised protocol contract; mandatory guards cannot be disabled by the
  * catalog's legacy profile or by choosing a different spelling of an action. */
@@ -17,9 +18,10 @@ export const SOURCE_EDITING_CAPABILITIES = Object.freeze({ version: 1, required:
     addressEncoding: 'JSON string tuples', recordLimit: 8000, fieldLimit: 16000, charLimit: 2097152 } })
 
 const SOURCE_EXTRAS = new Set([...Array.from(RIG_WRITE_NAMES), SET_MODEL_IK, 'run_script', 'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'batch_actions', 'load_project',
-  'import_asset', 'normalize_audio_clip', 'bake_rigid_bodies', 'bake_voronoi_fracture',
-  'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'commit_bake_job',
+  'import_asset', 'create_model3d_scene', 'normalize_audio_clip', 'bake_rigid_bodies', 'bake_voronoi_fracture',
+  'prepare_dynamic_mesh_bake', 'prepare_physics_world_bake', 'prepare_physics_simulation_bake', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'commit_bake_job',
   'clear_physics_bake', 'prepare_particle_bake', 'commit_particle_bake',
+  PREPARE_FRACTURE, APPLY_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE,
   'undo', 'redo', 'apply_scene'])
 
 /** Authored-source policy, separate from readOnlyHint (which also accounts for

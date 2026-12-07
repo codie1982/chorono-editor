@@ -42,7 +42,7 @@ export function drawMesh2DLayer(
     ctx.save()
     ctx.globalAlpha *= Math.max(0, Math.min(100, opacity)) / 100
     const textured = drawTexturedTriangles(
-      ctx, geometry, triangles, texture, appearance.sampling, appearance.textureTransform,
+      ctx, geometry, triangles, texture, appearance.sampling, appearance.textureTransform, geometry.textureWrap === 'repeat',
     )
     ctx.restore()
     if (textured) return
@@ -79,7 +79,7 @@ export function drawMesh2DWireframe(
   ctx.save()
   ctx.filter = 'none'
   ctx.globalAlpha = 1
-  ctx.strokeStyle = 'rgba(147, 197, 253, 0.9)'
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
   ctx.lineWidth = 1 / scale
   ctx.setLineDash([3 / scale, 2 / scale])
   if (geometry.topology.quadIndices?.length) {
@@ -168,12 +168,22 @@ function buildMesh2DPath(ctx: CanvasRenderingContext2D, triangles: readonly Mesh
   })
 }
 
+/** Draw a square coverage atlas in canonical mesh UV space using the same
+ * triangle sampler as a base image. Positions are the displayed flat frame. */
+export function drawCanonicalMeshTexture(ctx: CanvasRenderingContext2D, geometry: Mesh2DGeometry,
+  positions: ArrayLike<number>, texture: CanvasImageSource, repeat = false): boolean {
+  return drawTexturedTriangles(ctx, geometry, collectMesh2DTriangles(geometry, positions), texture, 'linear', undefined, repeat)
+}
+
 /**
  * Maps one image through each triangle's UV affine transform.
  *
  * Validation is completed before the first draw so an invalid UV triangle
- * cannot leave a partially textured mesh. Returning false asks the caller to
- * render the complete solid fallback.
+ * cannot leave a partially textured mesh. A repeated image shares one
+ * borrowed CanvasPattern across all triangles for this draw. The existing
+ * inverse UV affine naturally repeats negative and positive source pixel
+ * coordinates, while ordinary image and atlas draws retain clip behavior.
+ * Returning false asks the caller to render the complete solid fallback.
  */
 function drawTexturedTriangles(
   ctx: CanvasRenderingContext2D,
@@ -182,6 +192,7 @@ function drawTexturedTriangles(
   texture: CanvasImageSource,
   sampling: 'linear' | 'nearest',
   textureTransform?: Mesh2DTextureTransform,
+  repeat = false,
 ): boolean {
   const dimensions = mesh2DTextureSourceDimensions(texture)
   if (!dimensions) return false
@@ -194,14 +205,21 @@ function drawTexturedTriangles(
   if (!placement) return false
   const transforms = triangles.map(triangle => triangleTextureTransform(geometry, triangle, placement))
   if (transforms.some(transform => transform === null)) return false
+  const pattern = repeat ? ctx.createPattern(texture, 'repeat') : null
+  if (repeat && !pattern) return false
   ctx.imageSmoothingEnabled = sampling === 'linear'
   triangles.forEach((triangle, index) => {
     const transform = transforms[index]!
     ctx.save()
     buildMesh2DPath(ctx, [triangle])
-    ctx.clip()
+    if (!pattern) ctx.clip()
     ctx.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f)
-    ctx.drawImage(texture, 0, 0)
+    if (pattern) {
+      // The path was built in destination coordinates before applying the
+      // image affine. Canvas uses the current transform for the pattern.
+      ctx.fillStyle = pattern
+      ctx.fill()
+    } else ctx.drawImage(texture, 0, 0)
     ctx.restore()
   })
   return true

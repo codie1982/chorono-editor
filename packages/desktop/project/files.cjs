@@ -8,7 +8,7 @@ const MANIFEST = 'project.chorono.json'
 const SCENE = 'content/main.chorono.json'
 const FOLDERS = [
   'content', 'assets', 'assets/images', 'assets/videos', 'assets/audio', 'assets/models',
-  'assets/fonts', 'assets/other', 'assets/textures', 'scenes', 'output', 'output/render', 'runtime', 'versions',
+  'assets/fonts', 'assets/other', 'assets/textures', 'assets/raw', 'scenes', 'output', 'output/render', 'runtime', 'versions',
 ]
 const TYPES = {
   image: 'images', video: 'videos', audio: 'audio', model3d: 'models',
@@ -57,12 +57,14 @@ async function readBounded(filename, limit) {
 }
 
 /** Publish a completed file on the same volume. Errors leave the last saved
- * version intact. The temporary file never appears in the project tree. */
-async function writeAtomic(filename, content) {
+ * version intact. Exclusive publication refuses to overwrite an existing path.
+ * The temporary file never appears in the project tree. */
+async function writeAtomic(filename, content, { exclusive = false } = {}) {
   const temporary = path.join(path.dirname(filename), '.chorono-' + randomUUID())
   try {
     await io.writeFile(temporary, content, { flag: 'wx', mode: 0o600 })
-    await io.rename(temporary, filename)
+    if (exclusive) await io.link(temporary, filename)
+    else await io.rename(temporary, filename)
   } finally { await io.rm(temporary, { force: true }) }
 }
 
@@ -129,6 +131,8 @@ async function listTree(root, manifests) {
     for await (const item of folder) {
       if (item.name.startsWith('.') || item.isSymbolicLink() || (!item.isDirectory() && !item.isFile())) continue
       if (!relative && !manifests.includes(item.name)) continue
+      // Scene render internals are exposed through the published job index.
+      if (relative === 'output/render' && /^[\da-f]{24}$/.test(item.name)) continue
       if (remaining-- <= 0) break
       const child = relative ? relative + '/' + item.name : item.name
       entries.push({ name: item.name, path: child, ...(item.isDirectory() ? { children: await list(child, depth + 1) } : {}) })

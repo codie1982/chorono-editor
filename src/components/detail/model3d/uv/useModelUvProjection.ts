@@ -6,8 +6,8 @@ import type { ChronoScene } from '@/lib/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { UvPin, UvPoint, UvWindingPatch } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
-import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
-import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { defaultUvProjectionFrame, fitUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
+import { uvProjectionBoundaryCuts, type UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvQuadFlowOptions } from '@/lib/model3d/uv/quadFlow/planUvQuadFlow'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
@@ -21,7 +21,7 @@ import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unw
 import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
 import type { UvStitchOptions } from '@/lib/model3d/uv/join/uvStitch'
 import type { UvDensityMethod } from '@/lib/model3d/uv/quality/planUvDensity'
-import type { UvTransformOperation } from '@/lib/model3d/uv/transform/planUvTransform'
+import { planUvTransform, type UvTransformOperation } from '@/lib/model3d/uv/transform/planUvTransform'
 import type { UvTransformScope } from '@/lib/model3d/uv/transform/uvTransformSelection'
 import type { UvWeldPlacement, UvWeldSelection } from '@/lib/model3d/uv/join/uvWeld'
 import { useModelUvLiveUnwrap } from './useModelUvLiveUnwrap'
@@ -52,6 +52,7 @@ interface PendingUv {
   applied: Model3DData
   draw: Model3DData
   result: Result
+  direct?: boolean
   solverContext?: { selected: ReadonlySet<string>; aspect: UvProjectionFrame['aspect'] }
 }
 interface SolveOwner {
@@ -104,6 +105,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     mode: 'relax', radius: 128, falloff: 'smooth', strength: .75, preserveBoundary: true,
   })
   const job = useRef<SolveOwner>()
+  const direct = useRef<{ basis: ChronoScene; scope: string; selected: ReadonlySet<string> }>()
   const last = recipes.get(scope)
   const basis = draft.getCommittedScene()
   const drawSource = model.previewLayer.model3d!
@@ -133,6 +135,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   /** Cancel discards the checkpoint. Stop keeps the last validated report. */
   const cancel = useCallback(() => {
     job.current?.controller.abort()
+    direct.current = undefined
     setPending(undefined)
     setPackSession(undefined)
   }, [])
@@ -151,12 +154,12 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }, [cancel, escapablePreview, packSearch, solving])
 
   /** Prepare rest-source and evaluated playhead copies without dispatching. */
-  const stage = (result: Result, source: Model3DData, edit: UvCornerEdit) => {
+  const stage = (result: Result, source: Model3DData, edit: UvCornerEdit, direct = false) => {
     const applied = write(source, edit)
     const drawn = current.current.drawSource
     const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
-    setPending({ scope, basis, applied, draw, result,
+    setPending({ scope, basis, applied, draw, result, direct,
       solverContext: result.kind === 'brush' || result.kind === 'pack' || result.kind === 'stack' || result.kind === 'quad-flow' ? { selected, aspect: frame.aspect } : undefined })
   }
   const live = useModelUvLiveUnwrap({
@@ -172,22 +175,27 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   })
   /** Compute a synchronous projection for the current private draft. */
   const previewRecipe = (recipe: Recipe) => {
-    if (!faces || disabled || active || live.state || job.current || draft.isTransactionActive()) return
+    if (!faces || disabled || active && active.result.kind !== 'projection' || direct.current || live.state || job.current || draft.isTransactionActive()) return
     setFailure(undefined)
     try {
       const source = basis.layers[0].model3d!
       const world = recipe.frame.space === 'local' ? undefined : query.world(source)
-      const projected = projectUvInFrame(faces, new Set(recipe.ids), recipe.options, recipe.frame, world)
+      const projectedFaces = new Set(recipe.ids)
+      const projected = projectUvInFrame(faces, projectedFaces, recipe.options, recipe.frame, world)
       stage({ kind: 'projection', recipe }, source,
-        { corners: projected, winding: Object.fromEntries(recipe.ids.map(id => [id, null])) })
-    } catch (error) { report('projection', error) }
+        { corners: projected, cuts: uvProjectionBoundaryCuts(query.topology, projectedFaces), detach: 'boundary',
+          winding: Object.fromEntries(recipe.ids.map(id => [id, null])) })
+    } catch (error) {
+      setPending(current => current?.result.kind === 'projection' ? undefined : current)
+      report('projection', error)
+    }
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
   const previewSolve = async (settings: SolveSettings) => {
     const needsSelection = settings.kind !== 'brush' && settings.kind !== 'pack'
     const resumingPack = settings.kind === 'pack' && !!settings.resume && (!active || active.result.kind === 'pack')
     if (!query.topology || needsSelection && !selected.size || disabled || active && !resumingPack
-      || live.state || job.current || draft.isTransactionActive()) return
+      || direct.current || live.state || job.current || draft.isTransactionActive()) return
     if (!resumingPack) setPackSession(undefined)
     const owner: SolveOwner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
@@ -276,9 +284,54 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       }
     }
   }
+  /** Discard only the atlas pointer preview. Other UV tools own their drafts. */
+  const cancelDrag = () => {
+    direct.current = undefined
+    setPending(current => current?.direct ? undefined : current)
+  }
+  /** Solve against the frozen source on each pointer sample. The final
+   * validated sample publishes one command without waiting for a React paint. */
+  const drag = (selection: UvTransformScope, operation: UvTransformOperation, resolution: UvPoint,
+    phase: 'preview' | 'commit') => {
+    if (disabled || !query.topology || active && !active.direct || live.state || job.current || draft.isTransactionActive()) {
+      if (direct.current) cancelDrag()
+      return
+    }
+    const owner = direct.current ??= { basis, scope, selected }
+    if (owner.basis !== basis || owner.scope !== scope || !sameUvFaceScope(owner.selected, selected)) {
+      cancelDrag()
+      return
+    }
+    try {
+      const solve = planUvTransform({ topology: query.topology, pins: query.pins ?? {}, scope: selection, operation, resolution })
+      const source = basis.layers[0].model3d!
+      setFailure(undefined)
+      if (phase === 'preview') {
+        stage({ kind: 'transform', solve }, source, solve, true)
+      } else {
+        const next = write(source, solve)
+        model.change('Transform UVs', scene => {
+          if (scene !== owner.basis) throw new Error('The model changed during the UV drag.')
+          return { ...scene, layers: [{ ...scene.layers[0], model3d: next }] }
+        })
+        cancelDrag()
+      }
+    } catch (error) {
+      if (phase === 'commit') cancelDrag()
+      report('transform', error)
+    }
+  }
+  useEffect(() => {
+    const owner = direct.current
+    if (owner && (owner.basis !== basis || owner.scope !== scope || !sameUvFaceScope(owner.selected, selected) || disabled)) {
+      direct.current = undefined
+      setPending(current => current?.direct ? undefined : current)
+    }
+  }, [basis, scope, selected, disabled])
+
   /** Commit once, guarded by the rest-source snapshot. */
   const apply = () => {
-    if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
+    if (!active || active.direct || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply || result.kind === 'pack' && solving === 'pack') return
     const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', 'quad-flow': 'Propagate quad UVs', brush: 'Brush UV points', pack: 'Pack UV islands', stack: 'Stack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
@@ -286,7 +339,10 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
     })
-    if (result.kind === 'projection') setRecipes(current => new Map(current).set(scope, result.recipe))
+    if (result.kind === 'projection' && draft.getCommittedScene() !== active.basis) {
+      setRecipes(current => new Map(current).set(scope, result.recipe))
+      query.selectFaces(result.recipe.ids)
+    }
     if (result.kind === 'live-unwrap') live.cancel()
     setPending(undefined)
     setPackSession(undefined)
@@ -304,9 +360,31 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     setFrame(last.frame)
     previewRecipe(last)
   }
+  /** Keep the viewport wire shape and pending recipe on the same explicit
+   * frame. If the new frame is invalid, previewRecipe clears the old result. */
+  const changeFrame = (next: UvProjectionFrame, mapping = options) => {
+    setFrame(next)
+    if (mapping !== options) setOptions(mapping)
+    if (active?.result.kind === 'projection') previewRecipe({ ...active.result.recipe, frame: next, options: mapping })
+    else setFailure(undefined)
+  }
+  /** Set the frame from the current selection only when explicitly requested. */
+  const fit = (centerOnly = false) => {
+    if (!faces || disabled || !selected.size) return
+    try {
+      const world = query.world(basis.layers[0].model3d!)
+      if (!world) throw new Error('The mesh world transform is unavailable.')
+      const fitted = fitUvProjectionFrame(faces.filter(face => selected.has(face.id)), frame, world)
+      changeFrame(centerOnly ? { ...frame, space: 'gizmo', origin: fitted.origin } : fitted)
+    } catch (error) { report('projection', error) }
+  }
   return {
-    options, onOptions: (next: UvProjectionOptions) => { setOptions(next); setFailure(undefined) },
-    frame, onFrame: (next: UvProjectionFrame) => { setFrame(next); setFailure(undefined) },
+    options, onOptions: (next: UvProjectionOptions) => {
+      setOptions(next)
+      if (active?.result.kind === 'projection') previewRecipe({ ...active.result.recipe, options: next })
+      else setFailure(undefined)
+    },
+    frame, onFrame: changeFrame, fit,
     selected, preview: () => previewRecipe({ scope, ids: Array.from(selected), frame, options }), apply,
     canReproject: !!last, reproject, cancel, data: active?.draw,
     blocked: !!solving || !!packSearch || !!live.state || !!active && active.result.kind !== 'projection',
@@ -377,10 +455,11 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       error: failure?.scope === scope && failure.kind === 'stack' ? failure.message : undefined,
     },
     transform: {
+      drag, cancelDrag, dragging: !!active?.direct,
       preview: (scope: UvTransformScope, operation: UvTransformOperation) => previewSolve({ kind: 'transform', scope, operation }),
       solving: solving === 'transform',
       stop: () => job.current?.controller.abort(),
-      result: active?.result.kind === 'transform' ? active.result.solve : undefined,
+      result: active?.result.kind === 'transform' && !active.direct ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'transform' ? failure.message : undefined,
     },
     join: {
@@ -394,8 +473,14 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }
 }
 
+/** A fresh topology preview can produce a new Set with the same authored IDs. */
+function sameUvFaceScope(first: ReadonlySet<string>, second: ReadonlySet<string>): boolean {
+  if (first === second) return true
+  return first.size === second.size && Array.from(first).every(id => second.has(id))
+}
+
 /** These isolated UV tools claim Escape for their preview or worker. */
-function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' || kind === 'stack' || kind === 'quad-flow' }
+function hasUvEscape(kind?: string): boolean { return kind === 'projection' || kind === 'transform' || kind === 'brush' || kind === 'pack' || kind === 'stack' || kind === 'quad-flow' }
 
 /** Unwrap validates all written faces with positive winding. Replace only
  * complete solved faces, including a Live Unwrap island's implicit scope. */

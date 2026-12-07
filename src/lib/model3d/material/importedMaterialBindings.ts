@@ -23,6 +23,20 @@ export function importedMaterialSurface(instance: ModelContentInstance | undefin
   return source && override ? { ...source, ...override } : override ?? source
 }
 
+/** Resolve the ownership of a selected imported mesh or collection. An
+ * editable mesh owns its direct slots. A grouping node owns its descendants. */
+export function importedMaterialSlotOwners(inventory: ModelInventory, nodeId: string): readonly string[] {
+  if (inventory.materialSlots?.[nodeId]?.length) return [nodeId]
+  const nodes = new Map(inventory.nodes.map(node => [node.id, node]))
+  return Object.keys(inventory.materialSlots ?? {}).filter(owner => {
+    for (let current: string | null = owner, depth = 0; current && depth <= nodes.size; depth++) {
+      if (current === nodeId) return true
+      current = nodes.get(current)?.parentId ?? null
+    }
+    return false
+  })
+}
+
 /** Return a detached instance with one updated slot binding. New and unique
  * also allocate the material in the same draft edit. The source slot is scoped
  * to the exact loaded revision. Images stay shared by revision-bound index. */

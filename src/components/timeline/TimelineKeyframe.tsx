@@ -24,6 +24,8 @@ interface Props {
   onDoubleClick?: (e: React.MouseEvent<HTMLDivElement>) => void
   glyphAccessibility?: KeyGlyphAccessibility
   shape?: KeyGlyphShape
+  /** Optional Dope Sheet display-only label and subframe marker. */
+  timingLabel?: { text: string; subframe: boolean }
 }
 
 /**
@@ -37,7 +39,7 @@ interface Props {
  */
 export default function TimelineKeyframe({
   kf, x, y, isSelected, isDragging,
-  onSelect, onDelete, onSetEasing, onPointerDown, onContextMenu, onDoubleClick, glyphAccessibility, shape,
+  onSelect, onDelete, onSetEasing, onPointerDown, onContextMenu, onDoubleClick, glyphAccessibility, shape, timingLabel,
 }: Props) {
 
   const colorClass = isSelected
@@ -54,9 +56,10 @@ export default function TimelineKeyframe({
       className={`absolute group z-10 ${shape === 'rectangle' ? 'flex h-[14px] w-[14px] items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300' : ''}`}
       data-kf-id={kf.id}
       data-glyph-control=""
+      data-subframe={timingLabel?.subframe || undefined}
       tabIndex={0}
       role="button"
-      aria-label={`Keyframe at ${Math.round(kf.timeMs)} milliseconds${glyphAccessibility?.ordinal ? ` · ${glyphAccessibility.ordinal}` : ''}`}
+      aria-label={`Keyframe at ${timingLabel?.text ?? `${Math.round(kf.timeMs)} milliseconds`}${timingLabel?.subframe ? ' · subframe' : ''}${glyphAccessibility?.ordinal ? ` · ${glyphAccessibility.ordinal}` : ''}`}
       aria-describedby={glyphAccessibility?.descriptionId}
       aria-pressed={!!isSelected}
       style={{ ...positionStyle, cursor: 'ew-resize' }}
@@ -76,9 +79,11 @@ export default function TimelineKeyframe({
       onContextMenu={onContextMenu}
       onDoubleClick={onDoubleClick}
     >
-      <div className={`${shape === 'rectangle' ? 'w-[5px] h-2 rounded-[1px]' : 'w-3 h-3 rotate-45'} cursor-ew-resize border transition-transform
+      <div className={`relative ${shape === 'rectangle' ? 'w-[5px] h-2 rounded-[1px]' : 'w-3 h-3 rotate-45'} cursor-ew-resize border transition-transform
         ${colorClass}
-        ${isDragging || isSelected ? 'scale-125' : 'hover:scale-125'}`} />
+        ${isDragging || isSelected ? 'scale-125' : 'hover:scale-125'}`}>
+        {timingLabel?.subframe && <span className="pointer-events-none absolute left-1/2 top-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900" />}
+      </div>
 
       {/* Tooltip — hidden during drag */}
       {!isDragging && (
@@ -87,7 +92,7 @@ export default function TimelineKeyframe({
           <div className="bg-gray-800 border border-gray-600 rounded px-2 py-1 text-[10px] text-gray-200
                           whitespace-nowrap shadow-xl min-w-[120px]">
             <div className="font-mono mb-1">
-              {Math.round(kf.timeMs)}ms = {
+              {timingLabel?.text ?? `${Math.round(kf.timeMs)}ms`} = {
                 typeof kf.value === 'number' ? kf.value.toFixed(3) : String(kf.value)
               }
             </div>

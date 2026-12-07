@@ -1,3 +1,5 @@
+import type { EffectEdit, MaskEdit } from '../../editor/appearance/appearanceCommands'
+import type { SplineDimensionValue } from '../../editor/spline/splineDimensions'
 import { scriptGeometry2D } from './geometry2d'
 import { scriptRig2D, type ScriptRigAction, type ScriptRigOptions } from './rig2d'
 import { makeScriptPatchCommand } from '../validation/ScriptPatchCommand'
@@ -13,6 +15,7 @@ import type {
 import type { ParticleEmitterData } from '../../particles/types'
 import type { ScriptHost } from '../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
+import { makeAssignMotionPathCmd, type AssignMotionPathOptions } from '../../editor/commands-motion-path'
 import { makeUpdateLayerCmd } from '../../editor/commands-layer'
 import { upsertKeyframe, ensureLayerInTimeline } from '../../timeline/keyframeOps'
 import { nextKfId } from '../../defaults'
@@ -67,6 +70,14 @@ export class LayerHandle {
   get particles(): ParticleHandle { return new ParticleHandle(this.id, this.ctx) }
   /** Execute a registered 2D geometry command on this source and return its result layer ID. */
   geometry2d(operation: string, settings?: Record<string, unknown>) { return scriptGeometry2D(this.ctx, this.id, operation, settings) }
+  /** Edit a visual effect by its stable source ID; returns this layer. */
+  editEffect(operation: EffectEdit): this { this.geometry2d('edit_2d_effect_stack', { operation }); return this }
+  /** Edit a silhouette mask using the same command and validation as MCP. */
+  editMask(operation: MaskEdit): this { this.geometry2d('edit_2d_masks', { operation }); return this }
+  /** Bind an existing static image asset without importing bytes or creating a layer. */
+  assignImage(assetId: string): this { this.geometry2d('assign_layer_image', { assetId }); return this }
+  /** Update one supported dimension with the same units and guard as the viewport. */
+  setSplineDimension(input: SplineDimensionValue): this { this.geometry2d('set_spline_dimension', { ...input }); return this }
   /** Apply a native 2D rig action or query this chain at an authored frame. */
   rig2d(action: ScriptRigAction, options?: ScriptRigOptions) { return scriptRig2D(this.ctx, this.id, action, options) }
   get spline(): SplineHandle { return new SplineHandle(this.id, this.ctx) }
@@ -315,19 +326,11 @@ export class LayerHandle {
 
   // ── Motion path ───────────────────────────────────────────────────────────────
 
-  /** Make this layer follow a path layer: handle.followPath(pathId, { orientToPath: true }). */
-  followPath(pathLayerId: string, opts?: {
-    progress?: number; orientToPath?: boolean
-    rotationOffset?: number; perpendicularOffset?: number
-  }): this {
-    const followPath = {
-      pathLayerId,
-      progress: opts?.progress ?? 0,
-      ...(opts?.orientToPath != null ? { orientToPath: opts.orientToPath } : {}),
-      ...(opts?.rotationOffset != null ? { rotationOffset: opts.rotationOffset } : {}),
-      ...(opts?.perpendicularOffset != null ? { perpendicularOffset: opts.perpendicularOffset } : {}),
-    }
-    this._write({ followPath })
+  /** Bind a Path by ID. Omitted settings stay intact. seedIfEmpty uses the
+   * explicit or script-selected Timeline and leaves existing keys unchanged. */
+  followPath(pathLayerId: string, opts: AssignMotionPathOptions = {}): this {
+    const timelineId = opts.timelineId ?? this.ctx.resolveTimelineId()
+    this.ctx.host.applyCommand(makeAssignMotionPathCmd(this.ctx.host.getScene(), this.id, pathLayerId, { ...opts, timelineId }))
     return this
   }
 

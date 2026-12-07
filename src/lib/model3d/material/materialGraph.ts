@@ -3,7 +3,7 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise' | 'layerStack'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise' | 'layerStack' | 'projectImage'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
 export type MaterialNormalConvention = 'opengl' | 'directx'
@@ -29,6 +29,7 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'compositeColor'; opacity: number }
   | { kind: 'mask' }
   | { kind: 'layerStack' }
+  | { kind: 'projectImage' }
   | ({ kind: 'checker' } & MaterialCheckerSettings)
   | ({ kind: 'noise' } & MaterialNoiseSettings)
   | { kind: 'normalDecode'; convention: MaterialNormalConvention; strength: number }
@@ -68,6 +69,10 @@ export const MATERIAL_TEXTURE_PORTS = [
   { id: 'normalMap', label: 'Normal Map', type: 'texture-normal' },
 ] as const satisfies readonly MaterialPort[]
 export type MaterialTexturePortId = typeof MATERIAL_TEXTURE_PORTS[number]['id']
+
+/** Match each assignment-local stack output with its typed graph fallback. */
+export function materialStackFallbackPort(port: MaterialTexturePortId): string { return `${port}Fallback` }
+
 const inputPorts = {
   base: [], color: [], number: [], material: [], output: [...SURFACE_PORTS, ...MATERIAL_TEXTURE_PORTS],
   mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' },
@@ -75,16 +80,26 @@ const inputPorts = {
   compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
   mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
   normalDecode: [data],
-  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data], layerStack: [],
+  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data],
+  layerStack: MATERIAL_TEXTURE_PORTS.map(port => ({ ...port, id: materialStackFallbackPort(port.id), label: `Fallback ${port.label}` })),
+  projectImage: [{ ...image, id: 'fallback', label: 'Fallback Map' }],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
   bitmap: [image, data, { ...scalar, id: 'alpha', label: 'Alpha' }], uvTransform: [uv], channelExtract: [scalar],
   checker: [image], noise: [image, { ...scalar, label: 'Noise Texture' }],
-  compositeColor: [image], mask: [image], normalDecode: [normal], layerStack: MATERIAL_TEXTURE_PORTS } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
+  compositeColor: [image], mask: [image], normalDecode: [normal], layerStack: MATERIAL_TEXTURE_PORTS, projectImage: [image] } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 
-export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
-  version: 1, nodes: [],
-  links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })),
+/** New materials edit unconnected output values directly. Saved graphs can
+ * still address the legacy Base Material node and its existing links. */
+export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = { version: 1, nodes: [], links: [] }
+
+/** Expose map sockets from the first edit. A legacy same-port link from
+ * Base Material to Output supplies exactly the value the unconnected input
+ * already reads. Preserve other links, node IDs and positions, and leave the
+ * saved graph untouched until an edit publishes this graph. */
+export function materialGraphForEditing(graph = DEFAULT_MATERIAL_GRAPH): MaterialGraph {
+  const links = graph.links.filter(({ from, to }) => from.node !== 'base' || to.node !== 'output' || from.port !== to.port)
+  return graph.version === 2 && links.length === graph.links.length ? graph : { ...graph, version: 2, links }
 }
 
 /** Return typed sockets in UI tab order. The original two-argument contract
@@ -172,6 +187,7 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
     case 'compositeColor': return version === 2 && unit(node.opacity)
     case 'layerStack':
+    case 'projectImage':
     case 'mask': return version === 2
     case 'checker': return version === 2 && hex(node.colorA) && hex(node.colorB)
       && integer(node.tilesU, 1, MATERIAL_PATTERN_LIMITS.tiles) && integer(node.tilesV, 1, MATERIAL_PATTERN_LIMITS.tiles)

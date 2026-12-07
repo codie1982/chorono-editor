@@ -49,3 +49,21 @@ export function assertCloneForestBudget(scene: ChronoScene, sourceIds: ReadonlyS
     throw new Error('Expanded clone/array workload limit exceeded')
   }
 }
+
+/** Legacy single-root clone and array admission. Expands the authored child tree,
+ * rejects cycles, then shares layer/key-count policy with native forest clones.
+ * count is NEW occurrences. This validates source workload without allocating
+ * copies; it neither changes the scene nor measures runtime/GPU memory. */
+export function assertCloneBudget(scene: ChronoScene, sourceId: string, count: number) {
+  if (!Number.isInteger(count) || count < 1 || count > CLONE_WORKLOAD_LIMITS.layers) throw new Error('Clone count limit exceeded')
+  const children = new Map<string, string[]>()
+  for (const layer of scene.layers) if (layer.parentId) children.set(layer.parentId, [...(children.get(layer.parentId) ?? []), layer.id])
+  const ids = new Set<string>(), pending = [sourceId]
+  while (pending.length) {
+    const id = pending.pop()!
+    if (ids.has(id)) throw new Error('Cyclic clone hierarchy')
+    ids.add(id)
+    pending.push(...(children.get(id) ?? []))
+  }
+  assertCloneForestBudget(scene, ids, count)
+}

@@ -2,6 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
+import type { DockEdge } from '@/components/dock/types'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
 /** A toolbar action can indicate the current choice and distinguish identically named assets. */
@@ -37,10 +38,11 @@ interface PrimaryAction {
  * Shift+F10 provide the same menu without a pointer. The portal flips above
  * low triggers and escapes dock clipping. Listeners exist only while needed.
  */
-export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled, triggerContent }: {
+export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled, triggerContent, toolDockEdge }: {
   /** Accessible name for compact symbolic triggers; visible label stays short. */
   ariaLabel?: string
   label: string; sections: readonly ToolbarMenuSection[]; status?: string; primaryAction?: PrimaryAction
+  toolDockEdge?: Exclude<DockEdge, 'center'>
   appearance?: 'desktop-menu' | 'desktop-tool'; disabled?: boolean; triggerContent?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -65,13 +67,16 @@ export default function DropdownButton({ label, sections, status, primaryAction,
   useLayoutEffect(() => {
     if (!open || !viewport || !trigger.current || !menu.current) return
     const anchor = trigger.current.getBoundingClientRect(), bounds = menu.current.getBoundingClientRect()
-    const start = appearance === 'desktop-tool' ? anchor.left - bounds.width - 6 : appearance === 'desktop-menu' ? anchor.left : anchor.right - bounds.width
+    const side = appearance === 'desktop-tool' ? toolDockEdge ?? 'right' : undefined
+    const start = side === 'left' ? anchor.right + 6
+      : side === 'right' ? anchor.left - bounds.width - 6 : side || appearance === 'desktop-menu' ? anchor.left : anchor.right - bounds.width
     const left = Math.max(8, Math.min(start, viewport.innerWidth - bounds.width - 8))
-    const top = appearance === 'desktop-menu' ? anchor.bottom + 4
-      : appearance === 'desktop-tool' ? Math.max(8, Math.min(anchor.top, viewport.innerHeight - bounds.height - 8))
+    const top = side === 'top' || appearance === 'desktop-menu' ? anchor.bottom + 4
+      : side === 'bottom' ? Math.max(8, anchor.top - bounds.height - 4)
+      : side ? Math.max(8, Math.min(anchor.top, viewport.innerHeight - bounds.height - 8))
       : anchor.bottom + bounds.height + 4 <= viewport.innerHeight - 8 ? anchor.bottom + 4 : Math.max(8, anchor.top - bounds.height - 4)
     setPosition({ left, top, maxHeight: appearance ? Math.max(0, viewport.innerHeight - top - 8) : undefined })
-  }, [open, appearance, viewport])
+  }, [open, appearance, toolDockEdge, viewport])
   useEffect(() => {
     if (!open || !doc || !viewport) return
     const buttons = focusableMenuItems(menu.current)

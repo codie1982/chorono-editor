@@ -1,6 +1,7 @@
 import type { ParticleEmitterData } from '@/lib/particles/types'
 import type { ParticleInstance } from '@/lib/particles/runtime/ParticleInstance'
 import { colorToCss } from '@/lib/particles/animation/LifeGradient'
+import type { PaintParticlePrototype } from './particlePrototypePaint'
 
 // ── Shape drawing helpers ─────────────────────────────────────────────────────
 // All draw in layer-local coords with origin at particle currentPosition.
@@ -96,7 +97,8 @@ function drawFlameBlob(ctx: CanvasRenderingContext2D, r: number): void {
 }
 
 /** Shared shape/blend painter. Borrows evaluated draw records; prepare may skip/evaluate a record without changing painter semantics. */
-export function paintParticleBatch(canvas: CanvasRenderingContext2D, cfg: ParticleEmitterData, instances: readonly ParticleInstance[], prepare?: (particle: ParticleInstance) => boolean): void {
+export function paintParticleBatch(canvas: CanvasRenderingContext2D, cfg: ParticleEmitterData, instances: readonly ParticleInstance[],
+  prepare?: (particle: ParticleInstance) => boolean, prototype?: PaintParticlePrototype): void {
   // Apply blend mode
   const prevComposite = canvas.globalCompositeOperation
   if (cfg.rendering.blendMode === 'screen')        canvas.globalCompositeOperation = 'screen'
@@ -120,6 +122,15 @@ export function paintParticleBatch(canvas: CanvasRenderingContext2D, cfg: Partic
     canvas.globalAlpha = layerAlpha * Math.max(0, Math.min(1, p.currentOpacity))
 
     const r       = p.baseSize / 2
+    if (prototype) {
+      try { prototype(r) } catch (error) {
+        canvas.restore()
+        canvas.globalCompositeOperation = prevComposite
+        throw error
+      }
+      canvas.restore()
+      continue
+    }
     const cssColor = colorToCss(p.currentColor)
     canvas.fillStyle = cssColor
 

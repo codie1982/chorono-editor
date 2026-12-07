@@ -1,3 +1,4 @@
+import type { ModelViewportDisplay } from './viewportDisplay'
 import type { SkinScreenVertex } from '../modeling/organic/nativeWeightBrush'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
@@ -6,29 +7,47 @@ import type { ModelUvScreenFace } from './modelUvLayout'
 import type { MeshBakeMode, TextureBakeMeshes } from '../texture/bake/textureBakeSource'
 import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
+import type { ModelTextureAssignment } from '../texture/modelTextureSets'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ModelIkStatus } from '../rig/modelRigSource'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
+import type { ModelAxis, ModelAxisBasis, ModelTransformSpace } from './modelTransformSpace'
+import type { ModelCameraClipping } from '../source/modelSceneObjects'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
 export interface ModelUvFaceTarget extends ModelSelection { meshId?: string }
+/** Synchronous editor paint preview for one mesh-local channel and UDIM tile,
+ * or a repeating diagnostic checker for the same selected mesh and channel.
+ * The caller owns the canvas and increments revision when its pixels change. */
+export interface ModelUvTexturePreview {
+  readonly target: ModelUvFaceTarget
+  readonly uvChannelId: string
+  readonly tile: number | 'checker'
+  readonly image: HTMLCanvasElement
+  readonly revision: number
+}
 /** The Texture Set's exact material-slot address and evaluated UV set. */
 export interface ModelTextureSurfaceTarget extends ModelUvFaceTarget { slotId: string; uvSet: number; revision?: string }
 /** Detached inspection camera. Roll is clockwise in screen space and defaults
  * to zero for old source; projection and orthographic height are view-local. */
-export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number }
+export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number; clipping?: ModelCameraClipping }
 /** Editor-only inspection state. Selection/isolation are view-local; helpers
  * never enter portable source, Undo history or raster output. */
-export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: boolean; polySnapMidpoints?: boolean; camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
+export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: boolean; polySnapMidpoints?: boolean; camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; gridMode?: import('../measurement/gridSpacing').ModelGridMode; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
+  /** Optional editor-only display for a draw. */
+  display?: ModelViewportDisplay
   vertexGizmoIds?: readonly string[]
+  /** Editor-only orientation for the active transform handles. */
+  transformSpace?: ModelTransformSpace
   /** Native object whose posed joints are projected into this editor viewport. */
   nativeRigObjectId?: string
   /** Revision-owned imported mesh and optional rest-only chain overlay. */
   importedRig?: { target: ModelUvFaceTarget; source?: import('../modeling/organic/nativeSkinSource').NativeSkinSource; rest?: boolean }
   rigPreview?: ModelRigPreview
+  uvTexturePreview?: ModelUvTexturePreview
 }
 export interface ModelResourceLookup {
   (assetId: string): Model3DResource | undefined
@@ -39,6 +58,10 @@ export interface ModelResourceLookup {
   readonly requireTextureImages?: boolean
 }
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
+  /** Unit directions in the edited source and world spaces, frozen at acquisition. */
+  sourceAxes?: ModelAxisBasis; worldAxes?: ModelAxisBasis; rotationAxes?: ModelAxisBasis; transformSpace?: ModelTransformSpace
+  /** A coincident authored scale axis can be adjusted without introducing shear. */
+  scaleAxes?: Partial<Record<ModelAxis, ModelAxis>>
   /** Projected selected-object radius in CSS pixels for editor-only rings. */
   screenRadius: number }
 /** Borrowed source points in simulation metres. Results only contain viewport CSS geometry. */
@@ -59,7 +82,12 @@ export interface ModelEmitterProjection {
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
-export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
+export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus
+  /** Solved angle in degrees and the normalized response after Hold. */
+  poseDriverMeasurement?: { angleDegrees: number; position: number } }
+/** Detached imported node position and parent basis at one sampled time. The
+ * matrix is column-major from glTF parent-local units to scene-world space. */
+export interface ModelImportedPositionFrame { world: ModelVector; parentToWorld: readonly number[]; editable: boolean }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {
@@ -76,6 +104,8 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): import('../simulation/modelEmitterGeometry').EmitterPoint | undefined
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
+  /** Read the visible imported node's pose without configuring the viewport or drawing. */
+  importedPositionFrame?(data: Model3DData, selection: ModelSelection, resources?: ModelResourceLookup): ModelImportedPositionFrame | undefined
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
@@ -85,6 +115,10 @@ export interface ModelInspector {
    * can request a bounded prefix; masks use the complete category domain. */
   textureFaceIds?(data: Model3DData, target: ModelTextureSurfaceTarget, resources?: ModelResourceLookup,
     options?: Parameters<TextureFaceIdSource['read']>[0]): TextureFaceIdDomain | undefined
+  /** Resolve the visible triangle's actual editable source assignment for
+   * a texture dropped in viewport CSS pixels. */
+  pickTextureAssignment?(data: Model3DData, x: number, y: number, width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): ModelTextureAssignment | null
   /** Pick one visible face restricted to the Texture Set material slot. */
   pickTextureFace?(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): TextureFaceHit | null

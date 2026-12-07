@@ -2,9 +2,7 @@
 import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
-import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
-import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
-import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
+import { assetToLayer } from '@/lib/asset/assetToLayer'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── AssetsPanel ───────────────────────────────────────────────────────────────
 // Browse all uploaded image / video / audio assets in the scene. Each row
@@ -21,14 +19,11 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChronoScene, Asset, AssetType } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import {
-  newImageLayer, newVideoLayer, newAudioLayer,
-} from '@/lib/defaults'
 import { makeAddLayerCmd, makeDeleteLayerCmd } from '@/lib/editor/commands-layer'
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { toast } from '@/lib/toast/toast'
-import { IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
+import { COMPOSITION_IMPORT_ACCEPT, IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
 import { formatBytes } from '@/lib/format/formatBytes'
 import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
 import { RowLayout } from '@/lib/editor/virtualization/RowLayout'
@@ -66,12 +61,15 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   spriteSheet: { bg: 'bg-teal-900/50',    fg: 'text-teal-300',    icon: '⊞' },
   gif:         { bg: 'bg-pink-900/50',    fg: 'text-pink-300',    icon: '⟳' },
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
+  meshSurfaceMask: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: 'UV' },
   particlePlayback: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: '◌' },
+  fluidPlayback: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '≈' },
+  gasPlayback: { bg: 'bg-slate-700', fg: 'text-slate-200', icon: '≋' },
 }
 
 const MEDIA_FILTERS: Record<string, readonly Asset['type'][]> = {
   Images: ['image', 'svg', 'gif', 'spriteSheet'], Videos: ['video'], Audio: ['audio'],
-  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation'],
+  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation', 'meshSurfaceMask', 'particlePlayback', 'fluidPlayback', 'gasPlayback'],
 }
 
 /** Browse assets used by the document or jump to the wider folder library. */
@@ -126,24 +124,11 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
 
   // ── Add layer from an existing asset ────────────────────────────────────
   const addLayerFromAsset = (a: Asset) => {
-    let layer
-    switch (a.type) {
-      case 'model3d': layer = newModelLayer(`model3d_${crypto.randomUUID()}`, a.id, a.name); break
-      case 'spriteSheet': {
-        if (!a.editableImage) { toast.warning('Open the sprite-sheet import to choose its frame grid.'); return }
-        const source = a.editableImage, layout = imageSheetLayout(source)
-        layer = { ...newImageLayer(a.id, source.width, source.height), type: 'frameSequence' as const, image: undefined,
-          frameSequence: buildSpriteGrid(a.id, { imageWidth: layout.width, imageHeight: layout.height, columns: layout.columns, rows: layout.rows,
-            frameCount: source.frames.length, fps: source.fps }) }
-        break
-      }
-      case 'image': layer = newImageLayer(a.id, a.width ?? 200, a.height ?? 150); break
-      case 'video': layer = newVideoLayer(a.id, a.width ?? 320, a.height ?? 180, a.durationMs); break
-      case 'audio': layer = newAudioLayer(a.id, a.durationMs); break
-      default: {
-        toast.error(`Cannot add layer for asset type: ${a.type}`)
-        return
-      }
+    const layer = assetToLayer(a)
+    if (!layer) {
+      if (a.type === 'spriteSheet') toast.warning('Open the sprite-sheet import to choose its frame grid.')
+      else toast.error(`Cannot add layer for asset type: ${a.type}`)
+      return
     }
     editor.dispatchCommand(a.type === 'audio'
       ? makeAddAudioClipCmd(a, { layer, timelineId: selectedTimelineId ?? undefined, startMs: currentTimeMs })
@@ -252,7 +237,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                 ref={importInputRef}
                 type="file"
                 multiple
-                accept={IMPORT_ACCEPT}
+                accept={desktop ? COMPOSITION_IMPORT_ACCEPT : IMPORT_ACCEPT}
                 className="hidden"
                 onChange={handleImportPicked}
               />
@@ -293,6 +278,9 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
         {visibleAssets.slice(index * 2, index * 2 + 2).map(a => {
           const refCount = assetIndex.getRefCount(a.id)
           const badge    = TYPE_BADGES[a.type]
+          const dropHelp = desktop && a.type === 'image'
+            ? 'Drag onto an object to assign or onto empty canvas to add'
+            : 'Drag onto a 2D mesh to assign'
           return (
             <div
               key={a.id}
@@ -300,7 +288,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               draggable={isTextureAsset(a)}
               onDragStart={event => startTextureDrag(event, a)}
               onDoubleClick={() => { if (isTextureAsset(a)) onEditTexture?.(a) }}
-              title={isTextureAsset(a) ? (onEditTexture ? 'Double-click to edit · Drag onto a 2D mesh to assign' : 'Drag onto a 2D mesh to assign its texture') : undefined}
+              title={isTextureAsset(a) ? (onEditTexture ? `Double-click to edit · ${dropHelp}` : dropHelp) : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
               onContextMenu={(e) => {
                 e.preventDefault()

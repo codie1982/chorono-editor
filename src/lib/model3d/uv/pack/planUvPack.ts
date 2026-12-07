@@ -27,6 +27,8 @@ export interface UvPackOptions {
   readonly reserved?: readonly PackRect[]
   readonly targetTiles?: readonly number[]
   readonly scale?: number
+  /** Find a common scale at or below 100% before packing. Locked scales stay fixed. */
+  readonly fitToTile?: boolean
 }
 
 export interface UvPackRequest {
@@ -71,7 +73,7 @@ export interface UvPackResult extends UvCornerEdit {
 /** Run the quick two-order search and verify its first complete layout. */
 export function planUvPack(request: UvPackRequest): UvPackResult {
   const plan = prepareUvPack(request)
-  const { placements, attempts } = searchUvPack(plan.input)
+  const { placements, attempts } = plan.fit ?? searchUvPack(plan.input)
   if (!placements) throw new Error(uvPackNoLayout(request.options, attempts))
   const { result } = validateUvPackCandidate(plan, placements, attempts)
   if (!Object.keys(result.points ?? {}).length) throw new Error('The UV islands already match this packed layout.')
@@ -79,9 +81,11 @@ export function planUvPack(request: UvPackRequest): UvPackResult {
 }
 
 /** Diagnostic for a search that produced no completely validated layout. */
-export function uvPackNoLayout({ profile, scale = 1, mip }: UvPackOptions, attempts: number): string {
+export function uvPackNoLayout({ profile, scale = 1, mip, fitToTile }: UvPackOptions, attempts: number): string {
   const clearance = mip ? ' with the selected mip clearance' : ''
-  return `No complete ${profile} layout found at ${scale === 1 ? 'the current texel density' : 'the requested texel scale'}${clearance} (${attempts.toLocaleString('en-US')} trials).`
+  const density = fitToTile ? 'the tested scales' : scale === 1 ? 'the current texel density' : 'the requested texel scale'
+  const hint = attempts === 0 ? ` Check island size, border margins and position locks.${fitToTile ? '' : ' Try Fit to Tile.'}` : ''
+  return `No complete ${profile} layout found at ${density}${clearance} (${attempts.toLocaleString('en-US')} trials).${hint}`
 }
 
 interface PreparedUvPack {
@@ -93,6 +97,7 @@ interface PreparedUvPack {
   readonly byId: ReadonlyMap<string, UvPackUnit>
   readonly byTile: ReadonlyMap<number, UvPackDestination>
   readonly policies: ReadonlyMap<string, ReturnType<typeof compileUvPackUnit>>
+  readonly fit?: { placements?: readonly UvPackPlacement[]; attempts: number }
 }
 
 /** Compile immutable constraints, contours and tile frames once per job.
@@ -117,9 +122,48 @@ export function prepareUvPack(request: UvPackRequest): PreparedUvPack {
   const obstacles = fixed.flatMap(unit => unit.kind === 'stack' ? unit.members.slice(0, 1) : unit.members)
   const { bins, unavailable } = buildUvPackBins(tileSizes, obstacles, options)
   const byTile = new Map(bins.map(bin => [bin.tile, bin]))
-  const moving = active.map(unit => compileUvPackUnit(unit, bins, options))
-  return { input: { moving, bins, rasterCell }, request, bins, unavailable, protectedCharts,
-    byTile, byId: new Map(active.map(unit => [unit.id, unit])), policies: new Map(moving.map(item => [item.id, item])) }
+  const byId = new Map(active.map(unit => [unit.id, unit]))
+  const atScale = (scale: number): PreparedUvPack => {
+    const moving = active.map(unit => compileUvPackUnit(unit, bins, { ...options, scale }))
+    return { input: { moving, bins, rasterCell }, request, bins, unavailable, protectedCharts,
+      byTile, byId, policies: new Map(moving.map(item => [item.id, item])) }
+  }
+  return options.fitToTile ? fitUvPackScale(atScale, options) : atScale(scale)
+}
+
+/** Keep the largest verified common scale found by bounded bisection.
+ * Greedy placement is heuristic. Each admitted result still goes through
+ * exact contour, clearance, pin and group validation before being returned. */
+function fitUvPackScale(atScale: (scale: number) => PreparedUvPack, options: UvPackOptions): PreparedUvPack {
+  let attempts = 0
+  const trial = (plan: PreparedUvPack) => {
+    const result = searchUvPack(plan.input)
+    attempts += result.attempts
+    if (!result.placements) return undefined
+    try { validateUvPackCandidate(plan, result.placements, attempts) }
+    catch { return undefined }
+    return { ...plan, fit: { placements: result.placements, attempts } }
+  }
+  const original = trial(atScale(1))
+  if (original) return original
+  const smaller = (scale: number) => {
+    try { return trial(atScale(scale)) }
+    catch { return undefined } // Lower scale can disqualify a rigid group's internal gap.
+  }
+  let high = 1, low = 1, best: ReturnType<typeof trial>
+  for (const scale of [.8, .64, .5, .32, .16, .08, .04, .01]) {
+    best = smaller(scale)
+    if (best) { low = scale; break }
+    high = scale
+  }
+  if (!best) throw new Error(uvPackNoLayout(options, attempts))
+  for (let i = 0; i < 6; i++) {
+    const scale = (low + high) / 2
+    const next = smaller(scale)
+    if (next) { low = scale; best = next }
+    else high = scale
+  }
+  return { ...best, fit: { placements: best.fit.placements, attempts } }
 }
 
 export type UvPackScore = readonly [texturePixels: number, boundsPixels: number, movement: number]

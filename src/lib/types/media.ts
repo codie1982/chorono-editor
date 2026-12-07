@@ -86,7 +86,10 @@ export type AssetType =
   | 'spriteSheet'  // BL-07: planned
   | 'gif'          // BL-07: planned
   | 'particlePlayback' // Versioned identity/channel particle playback asset
+  | 'fluidPlayback' // Packed 2D PBF positions and exact lifetime events
+  | 'gasPlayback' // Packed smoke and temperature samples on a planar MAC grid
   | 'meshDeformation' // Fixed-topology binary vertex-position clip
+  | 'meshSurfaceMask' // Versioned sparse UV coverage playback
 
 // ── Storage (BL-04) ───────────────────────────────────────────────────────────
 

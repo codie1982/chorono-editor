@@ -20,7 +20,6 @@ export function useSplineTopologyActions(options: {
   timeMs?: number; overrides?: OverrideMap; disabled?: boolean; isTransactionActive?(): boolean
   onSelectLayer?(id: string | null): void; warning(message: string): void
   clipboard?: SplineTangentClipboard
-  pickedEdgeId?: string
 }): SplineTopologyActions {
   const perform = (action: NativeSplineAction) => {
     const layer = options.layer
@@ -30,7 +29,8 @@ export function useSplineTopologyActions(options: {
       if (source.layers.find(item => item.id === layer.id)?.spline !== layer.spline) throw new Error('Spline changed. Select current elements again.')
       const prepared = action.kind === 'attach' ? attachSplineLayerCommand(source, layer.id, action.sourceId, options.timeMs, options.overrides)
         : action.kind === 'detach' ? detachSplineObjectsCommand(source, layer.id, options.controller.ids)
-        : splineTopologyCommand(source, layer.id, options.controller.mode, action.kind === 'trim' || action.kind === 'extend' || action.kind === 'addVertex' ? [action.edgeId] : options.controller.ids, action, options.timeMs, options.overrides)
+        : splineTopologyCommand(source, layer.id, options.controller.mode, action.kind === 'trim' || action.kind === 'extend' || action.kind === 'addVertex' ? [action.edgeId]
+          : action.kind === 'targetWeld' ? action.pointIds : options.controller.ids, action, options.timeMs, options.overrides)
       if (action.kind === 'detach' && !options.onSelectLayer) throw new Error('This host cannot select a detached layer.')
       if (prepared.command) {
         options.dispatch(prepared.command)
@@ -38,7 +38,7 @@ export function useSplineTopologyActions(options: {
         // The document selection owner outlives closing viewport menus.
         options.controller.focusResult({ ...prepared.result, ghosts: options.controller.sourceGhosts,
           attaching: options.controller.attaching, operation: options.controller.attachOperation, vertexType: options.controller.vertexType, simplifyTolerancePx: options.controller.simplifyTolerancePx, subdivideParts: options.controller.subdivideParts,
-          ...(action.kind === 'addVertex' && options.controller.edgeTool === 'addVertex' ? { edgeTool: 'addVertex' as const } : {}) })
+          edgeTool: options.controller.edgeTool ?? undefined, pointTool: options.controller.pointTool ?? undefined })
       }
       options.warning('reason' in prepared.result ? prepared.result.reason ?? '' : '')
     } catch (error) { options.warning(error instanceof Error ? error.message : String(error)) }
@@ -55,7 +55,7 @@ export function useSplineTopologyActions(options: {
     scene: options.getScene(), layer: options.layer, mode: options.controller.mode, ids: options.controller.ids,
     active: options.controller.active, disabled: options.disabled, busy: options.isTransactionActive?.(), clipboard: options.clipboard, perform, copy,
     edgeTool: options.controller.edgeTool, pickEdgeTool: tool => options.controller.setEdgeTool(options.controller.edgeTool === tool ? null : tool),
-    pickedEdgeId: options.pickedEdgeId,
+    splitPosition: options.controller.edgeSettings.splitPercent / 100,
     simplifyTolerancePx: options.controller.simplifyTolerancePx,
     subdivideParts: options.controller.subdivideParts,
   }) : [] }

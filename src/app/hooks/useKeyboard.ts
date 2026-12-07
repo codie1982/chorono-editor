@@ -29,6 +29,7 @@ interface Handlers {
   onSoloSelected?: () => void
   /** Canvas/list selection only. Active tools keep first refusal on Escape. */
   onClearSelection?: () => void
+  onCut?: () => void
   onCopy?: () => void
   onPaste?: () => void
   onShowHelp?: () => void
@@ -41,7 +42,9 @@ interface Handlers {
   /** Single-key tool shortcuts (V/M/H/P/G/R/S/A). Pan is a toggle request. No-op if absent. */
   onToolChange?: (mode: ToolMode) => void
   /** Enter a component level for the selected editable Spline/Mesh; digits are idempotent. */
-  onGeometryEditMode?: (mode: 'point' | 'edge' | 'object') => void
+  onGeometryEditMode?: (mode: 'point' | 'edge' | 'face') => void
+  /** Mesh-only component shortcuts. */
+  onMeshGeometryEditMode?: (mode: 'border' | 'object') => void
   /** Timeline context — reveal a property track (P/S/R/T) or all keyed (U). */
   onTimelineShowProperty?: (prop: TimelineProperty | 'all') => void
   /** Timeline context — add/remove a keyframe for a property at the playhead. */
@@ -93,10 +96,10 @@ export function useKeyboard(handlers: Handlers) {
     onStepBack, onStepForward,
     onNudgeSelected,
     onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
-    onCopy, onPaste, onShowHelp,
+    onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,
-    onToolChange, onGeometryEditMode,
+    onToolChange, onGeometryEditMode, onMeshGeometryEditMode,
     onTimelineShowProperty, onTimelineToggleKeyframe,
     onTimelinePrevKeyframe, onTimelineNextKeyframe, onSetKey, onTimelineNavigate,
     getContext,
@@ -130,12 +133,15 @@ export function useKeyboard(handlers: Handlers) {
 
       'canvas.edit.point': onGeometryEditMode ? () => onGeometryEditMode('point') : undefined,
       'canvas.edit.edge': onGeometryEditMode ? () => onGeometryEditMode('edge') : undefined,
-      'canvas.edit.object': onGeometryEditMode ? () => onGeometryEditMode('object') : undefined,
+      'canvas.edit.object': onGeometryEditMode ? () => onGeometryEditMode('face') : undefined,
+      'canvas.edit.meshBorder': onMeshGeometryEditMode ? () => onMeshGeometryEditMode('border') : undefined,
+      'canvas.edit.meshObject': onMeshGeometryEditMode ? () => onMeshGeometryEditMode('object') : undefined,
 
       'canvas.select.duplicate':  onDuplicateSelected,
       'canvas.select.solo': onSoloSelected,
       'canvas.select.clear': onClearSelection,
       'canvas.select.cloneQuick': onCloneQuick,
+      'canvas.select.cut':        onCut,
       'canvas.select.copy':       onCopy,
       'canvas.select.paste':      onPaste,
       'canvas.select.group':      onGroupSelected,
@@ -206,10 +212,10 @@ export function useKeyboard(handlers: Handlers) {
     onStepBack, onStepForward,
     onNudgeSelected,
     onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
-    onCopy, onPaste, onShowHelp,
+    onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,
-    onToolChange, onGeometryEditMode,
+    onToolChange, onGeometryEditMode, onMeshGeometryEditMode,
     onTimelineShowProperty, onTimelineToggleKeyframe,
     onTimelinePrevKeyframe, onTimelineNextKeyframe, onSetKey, onTimelineNavigate,
     getContext,

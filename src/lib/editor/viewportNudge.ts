@@ -5,9 +5,9 @@ import type { ChronoScene } from '../types'
 import type { OverrideMap } from '../evaluator'
 import { prepareTransformTargets, translateTransformTargets } from '../canvas/math/preparedTransforms'
 import { sourceTransformChange } from '../canvas/math/sourceTransformChange'
-import { makeUpdateLayerCmd } from './commands-layer'
 import { makeBatchCmd } from './commands-batch'
-import { buildViewportKeyframeCommands, type ViewportKeyframeOptions } from './viewportKeyframes'
+import type { ViewportKeyframeOptions } from './viewportKeyframes'
+import { buildViewportTransformCommands } from './viewportTransformEdits'
 import type { EditorCommand } from './commands-keyframe'
 
 /** The same immutable displayed frame and key policy used by pointer edits.
@@ -52,8 +52,6 @@ export function buildViewportNudgeCommand(
   }
   const changes=targets.flatMap(target=>{const transform=transforms.get(target.id);const patch=transform&&sourceTransformChange(target,transform);return patch?[patch]:[]})
   if (!changes.length) return null
-  const keys = buildViewportKeyframeCommands(scene, changes, options)
-  return makeBatchCmd(`Move ${changes.length} Selected Layer${changes.length === 1 ? '' : 's'}`, [
-    ...changes.map(change => makeUpdateLayerCmd(change.prev.id, change.next, change.prev)), ...keys,
-  ])
+  return makeBatchCmd(`Move ${changes.length} Selected Layer${changes.length === 1 ? '' : 's'}`,
+    buildViewportTransformCommands(scene, changes, options))
 }

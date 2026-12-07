@@ -21,7 +21,7 @@ export function DialogHost({ view, state: s }: { view: string; state: Documentat
     selectedLayerIds: s.selectedIds, selectedLayerId: s.selectedId,
     onSelectLayers: ids => { s.select(null); ids.forEach(id => s.select(id, true)) } })
   const close = () => setOpen(false)
-  if (view === 'array') return <><button onClick={array.open} className="m-4 rounded bg-blue-600 p-3">Open Array</button>{array.active && <ArrayModal authoring={array} />}</>
+  if (view === 'array') return <><button onClick={() => array.open()} className="m-4 rounded bg-blue-600 p-3">Open Array</button>{array.active && <ArrayModal authoring={array} />}</>
   if (!open) return <button onClick={() => setOpen(true)} className="m-4 rounded bg-blue-600 p-3">Reopen dialog</button>
   if (view === 'bake') return <TrackBakeDialog scene={s.scene} editor={s.editor} timelineId={s.timelineId} target="layers.card.transform.x" onClose={close} />
   if (view === 'composition') return <CompositionPresetModal composition={s.scene.composition} onApply={value => { s.updateComposition(value); close() }} onClose={close} />

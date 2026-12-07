@@ -46,7 +46,7 @@ export function clearRigidBakeOwnedContent(
   const record = inspection.record
   const targets = new Set(record.tracks.map(track => track.target))
   const generatedLayerIds = new Set(record.generatedLayers?.map(layer => layer.layerId)
-    ?? record.recipe.bodies.filter(body => body.activation).map(body => body.layerId))
+    ?? (record.recipe.appliedFracture ? [] : record.recipe.bodies.filter(body => body.activation).map(body => body.layerId)))
   const nextTimelines = scene.timelines.map(timeline => timeline.id === record.recipe.timelineId
     ? clearTimeline(timeline, targets, generatedLayerIds, record)
     : timeline)
@@ -81,21 +81,23 @@ function clearPhysics(
 ): PhysicsSceneData | undefined {
   const rigidBakes = physics.rigidBakes.filter(candidate => candidate.id !== record.id)
   const generations = physics.fractureGenerations ?? []
-  const removable = new Set(ownedGenerations.filter(generation => (
+  const removable = new Set((record.recipe.appliedFracture ? [] : ownedGenerations).filter(generation => (
     !rigidBakes.some(candidate => ownsGeneration(candidate, generation))
   )).map(generation => generation.generationId))
   const fractureGenerations = removable.size
     ? generations.filter(candidate => !removable.has(candidate.generationId))
     : generations
-  if (!rigidBakes.length && !fractureGenerations.length) return undefined
+  if (!rigidBakes.length && !fractureGenerations.length && !physics.world) return undefined
   return {
     schemaVersion: 1,
     rigidBakes,
+    ...(physics.world ? { world: physics.world } : {}),
     ...(fractureGenerations.length ? { fractureGenerations } : {}),
   }
 }
 
 function ownsGeneration(record: RigidBakeRecord, generation: AnyFractureGeneration): boolean {
+  if (record.recipe.appliedFracture) return false
   if (record.fractureGenerations?.some(owned => owned.generationId === generation.generationId)) return true
   if (record.fractureGeneration) return record.fractureGeneration.generationId === generation.generationId
   const fragmentIds = new Set(record.recipe.bodies.filter(body => body.activation).map(body => body.layerId))

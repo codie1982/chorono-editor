@@ -33,11 +33,17 @@ export function splineSelectionPivot(data: SplinePathData, ids: ReadonlySet<stri
  * topology, outer transforms and animation data are preserved. Zero/negative
  * scales are rejected rather than collapsing/flipping authored contours. */
 export function transformSplineSelection(data: SplinePathData, ids: ReadonlySet<string>,
-  transform: { x?: number; y?: number; rotation?: number; scaleX?: number; scaleY?: number }, editPivot?: {x:number;y:number}|null): SplinePathData {
+  transform: SplineSelectionTransform, editPivot?: {x:number;y:number}|null): SplinePathData {
+  const pivot = editPivot ?? splineSelectionPivot(data, ids)
+  return pivot ? transformSplineData(data, splineSelectionMatrix(transform, pivot), ids) : data
+}
+
+export type SplineSelectionTransform = { x?: number; y?: number; rotation?: number; scaleX?: number; scaleY?: number }
+
+/** Construct the same local-pixel affine for authored geometry and keyed
+ * point poses. The pivot stays fixed before translation. */
+export function splineSelectionMatrix(transform: SplineSelectionTransform, pivot: { x: number; y: number }): Matrix2D {
   const { x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1 } = transform
   if (![x, y, rotation, scaleX, scaleY].every(Number.isFinite) || scaleX <= 0 || scaleY <= 0) throw new Error('Use finite transforms and positive scale factors.')
-  const pivot = editPivot ?? splineSelectionPivot(data, ids)
-  if (!pivot) return data
-  const matrix = Matrix2D.translation(x + pivot.x, y + pivot.y).rotate(rotation).scale(scaleX, scaleY).translate(-pivot.x, -pivot.y)
-  return transformSplineData(data, matrix, ids)
+  return Matrix2D.translation(x + pivot.x, y + pivot.y).rotate(rotation).scale(scaleX, scaleY).translate(-pivot.x, -pivot.y)
 }

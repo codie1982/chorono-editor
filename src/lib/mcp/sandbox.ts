@@ -1,4 +1,5 @@
 import { SPLINE_SCRIPT_SURFACE } from '../script/api/splineSurface'
+import { rigBoneScriptMethods } from '../script/api/rig2d'
 import { commandAuthoringHints } from '../editor/authoring/AuthoringCommand'
 import { AuthoringHintCollector } from '../editor/authoring/AuthoringHints'
 import { getQuickJS } from 'quickjs-emscripten'
@@ -7,6 +8,8 @@ import { createSceneAPI } from '../script/api/SceneAPI'
 import { LayerHandle } from '../script/api/LayerHandle'
 import { TimelineHandle } from '../script/api/TimelineHandle'
 import { StateMachineHandle } from '../script/api/StateMachineHandle'
+import type { ScriptBakeRequest } from './bake/ScriptBakeRequest'
+import type { ScriptParticleHostRequest } from './particles/ScriptParticleHostRequest'
 import { assertCloneBudget, assertOperation, assertScene, LIMITS } from './protocol'
 import { isColorTarget } from '../animation/typedValues'
 
@@ -40,7 +43,7 @@ const facade = `
   for (const property of ['pos','opacity','rotation','scale','size','fill','text','cornerRadius','blendMode','name','type']) {
     Object.defineProperty(Layer.prototype, property, { get() { return call('layer.get', this.id, property); }, set(value) { call('layer.set', this.id, property, value); } });
   }
-  for (const method of ['font','stroke','shapeParam','interactive','followPath','configureParticles','key','audioGain','audioFades','moveAudio','trimAudio']) {
+  for (const method of ['font','stroke','shapeParam','interactive','followPath','editEffect','editMask','assignImage', 'setSplineDimension','configureParticles','key','audioGain','audioFades','moveAudio','trimAudio']) {
     Layer.prototype[method] = function(...args) { call('layer.method', this.id, method, ...args); return this; };
   }
   class Timeline {
@@ -48,7 +51,7 @@ const facade = `
     get data() { return call('timeline.data', this.id); }
     key(layer, ...args) { call('timeline.method', this.id, 'key', typeof layer === 'string' ? layer : layer.id, ...args); return this; }
   }
-  for (const method of ['set','track','removeTrack','modifier','bake']) Timeline.prototype[method] = function(...args) { call('timeline.method', this.id, method, ...args); return this; };
+  for (const method of ['set','track','removeTrack','modifier','bake','editKeys','offsetLayerPosition']) Timeline.prototype[method] = function(...args) { call('timeline.method', this.id, method, ...args); return this; };
   class Machine {
     constructor(id) { this.id = id; }
     get data() { return call('machine.data', this.id); }
@@ -63,7 +66,7 @@ const facade = `
   }
   for (const property of ['data','presets','motionModifiers']) Object.defineProperty(Particles.prototype, property, { get() { return call('particles.get', this.id, property); } });
   for (const method of ['getPreset','addMotionModifier']) Particles.prototype[method] = function(...args) { return call('particles.method', this.id, method, ...args); };
-  for (const method of ['simulation','editGraph','patch','applyPreset','emission','visual','animation','random','rendering','seed','life','lifeKey','removeLifeKey','clearLife','updateMotionModifier','removeMotionModifier']) Particles.prototype[method] = function(...args) { call('particles.method', this.id, method, ...args); return this; };
+  for (const method of ['simulation','editGraph','patch','applyPreset','emission','visual','animation','random','rendering','appearance','seed','life','lifeKey','removeLifeKey','clearLife','updateMotionModifier','removeMotionModifier']) Particles.prototype[method] = function(...args) { call('particles.method', this.id, method, ...args); return this; };
   class Spline {
     constructor(id) { this.id = id; }
     get layerId() { return this.id; }
@@ -83,11 +86,29 @@ const facade = `
     get layers() { return call('scene.layers').map(id => new Layer(id)); },
     remove: layer => call('scene.remove', typeof layer === 'string' ? layer : layer.id),
     clone: (layer, ...args) => call('scene.clone', layer.id, ...args).map(id => new Layer(id)),
-    array: (layer, ...args) => call('scene.array', layer.id, ...args).map(id => new Layer(id)),
+    array: (source, ...args) => call('scene.array', Array.isArray(source) ? source : source.id, ...args).map(id => new Layer(id)),
+    cloneLayers: (...args) => call('scene.cloneLayers', ...args).map(id => new Layer(id)),
+    measure: query => call('scene.measure', query),
+    preparePhysicsWorldBake: () => call('scene.preparePhysicsWorldBake'),
+    prepareFractureGeometry: request => call('scene.prepareFractureGeometry', request),
+    prepareAppliedFractureBake: request => call('scene.prepareAppliedFractureBake', request),
+    inspectFractureGeometry: request => call('scene.inspectFractureGeometry', request),
+    prepareDynamicMeshBake: request => call('scene.prepareDynamicMeshBake', request),
+    prepareParticleBake: request => call('scene.prepareParticleBake', request),
+    inspectParticleSimulation: request => call('scene.inspectParticleSimulation', request),
+    measureParticleGeometry: request => call('scene.measureParticleGeometry', request),
+    controlParticleCapture: request => call('scene.controlParticleCapture', request),
+    physicsWorld: () => call('scene.physicsWorld'),
+    editPhysicsWorld: operation => call('scene.editPhysicsWorld', operation),
+    editPhysicsSimulation: operation => call('scene.editPhysicsSimulation', operation),
+    preparePhysicsSimulationBake: request => call('scene.preparePhysicsSimulationBake', request),
+    editViewportHelpers: operation => call('scene.editViewportHelpers', operation),
+    mirror: (...args) => call('scene.mirror', ...args).map(id => new Layer(id)),
     addEmitter: (...args) => new Layer(call('scene.addEmitter', ...args)),
     addPath: (...args) => new Layer(call('scene.addPath', ...args)),
     addSpline: (...args) => { const id = call('scene.addSpline', ...args); return id ? new Layer(id) : null; },
     composition: (...args) => call('scene.composition', ...args),
+    configureDepth25D: options => call('scene.configureDepth25D', options),
     get timelines() { return call('scene.timelines'); },
     createTimeline: (...args) => new Timeline(call('scene.createTimeline', ...args)),
     timeline: id => new Timeline(call('scene.timeline', id)),
@@ -103,8 +124,9 @@ const facade = `
     wire: (...args) => call('scene.wire', ...args),
     log: (...args) => call('scene.log', ...args),
   };
+  for (const method of ${JSON.stringify(rigBoneScriptMethods)}) scene[method] = (...args) => new Layer(call('scene.' + method, ...args));
   for (const collection of ['assets','assetCollections','parameters','triggers','bindings','parameterWires','stateMachines','initialState','particlePresets']) Object.defineProperty(scene, collection, { get() { return call('scene.' + collection); } });
-  for (const method of ['setInitialState','editEntity','removeStateMachine','updateParam','removeParam','updateTrigger','removeTrigger','updateWire','removeWire','addBinding','updateBinding','removeBinding']) scene[method] = (...args) => call('scene.' + method, ...args);
+  for (const method of ['setInitialState','editEntity','wireParameters','removeStateMachine','updateParam','removeParam','updateTrigger','removeTrigger','updateWire','removeWire','addBinding','updateBinding','removeBinding']) scene[method] = (...args) => call('scene.' + method, ...args);
   globalThis.scene = Object.freeze(scene);
   globalThis.console = Object.freeze({log: scene.log, warn: scene.log, error: scene.log});
 })();`
@@ -121,6 +143,8 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
   const context = runtime.newContext()
   let scene = structuredClone(initial)
   let commands = 0
+  let bakeRequest: ScriptBakeRequest | undefined
+  let particleRequest: ScriptParticleHostRequest | undefined
   const authoring = new AuthoringHintCollector()
   let budgetError: Error | undefined
   const logs: string[] = []
@@ -132,12 +156,12 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
     const keyframes = scene.timelines.reduce((n, tl) => n + tl.tracks.reduce((m, tr) => m + tr.keyframes.length, 0), 0)
     if (keyframes > LIMITS.keyframes) throw budgetError = new Error('Keyframe limit exceeded')
   } }, line => { if (logs.length < 200 && line.length < 4096) logs.push(line) })
-  const layerMethods = new Set(['geometry2d', 'rig2d', 'get', 'set', 'patch', 'font', 'stroke', 'shapeParam', 'parent', 'interactive', 'followPath', 'configureParticles', 'key', 'audioGain', 'audioFades', 'moveAudio', 'trimAudio', 'splitAudio'])
+  const layerMethods = new Set(['geometry2d', 'rig2d', 'get', 'set', 'patch', 'font', 'stroke', 'shapeParam', 'parent', 'interactive', 'followPath', 'editEffect', 'editMask', 'assignImage', 'setSplineDimension', 'configureParticles', 'key', 'audioGain', 'audioFades', 'moveAudio', 'trimAudio', 'splitAudio'])
   const layerProperties = new Set(['data', 'pos', 'opacity', 'rotation', 'scale', 'size', 'fill', 'text', 'cornerRadius', 'blendMode', 'name', 'type'])
   const sceneCollections = new Set(['assets', 'assetCollections', 'parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines', 'initialState', 'particlePresets'])
-  const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key'])
+  const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key', 'editKeys', 'offsetLayerPosition'])
   const particleProperties = new Set(['data', 'presets', 'motionModifiers'])
-  const particleMethods = new Set(['getPreset', 'simulation', 'editGraph', 'patch', 'applyPreset', 'emission', 'visual', 'animation', 'random', 'rendering', 'seed', 'life', 'lifeKey', 'removeLifeKey', 'clearLife', 'addMotionModifier', 'updateMotionModifier', 'removeMotionModifier'])
+  const particleMethods = new Set(['getPreset', 'simulation', 'editGraph', 'patch', 'applyPreset', 'emission', 'visual', 'animation', 'random', 'rendering', 'appearance', 'seed', 'life', 'lifeKey', 'removeLifeKey', 'clearLife', 'addMotionModifier', 'updateMotionModifier', 'removeMotionModifier'])
   const splineProperties = new Set(['data', 'bounds'])
   const splineMethods = new Set<string>([...SPLINE_SCRIPT_SURFACE.valueMethods, ...SPLINE_SCRIPT_SURFACE.chainMethods])
   const explorerProperties = new Set(['tree', 'roots', 'nodes'])
@@ -154,6 +178,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
       assertOperation(args, { colorValueIndex,
         colorTarget: (op === 'timeline.method' && args[1] === 'track' && isColorTarget(args[2]))
           || (op === 'particles.method' && ['life', 'lifeKey'].includes(args[1]) && args[2] === 'color'),
+        byteBudgetKeys: op === 'scene.prepareParticleBake' || op === 'scene.controlParticleCapture' ? ['maxBytes'] : undefined,
         uint32ValueIndex: op === 'particles.method' && args[1] === 'seed' ? 2 : undefined })
       let value: any
       if (op === 'explorer.get' && explorerProperties.has(args[0])) value = (api.explorer as unknown as Record<string, unknown>)[args[0]]
@@ -179,17 +204,43 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
       else if (op === 'scene.addStateMachine') {
         const machine = api.addStateMachine(...args as [string?])
         value = machine.id
-      } else if (op === 'scene.remove' || op === 'scene.clone' || op === 'scene.array') {
+      } else if (op === 'scene.cloneLayers' || op === 'scene.mirror' || op === 'scene.array') {
+        const operation = op.slice(6) as 'array' | 'cloneLayers' | 'mirror'
+        const source = operation === 'array' && typeof args[0] === 'string' ? api.get(args[0]) : args[0]
+        if (!source || !(source instanceof LayerHandle) && (!Array.isArray(source) || source.some(id => typeof id !== 'string')))
+          throw new Error('Supply an existing layer or a list of layer IDs.')
+        value = (api[operation] as Function)(source, ...args.slice(1)).map((layer: LayerHandle) => layer.id)
+      } else if (op === 'scene.remove' || op === 'scene.clone') {
         const handle = api.get(args[0])
         if (!handle) throw new Error('Layer not found')
         if (op === 'scene.clone') assertCloneBudget(scene, handle.id, args[1] ?? 1)
-        if (op === 'scene.array') {
-          const options = args[1] ?? {}
-          assertCloneBudget(scene, handle.id, options.pattern === 'grid' ? (options.rows ?? 3) * (options.columns ?? 3) : (options.count ?? 10))
-        }
         value = (api[op.slice(6) as 'clone'] as Function)(handle, ...args.slice(1))
         if (Array.isArray(value)) value = value.map((l: LayerHandle) => l.id)
-      } else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding'].includes(op.slice(6))) {
+      } else if (op === 'scene.inspectParticleSimulation' || op === 'scene.measureParticleGeometry' || op === 'scene.controlParticleCapture') {
+        if (bakeRequest || particleRequest) throw new Error('A script can request one host operation.')
+        if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) throw new Error('Supply particle options.')
+        particleRequest = op === 'scene.inspectParticleSimulation' ? { name: 'inspect_particle_simulation', input: args[0] }
+          : op === 'scene.measureParticleGeometry' ? { name: 'measure_particle_geometry', input: args[0] }
+            : { name: 'control_particle_capture', input: args[0] }
+      } else if (op === 'scene.prepareParticleBake') {
+        if (particleRequest) throw new Error('A script can request one host operation.')
+        if (bakeRequest) throw new Error('A script can request one bake.')
+        if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) throw new Error('Supply particle bake options.')
+        bakeRequest = { name: 'prepare_particle_bake', input: args[0] }
+      } else if (op === 'scene.prepareFractureGeometry' || op === 'scene.prepareAppliedFractureBake') {
+        if (bakeRequest || particleRequest) throw new Error('A script can request one host operation.')
+        if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) throw new Error('Supply a fracture request.')
+        bakeRequest = op === 'scene.prepareFractureGeometry'
+          ? { name: 'prepare_fracture_geometry', input: args[0] }
+          : { name: 'prepare_applied_fracture_bake', input: args[0] }
+      } else if (op === 'scene.inspectFractureGeometry') value = api.inspectFractureGeometry(args[0])
+      else if (op === 'scene.preparePhysicsWorldBake' || op === 'scene.prepareDynamicMeshBake' || op === 'scene.preparePhysicsSimulationBake') {
+        if (bakeRequest) throw new Error('A script can request one bake.')
+        bakeRequest = op === 'scene.preparePhysicsWorldBake' ? { name: 'prepare_physics_world_bake', input: {} }
+          : op === 'scene.prepareDynamicMeshBake' ? { name: 'prepare_dynamic_mesh_bake', input: args[0] }
+            : { name: 'prepare_physics_simulation_bake', input: args[0] }
+      } else if (op === 'scene.configureDepth25D') value = api.configureDepth25D(args[0])
+      else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'wireParameters', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers', 'physicsWorld', 'editPhysicsWorld', 'editPhysicsSimulation'].includes(op.slice(6))) {
         value = (api[op.slice(6) as 'add'] as Function)(...args)
         if (value instanceof LayerHandle || value instanceof TimelineHandle || value instanceof StateMachineHandle) value = value.id
       } else if (op.startsWith('layer.')) {
@@ -234,8 +285,10 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
     result.value.dispose()
     if (returned && typeof returned === 'object' && 'then' in returned) throw new Error('Scripts must be synchronous')
     if (budgetError) throw budgetError
+    if (bakeRequest && commands) throw new Error('Run the bake preparation in a separate script after publishing source edits.')
+    if (particleRequest && (commands || bakeRequest)) throw new Error('Run one particle host operation in a separate script after publishing source edits.')
     assertScene(scene)
-    return { scene, logs, commandCount: commands, authoringHints: authoring.hints }
+    return { scene, logs, commandCount: commands, authoringHints: authoring.hints, bakeRequest, particleRequest }
   } finally {
     context.dispose()
     runtime.dispose()

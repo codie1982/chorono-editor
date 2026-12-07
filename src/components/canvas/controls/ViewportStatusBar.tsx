@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 export interface ViewportStatusBarProps {
   selectedName?: string
   count: number
@@ -7,6 +9,7 @@ export interface ViewportStatusBarProps {
   mode: 'editing' | 'playback' | 'preview'
   placementName?: string
   placementSize?: { width: number; height: number }
+  editingTools?: ReactNode
 }
 
 /** Normal-flow viewport footer for selection information and shared pivot
@@ -20,7 +23,7 @@ export interface ViewportStatusBarProps {
  * preserved. Rapid selection changes are not announced as a live region.
  */
 export function ViewportStatusBar({ selectedName, count, toolMode, pivotMode,
-  onPivotModeChange, mode, placementName, placementSize }: ViewportStatusBarProps) {
+  onPivotModeChange, mode, placementName, placementSize, editingTools }: ViewportStatusBarProps) {
   const editing = mode === 'editing'
   const summary = count > 1 ? `${count} selected` : count === 1 ? selectedName || '1 selected' : 'Select an object'
   return <footer role="group" aria-label="Viewport status" aria-live="off" data-testid="canvas-selection-summary"
@@ -33,6 +36,7 @@ export function ViewportStatusBar({ selectedName, count, toolMode, pivotMode,
     </> : editing ? <>
       <span className="min-w-0 truncate text-blue-100" title={summary}>{summary}</span>
       <span className="shrink-0 capitalize text-slate-400">{(toolMode ?? 'select').replace(/-/g, ' ')}</span>
+      {editingTools}
       {count > 1 && <label className="ml-auto flex shrink-0 items-center gap-2">Pivot
         <select aria-label="Selection pivot" value={pivotMode}
           onChange={event => onPivotModeChange(event.target.value as 'selectionCenter' | 'active')}

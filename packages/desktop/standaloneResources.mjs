@@ -2,10 +2,13 @@ import { cp, copyFile, mkdir, readFile, readdir, realpath, rm, stat } from 'node
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 
-/** Do not ship local MCP credentials, audit logs or environment files traced
- * by dynamic filesystem access. Applies to every copied resource path. */
+/** Exclude private local files and the build-time Electron dependency from
+ * the renderer bundle. Electron Builder owns the signed application shell. */
 export function isStandaloneResource(path) {
-  return !path.split(/[\\/]/).some(part => part === '.chorono' || part === '.mcp.json' || part === '.bin' || part === '.env' || part.startsWith('.env.'))
+  const parts = path.split(/[\\/]/)
+  return !parts.some((part, index) =>
+    part === '.chorono' || part === '.mcp.json' || part === '.bin' || part === '.env' || part.startsWith('.env.')
+    || (part === 'electron' && parts[index - 1] === 'node_modules'))
 }
 
 /** Prepare an owned, self-contained npm runtime from Next's standalone tree
@@ -27,31 +30,33 @@ export async function prepareStandaloneResources(root) {
   }
   await scan(join(root, '.next/server'))
   const files = new Map()
-  // Next's generated bootstrap requires the package entry even when the NFT
-  // lists only dist/server files. Resolve against this checkout, then detach.
+  // Next's generated bootstrap and Webpack App Route externals can be absent
+  // from the emitted traces. Resolve these entry points before detaching.
   const bootstrap = createRequire(join(root, 'package.json'))
-  const required = [bootstrap.resolve('next/package.json'), bootstrap.resolve('next')]
+  const nextDescriptor = bootstrap.resolve('next/package.json')
+  const runtimeModules = ['next', 'next/dist/compiled/next-server/app-route.runtime.prod.js']
+  const runtimeEntries = runtimeModules.map(entry => bootstrap.resolve(entry))
   const { nodeFileTrace } = createRequire(import.meta.url)('next/dist/compiled/@vercel/nft')
-  const base = dirname(dirname(dirname(required[0])))
-  const bootstrapTrace = await nodeFileTrace([required[1]], { base, processCwd: root })
+  const base = dirname(dirname(dirname(nextDescriptor)))
+  const runtimeTrace = await nodeFileTrace(runtimeEntries, { base, processCwd: root })
   const add = async source => {
     const marker = `${sep}node_modules${sep}`, index = source.indexOf(marker)
     if (index < 0) return
     const name = source.slice(index + marker.length)
-    if (!isStandaloneResource(name)) return
+    if (!isStandaloneResource(join('node_modules', name))) return
     const destination = resolve(output, 'node_modules', name)
     if (!destination.startsWith(`${output}${sep}node_modules${sep}`)) throw new Error('Standalone dependency escapes the package.')
     const previous = files.get(destination)
     if (previous && previous !== source && await realpath(previous) !== await realpath(source)) throw new Error(`Conflicting standalone dependency: ${name}`)
     files.set(destination, source)
   }
-  // Next's minimal server NFT omits part of require('next') bootstrap. Use
-  // its own installed tracer for that closure, rather than guessing files.
-  for (const file of bootstrapTrace.fileList) await add(resolve(base, file))
+  await add(nextDescriptor)
+  for (const source of runtimeEntries) await add(source)
+  for (const file of runtimeTrace.fileList) await add(resolve(base, file))
   for (const trace of traces) {
     const { files: entries } = JSON.parse(await readFile(trace, 'utf8'))
     if (!Array.isArray(entries) || entries.some(path => typeof path !== 'string')) throw new Error('Invalid standalone dependency trace.')
-    for (const source of [...entries.map(entry => resolve(dirname(trace), entry)), ...required]) await add(source)
+    for (const entry of entries) await add(resolve(dirname(trace), entry))
   }
   // Files can be traced while their package descriptor is omitted. Preserve
   // Node package entry/exports/type semantics for every containing npm owner.
@@ -74,6 +79,9 @@ export async function prepareStandaloneResources(root) {
     await mkdir(dirname(destination), { recursive: true }); await copyFile(source, destination)
   }
   const require = createRequire(join(output, 'server.js'))
-  if (!(await realpath(require.resolve('next'))).startsWith(`${await realpath(output)}${sep}`)) throw new Error('Standalone Next resolution still depends on the checkout.')
+  const ownedModules = `${await realpath(join(output, 'node_modules'))}${sep}`
+  for (const entry of runtimeModules) {
+    if (!(await realpath(require.resolve(entry))).startsWith(ownedModules)) throw new Error(`Standalone Next resolution still depends on the checkout: ${entry}`)
+  }
   return output
 }

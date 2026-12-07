@@ -15,7 +15,7 @@ Kaynak/Timeline/FK → olağan rig → temas hedefleri ve sınırlı pelvis → 
 
 ### Kullanım
 
-1. Yere/taşa karşılık gelen bağımsız nesneyi seç. Link & IK → Contact support
+1. Yere/taşa karşılık gelen bağımsız nesneyi seç. Rig → Bones → Contact support
    guide içinde receiver-local A/B koordinatlarını belirleyip Apply support
    segment kullan. Bu, seçili görselin üzerinde tanımlanan açık yürüyüş desteğidir;
    otomatik outline/collider çıkarma iddiası değildir. Flat viewport'ta seçili
@@ -114,7 +114,7 @@ coverage strength, fade, zamanlı reset ve ayak/adım kimlikli erase işaretleri
 Her F1 `plantMs` bir damga üretir; hold boyunca tekrar eklenmez. Maske bir
 receiver'a aittir, paylaşılan image asset'ini veya başka receiver'ı boyamaz.
 
-Kullanım: segment contact support nesnesini seç → Link & IK → Dynamic
+Kullanım: segment contact support nesnesini seç → Rig → Bones → Dynamic
 footprints → Enable dynamic footprints. Sole/ellipse, boyut, normal offset,
 renk, strength ve fade ayarla; Apply tek Undo'dur. Siyah paneldeki beyaz
 coverage preview gerçek maskeyi gösterir. Reset traces at playhead ve Erase
@@ -163,7 +163,7 @@ sampler'ını kullanır, `sampling.ts` mevcut evaluatedWorldMatrix hesabını ye
 kullanarak kaynak rig'i dünya XY'sine taşır. Mevcut `stepSpring` mass/damper
 hesabı, `readJoint`, PivotLink ve weighted skin korunur.
 
-Link & IK → Automatic hair / wind bones içinde root → bones → terminal locator
+Rig → Bones → Automatic hair / wind bones içinde root → bones → terminal locator
 sırasını kur; Bind automatic strand kullan. Kontroller aynı parent içindeki
 bağımsız, skinned olmayan kemiklerdir. Root mevcut head/pelvis driver'ını izler.
 Saç çiziminin mesh'ini olağan Skin panelinde bu kemiklere bağla. Kök vertex

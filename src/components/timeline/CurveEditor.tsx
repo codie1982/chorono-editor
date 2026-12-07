@@ -14,15 +14,21 @@ import {
   type CurveViewport, type ValueRange,
 } from '@/lib/timeline/curveMath'
 import TrackBakeDialog from './baking/TrackBakeDialog'
+import GenerateCurveKeysDialog from './baking/GenerateCurveKeysDialog'
+import { CurveTrackSettings } from './CurveTrackSettings'
+import { CurveKeyTools } from './CurveKeyTools'
+import KeyframeSpreadsheet from './KeyframeSpreadsheet'
 import { curveSignalPreview } from '@/lib/timeline/curveSignalPreview'
+import { curveGenerationBounds } from '@/lib/timeline/curveKeyGeneration'
 import { useCurveDrag } from './hooks/useCurveDrag'
 import { useBezierHandleDrag } from './hooks/useBezierHandleDrag'
 import { insertCurveKeyframe, makeReplaceCurveKeysCmd, makeCurveKeyframeChangesCmd } from '@/lib/timeline/curveEditing'
 import {
-  makeUpdateEasingCmd, makeDeleteKfCmd, makeUpdateKfValueCmd,
+  makeUpdateEasingCmd, makeDeleteKfCmd, makeMoveKfCmd, makeUpdateKfValueCmd,
   makeMirrorTimingCmd, makeFlattenSegmentCmd, makeReverseValuesCmd,
   type KfValueRef,
 } from '@/lib/editor/commands-keyframe'
+import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { updateKfTimeMs, updateKfEasing } from '@/lib/timeline/keyframeOps'
 import type { TangentMode } from '@/lib/types'
 import { nextKfId } from '@/lib/defaults'
@@ -79,7 +85,7 @@ const DEFAULT_BEZIER = { cx1: 0.42, cy1: 0, cx2: 0.58, cy2: 1 } as const
  */
 export default function CurveEditor({
   scene, editor, selectedLayerId, selectedLayerIds, selectedTimelineId,
-  currentTimeMs, onTimeChange, selectedKfIds, onSelectKeyframes, collisionPolicy, onCollisionPolicyChange, context, layerScope,
+  currentTimeMs, onTimeChange, selectedKfIds: incomingKeyIds, onSelectKeyframes, collisionPolicy, onCollisionPolicyChange, context, layerScope,
   trackPresentation, trackScope, compact = false,
 }: Props) {
   const curveColor = (target: string, index: number) => trackPresentation?.(target, index).color ?? pickTrackColor(target, index)
@@ -110,14 +116,28 @@ export default function CurveEditor({
 
   // ── Per-track visibility toggle (3ds Max-style: click curve name to hide) ─
   const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [frozen, setFrozen] = useState<Set<string>>(new Set())
+  const [channelQuery, setChannelQuery] = useState('')
+  const [preferredTarget, setPreferredTarget] = useState<string>()
   // ── Curve isolation (BL-40) — when set, all other tracks render as low-opacity
   // ghosts so the user can focus on this one curve without losing peripheral
   // shape context. Esc clears. Toggling the same track also clears.
   const [isolatedTrack, setIsolatedTrack] = useState<string | null>(null)
-  const visibleTracks = useMemo(
-    () => tracks.filter((t) => !hidden.has(t.target)),
-    [tracks, hidden],
-  )
+  const labelForTrack = useCallback((target: string, index: number) => {
+    const owner = parseTrackTarget(target)
+    return trackPresentation?.(target, index).label
+      ?? (owner ? `${layerNames.get(owner.entityId) ?? owner.entityId} · ${owner.propertyPath}` : target)
+  }, [trackPresentation, layerNames])
+  const filter = channelQuery.trim().toLowerCase()
+  const matchingTracks = useMemo(() => filter ? tracks.filter((track, index) =>
+    `${labelForTrack(track.target, index)} ${track.target}`.toLowerCase().includes(filter)) : tracks, [tracks, filter, labelForTrack])
+  const visibleTracks = useMemo(() => matchingTracks.filter(track => !hidden.has(track.target)), [matchingTracks, hidden])
+  const canEditTrack = useCallback((target: string) => !frozen.has(target) && (!isolatedTrack || isolatedTrack === target), [frozen, isolatedTrack])
+  const editableTracks = useMemo(() => visibleTracks.filter(track => canEditTrack(track.target)), [visibleTracks, canEditTrack])
+  const selectedKfIds = useMemo(() => new Set(editableTracks.flatMap(track => track.keyframes.filter(key => incomingKeyIds.has(key.id)).map(key => key.id))),
+    [editableTracks, incomingKeyIds])
+  const focusTarget = matchingTracks.some(track => track.target === preferredTarget) ? preferredTarget
+    : (editableTracks.find(track => track.keyframes.some(key => selectedKfIds.has(key.id))) ?? matchingTracks[0])?.target
 
   // ── Normalize mode: per-track Y rescale ───────────────────────────────────
   // When on, each curve is mapped to its own [min, max] on the Y axis so
@@ -126,6 +146,26 @@ export default function CurveEditor({
   const [normalizeMode, setNormalizeMode] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [bakeTarget, setBakeTarget] = useState<string | null>(null)
+  const [showKeyGeneration, setShowKeyGeneration] = useState(false)
+  const [keyTools, setKeyTools] = useState<'align' | 'tangents'>()
+  const [showKeyNumbers, setShowKeyNumbers] = useState(false)
+  const [buffer, setBuffer] = useState<{ timelineId: string; tracks: Track[] }>()
+  const [showBuffer, setShowBuffer] = useState(false)
+  const currentBuffer = buffer?.timelineId === timeline?.id ? buffer?.tracks ?? [] : []
+  const [timingTarget, setTimingTarget] = useState<string>()
+  const curveChannels = editableTracks.map((track, index) => ({ track, label: labelForTrack(track.target, index) }))
+  const generationChannels = curveChannels.filter(channel => curveGenerationBounds(channel.track))
+  const restoreBuffer = () => {
+    if (!timeline) return
+    const prepared = editor.getCommittedScene().timelines.find(item => item.id === timeline.id)
+    const edits = currentBuffer.flatMap(snapshot => {
+      const source = prepared?.tracks.find(track => track.target === snapshot.target)
+      return source && canEditTrack(source.target) ? [makeReplaceCurveKeysCmd(timeline.id, source, snapshot, context)] : []
+    })
+    if (!edits.length) return
+    try { editor.dispatchCommand(makeBatchCmd('Restore Buffer Curves', edits)); setShowBuffer(false) }
+    catch (failure) { setNotice((failure as Error).message) }
+  }
   const [frozenRanges, setFrozenRanges] = useState<{ range: ValueRange; tracks: Map<string, ValueRange>; normalized: boolean } | null>(null)
 
   // ── Hover state — shows kf metadata in the status bar ────────────────────
@@ -257,7 +297,7 @@ export default function CurveEditor({
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const tgt = e.target as HTMLElement | null
-      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return
+      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.closest('dialog') || tgt.isContentEditable)) return
       if (e.key === 'f' || e.key === 'F') { e.preventDefault(); fitToSelection() }
       else if (e.key === 'a' || e.key === 'A') {
         e.preventDefault(); setViewStartMs(0); setViewEndMs(duration); setValueRangeOverride(null)
@@ -313,9 +353,9 @@ export default function CurveEditor({
   // ── Select all visible keyframes ──────────────────────────────────────────
   const selectAllKfs = useCallback(() => {
     const next = new Set<string>()
-    for (const t of visibleTracks) for (const k of t.keyframes) next.add(k.id)
+    for (const t of editableTracks) for (const k of t.keyframes) next.add(k.id)
     onSelectKeyframes(next)
-  }, [visibleTracks, onSelectKeyframes])
+  }, [editableTracks, onSelectKeyframes])
 
   // ── Bulk easing — applies to all selected kfs across all tracks ───────────
   const applyEasingToSelected = useCallback((type: EasingType) => {
@@ -344,7 +384,7 @@ export default function CurveEditor({
 
   // ── Bulk tangent mode — applies to all selected kfs across all tracks ────
   const applyTangentToSelected = useCallback((mode: TangentMode) => {
-    if (mode === 'auto') return // The automatic tangent solver is not available.
+    if (mode === 'auto') { setKeyTools('tangents'); return }
     if (!selectedTimelineId || selectedKfIds.size === 0) return
     const tl = scene.timelines.find((t) => t.id === selectedTimelineId)
     if (!tl) return
@@ -409,7 +449,7 @@ export default function CurveEditor({
     const tl = editor.getScene().timelines.find((t) => t.id === selectedTimelineId)
     const tr = tl?.tracks.find((t) => t.target === trackTarget)
     if (!tr) return
-    const result = insertCurveKeyframe(tr, ms, nextKfId)
+    const result = insertCurveKeyframe(tr, ms, nextKfId, { roundTimeMs: false })
     if (!result.ok) {
       if (result.existingId) onSelectKeyframes(new Set([result.existingId]))
       setNotice(result.reason)
@@ -557,7 +597,7 @@ export default function CurveEditor({
       const lo = { x: Math.min(lassoRect.x1, lassoRect.x2), y: Math.min(lassoRect.y1, lassoRect.y2) }
       const hi = { x: Math.max(lassoRect.x1, lassoRect.x2), y: Math.max(lassoRect.y1, lassoRect.y2) }
       const next = new Set<string>(e.shiftKey ? selectedKfIds : [])
-      for (const t of visibleTracks) {
+      for (const t of editableTracks) {
         const tvp = getTrackViewport(t.target)
         for (const k of t.keyframes) {
           if (typeof k.value !== 'number') continue
@@ -628,7 +668,7 @@ export default function CurveEditor({
       <div className="flex flex-col border-b border-gray-800 bg-gray-900/70 shrink-0">
 
         {/* ── Row 1: toolbar + curve legend ──────────────────────────── */}
-        <div className={`flex items-center gap-1 px-2 py-1 ${compact ? 'overflow-x-auto whitespace-nowrap' : 'flex-wrap'}`}>
+        <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
           <DocumentationHelp topic="editor/timeline/curves" compact />
           <ToolbarBtn
             title="Fit all curves to view (A)"
@@ -653,15 +693,24 @@ export default function CurveEditor({
           <ToolbarBtn
             title="Select all visible keyframes"
             onClick={selectAllKfs}
-            disabled={visibleTracks.length === 0}
+            disabled={editableTracks.length === 0}
           >All</ToolbarBtn>
           {compact && <ToolbarBtn title="Show easing, tangent and delete controls for selected keys"
             onClick={() => setShowCompactKeyTools(value => !value)} active={showCompactKeyTools} disabled={selectedKfIds.size === 0}>Key tools</ToolbarBtn>}
+          <ToolbarBtn title="Generate editable Sine or Noise keys in a selected interval"
+            onClick={() => setShowKeyGeneration(true)} disabled={!generationChannels.length}>Generate Keys…</ToolbarBtn>
+          <ToolbarBtn title="Edit range behavior and track timing"
+            onClick={() => setTimingTarget(curveChannels.find(channel => channel.track.target === isolatedTrack || channel.track.keyframes.some(key => selectedKfIds.has(key.id)))?.track.target
+              ?? curveChannels[0]?.track.target)} disabled={!curveChannels.length}>Curve Timing…</ToolbarBtn>
+          <ToolbarBtn title="Preview timing, value, tangent and simplification operations"
+            onClick={() => setKeyTools('align')} disabled={!selectedKfIds.size}>Edit Keys…</ToolbarBtn>
+          <ToolbarBtn title="Edit selected keys using numbers" onClick={() => setShowKeyNumbers(value => !value)}
+            disabled={!selectedKfIds.size} active={showKeyNumbers}>Key Numbers</ToolbarBtn>
 
           <BulkEditPolicyControl policy={bulkPolicy} onChange={setBulkPolicy} />
           {!compact && <><span className="w-px h-4 bg-gray-700 mx-1.5 shrink-0" />
           <span className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold mr-1 shrink-0">Curves</span>
-          {tracks.map((t, i) => {
+          {matchingTracks.map((t, i) => {
             const color = curveColor(t.target, i)
             const isHidden = hidden.has(t.target)
             const isIso    = isolatedTrack === t.target
@@ -716,6 +765,30 @@ export default function CurveEditor({
             )
           })}</>}
         </div>
+        <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
+          <input value={channelQuery} aria-label="Filter curve channels" placeholder="Find channels"
+            onChange={event => setChannelQuery(event.target.value)} className="w-24 rounded border border-slate-600 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100 focus-visible:outline focus-visible:outline-sky-400" />
+          <select value={focusTarget ?? ''} aria-label="Curve channel" onChange={event => setPreferredTarget(event.target.value)}
+            className="max-w-36 rounded border border-slate-600 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100 focus-visible:outline focus-visible:outline-sky-400">
+            {!matchingTracks.length && <option value="">No channels</option>}
+            {matchingTracks.map((track, index) => <option key={track.target} value={track.target}>{labelForTrack(track.target, index)}</option>)}
+          </select>
+          <ToolbarBtn title="Focus the chosen curve" disabled={!focusTarget} active={!!focusTarget && isolatedTrack === focusTarget}
+            onClick={() => setIsolatedTrack(current => current === focusTarget ? null : focusTarget ?? null)}>Isolate</ToolbarBtn>
+          <ToolbarBtn title="Prevent edits to the chosen curve" disabled={!focusTarget} active={!!focusTarget && frozen.has(focusTarget)}
+            onClick={() => { if (focusTarget) setFrozen(current => {
+              const next = new Set(current)
+              if (next.has(focusTarget)) next.delete(focusTarget); else next.add(focusTarget)
+              return next
+            }) }}>{focusTarget && frozen.has(focusTarget) ? 'Unfreeze' : 'Freeze'}</ToolbarBtn>
+          <ToolbarBtn title="Store the visible editable curves for comparison" disabled={!editableTracks.length} onClick={() => {
+            setBuffer({ timelineId: timeline.id, tracks: editableTracks }); setShowBuffer(true)
+          }}>Store Buffer</ToolbarBtn>
+          <ToolbarBtn title="Show buffered curves as dashed paths" disabled={!currentBuffer.length} active={showBuffer && !!currentBuffer.length}
+            onClick={() => setShowBuffer(value => !value)}>Compare</ToolbarBtn>
+          <ToolbarBtn title="Restore the buffered keyframes in one Undo step"
+            disabled={!currentBuffer.some(track => canEditTrack(track.target))} onClick={restoreBuffer}>Restore Buffer</ToolbarBtn>
+        </div>
 
         {/* Selection changes enable actions without changing chart geometry.
             Keep one fixed-height row; narrow panels can scroll its actions. */}
@@ -750,13 +823,13 @@ export default function CurveEditor({
             {([
               { mode: 'broken'  as TangentMode, label: 'Broken',  title: 'Broken — each handle moves independently' },
               { mode: 'aligned' as TangentMode, label: 'Aligned', title: 'Mirror the two easing controls within this segment' },
-              { mode: 'auto'    as TangentMode, label: 'Auto (soon)', title: 'Automatic tangents are not available yet' },
+              { mode: 'auto'    as TangentMode, label: 'Auto', title: 'Preview automatic tangents for selected keys' },
               { mode: 'linear'  as TangentMode, label: 'Linear',  title: 'Use straight linear interpolation for the segment' },
             ] as const).map(({ mode, label, title }) => (
               <button
                 key={mode}
                 onClick={() => applyTangentToSelected(mode)}
-                disabled={selectedKfIds.size === 0 || mode === 'auto'}
+                disabled={selectedKfIds.size === 0}
                 title={title}
                 className="px-1.5 py-0.5 text-[9px] font-mono rounded bg-gray-800 hover:bg-purple-900
                            text-gray-400 hover:text-purple-200 border border-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
@@ -870,6 +943,9 @@ export default function CurveEditor({
                  target. The hit path widens this without changing visuals.
               2. The visible coloured curve.                                */}
         <g transform={`translate(${LEFT_GUTTER} ${TOP_GUTTER})`}>
+          {showBuffer && currentBuffer.filter(snapshot => visibleTracks.some(track => track.target === snapshot.target)).map((snapshot, index) =>
+            <path key={snapshot.target} d={buildCurvePath(snapshot, getTrackViewport(snapshot.target))} fill="none"
+              stroke={curveColor(snapshot.target, index)} strokeWidth={1.5} strokeDasharray="6 3" opacity={0.65} pointerEvents="none" />)}
           {visibleTracks.map((t, i) => {
             const color = curveColor(t.target, i)
             const tvp = getTrackViewport(t.target)
@@ -883,7 +959,7 @@ export default function CurveEditor({
             const isIsolated = isolatedTrack === t.target
             // When something is isolated, non-isolated tracks are dimmed
             // ghosts (still visible for shape reference, not interactive).
-            const isDimmed = isolatedTrack != null && !isIsolated
+            const isDimmed = !canEditTrack(t.target)
             // Find which segment the pointer is over (used by click + ctx)
             const sortedKfs = [...t.keyframes].sort((a, b) => a.timeMs - b.timeMs)
             const findSegmentAt = (ms: number) => {
@@ -1052,7 +1128,7 @@ export default function CurveEditor({
             via the transaction system (single undo step per drag).
             Globally hidden when the toolbar "Show Handles" toggle is off. */}
         {showHandles && <g transform={`translate(${LEFT_GUTTER} ${TOP_GUTTER})`}>
-          {visibleTracks.flatMap((t) => {
+          {editableTracks.flatMap((t) => {
             const tvp = getTrackViewport(t.target)
             const sorted = [...t.keyframes].sort((a, b) => a.timeMs - b.timeMs)
             const out: React.ReactNode[] = []
@@ -1121,7 +1197,8 @@ export default function CurveEditor({
               const isSelected = selectedKfIds.has(kf.id)
               const isHov = hoveredKf?.kfId === kf.id && hoveredKf.trackTarget === t.target
               return (
-                <g key={`${t.target}-${kf.id}`}>
+                <g key={`${t.target}-${kf.id}`} opacity={canEditTrack(t.target) ? 1 : 0.45}
+                  pointerEvents={canEditTrack(t.target) ? undefined : 'none'}>
                   {/* Hover highlight ring */}
                   {isHov && (
                     <circle cx={cx} cy={cy} r={9}
@@ -1214,6 +1291,33 @@ export default function CurveEditor({
       </div>
 
       {context?.kind !== 'content' && bakeTarget && <TrackBakeDialog key={`${timeline.id}:${bakeTarget}`} scene={scene} editor={editor} timelineId={timeline.id} target={bakeTarget} onClose={() => setBakeTarget(null)} />}
+      {showKeyGeneration && generationChannels.length > 0 && <GenerateCurveKeysDialog key={timeline.id}
+        editor={editor} timelineId={timeline.id} context={context} channels={generationChannels} selection={selectedKfIds}
+        currentTimeMs={currentTimeMs} onTimeChange={onTimeChange} onApply={onSelectKeyframes} onClose={() => setShowKeyGeneration(false)} />}
+      {timingTarget && curveChannels.some(channel => channel.track.target === timingTarget) && <CurveTrackSettings key={timeline.id}
+        editor={editor} timelineId={timeline.id} context={context} channels={curveChannels} initialTarget={timingTarget} onClose={() => setTimingTarget(undefined)} />}
+      {keyTools && <CurveKeyTools key={timeline.id} editor={editor} options={{ context, collisionPolicy: bulkPolicy }}
+        targets={editableTracks.map(track => track.target)} keys={selectedKfIds} timelineId={timeline.id}
+        playheadMs={currentTimeMs} initialTool={keyTools} onClose={() => setKeyTools(undefined)} />}
+      {showKeyNumbers && selectedKfIds.size > 0 && <KeyframeSpreadsheet frameRate={scene.composition.frameRate}
+        rows={editableTracks.flatMap((track, index) => track.keyframes.filter(key => selectedKfIds.has(key.id)).map(key => ({
+          kfId: key.id, trackTarget: track.target, label: labelForTrack(track.target, index), timeMs: key.timeMs,
+          value: typeof key.value === 'number' ? key.value : null, easingType: key.easing.type,
+        })))} onClose={() => setShowKeyNumbers(false)}
+        onUpdateTime={(id, target, from, to) => {
+          try { editor.dispatchCommand(makeMoveKfCmd(timeline.id, target, id, from, to, context)) }
+          catch (failure) { setNotice((failure as Error).message) }
+        }}
+        onUpdateValue={(id, target, from, to) => editor.dispatchCommand(makeUpdateKfValueCmd(timeline.id, target, id, from, to, context))}
+        onUpdateEasing={(id, target, type) => {
+          const key = timeline.tracks.find(track => track.target === target)?.keyframes.find(key => key.id === id)
+          if (key) editor.dispatchCommand(makeUpdateEasingCmd(timeline.id, target, id, key.easing,
+            type === 'customBezier' ? { type, bezier: key.easing.bezier ?? DEFAULT_BEZIER } : { type }, context))
+        }}
+        onDelete={(id, target) => {
+          const key = timeline.tracks.find(track => track.target === target)?.keyframes.find(candidate => candidate.id === id)
+          if (key) editor.dispatchCommand(makeDeleteKfCmd(timeline.id, target, key, context))
+        }} />}
       {!!signalPreview.diagnostics.size && <p role="status" className="text-[10px] text-red-300 px-2">{Array.from(signalPreview.diagnostics.values()).slice(0, 3).join(' ')}</p>}
 
       {/* Inline value-edit input (kf double-click) ─────────────────────────

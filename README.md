@@ -2,24 +2,16 @@
 
 **Create animations with your AI agent. Refine every layer and keyframe visually.**
 
-Chorono is an open-source, local-first 2D animation and motion graphics editor. Use Claude Code or Codex through MCP to create editable scenes, then adjust layers, keyframes, easing and timing in the browser.
+Chorono is a local-first desktop editor for 2D animation, motion graphics, and 3D scenes. Create and refine editable layers, keyframes, and timelines in the Electron app. You can also connect Codex or Claude through MCP to work on the same project.
 
-- **Create with an agent or by hand.** Work through MCP or use the visual editor directly.
-- **Keep creative control.** Refine shapes, text, particles and animation timing in the same scene.
-- **Continue where you left off.** Save a portable editable project and reopen it for the next revision.
+**v0.6.0** brings the desktop editor, native 3D modeling and animation, 3D particle Bake, and integrated render and export workflows. [Release notes](docs/releases/v0.6.0.md) · [Türkçe sürüm notları](docs/tr/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
 
-The editor runs on your computer with Node.js 20+, npm, Git and a modern browser.
-The editing workspace requires at least **1280 × 720 CSS pixels** and a mouse or
-trackpad. Phones, smaller windows and touch-only tablets show a display-support
-screen. Exported players retain their responsive/mobile playback behavior.
+## Download the desktop app
 
-**v0.4.0:** editable spline Offset/Outline, Chamfer and Fillet; consolidated
-Snap controls, Agent handoff and restored 2D precision feedback.
-[Release notes](docs/releases/v0.4.0.md) · [Türkçe sürüm notları](docs/tr/releases/v0.4.0.md) · [Changelog](CHANGELOG.md)
+1. Download `Chorono-Editor-0.6.0-mac-arm64.zip` from [GitHub Releases](https://github.com/codie1982/chorono-editor/releases/tag/v0.6.0).
+2. Extract the archive, move **Chorono Editor.app** to **Applications**, and open it from Finder.
 
-[Website](https://www.chorono.com/) · [Install Chorono](docs/en/installation.md) · [Türkçe kurulum](docs/tr/installation.md) · [Editable example](examples/first-animation/README.md) · [Documentation](docs/README.md) · [Get help](#support)
-
-See the working [text animation example](https://www.chorono.com/text-animation), [kinetic typography study](https://www.chorono.com/kinetic-typography) and [Claude Code animation tutorial](https://www.chorono.com/blog/make-animations-with-claude). Each includes a preview and an editable project to inspect.
+This package targets macOS on Apple silicon. It includes the editor runtime and Chorono Render. Start a new project or open an editable project from the Project Hub.
 
 ## Try an editable example
 
@@ -27,86 +19,31 @@ Open the [first-animation example](examples/first-animation/README.md) to inspec
 
 ![An editable Chorono scene with a headline and three colored circles](examples/first-animation/preview.png)
 
-## Set up and control Chorono from an agent
+## Install the agent skills
 
-Claude Code or Codex can set up the editor, start it on your computer, and create editable animations through MCP. Start with the [installation guide](docs/en/installation.md) ([Türkçe](docs/tr/installation.md)) or the [documentation index](docs/README.md).
-
-### 1. Install on your computer
-
-Install **Node.js 20+**, npm, Git, and a modern browser. In Terminal on macOS/Linux or PowerShell on Windows:
+From your animation project directory, install the Chorono skills for Codex or Claude Code with the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```sh
-git clone https://github.com/codie1982/chorono-editor.git
+npx skills add codie1982/chorono-editor --skill chorono-setup --skill chorono -a claude-code -a codex --copy
+```
+
+Ask your agent to use **chorono-setup** to open an existing desktop app or build it from source. For MCP, use a matching source checkout to build the local bridge, then choose **MCP → Connect this editor** inside Chorono Editor. The skills install the agent instructions. The app and local bridge have their own setup steps. [Desktop setup and MCP configuration](skills/chorono-setup/SKILL.md#launch-the-desktop-editor)
+
+After connecting, ask your agent to use **chorono** to create a scene, inspect preview frames, and save the editable project.
+
+## Build the desktop app from source
+
+Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `a0730fd`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
+
+```sh
+git clone --branch v0.6.0 https://github.com/codie1982/chorono-editor.git
 cd chorono-editor
 npm ci
-npm run cli:build
-npm run chorono -- setup
-npm run chorono -- start --background --open
+NODE_OPTIONS=--max-old-space-size=6144 npm run desktop:build
+open "build/desktop/mac-arm64/Chorono Editor.app"
 ```
 
-`setup` installs missing editor dependencies, builds missing outputs, prepares MCP client settings, and installs the bundled skills. The default `--agent all` selects Codex, Claude Code and Claude Desktop for MCP; use `--agent codex`, `--agent claude-code` or `--agent claude-desktop` to select one. Filesystem skills are installed for Codex and Claude Code. Claude Desktop has a separate skill import mechanism.
-
-Use `--project /path/to/animation-project` on setup, start and doctor to keep animation projects separate from the editor checkout. Existing checkouts are preserved; setup never pulls or resets them. The [installation guide](docs/en/installation.md) covers paths, client settings, stopping and rebuilding.
-
-### 2. Connect the browser editor
-
-Open the URL printed by `start` and choose **MCP → Connect this editor**. Reload your client's MCP connections or start a new agent session, then check:
-
-```sh
-npm run chorono -- doctor
-```
-
-Readiness requires a connected editor tab as well as a running server. Reconnect after a browser reload. Ask your agent:
-
-> Use Chorono to create a scene with circles and text. Add intro, idle and outro animations, inspect preview frames, and save the editable project.
-
-Portable projects are saved under `<animation-project>/projects/`. This local MCP workflow needs no model-provider API key. See [troubleshooting](docs/en/troubleshooting.md) ([Türkçe](docs/tr/troubleshooting.md)) if doctor reports an incomplete connection.
-
-### 3. Understand and install the agent skills
-
-| Skill | What it teaches the agent | Source |
-| --- | --- | --- |
-| `chorono-setup` | Install/start the editor, configure MCP clients, diagnose connections and manage skills | [SKILL.md](skills/chorono-setup/SKILL.md) |
-| `chorono` | Create/edit scenes, keyframes and timelines; inspect preview images; validate and save editable projects | [SKILL.md](skills/chorono/SKILL.md) |
-
-The source structure keeps the main instructions short and loads topic references when needed:
-
-```text
-skills/
-├── chorono-setup/
-│   ├── SKILL.md
-│   └── agents/openai.yaml
-└── chorono/
-    ├── SKILL.md
-    ├── agents/openai.yaml
-    └── references/
-        ├── connection.md
-        ├── animation.md
-        ├── interaction.md
-        └── media-and-output.md
-```
-
-Setup already installs these skills for the selected agents. To manage only skills from a checkout after `npm run cli:build`:
-
-```sh
-npm run skills -- list
-npm run skills -- install --dry-run
-npm run skills -- install
-npm run skills -- check
-npm run skills -- update
-```
-
-Project installs go to `.agents/skills/` for Codex and `.claude/skills/` for Claude Code. Add `--global --agent codex` for a user-wide Codex install, or choose `--agent claude-code`. Modified copies are preserved.
-
-Alternatively, install only the instructions directly from GitHub with the third-party [skills CLI](https://github.com/vercel-labs/skills) (currently requires Node.js 22.20+):
-
-```sh
-npx skills add codie1982/chorono-editor --skill chorono --skill chorono-setup -a claude-code -a codex --copy
-```
-
-Installing skills alone does not install/start the editor or connect MCP. Continue with steps 1–2. See the [agent skills guide](docs/en/agent-skills.md) ([Türkçe](docs/tr/agent-skills.md)) for scope, updates and the difference between installation methods.
-
-The standalone CLI source is [`packages/cli`](packages/cli/README.md) (`@codie1982/chorono`). This quick start works from GitHub without relying on an npm release. For local tarballs and maintainer packaging, see the [distribution guide](docs/tr/skills.md).
+Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. Stop the source checkout’s Next process before building.
 
 ## ⚡ Headline Feature: GPU-Accelerated Rendering
 
@@ -414,41 +351,25 @@ player.setPlaybackRate(1.5)
 
 ### MCP Server (`chorono-mcp`)
 
+Run `npm run desktop:build` to package the macOS editor. Local build retention keeps the newest successful Electron app across worktrees. A failed build keeps the last successful app available. Project files, test profiles, and smoke reports stay in place, including files next to the app under `CHORONO_DESKTOP_OUTPUT_ROOT`.
+
+For an MCP-enabled Electron package, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
+
 The local MCP server is implemented in this repository. It connects Claude Desktop, Claude Code and Codex to the actual editor, with isolated QuickJS scripting, multi-timeline control, PNG previews, portable project persistence and the native ActionRegistry tools.
 
-Run `npm run mcp:build`, `npm run mcp:setup`, then `npm run dev:mcp` (or build and `npm run start:mcp`). Open `http://127.0.0.1:2000`, then click **MCP → Connect this editor**. Generated client configurations are in `.chorono/client-configs/`. See the [MCP setup and tool reference](docs/tr/mcp.md) for configuration, all capabilities, security boundaries and smoke tests.
+Build the local bridge with `npm run mcp:build` and connect it to Electron using the [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron). The [MCP reference](docs/tr/mcp.md) documents the tool contracts and smoke tests.
 
 **Claude Desktop, Cursor, VS Code Copilot integration:**
 
 - **Native tools** — Layer, keyframe, path, spline, particle, parameter and state-machine actions
-- **Live scene** — Tools read and mutate a connected browser tab with revision checks and undo/redo
+- **Live scene** — Tools read and mutate a connected editor session with revision checks and undo/redo
 - **Isolated scripting** — QuickJS memory/time limits, atomic edits and commit-without-replay plans
 - **Multiple animations** — Explicit timelines, modifiers, controllers, preview isolation and runtime controls
 - **Persistence** — Portable scene JSON with embedded local media, runtime JSON, SVG and image sequence exports
 
-For code-driven scene design, scripts can read a complete detached `scene.snapshot()`, inspect `layer.data` / `layer.get(path)`, and preserve nested settings with `layer.patch(...)`. Script-selected timelines also govern clone/array animation copies. Existing state machines, parameters, bindings, triggers and wires can be edited without rebuilding the scene. Native audio clip helpers share the editor's trim/split/gain commands. Animated layer data is applied before rendering, including particles, repeaters, shape geometry, typography, effects and masks. The boxed 3D first slice imports GLB/glTF through MCP `import_asset` and edits static model/camera/lighting fields through `update_model3d`; a full 3D modeling workspace remains future work. See the [scripting guide](docs/en/scripting.md) ([Türkçe](docs/tr/scripting.md)) for actual APIs, typed values, limits and the dry-run/commit workflow.
+For code-driven scene design, scripts can read a complete detached `scene.snapshot()`, inspect `layer.data` / `layer.get(path)`, and preserve nested settings with `layer.patch(...)`. Script-selected timelines also govern clone/array animation copies. Existing state machines, parameters, bindings, triggers and wires can be edited without rebuilding the scene. Native audio clip helpers share the editor's trim/split/gain commands. Animated layer data is applied before rendering, including particles, repeaters, shape geometry, typography, effects and masks. The MCP catalog also exposes native 3D Model and Animation commands for supported project, object, mesh, rig and clip operations. See the [scripting guide](docs/en/scripting.md) ([Türkçe](docs/tr/scripting.md)) for actual APIs, typed values, limits and the dry-run/commit workflow.
 
 ---
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js 20+ and npm
-- Git
-- Modern browser with WebGL2 support (Chrome, Firefox, Safari 15+, Edge)
-
-### Installation
-
-```bash
-git clone https://github.com/codie1982/chorono-editor.git
-cd chorono-editor
-npm ci
-npm run dev
-```
-
-Open [http://localhost:2000](http://localhost:2000) (the dev server runs on port 2000)
-
-This starts the manual editor. For agent control, follow [Set up and control Chorono from an agent](#set-up-and-control-chorono-from-an-agent), which also configures MCP and installs skills. Stop any running Next server before installing dependencies or building.
 
 ### Environment Setup (Optional — AI Features)
 
@@ -500,17 +421,9 @@ npm test -- --watch       # Watch mode
 npm test -- --coverage    # Coverage report
 ```
 
-**1,000+ tests** (1,086) covering core features, GPU buffer/transform logic, particle physics, and animation.
-
 ## 🛠️ Development
 
-### Build
-```bash
-npm run build
-npm start
-```
-
-⚠️ **Critical:** Never run `next build` while dev server is running — it corrupts `.next/`.
+Follow the [desktop build instructions](#build-the-desktop-app-from-source) to package Electron. Run `npm test`, `npm run mcp:build` and `npm run build` before integrating changes.
 
 ### Code Style
 - OOP with abstract base classes
@@ -526,7 +439,7 @@ Browse the [documentation index](docs/README.md) for the full guide list.
 
 | Guide | English | Türkçe |
 | --- | --- | --- |
-| Computer installation and MCP connection | [Installation](docs/en/installation.md) | [Bilgisayara kurulum](docs/tr/installation.md) |
+| Desktop installation and MCP connection | [Desktop setup](skills/chorono-setup/SKILL.md#launch-the-desktop-editor) | [Sürüm ve kurulum](docs/tr/releases/v0.6.0.md) |
 | Skill structure, installation and updates | [Agent skills](docs/en/agent-skills.md) | [Ajan skill'leri](docs/tr/agent-skills.md) |
 | Connection and installation problems | [Troubleshooting](docs/en/troubleshooting.md) | [Sorun giderme](docs/tr/troubleshooting.md) |
 | First animation in the editor | [Getting started](docs/en/getting-started.md) | [Başlangıç](docs/tr/getting-started.md) |
@@ -534,53 +447,13 @@ Browse the [documentation index](docs/README.md) for the full guide list.
 
 Technical references: [MCP tools and limits](docs/tr/mcp.md), [CLI and skill distribution](docs/tr/skills.md), and [CLI package](packages/cli/README.md).
 
-## 🎯 Active Branches & Roadmap
+## Development plans
 
-### Core Features (Main)
-| Feature | Status | Highlights |
-|---------|--------|-----------|
-| **GPU Particle Renderer** | ✅ Ready | 10K+ particles @ 60 FPS, 9 SDF shapes, motion blur |
-| **State Machines (FSM)** | ✅ Ready | Node-graph editor, guard conditions, timeline per-state |
-| **Parameter Wiring** | ✅ Ready | 17+ presets, broken-wire detection, track-header indicators |
-| **AI Agent Loop** | ✅ Ready | Multi-turn reasoning, read/mutate tools, intent classification |
-| **Spline Object System** | ✅ Ready | 8 primitives, point editing, text-to-spline conversion |
-| **Smart Selection** | ✅ Ready | Select Similar/Transform, canvas tools, Inside/Touching toggle |
-| **Clone & Array** | ✅ Ready | Live instances, 5 array patterns, instance resolver |
-| **JavaScript Scripting** | ✅ Ready | Full reads, safe patches, timelines, interaction definitions, native audio helpers |
-
-### In Progress
-| Branch | Feature | ETA |
-|--------|---------|-----|
-| `feature/gpu-particle-renderer-v1` | GPU blur + motion blur post-effects | Next |
-| `feature/particle-effect-engine-bl13` | Particle v2 (LifeGradient editor, presets, custom shapes) | Sprint 2 |
-| `feat/text-element-typography` | Per-character animation framework | Sprint 3 |
-| `feat/align-distribute-tools` | Advanced composition (smart guides, auto-key) | Sprint 3 |
-
-### 🔜 Editor Modes — Coming Soon
-
-Chorono is built on a multi-mode architecture. The **2D Animation** mode is production-ready today. Additional modes are under active development:
-
-| Mode | Description | Status |
-|------|-------------|--------|
-| 🎨 **Drawing Mode** | Vector illustration tools, brush engine, freehand paths | Coming Soon |
-| 🎮 **Game Engine Mode** | GameObjects, physics, collision, state-machine-first workflow | Coming Soon |
-| 🎬 **Video Editor Mode** | Clip timeline, transitions, color grading, multi-track audio | Coming Soon |
-| 🧊 **3D Modeling Mode** | Three.js-based 3D objects, cameras, lighting, GLTF export | Coming Soon |
-
-Each mode shares the same AI panel, scripting API, state machine system, and SDK export pipeline — only the scene object type, tools, and renderer change.
-
-### Planned (Next Quarter)
-| Feature | Description | Effort |
-|---------|-------------|--------|
-| **Particle V2+** | Preset browser, physics fields, GPU trails | 3 weeks |
-| **Runtime Console** | DevTools-style debugging | 2 weeks |
-| **Export formats** | MP4, GIF, Lottie, SVG sequences | 4 weeks |
-| **Drawing Mode** | Brush engine + vector illustration | 6 weeks |
-| **Game Engine Mode** | Physics + collision + GameObject system | 8 weeks |
+See the [3D production roadmap](docs/tr/production-3d-roadmap.md) for modeling, animation and output, and the [v0.6.0 Simulation Studio plan](docs/tr/plans/v0.6.0-simulation-studio-build-plan.md) for particle Bake and Render.
 
 ## Support
 
-- **Install and connect:** Follow the [installation guide](docs/en/installation.md) ([Türkçe](docs/tr/installation.md)).
+- **Install and connect:** See [desktop setup](skills/chorono-setup/SKILL.md#launch-the-desktop-editor) and the [Turkish release notes](docs/tr/releases/v0.6.0.md).
 - **Resolve setup or MCP problems:** Check [troubleshooting](docs/en/troubleshooting.md) ([Türkçe](docs/tr/troubleshooting.md)).
 - **Ask a question, report a bug or suggest a feature:** [Search existing issues](https://github.com/codie1982/chorono-editor/issues) or [open a new issue](https://github.com/codie1982/chorono-editor/issues/new).
 - **Share your first-run experience:** Use the [first-animation feedback form](https://github.com/codie1982/chorono-editor/issues/new?template=first-animation-feedback.yml).

@@ -38,6 +38,11 @@ export const INSTANCE_SOURCE_FIELDS: readonly (keyof Layer)[] = [
   'geometryConversion',
   'modifierStack',
   'particleEmitter',
+  'simulationOutput',
+  'fluidPlayback',
+  'fluidSurface',
+  'gasPlayback',
+  'gasLook',
   'style',
   'size',
   'text',
@@ -90,7 +95,8 @@ export function resolveInstanceLayer(
   }
   for (const key of INSTANCE_SOURCE_FIELDS) {
     const value = resolvedSource[key]
-    if (value !== undefined || key === 'modifierStack') {
+    if (value !== undefined || key === 'modifierStack' || key === 'fluidPlayback' || key === 'fluidSurface'
+      || key === 'gasPlayback' || key === 'gasLook' || key === 'simulationOutput') {
       // The cast is safe: SOURCE_VISUAL_KEYS lists Layer-typed keys.
       ;(composed as unknown as Record<string, unknown>)[key as string] = value
     }

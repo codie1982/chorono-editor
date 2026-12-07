@@ -1,12 +1,11 @@
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Line, LineBasicMaterial, Mesh, PlaneGeometry, ShaderMaterial, Vector2, type Group } from 'three'
 import type { ModelViewCamera } from '../inspection/types'
 import { DEFAULT_MODEL_MEASUREMENT, type ModelMeasurementSettings } from '../measurement/modelMeasurement'
-import { visibleGridSpan, visibleGridStep } from '../measurement/gridSpacing'
+import { visibleGridSpan, visibleGridStep, type ModelGridMode } from '../measurement/gridSpacing'
 
-/** Camera-relative XZ editor grid. A single reused plane shades world-space
- * lines analytically, so pan/zoom never allocates tiles or reveals a hard edge.
- * The material fades before its finite GPU plane/frustum boundary; it is owned
- * by one composition and is never attached to source or export data. */
+/** XZ editor grid. One composition owns the analytical grid plane and axis,
+ * both reused during navigation. Infinite mode fades around the camera target;
+ * finite mode displays a square around the origin in world space. */
 export class ModelInspectionGrid {
   private readonly material = new ShaderMaterial({
     uniforms: { majorStep: { value: 1 }, minorDivisions: { value: 5 }, planeHalf: { value: 10000 }, fadeRadius: { value: 6000 },
@@ -44,7 +43,7 @@ export class ModelInspectionGrid {
         color = mix(color, vec3(0.97, 0.37, 0.40), xAxis);
         color = mix(color, vec3(0.34, 0.59, 0.98), zAxis);
         float opacity = max(max(minor * 0.12, major * 0.32), max(xAxis, zAxis) * 0.88);
-        float fade = 1.0 - smoothstep(fadeRadius * 0.25, fadeRadius, length(relativeXZ));
+        float fade = fadeRadius > 0.0 ? 1.0 - smoothstep(fadeRadius * 0.25, fadeRadius, length(relativeXZ)) : 1.0;
         gl_FragColor = vec4(color, opacity * fade);
       }`,
     transparent: true, depthWrite: false, depthTest: true, side: DoubleSide,
@@ -65,24 +64,25 @@ export class ModelInspectionGrid {
     this.setVisible(false)
   }
 
-  /** Update reused helper uniforms in metres. Visual spacing is a 1–2–5
-   * multiple of the saved base interval and never changes that source value. */
-  configure(view: ModelViewCamera, width: number, height: number, visible: boolean, settings: ModelMeasurementSettings = DEFAULT_MODEL_MEASUREMENT): void {
-    this.setVisible(visible)
-    if (!visible) return
-    const span = visibleGridSpan(view, width, height)
+  /** Update reused helper uniforms in metres. Finite mode spans 20 original
+   * major intervals. Visual spacing can coarsen on zoom and has no effect on snap. */
+  configure(view: ModelViewCamera, width: number, height: number, mode: ModelGridMode, settings: ModelMeasurementSettings = DEFAULT_MODEL_MEASUREMENT): void {
+    this.setVisible(mode !== 'hidden')
+    if (mode === 'hidden') return
+    const finite = mode === 'finite'
     const major = visibleGridStep(view, width, height, settings.gridBaseMeters)
-    const planeSide = Math.max(20000, span * 8, view.distance * 20)
+    const planeSide = finite ? settings.gridBaseMeters * 20 : Math.max(20000, visibleGridSpan(view, width, height) * 8, view.distance * 20)
+    const centerX = finite ? 0 : view.targetX, centerZ = finite ? 0 : view.targetZ
     this.grid.scale.set(planeSide / 2, planeSide / 2, 1)
-    this.grid.position.set(view.targetX, 0, view.targetZ)
+    this.grid.position.set(centerX, 0, centerZ)
     this.material.uniforms.majorStep.value = major
     this.material.uniforms.minorDivisions.value = settings.subdivisions
     this.material.uniforms.planeHalf.value = planeSide / 2
-    this.material.uniforms.fadeRadius.value = view.projection === 'perspective' ? view.distance * 8 : planeSide * 0.3
-    this.material.uniforms.worldCenter.value.set(view.targetX, view.targetZ)
-    this.material.uniforms.gridOffset.value.set(view.targetX % major, view.targetZ % major)
+    this.material.uniforms.fadeRadius.value = finite ? 0 : view.projection === 'perspective' ? view.distance * 8 : planeSide * 0.3
+    this.material.uniforms.worldCenter.value.set(centerX, centerZ)
+    this.material.uniforms.gridOffset.value.set(centerX % major, centerZ % major)
     const position = this.yGeometry.getAttribute('position')
-    position.setXYZ(1, 0, major * 2, 0); position.needsUpdate = true
+    position.setXYZ(1, 0, finite ? Math.min(major * 2, planeSide / 2) : major * 2, 0); position.needsUpdate = true
     this.yGeometry.computeBoundingSphere()
   }
 

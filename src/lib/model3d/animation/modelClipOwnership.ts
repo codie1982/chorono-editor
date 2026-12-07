@@ -3,6 +3,7 @@ import { resolveInstanceLayer } from '../../clone/InstanceResolver'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { propertyPathsOverlap } from '../../scene/properties/propertyPathsOverlap'
 import { readModelChannelValue } from './modelChannels'
+import { modelWireTargetPaths } from '../wiring/modelWireSource'
 
 /** Declared source channel union across all alternative clips, not only the
  * playing one. Stopping a clip does not silently release its owned channels. */
@@ -16,6 +17,7 @@ export function modelClipReadOnlyReason(layer: Layer, path: string): string | nu
     if (propertyPathsOverlap(path, param.target)) return `Driven by exposed input: ${param.name}.`
     if (param.wire && path === `model3d.content.parameters.${id}.value`) return 'Driven by Wire Parameters in Animation → Skeleton.'
   }
+  if (Array.from(modelWireTargetPaths(layer.model3d)).some(target => propertyPathsOverlap(path, target))) return 'Driven by 3D Wire Parameters.'
   if (layer.model3d?.content?.turntable.enabled && propertyPathsOverlap(path, 'model3d.rotation.y')) return 'Driven by the content turntable.'
   return Array.from(modelOwnedChannels(layer)).some(owned => propertyPathsOverlap(path, owned))
     ? 'This channel belongs to a content clip. Edit it in Edit content.' : null
@@ -31,6 +33,14 @@ export function assertModelContentPatch(before: Layer, after: Layer, contentOwne
   if (((before.model3d?.version ?? 0) >= 2 || (after.model3d?.version ?? 0) >= 2)
     && (before.model3d?.version !== after.model3d?.version || JSON.stringify(before.model3d?.animation) !== JSON.stringify(after.model3d?.animation))) {
     throw new Error('Private clips can only be changed in their owning content editor. Existing animation was preserved.')
+  }
+  if (JSON.stringify(before.model3d?.wires) !== JSON.stringify(after.model3d?.wires)) {
+    throw new Error('3D Wire Parameters can only be changed in the owning 3D scene editor.')
+  }
+  for (const path of Array.from(modelWireTargetPaths(before.model3d))) {
+    if (readModelChannelValue(before, path) !== readModelChannelValue(after, path)) {
+      throw new Error('This channel is driven by 3D Wire Parameters.')
+    }
   }
   if (JSON.stringify(before.model3d?.content) !== JSON.stringify(after.model3d?.content)) {
     // Manual exposed inputs are the sole main-scene editable content leaves.
@@ -64,11 +74,17 @@ export function assertModelClipOwnership(scene: ChronoScene, layer: Layer): void
   }
   const animation = (layer.model3d?.version ?? 0) >= 2 ? layer.model3d?.animation : undefined
   const content = layer.model3d?.content
-  if (!animation && !content) return
+  const wires = modelWireTargetPaths(layer.model3d)
+  if (!animation && !content && !wires.size) return
   const own = modelOwnedChannels(layer)
+  for (const target of Array.from(wires)) {
+    if (Array.from(own).some(path => propertyPathsOverlap(path, target))) {
+      throw new Error('A 3D Wire cannot target a channel with authored clip keys.')
+    }
+  }
   for (const p of Object.values(content?.parameters ?? {})) if (Array.from(own).some(path => propertyPathsOverlap(path, p.target))) throw new Error('An exposed 3D parameter conflicts with an authored content channel.')
   if (content?.turntable.enabled && own.has('model3d.rotation.y')) throw new Error('Turntable and authored Y rotation cannot own the same channel.')
-  const paths = modelOwnedChannels(layer)
+  const paths = new Set([...Array.from(own), ...Array.from(wires)])
   for (const [id, p] of Object.entries(content?.parameters ?? {})) {
     paths.add(p.target)
     if (p.wire) paths.add(`model3d.content.parameters.${id}.value`)

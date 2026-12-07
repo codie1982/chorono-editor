@@ -1,3 +1,5 @@
+import type { Release060PlanGuide } from './release060PlanHelp'
+
 /** Canonical guide routes owned by chorono-web/lib/documentation. Keep existing
  * indexed paths intact; UI grouping must never manufacture a new URL. Fragment
  * entries point at stable task headings in the corresponding guide. */
@@ -11,6 +13,7 @@ export const documentationPages = {
   'editor/3d': '3D Modeling and project scenes',
   'editor/3d#use-3d-inside-a-2d-composition': '3D box layers and picture sources',
   'editor/3d/modeling': '3D Modeling tools and viewport layouts',
+  'editor/3d/modeling#select-mesh-components': '3D mesh component selection',
   'editor/3d/modeling#set-up-cameras-and-lights': '3D cameras and lights',
   'editor/3d/uv': '3D UV editing and unwrapping',
   'editor/3d/uv#check-and-pack-the-layout': '3D UV quality and UDIM packing',
@@ -20,8 +23,32 @@ export const documentationPages = {
   'editor/3d/material': '3D PBR material graphs and assignments',
   'editor/3d/animation': '3D Animation clips and keyframes',
   'editor/3d/animation#test-an-imported-rig': '3D Rig Setup and IK previews',
-  'editor/3d/render': '3D Render and camera stills',
+  'editor/3d/render': '3D Render and the render queue',
+  'editor/3d/render#review-render-jobs-and-export': 'Review 3D render jobs and export',
   'editor/3d/render#render-a-3d-layer-through-mcp': '3D render jobs through MCP',
+  'editor/3d/simulation': '3D Particle Simulation',
+  'editor/3d/simulation#place-an-emitter-in-the-viewport': 'Place a 3D particle emitter',
+  'editor/3d/simulation#inspect-a-particle-and-its-contacts': 'Inspect particle IDs, hits and contacts',
+  'editor/3d/simulation#record-a-tick-range-and-export-data': 'Record and export 3D particle data',
+  'editor/layers/particles/graph': '2D Particle Graph and Bake',
+  'editor/layers/particles/graph#build-a-grid-that-responds-to-a-target': 'Particle Grid and Distance to Point',
+  'editor/layers/particles/nodes': 'Particle node and property reference',
+  'editor/canvas/viewport-helpers': 'Viewport Helpers, measurements and fields',
+  'editor/desktop/2d-authoring': 'Desktop 2D tools, Timeline and 2.5D',
+  'editor/desktop/2d-authoring#edit-a-spline-and-its-modifier-stack': 'Spline point keys and modifier stack',
+  'editor/canvas/mesh2d#skin-the-mesh-and-add-a-dynamic-mask': 'Mesh Skin and Dynamic Mesh masks',
+  'editor/physics': 'Physics Scene, rigid bodies and bake',
+  'editor/physics/calculations': '2D Physics calculations, timing and mass',
+  'editor/physics/liquid': '2D Liquid solver, emitter and drain',
+  'editor/physics/liquid#turn-particles-into-a-metaball-surface': '2D Metaball surface, threshold and quality',
+  'editor/layers/particles/graph#tune-particle-physics-and-limits': '2D particle properties, forces and physics limits',
+  'editor/layers/particles/graph#inspect-and-measure-a-particle': '2D particle measurements and capture',
+  'editor/canvas/viewport-helpers#add-a-field-or-collider': '2D helper objects, Ground, Collider, Gravity and Wind',
+  'editor/physics#simulate-rope-and-cloth': 'Rope and Cloth simulation',
+  'editor/physics#simulate-liquid-and-metaballs': 'Liquid and Metaball surface',
+  'editor/physics#simulate-smoke-and-flame': 'Smoke, gas and flame',
+  'editor/destruction': 'Destruction, Fracture and Voronoi',
+  'editor/desktop/texture-edit': 'Texture Edit, masks and Blend Mode',
   'editor/3d/export': '3D GLB export and material report',
   'export/editable-animation#exchange-lottie-json-and-dotlottie': 'Editable Lottie JSON and dotLottie transfer',
   'export/editable-animation#transfer-an-after-effects-composition': 'Editable After Effects transfer',
@@ -86,7 +113,12 @@ export const documentationPages = {
   'editor/state-machines/parameters': 'Parameters',
   'editor/state-machines/events': 'Events',
   'editor/state-machines/bindings': 'Bindings',
-  'editor/state-machines/wires': 'Wires',
+  'editor/state-machines/wires': 'Wire Parameters',
+  'editor/state-machines/wires#find-supported-channels': 'Wire Parameters · 2.5D, splines, modifiers and effects',
+  'editor/state-machines/wires#drive-a-visual-wire-from-a-state-machine': 'Wire Parameters · State Machine drivers',
+  'editor/state-machines/wires#wire-a-2d-particle-graph': 'Wire Parameters · 2D Particle Graph and Bake',
+  'editor/state-machines/wires#discover-channels-with-mcp-and-sceneapi': 'Wire Parameters · MCP and SceneAPI Script',
+  'editor/state-machines/wires#save-and-export-wired-scenes': 'Wire Parameters · Scene JSON, raster and runtime export',
   'editor/preview': 'Preview & playback',
   'editor/shortcuts': 'Keyboard shortcuts',
   'editor/resources#read-the-overview': 'Resource overview',
@@ -111,14 +143,16 @@ export const documentationPages = {
 
 export type DocumentationTopic = keyof typeof documentationPages
 
-/** Return a stable production guide URL with editor Help attribution.
- * URL handles fragment topics so campaign parameters precede the heading hash.
- * This performs no network request or editor state mutation. */
-export function documentationUrl(topic: DocumentationTopic): string {
-  const url = new URL(topic, 'https://www.chorono.com/docs/')
+/** Tag a catalog topic or an already validated absolute documentation URL.
+ * Catalog guides retain the editor Help campaign. Release links retain their
+ * destination parameters and fragment. The supplied URL is never mutated. */
+export function documentationUrl(target: DocumentationTopic | Release060PlanGuide | URL): string {
+  const url = new URL(target, 'https://www.chorono.com/docs/')
   url.searchParams.set('utm_source', 'chorono_editor')
-  url.searchParams.set('utm_medium', 'referral')
-  url.searchParams.set('utm_campaign', 'editor_help')
+  if (typeof target === 'string') {
+    url.searchParams.set('utm_medium', 'referral')
+    url.searchParams.set('utm_campaign', 'editor_help')
+  }
   return url.toString()
 }
 

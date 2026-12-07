@@ -3,10 +3,14 @@ import { beforeAll, expect, it } from 'vitest'
 import { Mesh, MeshPhysicalMaterial, SRGBColorSpace, Texture } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assertInstanceInventory } from '../content/assertInstanceInventory'
-import { contentInstance } from '../content/modelContent'
+import { contentInstance, withModelContent } from '../content/modelContent'
+import { binaryModelBytes, triangleDocument } from '../__tests__/fixtures'
+import { modelDefaults } from '../source/modelDefaults'
+import { assignModelUvTexture } from '../texture/assignModelUvTexture'
+import { modelTextureInputImage, modelTextureSet } from '../texture/modelTextureSets'
 import { ModelPose } from '../render/ModelPose'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
-import { bindImportedMaterialUv, editImportedUv } from '../uv/importedUvChannels'
+import { bindImportedMaterialUv, editImportedUv, importedUvChannels } from '../uv/importedUvChannels'
 import { readModelUvMesh } from '../resources/readModelUvLayouts'
 import { editImportedMaterialBinding } from './importedMaterialBindings'
 
@@ -46,6 +50,35 @@ it('samples independent and re-shared slots without editing the decoded GLB or o
     expect(() => editImportedMaterialBinding(instance, source.inventory, 'n0', 'p0', { kind: 'assign', id: 'm1' })).toThrow(/slot/)
     expect(() => assertInstanceInventory({ ...instance, materialBindings: { n2: { p99: 'm1' } } }, source.inventory)).toThrow(/binding/)
   } finally { pose.dispose() }
+})
+
+it('adds a stable material slot for an imported primitive without a material', async () => {
+  const document = triangleDocument()
+  const binary = new Uint8Array(new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0, 0, 0, 1, 0, .5, 1]).buffer)
+  document.buffers = [{ byteLength: binary.length }]
+  document.bufferViews.push({ buffer: 0, byteOffset: 36, byteLength: 24 })
+  document.accessors.push({ bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' })
+  const attributes = { POSITION: 0, TEXCOORD_0: 1 }
+  document.meshes[0].primitives = [{ attributes }, { attributes, material: 0 }]
+  const gltf = await new GLTFLoader().parseAsync(binaryModelBytes(document, binary), '')
+  const { inventory } = prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'b'.repeat(64))
+  expect(inventory.implicitMaterialId).toBe('m1')
+  expect(inventory.materialSlots?.n0).toEqual([
+    { id: 'p0', meshId: 'g1', materialId: 'm0' },
+    { id: 'p1', meshId: 'g0', materialId: 'm1' },
+  ])
+  const baseline = withModelContent(modelDefaults('triangle'), inventory)
+  const assignment = { kind: 'imported' as const, instanceId: 'primary', revision: inventory.revision, nodeId: 'n0', meshId: 'g0', slotId: 'p1' }
+  const channel = importedUvChannels(inventory.uvMeshes!.n0[0])[0]
+  const assigned = assignModelUvTexture(baseline, assignment, 'map', channel, { id: 'paint', type: 'image' }, inventory)
+  const instance = assigned.content!.instances.primary
+  const newMaterial = instance.materialBindings?.n0.p1
+  expect(newMaterial).toMatch(/^u_/)
+  expect(instance.materialBindings?.n0.p0).toBeUndefined()
+  expect(instance.materialAssets?.[newMaterial!]?.sourceId).toBe('m1')
+  expect(modelTextureInputImage(modelTextureSet(assigned, assignment)!, 'map')).toBe('paint')
+  expect(modelTextureSet(baseline, assignment)).toBeUndefined()
+  expect(() => assertInstanceInventory(instance, inventory)).not.toThrow()
 })
 
 it('samples one shared material through independently edited imported UV channels and restores the shared mesh on Undo', () => {

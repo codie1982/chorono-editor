@@ -1,5 +1,9 @@
 import type { ActionDef, ActionRegistry } from '@/lib/ai/ActionRegistry'
 import { makeAddLayerCmd, makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
+import { makeSetModifierSettingsCmd, prepareAddModifier } from '@/lib/editor/modifiers/commands'
+import { MESH_UV_MAP_TYPE, MeshUVMapModifier } from '@/lib/modifiers/mesh/MeshUVMapModifier'
+import { modifierGeometryDriverReason } from '@/lib/modifiers/sourcePolicy'
+import { assertLayerAncestors } from '@/lib/scene/hierarchy/assertLayerAncestors'
 import {
   resetMesh2DTextureTransform,
   selectMesh2DPinPreset,
@@ -13,9 +17,10 @@ import {
   newSplineBoundaryMesh2DLayer,
   regenerateShapeBoundaryMesh2DLayer,
   regenerateSplineBoundaryMesh2DLayer,
+  regenerateStructuredGridMesh2DLayer,
 } from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
 import type { ChronoScene, Layer } from '@/lib/types'
-import type { Mesh2DTextureTransform } from '@/lib/types/mesh2d'
+import type { Mesh2DTextureTransform, StructuredGridMesh2DSource } from '@/lib/types/mesh2d'
 
 const layerId = {
   type: 'string',
@@ -36,6 +41,64 @@ const nullableAssetId = {
  * sample is retained here.
  */
 export function registerMesh2DAppearanceActions(registry: ActionRegistry): void {
+  register(registry, {
+    id: 'mcp.setMesh2DGrid',
+    toolName: 'set_mesh2d_grid',
+    description: 'Regenerate a Structured Grid using width and height in local pixels, cell counts and optional diagonal. Omitted fields are preserved. Retains a custom pivot, re-evaluates its modifier stack and commits one undoable edit.',
+    parameters: { type: 'object', properties: { layerId, grid: {
+      type: 'object', additionalProperties: false, description: 'Partial Grid source. Omitted dimensions and cell counts stay at their existing values.', properties: {
+        width: { type: 'number', exclusiveMinimum: 0, description: 'Width in mesh-local pixels.' },
+        height: { type: 'number', exclusiveMinimum: 0, description: 'Height in mesh-local pixels.' },
+        columns: { type: 'integer', minimum: 1, description: 'Horizontal cells.' },
+        rows: { type: 'integer', minimum: 1, description: 'Vertical cells.' },
+        diagonal: { enum: ['topLeftToBottomRight', 'topRightToBottomLeft'], description: 'Render diagonal in each quad.' },
+      },
+    } }, required: ['layerId', 'grid'] },
+    toCommand: (params: { layerId: string; grid: Partial<Omit<StructuredGridMesh2DSource, 'kind' | 'generatorVersion'>> }, scene) => {
+      const layer = requireMesh2D(scene, params.layerId)
+      if (layer.instanceOf || layer.booleanResultFor) throw new Error('Choose an independent Mesh2D source.')
+      assertLayerAncestors(scene, layer, { editable: true })
+      const reason = modifierGeometryDriverReason(scene, layer)
+      if (reason) throw new Error(reason)
+      const stack = layer.modifierStack
+      const source = stack?.source.kind === 'mesh2d' ? stack.source.mesh.source : layer.mesh2d!.source
+      if (source.kind !== 'structuredGrid') throw new Error('Choose a Structured Grid source.')
+      const next = regenerateStructuredGridMesh2DLayer(layer, { ...source, ...params.grid })
+      return {
+        label: 'Set Mesh2D Grid',
+        execute(current) {
+          if (current !== scene) throw new Error('Mesh2D source changed. Read it again before resizing.')
+          return { ...scene, layers: scene.layers.map(item => item === layer ? next : item) }
+        },
+        undo: () => scene,
+      }
+    },
+  })
+
+  register(registry, {
+    id: 'mcp.setMesh2DUVMap',
+    toolName: 'set_mesh2d_uv_map',
+    description: 'Add a UV Map with typed placement and tiling settings in one Undo. Supply an existing UV Map modifierId to update that stage. Use set_mesh2d_texture for asset, fit and sampling.',
+    parameters: { type: 'object', properties: { layerId,
+      modifierId: { type: 'string', description: 'Existing UV Map row ID. Omit to add a row.' },
+      settings: { type: 'object', additionalProperties: false, description: 'Partial UV Map placement. Omitted settings keep their current value or default on a new row.',
+        properties: Object.fromEntries(MeshUVMapModifier.descriptor.fields.map(field => [field.key,
+          { type: field.kind, minimum: field.min, maximum: field.max, description: field.unit ? `${field.label} (${field.unit}).` : field.label }])),
+      },
+    }, required: ['layerId', 'settings'] },
+    toCommand: (params: { layerId: string; modifierId?: string; settings: Record<string, unknown> }, scene) => {
+      const layer = requireMesh2D(scene, params.layerId)
+      if (params.modifierId !== undefined) {
+        if (!layer.modifierStack?.modifiers.some(row => row.id === params.modifierId && row.type === MESH_UV_MAP_TYPE))
+          throw new Error('Choose an existing UV Map modifier on this mesh.')
+        return makeSetModifierSettingsCmd(scene, layer.id, params.modifierId, params.settings)
+      }
+      const prepared = prepareAddModifier(scene, layer.id, MESH_UV_MAP_TYPE, undefined, params.settings)
+      if (prepared.warning) throw new Error(prepared.warning.replace(/^Added disabled: /, 'UV Map failed: '))
+      return prepared.command
+    },
+  })
+
   register(registry, {
     id: 'mcp.createMesh2DFromSource',
     toolName: 'create_mesh2d_from_source',

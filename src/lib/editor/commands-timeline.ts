@@ -143,11 +143,12 @@ export function makeDeleteMarkerCmd(timelineId: string, marker: TimelineMarker):
   }
 }
 
+/** Update one marker's editable metadata and optional time atomically. */
 export function makeUpdateMarkerCmd(
   timelineId: string,
   markerId: string,
-  prev: Pick<TimelineMarker, 'label' | 'color'>,
-  next: Pick<TimelineMarker, 'label' | 'color'>,
+  prev: Pick<TimelineMarker, 'label' | 'color'> & Partial<Pick<TimelineMarker, 'timeMs'>>,
+  next: Pick<TimelineMarker, 'label' | 'color'> & Partial<Pick<TimelineMarker, 'timeMs'>>,
 ): EditorCommand {
   return {
     label: `Update Marker: ${next.label}`,

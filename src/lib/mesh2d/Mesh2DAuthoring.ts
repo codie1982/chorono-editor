@@ -7,7 +7,7 @@ import type {
 } from '@/lib/types/mesh2d'
 import { resolveMesh2DTextureTransform } from './Mesh2DTextureMapping'
 
-export type Mesh2DPinPreset = 'topEdge' | 'corners' | 'boundary'
+export type Mesh2DPinPreset = 'topEdge' | 'topCorners' | 'corners' | 'boundary'
 
 /**
  * Returns a complete layer snapshot with a texture reference or solid fill.
@@ -72,15 +72,18 @@ export function setMesh2DDeformation(
   if (layer.type !== 'mesh2d' || !layer.mesh2d) throw new Error('Expected a Mesh2D layer')
   if (!assetId) return { ...layer, mesh2d: { ...layer.mesh2d, deformation: undefined } }
   const previous = layer.mesh2d.deformation
+  const sourceRecipeHash = options.sourceRecipeHash ?? (previous?.assetId === assetId ? previous.sourceRecipeHash : undefined)
   const deformation: Mesh2DDeformationBinding = {
     schemaVersion: 1,
     assetId,
     startTimeMs: options.startTimeMs ?? previous?.startTimeMs ?? 0,
     playbackRate: options.playbackRate ?? previous?.playbackRate ?? 1,
     loop: options.loop ?? previous?.loop ?? false,
+    ...(sourceRecipeHash ? { sourceRecipeHash } : {}),
   }
   if (!Number.isFinite(deformation.startTimeMs)) throw new RangeError('Mesh deformation start time must be finite')
   if (!Number.isFinite(deformation.playbackRate) || deformation.playbackRate <= 0) throw new RangeError('Mesh deformation playback rate must be positive')
+  if (sourceRecipeHash && !/^[a-f0-9]{16}$/.test(sourceRecipeHash)) throw new Error('Invalid Mesh2D deformation recipe identity')
   return { ...layer, mesh2d: { ...layer.mesh2d, deformation } }
 }
 
@@ -117,7 +120,7 @@ export function isMesh2DPinSelectionCurrent(layer: Layer): boolean {
 /**
  * Selects a deterministic pin preset from current positions/connectivity.
  *
- * `topEdge` and `corners` use local-space extrema with a scale-relative
+ * `topEdge`, `topCorners` and `corners` use local-space extrema with a scale-relative
  * tolerance. `boundary` counts undirected triangle edges and selects vertices
  * incident to exactly one triangle. Degenerate or non-finite geometry returns
  * an empty selection through the same validated command path.
@@ -142,7 +145,8 @@ function extremumVertexIndices(positions: readonly number[], preset: Exclude<Mes
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
   const tolerance = Math.max(maxX - minX, maxY - minY, 1) * 1e-6
   if (preset === 'topEdge') return points.filter(point => Math.abs(point.y - minY) <= tolerance).map(point => point.index)
-  const corners = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]] as const
+  const upper = [[minX, minY], [maxX, minY]] as const
+  const corners = preset === 'topCorners' ? upper : [...upper, [maxX, maxY], [minX, maxY]] as const
   return Array.from(new Set(corners.map(([x, y]) => points.reduce((best, point) => {
     const distance = (point.x - x) ** 2 + (point.y - y) ** 2
     return distance < best.distance ? { index: point.index, distance } : best

@@ -1,10 +1,12 @@
 import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelSelection } from '../inspection/types'
+import { MODEL_INSTANCE_NODE_ID } from '../inspection/modelSelection'
 import { primitiveReferenceRemovalReason } from '../modeling/poly/primitiveReference'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { retainModelTextureSets } from '../texture/modelTextureSets'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from './modelSceneObjects'
+import { pruneModelWires } from '../wiring/modelWireSource'
 
 export interface ModelSceneDeletionTargets {
   readonly primitiveIds: readonly string[]
@@ -27,8 +29,9 @@ export function modelSceneDeletionTargets(data: Model3DData, selections: readonl
       if (primitives.has(selection.nodeId)) primitiveIds.add(selection.nodeId)
     } else if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) {
       if (data.sceneObjects?.objects.some(object => object.id === selection.nodeId)) sceneObjectIds.add(selection.nodeId)
-    } else if (selection.instanceId !== 'primary' && data.content?.instances[selection.instanceId]?.nodes[selection.nodeId]) {
-      instanceIds.add(selection.instanceId)
+    } else if (selection.instanceId !== 'primary') {
+      const instance = data.content?.instances[selection.instanceId]
+      if (instance && (selection.nodeId === MODEL_INSTANCE_NODE_ID || instance.nodes[selection.nodeId])) instanceIds.add(selection.instanceId)
     }
   }
   return { primitiveIds: Array.from(primitiveIds), instanceIds: Array.from(instanceIds),
@@ -56,10 +59,10 @@ export function removeModelSceneObjects(data: Model3DData, targets: ModelSceneDe
       ? data.sceneObjects!.objects.find(object => object.kind === 'camera' && !sceneObjectIds.has(object.id))?.id : data.sceneObjects!.activeCameraId },
     ...(data.boxView?.kind === 'scene-camera' && sceneObjectIds.has(data.boxView.cameraId) ? { boxView: undefined } : {}) } : initial
   const source = primitiveIds.size ? { ...base, modeling: { ...base.modeling!, objects: base.modeling!.objects.filter(object => !primitiveIds.has(object.id)) } } : base
-  if (!instanceIds.size) return retainModelTextureSets(source)
+  if (!instanceIds.size) return retainModelTextureSets(pruneModelWires(source))
   const content = data.content!
   const instances = Object.fromEntries(Object.entries(content.instances).filter(([id]) => !instanceIds.has(id)))
   const parameters = Object.fromEntries(Object.entries(content.parameters).filter(([, parameter]) =>
     !Array.from(instanceIds).some(id => parameter.target.startsWith(`model3d.content.instances.${id}.`))))
-  return retainModelTextureSets({ ...source, content: { ...content, instances, parameters } })
+  return retainModelTextureSets(pruneModelWires({ ...source, content: { ...content, instances, parameters } }))
 }

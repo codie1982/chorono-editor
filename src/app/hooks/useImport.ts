@@ -4,7 +4,7 @@ import { importManager, type ImportManager } from '@/lib/import/ImportManager'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import { initImportPipeline } from '@/lib/import/initImportPipeline'
 import { toast } from '@/lib/toast/toast'
-import { makeImportProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
+import { makeImportProjectModelCmd, makeProjectModelAssetCmd, type ProjectModelFrame } from '@/lib/editor/commands-project-model'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import type { ImportResult, ImportProgress, ImportPreflight, SpriteImportOptions, BaseImportOptions, LottieImportOptions } from '@/lib/import/types'
 import { releaseImportSources } from '@/lib/import/resources/importSources'
@@ -16,6 +16,7 @@ import type { ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelSc
 import { reportImportResult } from './import/reportImportResult'
 
 type ImportPort = Pick<ImportManager, 'importFile' | 'importFileAs' | 'importUrl' | 'importClipboardItem' | 'preflight' | 'canImport'>
+interface PaintImageImportTarget { assetId?: string; expected?: string }
 type FileImportOptions = Pick<BaseImportOptions, 'viewportDrop' | 'timelineId' | 'startMs'> & Pick<LottieImportOptions, 'dotLottieAnimationId'>
 export interface UseImportOptions {
   dispatchCommand: (command: EditorCommand) => void
@@ -30,6 +31,8 @@ export interface UseImportOptions {
   getDocumentSignal?: () => AbortSignal
   /** Injectable routing contract for private hosts/tests; default app singleton. */
   manager?: ImportPort
+  /** Desktop 2D workspaces accept media and documents, but no standalone model assets. */
+  allowCompositionModels?: boolean
   /** Project-source preparation only; caller controls actual reset/adoption. */
   sceneLoader?: SceneDocumentSource
 }
@@ -37,9 +40,9 @@ export interface UseImportReturn {
   /** Latest open wins; onOpen is synchronous and may reset the document. */
   openScene: (file: File, onOpen: (scene: ChronoScene) => void, onError?: (error: Error) => void) => Promise<boolean>
   importFile: (file: File, options?: FileImportOptions) => Promise<ImportResult | null>
-  importProjectModel: (file: File, sceneName?: string) => Promise<ImportResult | null>
+  importProjectModel: (file: File, sceneName?: string, frame?: ProjectModelFrame) => Promise<ImportResult | null>
   importProjectSceneAsset: (file: File, sceneId: string, group: ProjectModelAssetGroup) => Promise<boolean>
-  importPaintImage: (file: File, layerId?: string) => Promise<ImportResult | null>
+  importPaintImage: (file: File, layerId?: string, target?: PaintImageImportTarget) => Promise<ImportResult | null>
   importFiles: (files: FileList | File[]) => Promise<ImportResult[]>
   importUrl: (url: string) => Promise<ImportResult | null>
   importFromClipboard: () => Promise<ImportResult | null>
@@ -77,13 +80,19 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Transfer only to the captured live document; always release creator leases
    * after synchronous adoption or stale/fatal/throwing-command discard. */
-  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation, destination: 'composition' | 'project-model' = 'composition', sceneName?: string): ImportResult | null => {
+  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation,
+    destination: 'composition' | 'project-model' = 'composition', sceneName?: string, frame?: ProjectModelFrame): ImportResult | null => {
     try {
       if (!operation.isCurrent()) return null
       const fatal = result.errors.find(error => error.fatal)
       if (fatal) { toast.error(`Import failed: ${label}`, { detail: fatal.message }); return null }
       const projectModel = destination !== 'composition'
-      const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName) : result.commands[0]
+      if (!projectModel && optionsRef.current.allowCompositionModels === false &&
+          result.kind === 'asset' && result.layers.some(layer => layer.type === 'model3d')) {
+        toast.info('Open 3D Modeling to import this model.')
+        return null
+      }
+      const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName, frame) : result.commands[0]
       if (command) optionsRef.current.dispatchCommand(command)
       if (!operation.isCurrent()) return null
       if (!projectModel && result.layers[0]) optionsRef.current.onSelectLayer?.(result.layers[0].id)
@@ -139,8 +148,9 @@ export function useImport(options: UseImportOptions): UseImportReturn {
     commit(await port.importFile(file, { ...placement, ...options }, op.report, { signal: op.signal }), file.name, op)), [run, commit])
 
   /** Import a standalone 3D scene using the same bounded loader and asset leases. */
-  const importProjectModel = useCallback((file: File, sceneName?: string) => run<ImportResult | null>(file.name, null, async (op, port) =>
-    commit(await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName)), [run, commit])
+  const importProjectModel = useCallback((file: File, sceneName?: string, frame?: ProjectModelFrame) =>
+    run<ImportResult | null>(file.name, null, async (op, port) => commit(
+      await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName, frame)), [run, commit])
 
   /** Publish the prepared asset and folder link as one command in the captured
    * project. The ordinary importer still owns admission and source leases. */
@@ -163,10 +173,10 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Reuse bounded static-image probing, URL leases and document cancellation;
    * only the final transaction differs from ordinary image-layer insertion. */
-  const importPaintImage = useCallback((file: File, layerId?: string) => run<ImportResult | null>(file.name, null, async (op, port) => {
+  const importPaintImage = useCallback((file: File, layerId?: string, target?: PaintImageImportTarget) => run<ImportResult | null>(file.name, null, async (op, port) => {
     const source = optionsRef.current.getScene?.()
     if (!source) throw new Error('Image paint import requires the current scene host.')
-    const expected = imagePaintTargetSignature(source, layerId)
+    const expected = target?.expected ?? imagePaintTargetSignature(source, layerId)
     const result = await port.importFile(file, {}, op.report, { signal: op.signal })
     try {
       if (!op.isCurrent()) return null
@@ -174,8 +184,11 @@ export function useImport(options: UseImportOptions): UseImportReturn {
       if (error) throw new Error(error.message)
       const asset = result.assets.length === 1 ? result.assets[0] : undefined
       if (!asset || asset.type !== 'image') throw new Error('Choose a static PNG, JPEG, WebP or AVIF image.')
-      optionsRef.current.dispatchCommand(makeImportImagePaintCmd(asset, expected, layerId))
-      if (op.isCurrent()) toast.success(`Image paint imported: ${file.name}`)
+      if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active draft or gesture before assigning the image.')
+      const known = target?.assetId ? optionsRef.current.getScene?.().assets.find(item => item.id === target.assetId) : undefined
+      const adopted = known ?? (target?.assetId ? { ...asset, id: target.assetId } : asset)
+      optionsRef.current.dispatchCommand(makeImportImagePaintCmd(adopted, expected, layerId))
+      if (op.isCurrent()) toast.success(`Image assigned: ${file.name}`)
       return result
     } finally { releaseImportSources(result) }
   }), [run])
@@ -221,7 +234,12 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   const preview = useCallback((file: File) => run<ImportPreflight | null>(file.name, null, async (op, port) => {
     const result = await port.preflight(file, undefined, { signal: op.signal })
-    return op.isCurrent() ? result : null
+    if (!op.isCurrent()) return null
+    if (optionsRef.current.allowCompositionModels === false && result.format.startsWith('model/')) {
+      toast.info('Open 3D Modeling to import this model.')
+      return null
+    }
+    return result
   }), [run])
   const canImport = useCallback((file: File) => run('Format check', false, async (op, port) => {
     const result = await port.canImport(file, { signal: op.signal })

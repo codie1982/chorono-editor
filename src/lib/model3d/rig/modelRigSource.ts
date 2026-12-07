@@ -1,3 +1,4 @@
+import { removeModelIkTracks } from '../animation/removeInstanceTracks'
 import { assertModelFaceSource } from '../face/modelFaceSource'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
@@ -60,7 +61,8 @@ export function assertModelRigInventory(instance: ModelContentInstance, inventor
 }
 
 /** Replace the selected instance's authored chain, or remove it with null.
- * The draft command owns Undo. Pose samples and live renderer data are excluded. */
+ * Removing an animated chain also removes its private clip tracks from
+ * portable source. The caller owns Undo and any projected draft clip copies. */
 export function withModelIk(data: Model3DData, instanceId: string, inventory: ModelInventory,
   settings: ModelIkSettings | null): Model3DData {
   const content = data.content, instance = content?.instances[instanceId]
@@ -78,5 +80,7 @@ export function withModelIk(data: Model3DData, instanceId: string, inventory: Mo
     assertModelRigSource(next)
     assertModelFaceSource(next)
   }
-  return { ...data, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
+  const animation = !settings && data.animation
+    ? { ...data.animation, clips: removeModelIkTracks(data.animation.clips, instanceId) } : data.animation
+  return { ...data, ...(animation ? { animation } : {}), content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
 }

@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-02",
+  "branch": "codex/editor-v0.6.0",
+  "baseCommit": "efa230c2a260a1b5da2b043e7a503cb3589821c2",
+  "workingTreeChangesPresent": true,
+  "scope": "Read-only implementation review and existing regression tests; no application changes.",
+  "handbook": {
+    "version": "1.1",
+    "pages": [
+      24,
+      25,
+      26,
+      33,
+      34
+    ],
+    "sha256": "eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee"
+  },
+  "tests": {
+    "command": "npm test -- src/lib/fracture src/lib/physics/MatterFractureClusterRuntime.test.ts src/lib/bake/__tests__/ImageFractureWorkerParity.test.ts src/components/physics/FractureBondAuthoringControls.test.tsx src/components/physics/FractureTopologyColliderCard.test.tsx src/components/physics/FractureAppearanceQualityCard.test.tsx",
+    "filesPassed": 22,
+    "testsPassed": 70,
+    "exitCode": 0
+  },
+  "verifiedByTests": [
+    "Stable seeded topology and changed geometry for different seed",
+    "Convex source area preservation; region and hole clipping",
+    "Image and authored Mesh2D UV transfer",
+    "First qualifying pre-solve impact; no qualifying impact reports failure",
+    "Deterministic one-shot explosion velocity and spin",
+    "Bond, cluster and recursive-generation domain cases",
+    "Atomic bake commit, exact undo, portable roundtrip and stale-source protection"
+  ],
+  "liveEditor": {
+    "verified": false,
+    "reason": "list_sessions returned Unexpected token < / HTML instead of JSON; capabilities discovery alone does not establish a connected editor."
+  },
+  "openFindings": [
+    {
+      "item": "Separate Voronoi panel",
+      "status": "User-requested change pending",
+      "evidence": "src/components/physics/PhysicsSimulationsPanel.tsx still mounts FractureAuthoringSection in fracture mode."
+    },
+    {
+      "item": "Impact collider scope",
+      "status": "Current limitation",
+      "evidence": "Current authoring selects static rectangle colliders; a dynamic ball striking an independently standing wall requires the planned shared physics-scene body workflow."
+    },
+    {
+      "item": "Explosion model",
+      "status": "Current capability",
+      "evidence": "FractureExplosionImpulseResolver applies artistic velocity deltas in px/s and deg/s; radius/falloff and mass-aware impulse controls from the handbook are not exposed by this profile."
+    },
+    {
+      "item": "Secondary fracture combinations",
+      "status": "Current limitation",
+      "evidence": "Secondary generation requires convex root and time trigger, and cannot combine with bonded root cluster."
+    }
+  ],
+  "manualFirstScenario": {
+    "path": "Physics > Fracture > Edit Source",
+    "source": "Unparented rectangle, positive uniform scale",
+    "durationMs": 3000,
+    "fragments": 16,
+    "seed": 42,
+    "trigger": "time",
+    "fractureTimeMs": 600,
+    "actions": [
+      "Preview",
+      "Repeat preview with unchanged seed",
+      "Change seed to 43 and preview",
+      "Apply bake",
+      "Scrub before and after 600 ms",
+      "Undo and Redo"
+    ]
+  },
+  "acceptanceLimit": "Passing numerical/component tests is not live desktop visual acceptance or release acceptance."
+}

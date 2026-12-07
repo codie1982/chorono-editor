@@ -8,6 +8,7 @@ import { parseTrackTarget, remapTrackTarget } from '../timeline/TrackTargetParse
 import type { CloneForestOptions } from './CloneForestTypes'
 import type { CloneMetadata } from './CloneTypes'
 import { assertCloneModeCapability } from './CloneCapabilities'
+import { reserveCloneId } from './reserveCloneId'
 
 export interface CloneForestOccurrence {
   layers: Layer[]
@@ -29,7 +30,7 @@ export function prepareCloneOccurrences(scene: ChronoScene, sources: readonly La
   assertCloneModeCapability(scene, sources, options.mode)
   const layerIds = new Set(scene.layers.map(layer => layer.id))
   const keyIds = new Set(scene.timelines.flatMap(timeline => timeline.tracks.flatMap(track => track.keyframes.map(key => key.id))))
-  const nextKey = () => { let id = nextKfId(); while (keyIds.has(id)) id = nextKfId(); keyIds.add(id); return id }
+  const nextKey = () => reserveCloneId(keyIds, nextKfId)
   const result: CloneForestOccurrence[] = []
   for (let occurrence = 0; occurrence < (options.count ?? 1); occurrence++) {
     const idMap: Record<string, string> = Object.create(null), metadata: Record<string, CloneMetadata> = Object.create(null)

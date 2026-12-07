@@ -15,14 +15,36 @@ export function sourceEditingIndex(stack: GeometryModifierStackData, registry: G
   return index
 }
 
-/** Reconcile edits into the actual owner of the admitted source input. An
- * authored Convert Spline override is the last conversion prefix, even when
- * the base itself was already a spline. No generated band points are saved. */
+/** Locate the editable Spline before the first geometry effect. The source
+ * may be native Spline or an enabled Convert Spline prefix. Output must still
+ * be a Spline. Hidden legacy-only effect chains retain their historical output
+ * editing policy. The returned index is the exclusive conversion-prefix end. */
+export function splineEditingPrefix(stack: GeometryModifierStackData, registry: GeometryModifierRegistry): number | undefined {
+  let kind = stack.source.kind
+  let prefix = 0
+  let sawEffect = false
+  const modernSpline = stack.modifiers.some(item => {
+    const descriptor = registry.get(item.type).descriptor
+    return descriptor.category === 'spline' && descriptor.addable && !descriptor.legacySplineTool
+  })
+  if (!modernSpline) return undefined
+  for (const [index, item] of Array.from(stack.modifiers.entries())) {
+    if (!item.enabled) continue
+    const descriptor = registry.get(item.type).descriptor
+    if (!sawEffect && item.type === 'convertSpline') prefix = index + 1
+    else sawEffect = true
+    kind = descriptor.output
+  }
+  if (kind !== 'spline' || stack.source.kind !== 'spline' && !prefix) return undefined
+  return prefix
+}
+
+/** Reconcile edits into the native Spline or final conversion in the admitted
+ * prefix. Effect output never becomes the next source. */
 export function withEditedInputSpline(stack: GeometryModifierStackData, data: SplinePathData, registry: GeometryModifierRegistry): GeometryModifierStackData {
-  const owner = sourceEditingIndex(stack, registry)
-  if (owner === undefined) throw new Error('Choose an editable source before this modifier.')
-  let conversion = -1
-  stack.modifiers.slice(0, owner).forEach((item, i) => { if (item.enabled && item.type === 'convertSpline') conversion = i })
+  const prefix = splineEditingPrefix(stack, registry)
+  if (prefix === undefined) throw new Error('Choose an editable source before this modifier.')
+  const conversion = prefix - 1
   if (conversion >= 0) return { ...stack, modifiers: stack.modifiers.map((item, i) => i === conversion ? { ...item, settings: { ...item.settings, edited: data } } : item) }
   if (stack.source.kind !== 'spline') throw new Error('No editable Spline source is available.')
   return { ...stack, source: { kind: 'spline', spline: data } }

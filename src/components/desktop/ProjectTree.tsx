@@ -1,9 +1,12 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import { ModelRenderResultDialog } from '@/components/detail/model3d/ModelRenderResultDialog'
+
+import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Asset, ChronoScene } from '@/lib/types'
 import { supportsProjectModelAsset, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
-import { canDragProjectAsset, startProjectAssetDrag } from './projectAssetDrag'
+import { canDragProjectAsset, canPlaceProjectMedia, getProjectEntryDrag, hasProjectEntryDrag, startProjectAssetDrag } from './projectAssetDrag'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/ContextMenu'
@@ -11,6 +14,7 @@ import { contextMenuAnchor, isContextKey, projectAction, projectMenuItems } from
 import { filterProjectTree, projectTreeIcon, projectTreeRows, type ProjectTreeRow } from './projectTreeRows'
 import type { useProject2DScenes } from './useProject2DScenes'
 import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
+import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
 
 export interface ProjectSceneTreeActions {
@@ -25,10 +29,11 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onEditTexture, onHome, onClose, active3D }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, imageEditor }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
-  onImport?(file: File): unknown; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
+  onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
+  imageEditor?: EditorStateReturn
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -36,9 +41,17 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const query = search.trim().toLocaleLowerCase()
   const [selectedKey, setSelectedKey] = useState<string>()
   const [folderRequest, setFolderRequest] = useState<FolderRequest>()
+  const picker = useRef<HTMLInputElement>(null)
+  const rawButton = useRef<HTMLButtonElement>(null)
+  const pickerDestination = useRef<string>(undefined)
+  const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
+  const [dropPath, setDropPath] = useState<string>()
   const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
+  const [renderOutput, setRenderOutput] = useState<ProjectTreeRow['renderOutput']>()
   const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
-  const hasProject = !!projects.project
+  const raw = tree[0]?.children?.find(node => node.file?.path === 'assets/raw')
+  const projectKey = projects.project?.key
+  const clip = clipboard?.projectKey === projectKey ? clipboard : undefined
   const canManage = !sceneActions.disabled && !projects.busy
 
   /** Expand folders without changing path or scene selection. */
@@ -48,6 +61,21 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     else next.add(key)
     return next
   })
+
+  /** Reveal a successful transfer's destination without collapsing other folders. */
+  const expandFolder = (key: string) => setExpanded(previous => new Set(Array.from(previous).concat(key)))
+
+  /** Reveal the shared Raw folder even when the tree is scrolled or filtered. */
+  const showRaw = () => {
+    if (!raw) return
+    setSearch('')
+    setSelectedKey(raw.key)
+    setExpanded(previous => new Set(Array.from(previous).concat('assets', raw.key)))
+    requestAnimationFrame(() => {
+      rawButton.current?.focus({ preventScroll: true })
+      rawButton.current?.scrollIntoView({ block: 'nearest' })
+    })
+  }
 
   /** Resolve against the live tree so rename, Undo and file refresh cannot
    * leave footer commands pointing at an obsolete entry. */
@@ -69,12 +97,62 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     : []
   const importedFile = selected?.file && canDragProjectAsset(selected.file) && !selected.asset ? selected.file : undefined
 
-  const modePath = selected?.modePath
-  const segments = modePath?.split('/') ?? []
-  const customItem = segments.length > 3 ||
-    segments.length === 3 && !['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos'].includes(segments[2])
+  const entry = selected?.file?.assetLocation === 'entry' ? selected.file : undefined
+  const directory = selected?.file?.children && selected.file.assetLocation ? selected.file.path : undefined
+  const pasteTarget = directory ?? (entry ? entry.path.slice(0, entry.path.lastIndexOf('/')) : undefined)
+  const canPaste = !!clip && !!pasteTarget && pasteTarget !== clip.source && !pasteTarget.startsWith(clip.source + '/')
+  const saveVersion = selected?.file?.path.startsWith('versions/') && !selected.children ? selected.file : undefined
+  const media = canPlaceProjectMedia(selected?.asset) ? selected.asset : undefined
   const folderCommand = (kind: FolderRequest['kind']) => {
-    if (selected && modePath) setFolderRequest({ kind, path: modePath, name: selected.name })
+    if (selected?.file) setFolderRequest({ kind, path: selected.file.path, name: selected.name })
+  }
+
+  /** Keep file clipboard references inside the current folder project. Cut
+   * clears only after a successful move, so a collision can be retried. */
+  function rememberFile(source: string, kind: 'copy' | 'move') {
+    if (projectKey) setClipboard({ source, kind, projectKey })
+  }
+
+  async function pasteFiles(destination: string) {
+    if (!clip || destination === clip.source || destination.startsWith(clip.source + '/')) return
+    if (await projects.changeAssetFolder({ kind: clip.kind, source: clip.source, destination })) {
+      if (clip.kind === 'move') setClipboard(value => value === clip ? undefined : value)
+      expandFolder(destination)
+    }
+  }
+
+  /** Route native file drops to the desktop picker broker. Project references
+   * use the same no-overwrite operation as keyboard move and paste. */
+  async function dropFile(event: DragEvent, destination: string) {
+    if (!hasProjectEntryDrag(event.dataTransfer) && !event.dataTransfer.files.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    setDropPath(undefined)
+    const item = getProjectEntryDrag(event.dataTransfer)
+    if (item && (item.projectKey !== projectKey || item.path === destination || destination.startsWith(item.path + '/'))) return
+    const success = item
+      ? await projects.changeAssetFolder({ kind: event.altKey ? 'copy' : 'move', source: item.path, destination })
+      : await projects.importAssetFiles(destination, Array.from(event.dataTransfer.files))
+    if (success) expandFolder(destination)
+  }
+
+  async function submitFileOperation(operation: AssetFolderOperation) {
+    const success = await projects.changeAssetFolder(operation)
+    if (success && operation.kind === 'rename') {
+      const target = operation.source.slice(0, operation.source.lastIndexOf('/') + 1) + operation.name.trim()
+      setSelectedKey(target)
+      setExpanded(previous => {
+        const next = new Set(previous)
+        previous.forEach(key => {
+          if (key === operation.source || key.startsWith(operation.source + '/')) {
+            next.delete(key)
+            next.add(target + key.slice(operation.source.length))
+          }
+        })
+        return next
+      })
+    }
+    return success
   }
 
   const menuItems: MenuItem[] = menuRoot
@@ -87,42 +165,71 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       ] : []),
       ...(selected.key === '2d-scenes' ? [projectAction('New 2D viewport…', 'plus', scenes2D.create, !canManage || !scenes2D.canCreate)] : []),
       ...(selected.key === '3d-scenes' ? [projectAction('New 3D viewport…', 'plus', sceneActions.create, !canManage)] : []),
-      ...(hasProject && modePath && selected.children ? [projectAction('New Folder…', 'folder', () => folderCommand('create'), !canManage)] : []),
-      ...(hasProject && customItem ? [projectAction('Move to Folder…', 'arrow', () => folderCommand('move'), !canManage)] : []),
-      ...(hasProject && customItem && selected.children ? [projectAction('Merge into Folder…', 'layers', () => folderCommand('merge'), !canManage)] : []),
-      ...(selectedGroup ? [projectAction('Add files…', 'plus', () => sceneActions.importFiles(sceneId!, group!), !canManage)] : []),
-      ...(importedFile && onImport ? [projectAction('Import asset', 'plus', () => projects.importAsset(importedFile,
-        sceneId && group ? file => sceneActions.importFile(sceneId, group, file) : onImport), !canManage)] : []),
-      ...(hasProject && selectedPath ? [projectAction('Show in Finder', 'folder', () => projects.reveal(selectedPath), projects.busy)] : []),
-      ...(hasProject && selectedPath ? [projectAction('Copy relative path', 'copy', () => { void navigator.clipboard.writeText(selectedPath).catch(() => undefined) })] : []),
+      ...(saveVersion ? [projectAction(saveVersion.path.startsWith('versions/automatic/') ? 'Open Backup' : 'Open Version',
+        'history', () => projects.restore(saveVersion), !canManage)] : []),
+      ...(media && onPlaceMedia ? [projectAction('Add to scene', 'plus', () => onPlaceMedia(media), !canManage)] : []),
+      ...(importedFile && (onImport || sceneId && group) ? [projectAction(sceneId && group ? 'Add to scene' : 'Import asset', 'plus', () =>
+        projects.importAsset(importedFile, sceneId && group ? file => sceneActions.importFile(sceneId, group, file) : onImport!), !canManage)] : []),
+      ...(selectedGroup ? [
+        projectAction('Add files…', 'plus', () => sceneActions.importFiles(sceneId!, group!), !canManage),
+        ...(available.length ? [{ kind: 'submenu' as const, label: 'Add from project…', disabled: !canManage,
+          items: available.map(asset => projectAction(asset.name, 'link', () => sceneActions.setAsset(sceneId!, group!, asset.id, true))) }] : []),
+      ] : directory ? [projectAction('Add files…', 'plus', () => {
+        pickerDestination.current = directory
+        picker.current?.click()
+      }, !canManage)] : []),
+      ...(sceneId && group && selected.asset && selected.linked ? [projectAction('Remove from folder', 'minus',
+        () => sceneActions.setAsset(sceneId, group, selected.asset!.id, false), !canManage)] : []),
+      ...(directory ? [projectAction('New Folder…', 'folder', () => folderCommand('create'), !canManage)] : []),
+      ...(entry ? [
+        { ...projectAction('Rename…', 'edit', () => folderCommand('rename'), !canManage), shortcut: 'F2' },
+        { ...projectAction('Cut', 'cut', () => rememberFile(entry.path, 'move'), !canManage), shortcut: '⌘X' },
+        { ...projectAction('Copy', 'copy', () => rememberFile(entry.path, 'copy'), !canManage), shortcut: '⌘C' },
+      ] : []),
+      ...(pasteTarget ? [{ ...projectAction('Paste', 'paste', () => { void pasteFiles(pasteTarget) }, !canManage || !canPaste), shortcut: '⌘V' }] : []),
+      ...(entry ? [projectAction('Move to Folder…', 'arrow', () => folderCommand('move'), !canManage)] : []),
+      ...(entry?.children ? [projectAction('Merge into Folder…', 'layers', () => folderCommand('merge'), !canManage)] : []),
+      ...(projectKey && selectedPath ? [
+        projectAction('Show in Finder', 'folder', () => projects.reveal(selectedPath), projects.busy),
+        projectAction('Copy relative path', 'copy', () => { void navigator.clipboard.writeText(selectedPath).catch(() => undefined) }),
+      ] : []),
     ]
 
   /** A scene row separates its disclosure from its open/rename shortcuts. */
   const rows = (nodes: ProjectTreeRow[], level = 0) => <ul aria-label={level ? undefined : 'Project files'}>
     {nodes.map(node => {
       const isScene = !!node.sceneId && !node.group
+      const folderRow = !!node.children && !isScene
       const actions = node.scene2D ? scenes2D : sceneActions
       const open = expanded.has(node.key) || !!query
       const current = node.active || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
       const icon = projectTreeIcon(node)
       const file = node.file
+      const openVersion = canManage && !node.children && file?.path.startsWith('versions/') ? () => projects.restore(file) : undefined
       const texture = node.asset
       const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
         ? () => onEditTexture(texture) : undefined
-      const draggable = !!onImport && !!projects.project && !!file && canDragProjectAsset(file)
+      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openVersion ?? openTexture
+      const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
+      const folderPath = file?.assetLocation && file.children ? file.path : undefined
+      const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
+      const draggable = !!projectKey && canManage && (!!entryPath || !!onImport && !!file && canDragProjectAsset(file) ||
+        !!onPlaceMedia && canPlaceProjectMedia(node.asset))
       return <li key={node.key}>
-        <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 13 }}>
+        <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 16 }}>
           {isScene && node.children ? <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
             aria-expanded={open} disabled={!!query} onClick={() => toggle(node.key)}><WelcomeIcon name="chevron" size={12} /></button>
-            : <span className="desktop-project-disclosure-spacer" aria-hidden="true" />}
-          <button type="button" className="desktop-project-tree-row" aria-expanded={node.children && !isScene ? open : undefined}
+            : !folderRow && <span className="desktop-project-disclosure-spacer" aria-hidden="true" />}
+          <button type="button" ref={node.key === raw?.key ? rawButton : undefined} className="desktop-project-tree-row" aria-expanded={node.children && !isScene ? open : undefined}
             aria-pressed={isScene || !node.children ? selectedKey === node.key : undefined}
+            data-project-cut={clip?.kind === 'move' && clip.source === file?.path || undefined}
+            data-project-drop-target={!!folderPath && dropPath === folderPath || undefined}
             aria-current={current ? 'true' : undefined}
             data-project-scene-file={node.sceneFile ? file?.path : undefined}
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene && !query) toggle(node.key) }}
-            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openTexture}
+            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openFile}
             onContextMenu={event => { setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
             onKeyDown={event => {
               if (isContextKey(event)) {
@@ -130,9 +237,29 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
                 setSelectedKey(node.key); setMenuRoot(false); menu.open(contextMenuAnchor(event.currentTarget))
                 return
               }
-              if (openTexture && event.key === 'Enter') {
+              const modifier = event.metaKey || event.ctrlKey
+              const key = event.key.toLowerCase()
+              if (modifier && !event.altKey && !event.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
+                event.stopPropagation()
+                if (!canManage) return
+                if (key === 'v' && destination && clip) {
+                  event.preventDefault()
+                  void pasteFiles(destination)
+                } else if ((key === 'c' || key === 'x') && entryPath) {
+                  event.preventDefault()
+                  rememberFile(entryPath, key === 'x' ? 'move' : 'copy')
+                }
+                return
+              }
+              if (event.key === 'F2' && canManage && entryPath) {
+                event.preventDefault()
+                event.stopPropagation()
+                setFolderRequest({ kind: 'rename', path: entryPath, name: node.name })
+                return
+              }
+              if (openFile && event.key === 'Enter') {
                 event.preventDefault(); event.stopPropagation()
-                openTexture()
+                openFile()
                 return
               }
               if (!isScene || !canManage || (event.key !== 'Enter' && (event.key !== 'F2' || node.sceneFile))) return
@@ -140,13 +267,46 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
               if (event.key === 'F2') actions.rename(node.sceneId!)
               else actions.open(node.sceneId!)
             }}
+            onCopy={entryPath && canManage ? event => {
+              event.preventDefault()
+              rememberFile(entryPath, 'copy')
+            } : undefined}
+            onCut={entryPath && canManage ? event => {
+              event.preventDefault()
+              rememberFile(entryPath, 'move')
+            } : undefined}
+            onPaste={destination && canManage ? event => {
+              const files = Array.from(event.clipboardData.files)
+              if (!files.length && !clip) return
+              event.preventDefault()
+              event.stopPropagation()
+              if (files.length) void projects.importAssetFiles(destination, files).then(success => {
+                if (success) expandFolder(destination)
+              })
+              else void pasteFiles(destination)
+            } : undefined}
             draggable={draggable}
             onDragStart={event => {
-              if (draggable && file && projects.project) startProjectAssetDrag(event.dataTransfer, projects.project.key, file)
+              if (draggable && projectKey) startProjectAssetDrag(event.dataTransfer, projectKey, file, node.asset, !!onImport || !!onPlaceMedia)
               else event.preventDefault()
             }}
+            onDragEnd={() => setDropPath(undefined)}
+            onDragOver={folderPath && canManage ? event => {
+              const internal = hasProjectEntryDrag(event.dataTransfer)
+              if (!internal && !event.dataTransfer.types.includes('Files')) return
+              event.preventDefault()
+              event.stopPropagation()
+              event.dataTransfer.dropEffect = internal && !event.altKey ? 'move' : 'copy'
+              setDropPath(folderPath)
+            } : undefined}
+            onDragLeave={folderPath ? event => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                setDropPath(previous => previous === folderPath ? undefined : previous)
+              }
+            } : undefined}
+            onDrop={folderPath && canManage ? event => { void dropFile(event, folderPath) } : undefined}
             title={node.sceneSource?.path ?? file?.path ?? (isScene ? 'Double-click or Enter to open · F2 to rename' : openTexture ? 'Open in Texture Edit' : node.name)}>
-            {!isScene && node.children && <span className="desktop-project-chevron" aria-hidden="true"><WelcomeIcon name="chevron" size={12} /></span>}
+            {folderRow && <span className="desktop-project-chevron" aria-hidden="true"><WelcomeIcon name="chevron" size={12} /></span>}
             <span className="desktop-project-icon" data-icon={icon}><WelcomeIcon name={icon} size={15} /></span>
             <span className="desktop-project-label">{node.name}</span>
             {(node.key === '2d-scenes' || node.key === '3d-scenes') &&
@@ -163,6 +323,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     <header className="desktop-project-tree-title" onContextMenu={event => { setMenuRoot(true); menu.open(event) }}>
       <WelcomeIcon name="assets" size={16} />
       <strong title={projects.project?.folder}>{projects.project?.name ?? scene.composition.id ?? 'Project'}</strong>
+      {raw && <button type="button" className="desktop-project-button" aria-label="Open Raw folder" onClick={showRaw}>Raw</button>}
       <button type="button" className="desktop-menu-trigger" aria-label="Project actions" aria-haspopup="menu"
         onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}
@@ -173,35 +334,20 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       {!!query && !visibleTree.length && <p className="desktop-project-tree-empty">No matching assets.</p>}
     </div>
     {menu.state && !!menuItems.length && <ContextMenu {...menu.state} items={menuItems} onClose={menu.close} autoFocus />}
+    <input ref={picker} type="file" multiple hidden onChange={event => {
+      const destination = pickerDestination.current
+      const files = Array.from(event.currentTarget.files ?? [])
+      event.currentTarget.value = ''
+      if (destination && files.length) void projects.importAssetFiles(destination, files).then(success => {
+        if (success) expandFolder(destination)
+      })
+    }} />
     {folderRequest && <ProjectAssetFolderDialog request={folderRequest} tree={tree} error={projects.error}
-      onClose={() => setFolderRequest(undefined)} onSubmit={projects.changeAssetFolder} />}
-    <footer className="desktop-project-tree-tools">
-      {selectedPath && <p className="desktop-project-path" aria-label="Project file path" title={selectedPath}>{selectedPath}</p>}
-      {selectedScene && hasProject && !selectedPath && <p className="desktop-project-path">Save Project to create the scene file.</p>}
-      {selectedScene && <>
-        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => (selected?.scene2D ? scenes2D : sceneActions).open(sceneId)}>Open scene</button>
-        {!selected?.sceneFile && <button type="button" className="desktop-project-button" disabled={!canManage}
-          onClick={() => (selected?.scene2D ? scenes2D : sceneActions).rename(sceneId)}>Rename scene…</button>}
-      </>}
-      {selectedGroup && sceneId && group && <>
-        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => sceneActions.importFiles(sceneId, group)}>Add files…</button>
-        <select aria-label="Add existing project asset" className="desktop-project-button min-w-0 max-w-full" value="" disabled={!canManage || !available.length}
-          onChange={event => { if (event.target.value) sceneActions.setAsset(sceneId, group, event.target.value, true) }}>
-          <option value="">Add from project…</option>
-          {available.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-        </select>
-      </>}
-      {sceneId && group && selected?.asset && selected.linked &&
-        <button type="button" className="desktop-project-button" disabled={!canManage}
-          onClick={() => sceneActions.setAsset(sceneId, group, selected.asset!.id, false)}>Remove from folder</button>}
-      {importedFile && (sceneId && group ? <button type="button" className="desktop-project-button" disabled={!canManage}
-        onClick={() => projects.importAsset(importedFile, file => sceneActions.importFile(sceneId, group, file))}>Add to scene</button>
-        : onImport && <button type="button" className="desktop-project-button" disabled={projects.busy}
-          onClick={() => projects.importAsset(importedFile, onImport)}>Import Asset</button>)}
-      {selected?.file?.path.startsWith('versions/') && !selected.children &&
-        <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={() => projects.restore(selected.file!)}>Open Version</button>}
-      {hasProject && <button type="button" className="desktop-project-button" disabled={projects.busy || sceneActions.disabled}
-        onClick={() => projects.save(true)}>Save Version</button>}
-    </footer>
+      onClose={() => setFolderRequest(undefined)} onSubmit={submitFileOperation} />}
+    {renderOutput && projectKey && <ModelRenderResultDialog scope={[projectKey, renderOutput.sceneId]} jobId={renderOutput.jobId}
+      firstFrame={renderOutput.firstFrame} editor={canManage ? imageEditor : undefined} onClose={() => setRenderOutput(undefined)} />}
+    {selectedPath && <footer className="desktop-project-tree-tools">
+      <p className="desktop-project-path" aria-label="Project file path" title={selectedPath}>{selectedPath}</p>
+    </footer>}
   </section>
 }

@@ -8,6 +8,10 @@ export interface Model3DData {
   shapes?: import('./modeling/creation/nativeShapeSource').NativeShapeSource
   version: 1 | 2 | 3 | 4 | 5 | 6
   content?: import('./content/types').ModelContent
+  /** Scene-local numeric drivers, independent of imported model content. */
+  wires?: import('./wiring/modelWireSource').ModelWireSource
+  /** Unbound skeletons authored in the scene's placement-local coordinates. */
+  rigSkeletons?: import('./rig/modelRigSkeletonSource').ModelRigSkeletons
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
   simulation?: import('./simulation/modelSimulation').ModelSimulationSource
   /** Authored editable texture inputs scoped to mesh material assignments. */
@@ -47,6 +51,9 @@ export interface Model3DResource {
     inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
   /** Bake one isolated imported character while the caller pins this resource. */
   bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
+  /** Describe a decoded embedded image and the UV attribute used by its
+   * native sampler. Valid only within the owner's current resource lease. */
+  textureSource?(textureIndex: number): { width: number; height: number; uvSet: number; transformed?: boolean } | undefined
   /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
    * Returns source dimensions for supported images. No image or texture ownership transfers. */
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
@@ -62,8 +69,10 @@ export interface Model3DResource {
   subscribeRealtime?(listener: () => void): () => void
   /** Inspect the same current output pose and material profile used by GLB. */
   inspectGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): import('./render/modelGlbReport').ModelGlbReport
-  /** Freeze the current authored output pose as a GLB. The caller keeps all
-   * source leases until the operation resolves. */
-  exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>
+  /** Freeze the current authored output pose as a GLB. For final Render an
+   * explicit baked frame list (including an empty list) replaces live particles.
+   * The caller keeps all source leases until the operation resolves. */
+  exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
+    renderParticleFrames?: readonly import('../particles/inspection').ParticleMeasurementFrame[]): Promise<Uint8Array>
   dispose(): void
 }

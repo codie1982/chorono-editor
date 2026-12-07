@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { useGraphNavigation, type GraphCamera, type GraphPoint } from '@/components/graph/useGraphNavigation'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { particleNodeDefinition, sameParticlePortType, type ParticleGraphLink, type ParticleNodeKind, type ParticlePort } from '@/lib/particles/graph'
 import type { ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
-import type { ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
+import type { ModelEmitterBindings, ModelParticleSourceKind } from '@/lib/model3d/simulation/modelEmitterSource'
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 import { ParticleHint } from './ModelParticleAction'
 import { ModelParticleGraphToolbar, particleNodeIcons, type ParticleMenuAnchor } from './ModelParticleGraphToolbar'
@@ -19,22 +20,27 @@ const arrows: Record<string, [number, number] | undefined> = {
   ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10],
 }
 
+export type AddParticleGraphSource = (node: { id: string; kind: ModelParticleSourceKind }, position: GraphPoint) => string | undefined
+
 interface Props {
+  cameraKey: string
+  cameras: Map<string, GraphCamera>
   source: ParticleSimulationSource
   /** Apply one source command and return an error message if the host rejected it. */
   edit: (edit: ParticleGraphEdit, copiedBindings?: ModelEmitterBindings) => string | undefined
+  addSource: AddParticleGraphSource
   emitterBindings?: ModelEmitterBindings
   selected: readonly string[]
   select(ids: readonly string[]): void
   disabled?: boolean
 }
 
-/** Render the source's typed ports and links. View camera, menu, and in-flight gestures are transient. */
-export function ModelParticleGraph({ source, edit, emitterBindings, selected, select, disabled = false }: Props) {
+/** Render the source's typed ports and links. The parent stores each camera
+ * under its system ID. Menus and in-flight gestures belong to this tab only. */
+export function ModelParticleGraph({ cameraKey, cameras, source, edit, addSource, emitterBindings, selected, select, disabled = false }: Props) {
   const clipboard = useRef<{ fragment: ParticleSimulationSource; ids: readonly string[]; bindings?: ModelEmitterBindings } | null>(null)
   const [canPaste, setCanPaste] = useState(false)
-  const memory = useRef(new Map<string, GraphCamera>()).current
-  const nav = useGraphNavigation(memory, source.asset.id, 'particles.graph')
+  const nav = useGraphNavigation(cameras, cameraKey, 'particles.graph')
   const [menu, setMenu] = useState<ParticleMenuAnchor>()
   const [wire, setWire] = useState<Endpoint>()
   const [preview, setPreview] = useState<GraphPoint>()
@@ -47,8 +53,17 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
   const position = (id: string) => draft[id] ?? source.asset.positions[id] ?? { x: Math.max(0, nodes.findIndex(node => node.id === id)) * 300, y: 40 }
   const cards = nodes.map(node => {
     const { inputs, outputs } = definitions.get(node.id)!
-    return { ...position(node.id), width: cardWidth, height: headerHeight + Math.max(inputs.length, outputs.length) * rowHeight }
+    return { id: node.id, ...position(node.id), width: cardWidth, height: headerHeight + Math.max(inputs.length, outputs.length) * rowHeight }
   })
+  /** Lay out typed nodes in one move through the owning emitter transaction. */
+  const autoLayout = () => {
+    const positions = layoutDirectedGraph(cards, links.map(link => ({
+      from: link.from.node, to: link.to.node,
+      fromOrder: definitions.get(link.from.node)?.outputs.findIndex(port => port.id === link.from.port),
+      toOrder: definitions.get(link.to.node)?.inputs.findIndex(port => port.id === link.to.port),
+    })))
+    if (run({ kind: 'move', positions })) nav.fit(cards.map(card => ({ ...card, ...positions[card.id] })))
+  }
   const output = wire && definitions.get(wire.node)?.outputs.find(port => port.id === wire.port)
   const pending = output ? wire : undefined
   const current = useRef({ edit, disabled })
@@ -103,14 +118,14 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
   }
 
   /** Keep the insertion point independent from menu placement or focus changes. */
-  const openMenu = (x: number, y: number, position: GraphPoint, returnFocus?: HTMLElement) => {
+  const openMenu = (x: number, y: number, position: GraphPoint, returnFocus?: HTMLElement, scope: ParticleMenuAnchor['scope'] = 'nodes') => {
     if (disabled) return
     setWire(undefined); setPreview(undefined); setDragTarget(undefined); setMessage('')
-    setMenu({ x, y, position, returnFocus })
+    setMenu({ x, y, position, returnFocus, scope })
   }
-  const openFromToolbar = (anchor: HTMLElement) => {
+  const openFromToolbar = (anchor: HTMLElement, scope?: ParticleMenuAnchor['scope']) => {
     const bounds = anchor.getBoundingClientRect(), view = nav.viewport.current!.getBoundingClientRect()
-    openMenu(bounds.left, bounds.bottom, graphPoint(view.left + view.width / 2, view.top + view.height / 2), anchor)
+    openMenu(bounds.left, bounds.bottom, graphPoint(view.left + view.width / 2, view.top + view.height / 2), anchor, scope)
   }
   const closeMenu = () => {
     const focus = menu?.returnFocus
@@ -122,6 +137,28 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
   const add = (kind: ParticleNodeKind, anchor: ParticleMenuAnchor) => {
     const id = crypto.randomUUID()
     if (run({ kind: 'add', node: { id, kind }, position: anchor.position })) select([id])
+  }
+  /** Place an auto-wired source near the graph center, clear of existing cards.
+   * Repeated adds start from the same anchor and find the next open row. */
+  const addConnectedSource = (kind: ModelParticleSourceKind, anchor: ParticleMenuAnchor) => {
+    const node = { id: crypto.randomUUID(), kind }
+    const definition = particleNodeDefinition(node)!
+    const height = headerHeight + Math.max(definition.inputs.length, definition.outputs.length) * rowHeight
+    const x = anchor.position.x - cardWidth / 2
+    let y = anchor.position.y - height / 2
+    const overlaps = (card: typeof cards[number]) => x < card.x + card.width + 8 && x + cardWidth + 8 > card.x
+      && y < card.y + card.height + 8 && y + height + 8 > card.y
+    let blocking = cards.find(overlaps)
+    while (blocking) {
+      y = blocking.y + blocking.height + 8
+      blocking = cards.find(overlaps)
+    }
+    const error = addSource(node, { x, y })
+    setMessage(error ?? '')
+    if (!error) {
+      select([node.id])
+      nav.fit([{ x, y, width: cardWidth, height }], nav.camera.zoom)
+    }
   }
   const sameEndpoint = (a: Endpoint | undefined, b: Endpoint) => a?.node === b.node && a.port === b.port
 
@@ -202,8 +239,9 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
   } as CSSProperties
   return <section aria-label="Particle node graph" className={styles.graph} style={layout}>
     <ModelParticleGraphToolbar menu={menu} nodeCount={nodes.length} disabled={disabled}
-      open={openFromToolbar} close={closeMenu} add={add} zoom={Math.round(nav.camera.zoom * 100)}
+      open={openFromToolbar} close={closeMenu} add={add} addSource={addConnectedSource} zoom={Math.round(nav.camera.zoom * 100)}
       actions={[
+        { icon: 'grid', label: 'Auto Layout', hint: 'Arrange connected nodes and stack unconnected nodes at the right.', disabled: disabled || !nodes.length, onClick: autoLayout },
         { icon: 'fit', label: 'Fit Graph', hint: 'Fit the full graph in the visible canvas.', onClick: () => nav.fit(cards) },
         { icon: 'copy', label: 'Copy Nodes', hint: 'Copy the selection, including connections between selected nodes.', disabled: disabled || !selected.length, onClick: copy },
         { icon: 'file', label: 'Paste Nodes', hint: 'Paste copied nodes into this graph.', disabled: disabled || !canPaste, onClick: paste },

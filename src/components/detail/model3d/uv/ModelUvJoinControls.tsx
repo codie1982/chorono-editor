@@ -7,28 +7,27 @@ import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
+import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Configure corresponding edge alignment or explicit UV point ownership.
  * Preview and history are shared with the other UV operations. */
-export function ModelUvJoinControls({ topology, selection, projection, disabled }: {
+export function ModelUvJoinControls({ topology, selection, projection, actions }: {
   topology: UvTopology
   selection: ReturnType<typeof useModelUvSelection>
   projection: ReturnType<typeof useModelUvProjection>
-  disabled: boolean
+  actions: ModelUvAtlasActions
 }) {
   const [tool, setTool] = useState<'stitch' | 'weld'>('stitch')
-  const [anchor, setAnchor] = useState<UvStitchOptions['anchor']>('first')
-  const [align, setAlign] = useState(true), [scale, setScale] = useState(true)
-  const [bias, setBias] = useState(0), [weld, setWeld] = useState(true)
-  const [placement, setPlacement] = useState<UvWeldPlacement>('coincident')
-  const [weight, setWeight] = useState(.5)
+  const { stitchSettings, setStitchSettings, weldPlacement: placement, setWeldPlacement: setPlacement,
+    weldBias: weight, setWeldBias: setWeight, locked } = actions
+  const { anchor, align, scale, bias, weld } = stitchSettings
   const { join } = projection
   if (selection.mode !== 'edge' && selection.mode !== 'point') return null
   const selectedTool = selection.mode === 'point' ? 'weld' : tool
   const activeTool = join.pending?.kind ?? selectedTool
   const label = activeTool === 'stitch' ? 'Stitch' : 'Weld'
-  const locked = disabled || projection.blocked || !!projection.data
   const ids = selection.atlas
   const [first, second] = topology.edges.get(ids[0])?.uses ?? []
   const mode = selection.mode
@@ -42,18 +41,18 @@ export function ModelUvJoinControls({ topology, selection, projection, disabled 
       </label>}
       {activeTool === 'stitch' ? <>
         <label className={styles.field}>Stitch reference side
-          <select value={anchor} disabled={locked} onChange={event => setAnchor(event.target.value as typeof anchor)}>
+          <select value={anchor} disabled={locked} onChange={event => setStitchSettings({ ...stitchSettings, anchor: event.target.value as typeof anchor })}>
             <option value="first">{first ? `First · ${first.faceId}` : 'First'}</option>
             <option value="second">{second ? `Second · ${second.faceId}` : 'Second'}</option>
           </select>
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={align} disabled={locked}
-          onChange={event => setAlign(event.target.checked)} />Align UV islands</label>
+          onChange={event => setStitchSettings({ ...stitchSettings, align: event.target.checked })} />Align UV islands</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={align && scale} disabled={locked || !align}
-          onChange={event => setScale(event.target.checked)} />Scale UV islands</label>
-        <ModelNumber label="Stitch bias" value={bias} min={0} max={1} step={.05} disabled={locked} onChange={setBias} />
+          onChange={event => setStitchSettings({ ...stitchSettings, scale: event.target.checked })} />Scale UV islands</label>
+        <ModelNumber label="Stitch bias" value={bias} min={0} max={1} step={.05} disabled={locked} onChange={value => setStitchSettings({ ...stitchSettings, bias: value })} />
         <label className="flex items-center gap-2"><input type="checkbox" checked={weld} disabled={locked}
-          onChange={event => setWeld(event.target.checked)} />Weld stitched points</label>
+          onChange={event => setStitchSettings({ ...stitchSettings, weld: event.target.checked })} />Weld stitched points</label>
       </> : <>
         <label className={styles.field}>Weld placement
           <select value={placement} disabled={locked} onChange={event => setPlacement(event.target.value as UvWeldPlacement)}>
@@ -74,12 +73,12 @@ export function ModelUvJoinControls({ topology, selection, projection, disabled 
       </p>}
       <div className={styles.uvActions}>
         {join.pending ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply {label}</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel {label}</button>
-        </> : join.solving ? <button type="button" className={styles.listButton} onClick={join.stop}>Stop UV join</button>
-          : <button type="button" className={styles.primary} disabled={locked || ids.length < (mode === 'point' ? 2 : 1)}
-            onClick={() => selectedTool === 'stitch' ? join.stitch(ids, { anchor, align, scale, bias, weld })
-              : join.weld({ mode, ids }, placement, weight)}>Preview {label}</button>}
+          <ModelUvAction label={`Apply ${label}`} icon="apply" hint="Commit the proposed UV join." onClick={projection.apply} />
+          <ModelUvAction label={`Cancel ${label}`} icon="cancel" hint="Discard the proposed UV join." onClick={projection.cancel} />
+        </> : join.solving ? <ModelUvAction label="Stop UV join" icon="stop" hint="Stop the current UV join operation." onClick={join.stop} />
+          : <ModelUvAction label={`Preview ${label}`} icon={selectedTool === 'stitch' ? 'link' : 'weld'}
+            hint="Preview matching UV edges or points before applying." disabled={selectedTool === 'stitch' ? !actions.canStitch : !actions.canWeld}
+            onClick={selectedTool === 'stitch' ? actions.stitch : actions.weld} />}
       </div>
     </details>
   </section>

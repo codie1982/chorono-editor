@@ -1,7 +1,16 @@
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { FractureBounds2D, FracturePoint2D } from '@/lib/types/fracture'
-import type { RigidBodyAuthoring, RigidBodySnapshot } from '@/lib/types/physics'
+import type { RigidBodyAuthoring, RigidBodyMaterial, RigidBodySnapshot } from '@/lib/types/physics'
 import { rigidCenterFromLocalPoint, rigidCenterFromVisual } from './RigidVisualTransform'
+import { mayDriveKinematicPath } from './RigidKinematicMotion'
+
+/** Shared defaults for persistent body authoring and legacy bake inputs. */
+export const DEFAULT_RIGID_BODY_MATERIAL: RigidBodyMaterial = Object.freeze({
+  densityKgPerSquareMeter: 1,
+  friction: 0.2,
+  restitution: 0.2,
+  airFriction: 0.01,
+})
 
 const TRANSFORM_PATHS = new Set([
   'transform.x', 'transform.y', 'transform.scaleX', 'transform.scaleY',
@@ -36,11 +45,12 @@ export class RigidBodyLayerCompiler {
     scene: ChronoScene,
     authoring: RigidBodyAuthoring,
     prepared?: PreparedConvexColliderGeometry | PreparedCompoundColliderGeometry,
+    kinematicTimelineId?: string,
   ): RigidBodySnapshot {
     const layer = scene.layers.find(candidate => candidate.id === authoring.layerId)
     if (!layer) throw new Error(`Rigid body layer does not exist: ${authoring.layerId}`)
-    this.assertCommon(scene, layer, authoring)
-    if (authoring.collider === 'rectangle') return this.rectangle(layer, authoring)
+    this.assertCommon(scene, layer, authoring, kinematicTimelineId)
+    if (authoring.collider === 'rectangle' || authoring.collider === 'circle') return this.box(layer, authoring)
     if (authoring.collider === 'convexPolygon') {
       if (!prepared || !('polygon' in prepared) || prepared.polygon.length < 3) {
         throw new Error(`Convex rigid body ${layer.id} requires prepared collider geometry`)
@@ -78,8 +88,11 @@ export class RigidBodyLayerCompiler {
     })
   }
 
-  private rectangle(layer: Layer, authoring: RigidBodyAuthoring): RigidBodySnapshot {
-    if (!isRectangleVisualLayer(layer)) throw new Error(`Rigid body ${layer.id} must be a rectangle shape or image layer`)
+  private box(layer: Layer, authoring: RigidBodyAuthoring): RigidBodySnapshot {
+    if (authoring.collider === 'rectangle' && !isRectangleVisualLayer(layer))
+      throw new Error(`Rigid body ${layer.id} must be a rectangle shape or image layer`)
+    if (authoring.collider === 'circle' && getRigidBodyCollider(layer) !== 'circle')
+      throw new Error(`Rigid body ${layer.id} must be a circle with equal width and height`)
     const size = layer.size
     if (!size || !Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) {
       throw new RangeError(`Rigid body ${layer.id} requires positive finite rectangle dimensions`)
@@ -153,7 +166,7 @@ export class RigidBodyLayerCompiler {
     }
   }
 
-  private assertCommon(scene: ChronoScene, layer: Layer, authoring: RigidBodyAuthoring): void {
+  private assertCommon(scene: ChronoScene, layer: Layer, authoring: RigidBodyAuthoring, kinematicTimelineId?: string): void {
     if (layer.parentId || layer.instanceOf) throw new Error(`Rigid body ${layer.id} cannot use hierarchy or live instances yet`)
     if (layer.motionPath || layer.followPath) throw new Error(`Rigid body ${layer.id} cannot use a motion/follow path`)
     Object.entries(layer.transform).forEach(([field, value]) => assertFinite(value, `Rigid body ${layer.id} transform.${field}`))
@@ -161,19 +174,21 @@ export class RigidBodyLayerCompiler {
       || Math.abs(layer.transform.scaleX - layer.transform.scaleY) > 1e-9) {
       throw new Error(`Rigid body ${layer.id} requires positive uniform scale`)
     }
-    this.assertNoTransformWriter(scene, layer)
-    assertMaterial(authoring, layer.id)
+    assertRigidBodyPolicies(authoring)
+    this.assertNoTransformWriter(scene, layer, authoring.motionType === 'kinematic' ? kinematicTimelineId : undefined)
+    assertRigidBodyMaterial(authoring.material, layer.id)
     assertFinite(authoring.initialVelocityPxPerSecond.x, `Rigid body ${layer.id} velocity x`)
     assertFinite(authoring.initialVelocityPxPerSecond.y, `Rigid body ${layer.id} velocity y`)
     assertFinite(authoring.initialAngularVelocityDegPerSecond, `Rigid body ${layer.id} angular velocity`)
   }
 
-  private assertNoTransformWriter(scene: ChronoScene, layer: Layer): void {
+  private assertNoTransformWriter(scene: ChronoScene, layer: Layer, kinematicTimelineId?: string): void {
     const prefix = `layers.${layer.id}.`
-    const track = scene.timelines.flatMap(timeline => timeline.tracks).find(candidate => (
-      candidate.target.startsWith(prefix) && TRANSFORM_PATHS.has(candidate.target.slice(prefix.length))
-      && (candidate.keyframes.length > 0 || candidate.controller !== undefined)
-    ))
+    const track = scene.timelines.flatMap(timeline => timeline.tracks.filter(candidate => {
+      if (!candidate.target.startsWith(prefix) || !candidate.keyframes.length && candidate.controller === undefined) return false
+      const path = candidate.target.slice(prefix.length)
+      return TRANSFORM_PATHS.has(path) && !(timeline.id === kinematicTimelineId && mayDriveKinematicPath(path))
+    }))[0]
     if (track) throw new Error(`Rigid body ${layer.id} transform is already animated: ${track.target}`)
     if (Object.keys(layer.propertyExpressions?.fields ?? {}).some(path => TRANSFORM_PATHS.has(path))) {
       throw new Error(`Rigid body ${layer.id} transform has a live expression`)
@@ -189,6 +204,33 @@ export class RigidBodyLayerCompiler {
       && TRANSFORM_PATHS.has(wire.target.propertyPath))) {
       throw new Error(`Rigid body ${layer.id} transform has an enabled parameter wire`)
     }
+  }
+}
+
+/** Return the precise collider available for native world authoring. Legacy
+ * rectangle-only pickers continue to use their existing narrower predicate. */
+export function getRigidBodyCollider(layer: Layer): 'rectangle' | 'circle' | null {
+  if (isRigidRectangleLayerCandidate(layer)) return 'rectangle'
+  const size = layer.size
+  return layer.type === 'shape' && (layer.shapeKind ?? layer.shape) === 'circle' && size
+    && Number.isFinite(size.width) && size.width > 0 && Math.abs(size.width - size.height) <= 1e-9
+    && !layer.parentId && !layer.instanceOf && Number.isFinite(layer.transform.scaleX) && layer.transform.scaleX > 0
+    && Math.abs(layer.transform.scaleX - layer.transform.scaleY) <= 1e-9 ? 'circle' : null
+}
+
+/** Validate authored, direct compiler and persisted body policies alike. */
+export function assertRigidBodyPolicies(body: Pick<RigidBodyAuthoring, 'motionType' | 'initialActivation' | 'collisionFilter' | 'contactMaterial'>): void {
+  if (body.contactMaterial !== undefined && (body.contactMaterial !== 'authored' || body.motionType !== 'static')) {
+    throw new Error('Authored static contact material requires a Static body.')
+  }
+  if (body.initialActivation !== undefined && body.initialActivation !== 'immediately'
+    && (body.initialActivation !== 'onImpact' || body.motionType !== 'dynamic')) {
+    throw new Error('On Impact activation requires a Dynamic body.')
+  }
+  const filter = body.collisionFilter
+  if (filter !== undefined && (!filter || !Number.isInteger(filter.category) || filter.category <= 0 || filter.category > 32768
+    || (filter.category & (filter.category - 1)) !== 0 || !Number.isInteger(filter.mask) || filter.mask < 0 || filter.mask > 65535)) {
+    throw new Error('Invalid rigid collision category or mask.')
   }
 }
 
@@ -208,8 +250,8 @@ function isRectangleVisualLayer(layer: Layer): boolean {
     || (layer.type === 'image' && !!layer.image)
 }
 
-function assertMaterial(authoring: RigidBodyAuthoring, layerId: string): void {
-  const material = authoring.material
+/** Authored and imported body material must satisfy the same solver ranges. */
+export function assertRigidBodyMaterial(material: RigidBodyMaterial, layerId: string): void {
   if (!material || !Number.isFinite(material.densityKgPerSquareMeter) || material.densityKgPerSquareMeter <= 0) {
     throw new RangeError(`Rigid body ${layerId} density must be positive and finite`)
   }

@@ -4,6 +4,7 @@ import type { ParticleGraphNode, ParticleAttribute } from '../graph'
 import type { ParticleVector } from '../inspection'
 import { particleChannelRandom } from './ParticleSourceKernel'
 import { runtimeParticleSet, runtimeSample } from './ParticleRuntimeTypes'
+import { particleLifetimeRange } from './ParticleLifetimeRange'
 import type { MutableSimulationParticle, ParticleTickContext, ParticleRuntimeValue, ParticleField } from './ParticleRuntimeTypes'
 
 /** Scalar/vector-only input, rejecting accidental field sampling without a particle context. */
@@ -28,9 +29,15 @@ function dampingRate(value: number | ParticleVector, nodeId: string): number {
 export class ParticleDataKernel {
   /** Execute a validated node and publish its typed outputs into this tick only. */
   run(node: ParticleGraphNode, c: ParticleTickContext): void {
-    const p = c.program.source.asset.parameters[node.id], input = (port: string) => c.input(node, port)[0]
+    const p = c.parameters(node), input = (port: string) => c.input(node, port)[0]
     const data = (port: string, fallback: number | ParticleVector) => uniform(input(port), fallback)
     const field = (role: ParticleField['role'], sample: ParticleField['sample']) => c.output(node, 'acceleration', { kind: 'field', role, sample })
+    if (p.helperId) {
+      const sample = c.environment.accelerationHelper?.(p.helperId)
+      if (!sample) throw new Error(`Particle node ${node.id}: acceleration helper is unavailable.`)
+      field('acceleration', particle => sample(particle.position))
+      return
+    }
     switch (node.kind) {
       case 'data.scalar': c.output(node, 'value', { kind: 'scalar', value: p.value as number }); return
       case 'data.vector': {
@@ -77,16 +84,25 @@ export class ParticleDataKernel {
         return
       case 'field.drag': field('damping', (particle, h) => h ? scale(particle.velocity, Math.expm1(-dampingRate(data('drag', p.drag!), node.id) * h) / h) : scale(particle.velocity, 0)); return
     }
-    const set = runtimeParticleSet(c, node), particles = set.ids.map(id => c.particles.get(id)!).filter(Boolean)
+    const set = runtimeParticleSet(c, node)
+    if (node.kind === 'output.distanceToPoint') {
+      c.output(node, 'particles', set)
+      return
+    }
+    const particles = set.ids.map(id => c.particles.get(id)!).filter(Boolean)
     switch (node.kind) {
-      case 'state.initialize':
+      case 'state.initialize': {
+        const [minimum, maximum] = particleLifetimeRange(p, node.id)
         for (const particle of particles) if (particle.bornTick === c.tick && particle.spawnDepth === 0) {
           const jitter = p.velocityJitter!, velocity = p.velocity!
           const axis = (i: number) => velocity[i]! + (particleChannelRandom(c, particle.particleId, node.id, `velocity-${i}`) * 2 - 1) * jitter[i]!
           particle.velocity = c.program.dimensions === 2 ? [axis(0), axis(1)] : [axis(0), axis(1), axis(2)]
-          particle.lifetimeSeconds = p.lifetimeSeconds!; particle.radiusMeters = p.radiusMeters!; particle.group = p.group!
+          particle.lifetimeSeconds = minimum === maximum ? minimum
+            : minimum + (maximum - minimum) * particleChannelRandom(c, particle.particleId, node.id, 'lifetime')
+          particle.radiusMeters = p.radiusMeters!; particle.group = p.group!
         }
         break
+      }
       case 'state.setLifetime': {
         const seconds = data('lifetime', p.lifetimeSeconds!)
         if (typeof seconds !== 'number' || seconds <= 0) throw new Error(`${node.id}: invalid lifetime seconds`)
@@ -127,7 +143,7 @@ export class ParticleDataKernel {
           if (particle.alive && c.end >= particle.birthTimeSeconds + particle.lifetimeSeconds) {
             particle.alive = false; particle.deathTimeSeconds = Math.max(c.start, particle.birthTimeSeconds + particle.lifetimeSeconds)
             c.emit({ type: 'death', particleId: particle.particleId, parentParticleId: particle.parentParticleId, sourceEventId: null,
-              nodeId: node.id, timeSeconds: particle.deathTimeSeconds, colliderId: null, reason: 'lifetime' })
+              nodeId: node.id, timeSeconds: particle.deathTimeSeconds, colliderId: null, reason: 'lifetime', position: particle.position })
           }
           particle.ageSeconds = (particle.deathTimeSeconds ?? c.end) - particle.birthTimeSeconds
         }

@@ -1,9 +1,10 @@
+import { EFFECT_PARAMETER_PATH_PREFIX } from '../effects/EffectParameterChannels'
 // ── Parameter Wiring helpers (BL-05) ──────────────────────────────────────────
 // Pure lookup + formatting utilities for ParameterWire / ParameterRef. Kept
 // outside the runtime evaluator so the editor UI (inspector icons, list panel,
 // modal pickers) can share them with the runtime without circular deps.
 
-import { ANIMATABLE_PROPERTIES } from '../types/editor'
+import { readAuthoredWireProperty, wireLayerChannels } from './WireChannels'
 import type {
   ChronoScene, Layer, ParameterRef, ParameterValueType, ParameterWire,
 } from '../types'
@@ -113,18 +114,8 @@ export function formatParameterRef(ref: ParameterRef, scene: ChronoScene): strin
 // Enumeration — drives the SourceParameterPicker tree
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Every animatable property on a layer, as ParameterRefs. Filters out
- *  properties whose layerTypes don't include this layer's type. */
-export function listLayerParameterRefs(layer: Layer): ParameterRef[] {
-  const legacy: ParameterRef[] = ANIMATABLE_PROPERTIES
-    .filter((p) => !p.layerTypes || p.layerTypes.includes(layer.type))
-    .map((p) => ({
-      layerId: layer.id,
-      propertyPath: p.path,
-      valueType: 'number' as ParameterValueType,
-    }))
-  return [...legacy, ...Object.entries(layer.model3dInputValues ?? {}).map(([id, value]): ParameterRef => ({ layerId: layer.id, propertyPath: `model3dInputValues.${id}`, valueType: typeof value === 'boolean' ? 'boolean' : 'number' })), ...Object.entries(layer.model3d?.content?.parameters ?? {}).map(([id, p]): ParameterRef => ({ layerId: layer.id, propertyPath: `model3d.content.parameters.${id}.value`, valueType: p.type }))]
-}
+/** List typed channels shared by the Wire pickers. */
+export const listLayerParameterRefs = wireLayerChannels
 
 /** Every scene parameter as a ParameterRef. */
 export function listSceneParameterRefs(scene: ChronoScene): ParameterRef[] {
@@ -183,12 +174,17 @@ function isRefBroken(ref: ParameterRef, scene: ChronoScene): boolean {
   if (ref.layerId) {
     const layer = scene.layers.find((l) => l.id === ref.layerId)
     if (!layer) return true
-    // propertyPath sanity — accept if it matches a known animatable property
-    // OR a simple dot-path that resolves on the live layer. The "resolve"
-    // path is forgiving; we don't want to flag wires every time a property
-    // is added to ANIMATABLE_PROPERTIES.
-    return false
+    if (ref.modifierId) return false
+    try { return readAuthoredWireProperty(layer, ref.propertyPath) === undefined } catch { return true }
   }
   // Scene parameter
   return !scene.parameters.some((p) => p.id === ref.propertyPath)
+}
+
+
+/** Identify Wire semantics that basic published players cannot interpret. */
+export function needsTypedWirePlayback(wire: ParameterWire): boolean {
+  return wire.enabled && ([wire.source, wire.target].some(ref =>
+    ref.propertyPath.startsWith(EFFECT_PARAMETER_PATH_PREFIX) || ref.valueType === 'color' || ref.valueType === 'vec2')
+    || wire.target.valueType === 'string')
 }

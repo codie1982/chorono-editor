@@ -8,6 +8,7 @@ import type { UvQualityLayer } from './uvQualityColors'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelUvQualityReport } from './ModelUvQualityReport'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Inspect the active UV channel and stage physical density changes with the
@@ -47,9 +48,9 @@ export function ModelUvQualityControls({ projection, quality, selection, layer, 
         onChange={event => { quality.clear(); setCompare(event.target.checked) }} />Compare to density target</label>
       {state?.pending ? <>
         <div role="status" className={styles.muted}>Measuring UVs…</div>
-        <button type="button" className={styles.listButton} onClick={quality.clear}>Stop analysis</button>
-      </> : <button type="button" className={styles.primary} disabled={disabled}
-        onClick={() => quality.analyze(limit, compare && density.physical ? target : undefined)}>Analyze UVs</button>}
+        <ModelUvAction label="Stop analysis" icon="stop" hint="Cancel the current UV quality analysis." onClick={quality.clear} />
+      </> : <ModelUvAction label="Analyze UVs" icon="search" hint="Measure UV stretch and texel density." disabled={disabled}
+        onClick={() => quality.analyze(limit, compare && density.physical ? target : undefined)} />}
       {state?.error && <p role="alert">{state.error}</p>}
       {state?.report && <ModelUvQualityReport report={state.report} layer={layer} onLayer={onLayer} selectFaces={selection.selectFaces} />}
 
@@ -69,14 +70,14 @@ export function ModelUvQualityControls({ projection, quality, selection, layer, 
       </div>}
       <div className={styles.uvActions}>
         {density.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply density</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel density</button>
-        </> : density.solving ? <button type="button" className={styles.listButton} onClick={density.stop}>Stop density edit</button>
+          <ModelUvAction label="Apply density" icon="apply" hint="Commit the previewed density changes." onClick={projection.apply} />
+          <ModelUvAction label="Cancel density" icon="cancel" hint="Discard the density preview." onClick={projection.cancel} />
+        </> : density.solving ? <ModelUvAction label="Stop density edit" icon="stop" hint="Stop recalculating island density." onClick={density.stop} />
           : <>
-            <button type="button" className={styles.listButton} disabled={locked || !density.physical || !islands.length}
-              onClick={() => density.preview(islands, { kind: 'target', target })}>Preview target density</button>
-            <button type="button" className={styles.listButton} disabled={locked || !density.physical || islands.length < 2}
-              onClick={() => density.preview(islands, { kind: 'equalize', weight })}>Preview equalize density</button>
+            <ModelUvAction label="Preview target density" icon="fit" hint="Preview island scale at the specified texel density."
+              disabled={locked || !density.physical || !islands.length} onClick={() => density.preview(islands, { kind: 'target', target })} />
+            <ModelUvAction label="Preview equalize density" icon="layers" hint="Preview matching texel density across selected islands."
+              disabled={locked || !density.physical || islands.length < 2} onClick={() => density.preview(islands, { kind: 'equalize', weight })} />
           </>}
       </div>
     </details>

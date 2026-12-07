@@ -20,6 +20,15 @@ export interface ModelObjectArrayPlan {
   readonly newObjects: number
 }
 
+/** Maximum repeats of a selected group, including its existing occurrence.
+ * Native shapes and meshes share the scene's capacity. No selection can
+ * produce copies. Counts describe source records, independent of materials,
+ * coordinates and geometry byte/placement validation. */
+export function modelObjectArrayCountLimit(data: Model3DData, sourceCount: number): number {
+  const used = (data.modeling?.objects.length ?? 0) + (data.shapes?.objects.length ?? 0)
+  return sourceCount > 0 ? 1 + Math.floor(Math.max(0, MAX_PRIMITIVE_OBJECTS - used) / sourceCount) : 1
+}
+
 /** Prepare a native selection-group array without allocating copy IDs or mesh
  * payloads. World uses authored scene placement at its pinned content time;
  * local uses the first selected object's full uniform TRS reference frame.
@@ -36,7 +45,7 @@ export function prepareModelObjectArray(data: Model3DData, objectIds: readonly s
   const objects = data.modeling?.objects ?? [], sources = objectIds.map(id => objects.find(object => object.id === id))
   if (!['world', 'local'].includes(String(space)) || !objectIds.length || new Set(objectIds).size !== objectIds.length || sources.some(object => !object || object.frozen || object.visible === false)) throw new Error('Array requires selected visible, unfrozen native objects and world/local space.')
   const selected = sources.map(object => object!), newObjects = selected.length * (count - 1)
-  if (objects.length + (data.shapes?.objects.length ?? 0) + newObjects > MAX_PRIMITIVE_OBJECTS) throw new Error('Array exceeds the 16 native-object production budget.')
+  if (count > modelObjectArrayCountLimit(data, selected.length)) throw new Error('Array exceeds the 16 native-object production budget.')
   const effective = cloneMode === 'copy' ? selected.map(object => resolvePrimitiveReference(object, objects)) : []
   const expanded = [...objects, ...Array.from({ length: count - 1 }, () => effective).flat()]
   const bytes = measureJson({ ...data.modeling, objects: expanded }, { maxBytes: 8 * 1024 ** 2, maxNodes: 800_000 }).utf8Bytes

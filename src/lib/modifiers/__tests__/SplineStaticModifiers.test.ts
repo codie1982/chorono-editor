@@ -21,71 +21,73 @@ function add(scene: ChronoScene, type: string, selection?: Parameters<typeof pre
   const plan = prepareAddModifier(scene, scene.layers[0].id, type, selection)
   return { ...plan, scene: plan.command.execute(scene) }
 }
+const visualSpline = (scene: ChronoScene) => projectModifierStacks(scene, true).layers[0].spline!
 
 describe('static spline modifier package', () => {
   it('registers the Phase 1 choices while preserving every legacy type/flag and default contract', () => {
-    expect(geometryModifierRegistry.list().filter(d => d.category === 'spline' && d.addable && !d.legacySplineTool).map(d => d.type)).toEqual(['offsetPath', 'roundCorners', 'pathSimplify', 'pathSmoothing', 'pathResample', 'zigZag', 'puckerBloat', 'splineRepeater', 'strokeToPath', 'liveOutline'])
+    expect(geometryModifierRegistry.list().filter(d => d.category === 'spline' && d.addable && !d.legacySplineTool).map(d => d.type)).toEqual(['offsetPath', 'roundCorners', 'pathSimplify', 'pathSmoothing', 'pathResample', 'zigZag', 'splineNoise', 'puckerBloat', 'splineRepeater', 'strokeToPath', 'liveOutline'])
     for (const type of ['offset', 'outline', 'chamfer', 'fillet']) expect(geometryModifierRegistry.get(type).descriptor.legacySplineTool).toBe(true)
     const { scene, layer } = fixture(), old = add(scene, 'offset'), modern = add(scene, 'offsetPath'), objectId = Object.keys(layer.spline!.subShapes)[0]
     expect(old.scene.layers[0].spline!.subShapes[objectId]).toBeUndefined()
     expect(modern.scene.layers[0].spline!.subShapes[objectId]).toBeDefined()
-    expect(splineToPathDefinition(modern.scene.layers[0].spline!)).toEqual(splineToPathDefinition(old.scene.layers[0].spline!))
+    expect(splineToPathDefinition(visualSpline(modern.scene))).toEqual(splineToPathDefinition(old.scene.layers[0].spline!))
   })
-  it.each(['offsetPath', 'roundCorners', 'pathSimplify', 'pathSmoothing'])('%s is deterministic, immutable, portable and one exact Undo/Redo with the existing source/paint/TRS contracts', type => {
+  it.each(['offsetPath', 'roundCorners', 'pathSimplify', 'pathSmoothing', 'zigZag', 'splineNoise'])('%s is deterministic, immutable, portable and one exact Undo/Redo with the existing source/paint/TRS contracts', type => {
     const { scene, layer } = fixture(), before = structuredClone(scene), result = add(scene, type)
     expect(result.warning).toBeUndefined(); expect(result.scene.layers[0].transform).toEqual(layer.transform); expect(result.scene.layers[0].style).toEqual(layer.style)
-    const stack = result.scene.layers[0].modifierStack!, a = modifierStackService.execute(result.scene.layers[0], stack), b = modifierStackService.execute(result.scene.layers[0], stack)
-    expect(a.spline).toEqual(b.spline); expect(stack.source).toEqual({ kind: 'spline', spline: layer.spline })
-    expect(parseSceneJson(JSON.stringify(result.scene), true).layers[0].modifierStack).toEqual(stack)
+    const stack = result.scene.layers[0].modifierStack!, authored = modifierStackService.execute(result.scene.layers[0], stack)
+    expect(authored.spline).toEqual(layer.spline); expect(stack.source).toEqual({ kind: 'spline', spline: layer.spline })
+    const reloaded = parseSceneJson(JSON.stringify(result.scene), true)
+    expect(reloaded.layers[0].modifierStack).toEqual(stack)
     const clone = cloneLayerForDuplicate(result.scene.layers[0]); expect(clone.modifierStack).toEqual(stack); expect(clone.modifierStack).not.toBe(stack)
-    expect(projectModifierStacks(result.scene).layers[0].spline).toEqual(a.spline)
-    const runtime = defaultRuntimeSceneCompiler.compile(result.scene); expect(runtime.layers[0].modifierStack).toBeUndefined(); expect(runtime.layers[0].spline).toEqual(a.spline)
+    expect(visualSpline(result.scene)).toEqual(visualSpline(reloaded))
+    const runtime = defaultRuntimeSceneCompiler.compile(result.scene); expect(runtime.layers[0].modifierStack).toBeUndefined(); expect(runtime.layers[0].spline).toEqual(visualSpline(result.scene))
     const undone = result.command.undo(result.scene); expect(undone).toEqual(before); expect(result.command.execute(undone)).toEqual(result.scene); expect(scene).toEqual(before)
   })
   it('modern Offset retains scoped Object identity/interpolation and unselected holes/objects through parameter changes', () => {
     const ring = createDonutSpline({ outerRadius: 40, innerRadius: 15 }), other = createRectangleSpline({ width: 10, height: 8 }), id = Object.keys(ring.subShapes)[0]
     const data = mergeSplineData(setSplineObjectInterpolation(ring, [id], .1), other), { scene, layer } = fixture(data)
-    const first = add(scene, 'offsetPath', { contourIds: Object.keys(ring.contours) }), result = first.scene.layers[0].spline!
+    const first = add(scene, 'offsetPath', { contourIds: Object.keys(ring.contours) }), result = visualSpline(first.scene)
     expect(first.warning).toBeUndefined(); expect(result.subShapes[id].contourIds).toHaveLength(2); expect(result.subShapes[id].interpolation).toEqual({ version: 1, tolerancePx: .1 })
     for (const point of Object.values(other.points)) expect(result.points[point.id]).toEqual(point)
     const changed = makeExecuteModifierStackCmd(first.scene, layer.id, { [first.modifierId]: { distancePx: 5 } }).execute(first.scene)
-    expect(changed.layers[0].spline!.subShapes[id].name).toBe(data.subShapes[id].name)
+    expect(visualSpline(changed).subShapes[id].name).toBe(data.subShapes[id].name)
     expect(changed.layers[0].modifierStack!.source).toEqual({ kind: 'spline', spline: data })
   })
   it('Simplify re-evaluates original anchors at each tolerance, never accumulating prior simplification', () => {
     const data = createPolylineSpline(Array.from({ length: 21 }, (_, i) => ({ x: i * 5, y: Math.sin(i) * .1 })), false), { scene, layer } = fixture(data)
-    const first = add(scene, 'pathSimplify'), coarse = first.scene.layers[0].spline!
+    const first = add(scene, 'pathSimplify'), coarse = visualSpline(first.scene)
     const fine = makeExecuteModifierStackCmd(first.scene, layer.id, { [first.modifierId]: { tolerancePx: .001 } }).execute(first.scene)
-    expect(Object.keys(fine.layers[0].spline!.points).length).toBeGreaterThan(Object.keys(coarse.points).length)
+    expect(Object.keys(visualSpline(fine).points).length).toBeGreaterThan(Object.keys(coarse.points).length)
     const coarseAgain = makeExecuteModifierStackCmd(fine, layer.id, { [first.modifierId]: { tolerancePx: .5 } }).execute(fine)
-    expect(coarseAgain.layers[0].spline).toEqual(coarse)
+    expect(visualSpline(coarseAgain)).toEqual(coarse)
     expect(first.scene.layers[0].modifierStack!.source).toEqual({ kind: 'spline', spline: data })
   })
   it('Object scope is captured from stage input and rejects missing/stale targets instead of expanding to all', () => {
     const ring = createDonutSpline({ outerRadius: 40, innerRadius: 15 }), rectangle = createRectangleSpline({ width: 20, height: 10 }), data = mergeSplineData(ring, rectangle), ids = Object.keys(ring.subShapes)
-    const { scene, layer } = fixture(data), first = add(scene, 'pathSmoothing', { objectIds: ids }), result = first.scene.layers[0].spline!
+    const { scene, layer } = fixture(data), first = add(scene, 'pathSmoothing', { objectIds: ids }), result = visualSpline(first.scene)
     expect(first.warning).toBeUndefined()
     for (const point of Object.values(data.points)) { expect(result.points[point.id].x).toBe(point.x); expect(result.points[point.id].y).toBe(point.y) }
     for (const point of Object.values(rectangle.points)) expect(result.points[point.id]).toEqual(point)
     expect(() => makeExecuteModifierStackCmd(first.scene, layer.id, { [first.modifierId]: { objectIds: ['missing'] } })).toThrow('existing elements')
     const divided = divideSplineEdges(data, Object.keys(ring.segments), 2)
     expect(() => makeSetModifierSourceCmd(first.scene, layer.id, { kind: 'spline', spline: divided })).toThrow('Upstream topology')
-    expect(first.scene.layers[0].spline).toEqual(result)
+    expect(visualSpline(first.scene)).toEqual(result)
   })
   it('orders noncommuting operations, applies a settings batch once and supports arbitrary removal/toggle/Bake', () => {
     const { scene, layer } = fixture(), first = add(scene, 'offsetPath'), second = add(first.scene, 'roundCorners')
     expect(second.warning).toBeUndefined()
     const moved = makeMoveModifierCmd(second.scene, layer.id, second.modifierId, -1).execute(second.scene)
-    expect(moved.layers[0].spline).not.toEqual(second.scene.layers[0].spline)
+    expect(visualSpline(moved)).not.toEqual(visualSpline(second.scene))
     const executed = makeExecuteModifierStackCmd(second.scene, layer.id, { [first.modifierId]: { distancePx: 3 }, [second.modifierId]: { radiusPx: 2 } })
-    const changed = executed.execute(second.scene); expect(computeSplineBounds(changed.layers[0].spline!).width).toBeCloseTo(106)
+    const changed = executed.execute(second.scene); expect(computeSplineBounds(visualSpline(changed)).width).toBeCloseTo(106)
     expect(executed.undo(changed)).toEqual(second.scene)
     const removed = makeRemoveModifierCmd(changed, layer.id, first.modifierId).execute(changed)
     expect(removed.layers[0].modifierStack!.modifiers.map(record => record.type)).toEqual(['roundCorners'])
     const off = makeToggleModifierCmd(removed, layer.id, second.modifierId, false).execute(removed)
     expect(off.layers[0].spline).toEqual(layer.spline)
     const baked = makeBakeModifierStackCmd(changed, layer.id).execute(changed)
-    expect(baked.layers[0].modifierStack).toBeUndefined(); expect(baked.layers[0].spline).toEqual(changed.layers[0].spline)
+    expect(baked.layers[0].modifierStack).toBeUndefined(); expect(baked.layers[0].spline).toEqual(visualSpline(changed))
   })
   it('adds unsupported defaults disabled, then refuses invalid activation/late source authority atomically', () => {
     const { scene, layer } = fixture(createCircleSpline({ radius: 30 })), first = add(scene, 'roundCorners')
@@ -114,7 +116,7 @@ describe('static spline modifier package', () => {
       expect(command.undo(result)).toBe(added.scene)
       expect(command.execute(added.scene)).toEqual(result)
       const reloaded = parseSceneJson(JSON.stringify(result), true)
-      expect(projectModifierStacks(reloaded).layers[0].spline).toEqual(result.layers[0].spline)
+      expect(visualSpline(reloaded)).toEqual(visualSpline(result))
     }
     expect(baked).toEqual(before)
     const legacy = add(baked, 'fillet')

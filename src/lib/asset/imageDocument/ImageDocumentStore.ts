@@ -15,17 +15,31 @@ export class ImageDocumentStore {
   private future:ImageDocumentSnapshot[]=[]
   private readonly listeners=new Set<()=>void>()
   private readonly sources=new AssetSourceOwner()
-  private readonly base:ImageDocumentSnapshot
+  private base:ImageDocumentSnapshot
   constructor(document:LayeredImageDocument,assets:Asset[]=[]){assertSnapshot(document,assets);this.current=this.base={document,assets};this.sync()}
   readonly getSnapshot=()=>this.current
   readonly subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}
   get canUndo():boolean{return !!this.past.length}
   get canRedo():boolean{return !!this.future.length}
-  get dirty():boolean{return this.current!==this.base}
+  get dirty():boolean{return this.current.document!==this.base.document||this.current.assets!==this.base.assets}
   /** Activate URL ownership at mount; construction itself starts no resources. */
   start():void{this.sources.start()}
   /** Release all runtime pins; immutable snapshots may be reactivated by start. */
   stop():void{this.sources.stop()}
+  /** Replace the workspace's document after validation. History and the saved
+   * baseline belong to the new document, not the previous file. */
+  replace(document:LayeredImageDocument,assets:Asset[]=[]):void{
+    assertSnapshot(document,assets)
+    this.current=this.base={document,assets}
+    this.past=[];this.future=[];this.publish()
+  }
+  /** Mark the exact downloaded snapshot as the baseline; a late completion
+   * must not mark a subsequent edit or a different document as saved. */
+  markSaved(snapshot:ImageDocumentSnapshot):void{
+    if(snapshot!==this.current)return
+    this.base=snapshot;this.current={...snapshot}
+    this.publish()
+  }
   /** Publish one complete source edit; caller must finish/cancel pointer drafts
    * before invoking. Invalid/oversized edits preserve history and source. */
   commit(document:LayeredImageDocument,assets=this.current.assets):void {

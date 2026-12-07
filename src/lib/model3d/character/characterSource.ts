@@ -37,7 +37,7 @@ function characterTextureSets(model: Model3DData, from: string, to: string) {
 export function projectCharacterScene(model: Model3DData, source: Pick<ChronoScene, 'assets'>, instanceId: string): ChronoScene {
   const instance = model.content?.instances[instanceId]
   if (!instance) throw new Error('Select an imported character to package.')
-  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view,
+  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, wires: _wires,
     measurement, ...presentation } = model
   const sets = characterTextureSets(model, instanceId, 'primary')
   const clipSource = model.animation
@@ -48,6 +48,14 @@ export function projectCharacterScene(model: Model3DData, source: Pick<ChronoSce
   const animation = clipSource && clips?.length ? { ...clipSource, clips,
     activeClipId: clips.some(clip => clip.id === clipSource.activeClipId) ? clipSource.activeClipId : null } : undefined
   const origin = { x: 0, y: 0, z: 0 }
+  const prefix = characterPrefix(instanceId)
+  const remap = (path: string) => characterPrefix('primary') + path.slice(prefix.length)
+  const connections = (model.wires?.connections ?? []).flatMap(wire => {
+    if (!wire.target.startsWith(prefix)) return []
+    if (wire.enabled && !wire.source.startsWith(prefix)) throw new Error('Disconnect incoming scene wires before packaging the character.')
+    if (!wire.source.startsWith(prefix)) return []
+    return [{ ...wire, source: remap(wire.source), target: remap(wire.target) }]
+  })
   const isolated: Model3DData = { ...presentation, version: model.version === 4 ? 4 : 3, assetId: instance.assetId, animation,
     ...(model.version === 4 && { modeling: { version: 1, objects: [] }, measurement }),
     position: origin, rotation: origin, scale: 1,
@@ -55,6 +63,7 @@ export function projectCharacterScene(model: Model3DData, source: Pick<ChronoSce
       instances: { primary: { ...instance, visible: true, frozen: false, renderable: true, position: origin, rotation: origin, scale: 1 } },
       parameters: Object.fromEntries(characterParameters(model, instanceId, 'primary')) },
     ...(sets.length > 0 && { textureSets: { version: 1, sets } }),
+    ...(connections.length > 0 && { wires: { version: 1, connections } }),
   }
   validateModel(isolated)
   const ids = new Set([instance.assetId, ...modelTextureAssetIds(isolated), ...Array.from(modelTextureDocumentAssetIds(isolated, source.assets))])

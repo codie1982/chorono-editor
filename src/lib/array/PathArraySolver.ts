@@ -85,9 +85,9 @@ export function solvePathArray(
     const px = pathOffsetX + sample.x + nx * settings.normalOffset
     const py = pathOffsetY + sample.y + ny * settings.normalOffset
 
-    const rotation = settings.alignToTangent
-      ? sample.angle
-      : baseRot
+    const orientation = settings.orientation ?? (settings.alignToTangent ? 'tangent' : 'fixed')
+    const heading = orientation === 'fixed' ? baseRot : sample.angle + (orientation === 'normal' ? 90 : 0)
+    const rotation = heading + (settings.rotationOffsetDeg ?? 0)
 
     if (isSourceIndex) {
       out.push({

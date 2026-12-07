@@ -1,13 +1,32 @@
 ---
 name: chorono-setup
-description: Install, start and troubleshoot the local Chorono editor, MCP connection and agent skills for Claude Code, Claude Desktop and Codex.
+description: Launch and troubleshoot the native Chorono Editor. Use the web and MCP setup workflow when the user requests a web editor or agent connection.
 ---
 
 # Chorono setup
 
-Use this workflow when the user asks to install/start Chorono or its editor connection is unavailable. Reuse an already connected editor when appropriate. Installing a skill does not by itself start a process or register an MCP server in the current chat.
+## Launch the desktop editor
 
-## Choose an executable
+For a general request to run or open Chorono, use the native Electron application in the requested branch or worktree.
+
+1. On Apple silicon macOS, look for the worktree's packaged app at `build/desktop/mac-arm64/Chorono Editor.app`. Use `CHORONO_DESKTOP_OUTPUT_ROOT` when that build was directed to a different output directory. Check the bundle version in `Contents/Info.plist`. An existing package may predate the worktree's latest source changes.
+2. If the package is missing or the user requests a build of the current sources, stop any running Next development or production server for that checkout before building. Run `npm run desktop:build` from the selected checkout and use the resulting bundle. Report any missing build prerequisites or packaging errors.
+3. Open the bundle using its absolute path with macOS `open`. Confirm that the **Chorono Editor** window displays the editor. The package starts its own loopback renderer. Keep a general desktop launch in Electron and open a separate browser only when web operation is requested.
+
+### Connect a local MCP client to Electron
+
+In an MCP-enabled package, click **MCP → Connect this editor** in the shared Electron header. This control is also available in Home and 3D Modeling & Animation. Build the STDIO server with `npm run mcp:build` in the matching checkout. Configure the client to launch that checkout's `dist/mcp/server.cjs` with Node and these environment variables.
+
+- `CHORONO_EDITOR_URL=http://127.0.0.1:47640`
+- `CHORONO_MCP_STATE_DIR` set to the `mcp` subdirectory of Electron's user-data directory. Use the app profile for the running package. Keep this directory private.
+
+Use `list_sessions` to verify the Electron session and `get_capabilities({summary:true})` to verify its client tool catalog. `model3dAuthoring` lists the 3D commands from a matching build. The desktop profile owns the token, audit log and portable MCP project exports. Rebuild the app and server together after changing native MCP operations.
+
+## Set up the web editor and MCP
+
+Use this workflow for an explicitly requested web editor or an MCP workflow that calls for the web editor. Reuse an already connected editor when it matches the requested target. Installing a skill does not start a process or register an MCP server in the current chat.
+
+### Choose an executable
 
 The CLI provides `setup`, `start`, `doctor`, `stop` and `skills` commands. Check Node.js 20+; a fresh editor download also needs Git. Report a missing system prerequisite instead of attempting an unrelated privileged OS installation.
 
@@ -16,7 +35,7 @@ The CLI provides `setup`, `start`, `doctor`, `stop` and `skills` commands. Check
 - If the CLI is installed, use `chorono <command>`.
 - If the npm version is actually published, `npx --package @codie1982/chorono@VERSION chorono <command>` can run it without a global install. Before publication use an existing checkout or the local tarball; do not promise that an unpublished package can be downloaded.
 
-## Set up, start and verify
+### Set up, start and verify
 
 1. Choose the user's animation project directory. `setup --project PATH` creates it if needed. With an existing editor, pass `--editor PATH`; otherwise the CLI discovers an ancestor checkout or downloads into the project's `.chorono/editor`. A fresh remote source must contain the MCP/CLI changes. Use `--repo URL --ref BRANCH_OR_TAG` for an explicitly chosen source; the CLI refuses old checkouts without MCP support.
 2. Run `chorono setup --project PATH --json` (plus `--editor` / `--agent` when needed). It installs missing dependencies, builds missing outputs, creates private local bridge credentials, configures selected MCP clients and installs/updates unmodified Chorono skills. It never pulls/resets an existing checkout. Inspect `ok`, client statuses and skill conflicts before proceeding. Existing client entries are preserved; review `stale` or `unverified` entries using the generated snippets, without printing unrelated configuration or backups.
@@ -27,7 +46,7 @@ The CLI provides `setup`, `start`, `doctor`, `stop` and `skills` commands. Check
 
 For rebuilding, stop the running Next server first. `chorono stop --project PATH` stops only a matching background process created by this CLI. For a manually started process, use its original terminal. Then run `chorono setup --project PATH --rebuild`; add `--reinstall` only when refreshing dependencies is needed. One checkout has one managed server; stop it before switching ports/projects, or use another checkout. `--background` is appropriate for agent sessions; foreground `start` occupies the terminal until stopped.
 
-## Scope and existing content
+### Scope and existing content
 
 `--agent codex`, `--agent claude-code`, `--agent claude-desktop` or `all` select client settings; default `all` includes all three. Claude Code gets a project `.mcp.json`; Codex and Claude Desktop use user configuration. Files are backed up before additions, and existing Chorono entries are preserved. For only generated config snippets use `setup --no-clients`. Use `--no-skills` to skip filesystem skill installation.
 

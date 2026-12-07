@@ -28,7 +28,7 @@ export function readMeshVertexEdits(settings: Readonly<Record<string, unknown>>)
  * Ownership, topology validation, native history and tail-stage reuse stay in
  * the existing modifier command/evaluator. Neither input is mutated. */
 export function accumulateMeshVertexEdits(previous: Readonly<Record<string, unknown>> | undefined,
-  geometry: Mesh2DGeometry, delta: MeshTransformSettings, vertexIds?: readonly string[]): MeshVertexEdits | undefined {
+  geometry: Mesh2DGeometry, delta: MeshTransformSettings, vertexIds?: readonly string[], weights?: ReadonlyMap<string, number>): MeshVertexEdits | undefined {
   const edits = previous && readMeshVertexEdits(previous)
   if (edits && edits.topologyHash !== geometry.topology.topologyHash) throw new Error('Mesh topology changed. Reset vertex edits before continuing.')
   const matrix = meshTransformMatrix(delta)
@@ -42,7 +42,9 @@ export function accumulateMeshVertexEdits(previous: Readonly<Record<string, unkn
     if (index === undefined) throw new Error('A selected mesh vertex no longer exists.')
     const point = { x: geometry.positions[index * 2], y: geometry.positions[index * 2 + 1] }, next = matrix.applyToPoint(point)
     const old = offsets.get(id) ?? { x: 0, y: 0 }
-    offsets.set(id, { x: old.x + next.x - point.x, y: old.y + next.y - point.y })
+    const weight = weights?.get(id) ?? 1
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1) throw new Error('Invalid Mesh Soft Selection weight.')
+    offsets.set(id, { x: old.x + weight * (next.x - point.x), y: old.y + weight * (next.y - point.y) })
   }
   return { topologyHash: geometry.topology.topologyHash, offsets: Array.from(offsets, ([id, point]) => [id, point.x, point.y]) }
 }

@@ -80,4 +80,30 @@ describe('authored 3D IK through the editor bridge', () => {
       expect(await editor.call('inspect_model3d_ik', project)).toMatchObject({ ik: null })
     } finally { await editor.close() }
   })
+
+  it('reads the authored pose driver without exposing a pose mutation through the IK tool', async () => {
+    const editor = rigEditor()
+    try {
+      const input = await editor.call('inspect_model3d_ik', project)
+      expect(input.poseDriver).toBeNull()
+      await editor.call('set_model3d_ik', { ...project, assetRevision: input.assetRevision, ik })
+      const scene = editor.host.editor.getScene()
+      const owner = scene.projectModelScenes![0]
+      const primary = owner.model3d.content!.instances.primary
+      const poseDriver = {
+        version: 1 as const, assetRevision: input.assetRevision, hold: 1, holdPosition: .5, samples: [],
+        measurement: { rootId: 'n2', middleId: 'n3', referenceId: 'n2',
+          referenceDirection: { x: 0, y: -1, z: 0 }, startDegrees: 90, endDegrees: 35 },
+      }
+      editor.replaceDocument({ ...scene, projectModelScenes: [{ ...owner, model3d: { ...owner.model3d,
+        content: { ...owner.model3d.content!, instances: { primary: { ...primary, poseDriver } } },
+      } }] })
+      const inspection = await editor.call('inspect_model3d_ik', project)
+      expect(inspection.poseDriver).toEqual(poseDriver)
+      expect(inspection.poseDriver).not.toHaveProperty('angleDegrees')
+      expect(editor.historyLength()).toBe(0)
+      await expect(editor.call('set_model3d_ik', { ...project, assetRevision: input.assetRevision, ik, poseDriver }))
+        .rejects.toThrow(/additional properties/i)
+    } finally { await editor.close() }
+  })
 })

@@ -8,7 +8,7 @@ import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { primitiveRenderGeometry } from '../modeling/poly/PrimitiveRenderGeometry'
 import { assertPrimitiveUvSource, editPrimitiveUv, editPrimitiveUvEdges, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from './primitiveUvChannels'
 import { projectUvFaces } from './uvProjection'
-import { buildUvTopology, uvCornerPointId, uvCutCorners } from './uvTopology'
+import { buildUvTopology, uvCornerPointId, uvCutCorners, uvProjectionBoundaryCuts } from './uvTopology'
 
 it('promotes legacy UVs without changing uploaded coordinates and writes an independent second attribute', () => {
   const box = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(box.geometry)
@@ -64,6 +64,31 @@ it('projects only one logical box face after splitting its shared UV corner', ()
   expect(projected.points[projected.corners[selected.halfEdgeId]]).toEqual(uv[selected.halfEdgeId])
   expect(projected.corners[shared.halfEdgeId]).toBe(keep)
   expect(projected.points[keep]).toEqual(points[keep])
+})
+
+it('disconnects a projected box face boundary even when UV coordinates stay coincident', () => {
+  const box = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(box.geometry)
+  const source = primitiveUvSource(box, mesh), channel = source.channels[0]
+  const faces = primitiveUvProjectionFaces(mesh)
+  const topology = buildUvTopology(faces, channel, corner => uvCornerPointId(channel, corner))
+  const edge = Array.from(topology.edges.values()).find(edge => edge.uses.length === 2)!
+  const [inside, outside] = edge.uses
+  const coincident = { [inside.from.id]: inside.from.uv, [outside.to.id]: inside.from.uv,
+    [inside.to.id]: inside.to.uv, [outside.from.id]: inside.to.uv }
+  const groups = [[inside.from.id, outside.to.id], [inside.to.id, outside.from.id]]
+  const welded = projectPrimitiveUv(box, source, channel.id, coincident, [], undefined, { groups, closeEdges: [edge.id] })
+  const joined = welded.uv!.channels[0]
+  const graph = buildUvTopology(faces, joined, corner => uvCornerPointId(joined, corner))
+  const selected = graph.faces.get(inside.faceId)!
+  const projected = Object.fromEntries(selected.corners.map(corner => [corner.id, corner.uv]))
+  const cuts = uvProjectionBoundaryCuts(graph, new Set([selected.id]))
+  const result = projectPrimitiveUv(welded, welded.uv!, channel.id, projected, cuts, undefined, undefined, { detach: 'boundary' })
+  const split = result.uv!.channels[0]
+  expect(split.cuts).toContain(edge.id)
+  expect(split.corners[inside.from.id]).not.toBe(split.corners[outside.to.id])
+  expect(split.points[split.corners[inside.from.id]]).toEqual(split.points[split.corners[outside.to.id]])
+  expect(split.corners[outside.to.id]).toBe(joined.corners[outside.to.id])
+  expect(result.geometry).toBe(welded.geometry)
 })
 
 
