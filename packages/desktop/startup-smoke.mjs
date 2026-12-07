@@ -26,7 +26,8 @@ export async function exerciseStartupPages(application, page, profile, output, s
   for (const [index, name] of modeNames.entries()) assert.equal(await buttons.nth(index).and(mode(name)).count(), 1)
   assert.equal(await mode('Home').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('dialog').count(), 0)
-  assert.equal(await home.getByRole('heading', { name: 'Chorono Editor', exact: true }).count(), 0)
+  await home.getByRole('heading', { name: 'Chorono Editor', exact: true, level: 1 }).waitFor()
+  assert.equal(await home.getByText('Image editing, 2D motion and 3D production in one project.').isVisible(), false)
 
   for (const [width, height] of [[1440, 900], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
@@ -59,7 +60,9 @@ export async function exerciseStartupPages(application, page, profile, output, s
     ['YouTube @chorono-z2y', 'https://www.youtube.com/@chorono-z2y'],
     ['Instagram @choronoofficial', 'https://www.instagram.com/choronoofficial/'],
   ]) {
-    assert.equal(await social.getByRole('link', { name, exact: true }).getAttribute('href'), url)
+    const account = social.getByRole('link', { name, exact: true })
+    assert.equal(await account.getAttribute('href'), url)
+    await account.locator('svg[aria-hidden="true"]').waitFor()
   }
   await page.unroute('**/api/editor/home?refresh=1')
 

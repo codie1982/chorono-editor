@@ -17,9 +17,20 @@ const workspaces = [
 ] as const
 
 const socialLinks = [
-  { title: 'X', handle: '@chorono82', url: 'https://x.com/chorono82' },
-  { title: 'YouTube', handle: '@chorono-z2y', url: 'https://www.youtube.com/@chorono-z2y' },
-  { title: 'Instagram', handle: '@choronoofficial', url: 'https://www.instagram.com/choronoofficial/' },
+  {
+    title: 'X', handle: '@chorono82', url: 'https://x.com/chorono82',
+    icon: <path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.847h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.153h7.594l5.244 6.932zm-1.29 19.49h2.039L6.488 3.24H4.3z" />,
+  },
+  {
+    title: 'YouTube', handle: '@chorono-z2y', url: 'https://www.youtube.com/@chorono-z2y',
+    icon: <><rect x="1" y="4" width="22" height="16" rx="5" fill="#ff0033" /><path fill="#fff" d="M10 8.5v7l6-3.5z" /></>,
+  },
+  {
+    title: 'Instagram', handle: '@choronoofficial', url: 'https://www.instagram.com/choronoofficial/',
+    icon: <g fill="none" stroke="#ec91cb" strokeWidth="2" strokeLinecap="round">
+      <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.5 6.5h.01" />
+    </g>,
+  },
 ] as const
 
 /** Present the native project center, published notices and a read-only check of
@@ -45,11 +56,14 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
   return <section aria-label="Chorono Home" className={styles.page} onKeyDown={event => event.stopPropagation()}>
     <div className={styles.content}>
       <header className={styles.header}>
-        <h1>Home</h1>
+        <h1>Chorono Editor</h1>
         <div className={styles.headerActions}>
           <nav aria-label="Chorono social media" className={styles.social}>
             {socialLinks.map(item => <a href={item.url} key={item.title} target="_blank" rel="noreferrer" aria-label={`${item.title} ${item.handle}`}>
-              <span>{item.title}</span><span className={styles.socialHandle}>{item.handle}</span>
+              <svg className={styles.socialIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{item.icon}</svg>
+              <span className={styles.socialAccount}>
+                <span>{item.title}</span><span className={styles.socialHandle}>{item.handle}</span>
+              </span>
             </a>)}
           </nav>
           <button type="button" className={styles.tertiary} disabled={busy} onClick={onContinue}>
@@ -61,7 +75,6 @@ export function DesktopHome({ version, busy, recent, detail, error, newProjectRe
       <section className={styles.hero} aria-label="Chorono Editor" hidden>
         <div className={styles.heroCopy}>
           {installed && <span className={styles.build}>Installed <strong>v{installed}</strong></span>}
-          <h2>Chorono Editor</h2>
           <p>Image editing, 2D motion and 3D production in one project.</p>
         </div>
       </section>
