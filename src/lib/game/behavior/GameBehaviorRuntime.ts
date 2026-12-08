@@ -97,6 +97,8 @@ export class GameBehaviorRuntime {
 
   get health(): number { return this.playerHealth }
   get data() { return this.gameData?.snapshot }
+  /** Test whether this world's bound Actor handles HUD activations. */
+  acceptsHudCommand(actorId: string): boolean { return this.bindings.get(actorId)?.graph.entries.hudCommand !== undefined }
   get levelRequest(): GameLevelRequest | undefined { return this.request }
   /** Inspect the first committed Flow request without acknowledging it. */
   get flowRequest(): GameBehaviorFlowRequest | undefined { return this.pendingFlow }
@@ -181,6 +183,7 @@ export class GameBehaviorRuntime {
     motion?: GameAssemblyMotion,
     prepareIK?: GameBehaviorTickContext['prepareIK'],
     animationEvents?: readonly GameAnimationEvent[],
+    hudInput?: { readonly actorId: string; readonly commands: readonly string[] },
   ): GameBehaviorEvent[] {
     const output: GameBehaviorEvent[] = []
     const completions = this.completions
@@ -188,7 +191,7 @@ export class GameBehaviorRuntime {
     const instructions = new Map<string, number>()
     const context = { overlapping, solidRejection, points, motion, prepareIK }
     let invocations = 0
-    const dispatch = (type: GameBehaviorEntry, entityId: string, marker?: GameTimelineMarkerEvent) => {
+    const dispatch = (type: GameBehaviorEntry, entityId: string, marker?: GameTimelineMarkerEvent, hudCommand?: string) => {
       const bound = this.bindings.get(entityId)
       const entry = marker ? bound?.graph.animationEvents?.find(route => route.compositionId === marker.compositionId
         && route.timelineId === marker.timelineId && route.eventId === marker.eventId)?.target : bound?.graph.entries[type]
@@ -205,7 +208,7 @@ export class GameBehaviorRuntime {
       const remaining = instructions.get(bound.graph.id) ?? maxInstructionsPerGraphTick
       if (remaining < 0) return
       const observed = debug?.observes(bound.graph.id) ? { debugger: debug, invocation: invocations, marker } : undefined
-      const executed = this.invoke(type, entry, entityId, tick, bound, remaining, context, output, observed)
+      const executed = this.invoke(type, entry, entityId, tick, bound, remaining, context, output, observed, hudCommand)
       instructions.set(bound.graph.id, executed === undefined ? -1 : remaining - executed)
     }
     for (const completion of completions) {
@@ -222,6 +225,7 @@ export class GameBehaviorRuntime {
     for (const event of animationEvents ?? []) {
       if (event.type === 'timelineEvent' && event.tick === tick) dispatch('timelineEvent', event.actorId, event)
     }
+    for (const command of hudInput?.commands ?? []) dispatch('hudCommand', hudInput!.actorId, undefined, command)
     this.doors.forEach((current, entityId) => {
       if (!current.direction || current.changedAt === tick) return
       const position = current.position + current.direction
@@ -249,6 +253,7 @@ export class GameBehaviorRuntime {
     { overlapping, solidRejection, points, motion, prepareIK }: GameBehaviorTickContext,
     output: GameBehaviorEvent[],
     debug?: { readonly debugger: GameBehaviorDebugger; readonly invocation: number; readonly marker?: GameTimelineMarkerEvent },
+    hudCommand?: string,
   ): number | undefined {
     const { binding, graph } = bound
     const local: GameBehaviorEvent[] = []
@@ -312,7 +317,11 @@ export class GameBehaviorRuntime {
         else branches.delete(nodeId)
         return rising ? 1 : 0
       }
+      if (node.type === 'branchHudCommand') return hudCommand === node.portId ? 1 : 0
       switch (node.type) {
+        case 'emitHudEvent':
+          local.push({ kind: 'hudSignal', tick, entityId, portId: node.portId })
+          break
         case 'setGameData': {
           if (!this.gameData) throw new Error('Game Data is unavailable.')
           const value = this.gameData.stage(dataWrites, node.fieldId, node.operation, node.value)

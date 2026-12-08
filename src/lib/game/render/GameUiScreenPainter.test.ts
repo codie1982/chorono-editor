@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptyScene, newRectLayer } from '../../defaults'
 import type { GameFrame } from '../runtime'
+import { motionGamePortAddress, type MotionGameEventInput } from '../../animation/gameInterface'
 import type { EntityDefinition } from '../types'
 import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton } from '../ui-screen'
 import { gameUiScreenCanvasPixels, GameUiScreenPainter } from './GameUiScreenPainter'
@@ -57,8 +58,40 @@ function recordOwner() {
 
 /** A playback double observes sampled state and records its lifetime. */
 function recordPlayback() {
-  return { sample: vi.fn(), renderSample: vi.fn(), dispose: vi.fn() }
+  return { sample: vi.fn(), renderSample: vi.fn(), renderHud: vi.fn(), dispose: vi.fn() }
 }
+
+it('delivers a committed signal once to each bound comp instance and applies the latest text on the same sampled tick', () => {
+  const port: MotionGameEventInput = { id: 'changed', name: 'Changed', kind: 'segment', timelineId: 'a', segmentId: 'flash' }
+  const { owner } = recordOwner()
+  const { ctx } = recordCanvas()
+  const bound = recordPlayback(), second = recordPlayback(), sibling = recordPlayback(), copy = recordPlayback()
+  playbackFactory.mockReturnValueOnce(bound).mockReturnValueOnce(second).mockReturnValueOnce(sibling).mockReturnValueOnce(copy)
+  const source = { ...artwork, gameInterface: { version: 1 as const, values: [], events: [port], commands: [] } }
+  const binding = { ...layer, dataBindings: [{ fieldId: 'label', parameterId: 'label' }],
+    eventBindings: [{ source: 'visualCode' as const, portId: port.id }] }
+  const painter = new GameUiScreenPainter({ ...screen, elements: [
+    binding, { ...binding, id: 'second' }, { ...layer, id: 'unbound' }, { ...binding, id: 'copy', compositionId: 'copied-art' },
+  ] }, new Map([['art', source], ['copied-art', source]]), owner)
+  const world = {}
+  const initial = { ...frameAtHealth(85), data: { label: 'Initial' }, hudWorld: world }
+  const signal = { kind: 'hudSignal' as const, tick: initial.tick, entityId: 'player', portId: motionGamePortAddress('art', port.id) }
+  const changed = { ...initial, data: { label: 'Updated' }, hudSignals: [signal] }
+  try {
+    painter.draw(ctx, design, design, initial)
+    painter.draw(ctx, design, design, changed)
+    painter.draw(ctx, design, design, changed)
+    painter.draw(ctx, design, design, { ...changed, tick: initial.tick + 1 })
+    for (const instance of [bound, second]) {
+      expect(instance.renderHud.mock.calls[0].slice(1)).toEqual([new Map([['label', 'Initial']]), [], world])
+      expect(instance.renderHud.mock.calls[1].slice(1)).toEqual([new Map([['label', 'Updated']]), [port], world])
+      expect(instance.renderHud.mock.calls[2].slice(1)).toEqual([new Map([['label', 'Updated']]), [], world])
+      expect(instance.renderHud).toHaveBeenCalledTimes(3)
+    }
+    expect(sibling.renderHud).not.toHaveBeenCalled()
+    expect(copy.renderHud.mock.calls.every(([, , signals]) => signals.length === 0)).toBe(true)
+  } finally { painter.dispose() }
+})
 
 it.each([0, 85, 100])('fits portrait and clips a fixed right-anchored ellipse at %i Health', health => {
   const { owner, createElement } = recordOwner()

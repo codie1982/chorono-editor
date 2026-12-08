@@ -26,23 +26,32 @@ try {
   const [runtime, wasm] = await Promise.all([
     readFile('public/game/chorono-game.generated.js'), readFile('public/game/chorono-behavior.wasm'),
   ])
-  const { makeWebGameFixture, makeWebGameBaselineFixture } = require(bundled)
+  const { makeWebGameFixture, makeWebGameBaselineFixture, makeMotionHudFixture } = require(bundled)
   const zip = await (baseline ? makeWebGameBaselineFixture : makeWebGameFixture)(runtime, wasm)
   const files = unzipSync(zip)
   const menuFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, true))
   const flowFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, 'flow'))
+  const hudFiles = baseline ? new Map() : new Map(await Promise.all(['hud-screen', 'hud-direct'].map(async (key, index) => {
+    const archive = await makeMotionHudFixture(runtime, wasm, index === 0)
+    return [key, { archive, files: unzipSync(archive) }]
+  })))
+  const levelHudFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, 'level-hud'))
   await mkdir(output, { recursive: true })
   const directory = baseline ? await mkdtemp(join(output, 'g1-sprite-baseline-')) : join(output, 'web')
   await mkdir(directory, { recursive: true })
   await Promise.all(Object.entries(files).map(([name, bytes]) => writeFile(join(directory, name), bytes)))
   await writeFile(baseline ? join(directory, 'sprite-grid.chorono-game.zip') : join(output, 'valley-gate.chorono-game.zip'), zip)
+  await Promise.all(Array.from(hudFiles, ([key, item]) => writeFile(join(output, `${key}.chorono-game.zip`), item.archive)))
 
   const contentTypes = { 'index.html': 'text/html', 'game.js': 'text/javascript', 'game.json': 'application/json',
     'manifest.json': 'application/json', 'behavior.wasm': 'application/wasm' }
   server = createServer((request, response) => {
     if (request.url === '/favicon.ico') { response.writeHead(204).end(); return }
-    const source = request.url?.startsWith('/demo/flow/') ? flowFiles : request.url?.startsWith('/demo/menu/') ? menuFiles : files
-    const key = request.url?.replace(/^\/demo\/(?:nested|menu|flow)\//, '') || 'index.html'
+    const route = /^\/demo\/([^/]+)\/(.*)$/.exec(request.url ?? '')
+    const profile = route?.[1]
+    const source = profile === 'flow' ? flowFiles : profile === 'menu' ? menuFiles :
+      profile === 'level-hud' ? levelHudFiles : hudFiles.get(profile)?.files ?? files
+    const key = route?.[2] || 'index.html'
     if (!source || !Object.hasOwn(contentTypes, key)) { response.writeHead(404).end(); return }
     response.writeHead(200, { 'Content-Type': contentTypes[key], 'Content-Length': source[key].length }).end(source[key])
   })
@@ -64,11 +73,82 @@ try {
     await verifyInvalidBehaviorResources(browser, url, files)
     await verifyAuthoredMainMenu(browser, new URL('../menu/', url).href)
     await verifyGameFlow(browser, new URL('../flow/', url).href)
+    for (const key of hudFiles.keys()) await verifyMotionHud(browser, new URL(`../${key}/`, url).href, key)
+    await verifyLevelHud(browser, new URL('../level-hud/', url).href)
   }
 } finally {
   await browser?.close()
   await new Promise(resolve => server ? server.close(() => resolve()) : resolve())
   await rm(fixture, { recursive: true, force: true })
+}
+
+/** Check the packaged HUD on both sides of a real world transition and after Continue. */
+async function verifyLevelHud(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 970, height: 650 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+  const hud = id => page.locator(`canvas[data-game-ui-screen="${id}"]`).waitFor()
+  try {
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await status('Courtyard')
+    await hud('courtyard-hud')
+    await page.waitForTimeout(75)
+    await page.keyboard.press('e')
+    await page.keyboard.down('d')
+    await page.waitForTimeout(600)
+    await page.keyboard.up('d')
+    await page.keyboard.press('e')
+    await status('Bridge')
+    await hud('game-hud')
+    await page.getByRole('button', { name: 'Save checkpoint' }).click()
+    await status('Checkpoint saved.')
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await status('Bridge')
+    await hud('game-hud')
+    assert.deepEqual(errors, [])
+    console.log('Level HUD: override, inherited Game HUD on exit, and checkpoint Continue verified.')
+  } finally { await page.close() }
+}
+
+/** Verify the native output hit regions and the same-tick value before pulse
+ * ordering with actual pixels in both Game HUD packaging paths. */
+async function verifyMotionHud(browser, url, key) {
+  const page = await browser.newPage({ viewport: { width: 970, height: 650 }, hasTouch: true })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+  const isLit = (expected) => page.waitForFunction((lit) => {
+    const canvas = document.querySelector('canvas')
+    if (!canvas?.clientWidth || !canvas.clientHeight) return false
+    const scale = Math.min(canvas.clientWidth / 640, canvas.clientHeight / 360)
+    const x = (canvas.clientWidth / 2 - 220 * scale) * canvas.width / canvas.clientWidth
+    const y = (canvas.clientHeight / 2 - 120 * scale) * canvas.height / canvas.clientHeight
+    const [r, g, b] = canvas.getContext('2d').getImageData(Math.floor(x), Math.floor(y), 1, 1).data
+    return (r === 255 && g === 94 && b === 89) === lit
+  }, expected)
+  try {
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    const inspect = page.getByRole('button', { name: 'Inspect HUD', exact: true })
+    const confirm = page.getByRole('button', { name: 'Confirm HUD', exact: true })
+    await confirm.waitFor()
+    await isLit(false)
+    await inspect.focus()
+    await page.keyboard.press('Enter')
+    await status('HUD inspected')
+    await isLit(false)
+    await confirm.tap()
+    await status('HUD confirmed')
+    await isLit(true)
+    await page.setViewportSize({ width: 460, height: 800 })
+    await isLit(true)
+    assert.deepEqual(errors, [])
+    await page.screenshot({ path: join(output, `${key}.png`) })
+    console.log(`Motion HUD ${key}: keyboard and touch routing, committed Boolean guard, rendered pulse and portrait placement verified`)
+  } finally { await page.close() }
 }
 
 /** Exercise authored keyboard/touch actions and prove that Continue refreshes

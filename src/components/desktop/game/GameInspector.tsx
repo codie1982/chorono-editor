@@ -103,6 +103,18 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
           onChange={height => onEditLevel('Set level height', current => ({ ...current, height }))} />
         <NumberField label="Starting health" disabled={disabled} value={level.initialHealth ?? 100} min={0} max={100} resetValue={100}
           onChange={initialHealth => onEditLevel('Set starting health', current => ({ ...current, initialHealth }))} />
+        <label className={styles.field}><span>Level HUD</span>
+          <select className={styles.input} aria-label="Level HUD" disabled={disabled} value={level.hudScreenId ?? ''} onChange={event => {
+            const hudScreenId = event.currentTarget.value || undefined
+            onEditLevel('Set Level HUD', current => current.hudScreenId === hudScreenId ? current : { ...current, hudScreenId })
+          }}>
+            <option value="">Use Game default</option>
+            {level.hudScreenId && !source.uiScreens?.some(item => item.id === level.hudScreenId && item.role === 'hud')
+              && <option value={level.hudScreenId} disabled>Unavailable · {level.hudScreenId}</option>}
+            {source.uiScreens?.filter(screen => screen.role === 'hud').map(screen =>
+              <option key={screen.id} value={screen.id}>{screen.name}</option>)}
+          </select>
+        </label>
       </fieldset>
       <fieldset className={styles.fields}>
         <legend>Game camera</legend>

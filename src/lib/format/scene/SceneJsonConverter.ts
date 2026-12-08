@@ -5,6 +5,7 @@ import { assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
 import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
+import { assertMotionGameInterface } from '../../animation/gameInterface'
 import { assertSceneSurfaceMasks } from '../../mesh2d/surfaceMask/codec'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
@@ -52,6 +53,7 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   assertSceneContacts(scene)
   assertSceneStrands(scene)
   assertSceneSurfaceInk(scene)
+  assertMotionGameInterface(scene.gameInterface)
   assertSceneSurfaceMasks(scene)
   assertSceneSpatialMeshes(scene)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })

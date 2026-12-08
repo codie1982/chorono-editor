@@ -77,5 +77,6 @@ export function replayGameTicks(
  * its original recording during a world handoff cannot alter remaining ticks. */
 function actionSamples(recording: unknown, ticks: number): GameActionRecordingV1['ticks'] {
   assertGameActionRecording(recording, ticks)
-  return recording.ticks.map(frame => ({ tick: frame.tick, clearGeneration: frame.clearGeneration, sample: { ...frame.sample } }))
+  return recording.ticks.map(frame => ({ tick: frame.tick, clearGeneration: frame.clearGeneration, sample: { ...frame.sample },
+    ...(frame.hudCommands?.length && { hudCommands: [...frame.hudCommands] }) }))
 }

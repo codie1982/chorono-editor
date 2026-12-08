@@ -3,7 +3,7 @@ import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenV1
 import { GAME_UI_SCREEN_ACTION_LABELS, gameUiScreenActionEnabled, gameUiScreenButtonLabel, resolveGameUiScreenButtons } from '../ui-screen'
 import type { GameDisplaySize } from './gameDisplayTransform'
 
-type Activation = (action: GameUiScreenAction) => void
+type Activation = (action: GameUiScreenAction, commandId?: string) => void
 
 /** Gameplay HUD stays non-modal. Flow screens own keyboard and gamepad focus. */
 function isMenu(screen?: GameUiScreenV1): boolean {
@@ -35,8 +35,12 @@ export class GameUiScreenControls {
     host.tabIndex = -1
     host.addEventListener('keydown', this.onKeyDown, { signal: this.lifetime.signal })
     host.addEventListener('click', this.onClick, { signal: this.lifetime.signal })
+    host.addEventListener('focusin', () => this.schedulePoll(), { signal: this.lifetime.signal })
     host.addEventListener('focusout', event => {
-      if (!host.contains(event.relatedTarget as Node | null)) this.resetPad()
+      if (!host.contains(event.relatedTarget as Node | null)) {
+        this.resetPad()
+        if (!isMenu(this.screen)) this.cancelPoll()
+      }
     }, { signal: this.lifetime.signal })
     this.owner.defaultView?.addEventListener('blur', () => this.resetPad(), { signal: this.lifetime.signal })
     this.owner.addEventListener('visibilitychange', () => this.resetPad(), { signal: this.lifetime.signal })
@@ -52,6 +56,8 @@ export class GameUiScreenControls {
     const entering = isMenu(screen) && screen !== this.screen
     const leaving = isMenu(this.screen) && !isMenu(screen)
     const hadFocus = this.host.contains(this.owner.activeElement)
+    const updateFocusId = hadFocus && screen !== this.screen && screen?.id === this.screen?.id
+      ? (this.owner.activeElement as HTMLElement).dataset.gameUiButton : undefined
     this.availability = availability
     if (entering) {
       const focused = this.owner.activeElement as HTMLElement | null
@@ -85,6 +91,7 @@ export class GameUiScreenControls {
         button.type = 'button'
         button.dataset.gameUiButton = element.id
         button.dataset.gameUiAction = element.action
+        if (element.hudCommandId) button.dataset.gameHudCommand = element.hudCommandId
         button.setAttribute('aria-label', gameUiScreenButtonLabel(element))
         this.buttons.set(element.id, button)
         this.host.insertBefore(button, this.host.children[index] ?? null)
@@ -101,6 +108,8 @@ export class GameUiScreenControls {
       if (hadFocus) this.restoreFocus()
       this.opener = undefined
       this.openerId = undefined
+    } else if (updateFocusId && this.buttons.get(updateFocusId)?.matches('button:enabled')) {
+      this.buttons.get(updateFocusId)?.focus({ preventScroll: true })
     } else if (isMenu(screen) && hadFocus) {
       const focused = this.owner.activeElement
       if (!this.host.contains(focused) || focused === this.host || focused?.matches(':disabled')) this.focusFirst()
@@ -145,7 +154,7 @@ export class GameUiScreenControls {
     const action = button.dataset.gameUiAction as GameUiScreenAction
     if (!Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, action)) return
     event.stopPropagation()
-    if (!button.disabled && gameUiScreenActionEnabled(action, this.availability)) this.activate(action)
+    if (!button.disabled && gameUiScreenActionEnabled(action, this.availability)) this.activate(action, button.dataset.gameHudCommand)
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
@@ -177,7 +186,9 @@ export class GameUiScreenControls {
   }
 
   private schedulePoll(): void {
-    if (!isMenu(this.screen) || !this.gamepadAllowed) { this.cancelPoll(); return }
+    const hudFocused = this.screen?.role === 'hud' && this.host.contains(this.owner.activeElement)
+      && this.owner.activeElement?.matches('button[data-game-hud-command]')
+    if ((!isMenu(this.screen) && !hudFocused) || !this.gamepadAllowed) { this.cancelPoll(); return }
     if (this.request === undefined) this.request = this.owner.defaultView?.requestAnimationFrame(this.poll)
   }
 

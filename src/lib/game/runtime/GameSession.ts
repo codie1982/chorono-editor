@@ -14,6 +14,8 @@ import type { GameBehaviorConfiguration, GameBehaviorEvent, GameBehaviorFlowRequ
 import type { GameDataSnapshot } from '../data/gameData'
 import { GameClock, GAME_STEP_HZ } from './GameClock'
 import { GameInput } from './GameInput'
+import { GameHudInput } from './GameHudInput'
+import type { GameHudSignal } from '../ui-screen/motionHudBindings'
 import { assertGameActionTick, type GameActionTick } from './gameActionTick'
 import { GameSideScrollerMotion } from './GameSideScrollerMotion'
 import type { GameBehaviorSpatial } from './GameBehaviorSpatial'
@@ -42,6 +44,9 @@ export interface GameFrame {
   readonly animationEvents?: readonly GameAnimationEvent[]
   readonly health?: number
   readonly data?: GameDataSnapshot
+  readonly hudSignals?: readonly GameHudSignal[]
+  /** Presentation-only world identity. A transition resets the local HUD player. */
+  readonly hudWorld?: object
   readonly flowRequest?: GameBehaviorFlowRequest
   readonly levelRequest?: GameLevelRequest
   readonly breakpoint?: GameBehaviorDebugVisit
@@ -67,6 +72,7 @@ interface GameAdmittedSources {
 export class GameSession {
   readonly input: GameInput
   private readonly clock = new GameClock()
+  private readonly hudInput = new GameHudInput()
   private readonly prepared: ReturnType<typeof prepareGameLevel>
   private readonly solids: ReturnType<typeof prepareGameLevel>['fixedSolids']
   private readonly sideScroller?: GameSideScrollerMotion
@@ -114,12 +120,23 @@ export class GameSession {
       tick: 0, width: level.width, height: level.height, profile, actors, previousActors: actors,
       camera2d, ...(this.cameraTracker && { previousCamera2d: camera2d, cameraDesign }),
       alpha: 1, droppedMs: 0, events: [], behaviorEvents: [], health: this.behavior?.health, data: this.behavior?.data,
+      hudWorld: Object.freeze({}),
     }
     this.currentFrame = this.initialFrame
   }
 
   get frame(): GameFrame { return this.currentFrame }
   get isPaused(): boolean { return this.state === 'paused' }
+  /** Schedule an authored HUD activation for the controlled Player's next tick. */
+  enqueueHudCommand(portId: string): boolean {
+    return this.state === 'playing' && this.acceptsHudCommands
+      && this.hudInput.enqueue(portId, this.input.clearGeneration)
+  }
+  /** Whether the admitted Player graph can receive Motion command outputs. */
+  get acceptsHudCommands(): boolean {
+    const player = this.prepared.player
+    return !!player && !!this.behavior?.acceptsHudCommand(this.currentFrame.actors[player.index].id)
+  }
   /** Copy the current level's consumed pickup IDs for isolated checkpoint use. */
   get consumedEntityIds(): readonly string[] { return this.behavior?.consumedEntityIds ?? [] }
 
@@ -171,6 +188,7 @@ export class GameSession {
     if (this.state === 'stopped') return
     this.state = 'stopped'
     this.input.clear('stop')
+    this.hudInput.clear()
     this.recordInput = undefined
     this.clock.reset()
     this.behavior = undefined
@@ -279,6 +297,7 @@ export class GameSession {
     }
     const input = recordedInput?.sample ?? this.input.sample(tick)
     const clearGeneration = recordedInput?.clearGeneration ?? this.input.clearGeneration
+    const hudCommands = this.hudInput.take(clearGeneration, recordedInput ? recordedInput.hudCommands ?? [] : undefined)
     const previousActors = this.currentFrame.actors
     const { player, sensors, movedIds } = this.prepared
     const behavior = this.behavior
@@ -317,6 +336,7 @@ export class GameSession {
     actors = this.sources.animations?.sample(tick, actors, animationEvents, previousActors) ?? actors
     if (behavior) {
       const playerPose = player && actors[player.index]
+      const behaviorStart = behaviorEvents.length
       behaviorEvents.push(...behavior.tick(tick, tickEvents, this.activeContacts, (id, enabled) => {
         const bounds = this.prepared.solidActors.get(id)
         if (!bounds) return 'The entity has no supported solid collider.'
@@ -324,7 +344,9 @@ export class GameSession {
         return undefined
       }, this.behaviorDebugger, this.sources.spatial?.points(tick, actors), this.assemblyMotion,
         this.sources.animations?.prepareIK.bind(this.sources.animations),
-        animationEvents.length > animationStart ? animationEvents.slice(animationStart) : undefined))
+        animationEvents.length > animationStart ? animationEvents.slice(animationStart) : undefined,
+        playerPose && { actorId: playerPose.id, commands: hudCommands }))
+      this.hudInput.publish(behaviorEvents, behaviorStart, this.currentFrame.data)
       actors = this.appearance(actors, behavior)
       if (targetId && behavior.isConsumed(targetId)) targetId = undefined
     }
@@ -333,9 +355,11 @@ export class GameSession {
       ...this.currentFrame, tick, previousActors, actors, targetId,
       ...(this.cameraTracker && { previousCamera2d, camera2d }),
       health: behavior?.health, data: behavior?.data, levelRequest: behavior?.levelRequest,
+      ...(this.hudInput.snapshot && { hudSignals: this.hudInput.snapshot }),
       ...(behavior?.flowRequest && { flowRequest: behavior.flowRequest }),
     }
-    if (this.recordInput) this.recordInput({ tick, clearGeneration, sample: { ...input } })
+    if (this.recordInput) this.recordInput({ tick, clearGeneration, sample: { ...input },
+      ...(hudCommands.length && { hudCommands }) })
     return this.behaviorDebugger?.takeBreakpoint()
   }
 

@@ -11,21 +11,22 @@ import { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, gameBeha
 import { GAME_BEHAVIOR_WASM_FILE, GAME_BEHAVIOR_WASM_INTEGRITY, GAME_BEHAVIOR_WASM_MAX_BYTES, GAME_BEHAVIOR_WASM_URL } from '../behavior/wasm/artifact'
 import { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import { assertGameProject } from '../validation'
-import { describeGameHudIssue } from '../hud/describeGameHudIssue'
 import { describeLevelIssues, resolveLevelEntities } from '../project'
 import { createGameHandPoseSampler } from '../render/GameHandPoseSampler'
-import { gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
-import { assertGameWorldVisualBudget, gameVisualCanvasPixels } from '../render/gameVisualBudget'
+import { gameLevelHudCanvasPixels, gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
+import { assertGameWorldVisualBudget } from '../render/gameVisualBudget'
 import { createGameActorAnimator } from '../animation/GameActorAnimator'
 import { createGameLevelEntrySession, createGameLevelSession } from '../runtime'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor, withoutLegacyGameEditorStartup } from '../setup/gameSettings'
 import { resolveGameTileMapScenes } from '../tilemap/tileMapVisual'
 import type { GameProjectSourceV1, Level } from '../types'
-import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
+import { resolveGameLevelHud } from '../ui-screen/hudComposition'
+import { resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
   resolveGameResultScreenForRun, resolveGameUiScreenVisualLink } from '../ui-screen'
 import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { gamePlayerHtml } from './gamePlayerHtml'
+import { assertMotionHudCommandDestination } from '../ui-screen/motionHudControls'
 
 /** Follow outgoing level references in stable discovery order. Gameplay cycles
  * are valid. Missing target levels retain their originating exit in the error. */
@@ -62,30 +63,25 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   assertGameProject(project)
   const { game, level: entry, flow, spawnId } = resolveGameLaunch(project, target)
   const settings = gameSettingsFor(game)
-  const { input, display, hud, hudComposition, pauseScreenId, mainMenuScreenId, loadingScreenId, resultScreenId } = settings
+  const { input, display, pauseScreenId, mainMenuScreenId, loadingScreenId, resultScreenId } = settings
   const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
   const tileSources = resolveGameTileMapScenes({ levels, tileAtlases: project.tileAtlases })
   const compositions = new Map([...Array.from(linkedCompositions), ...Array.from(tileSources)])
   const ids = new Set(compositions.keys()), visualIds = new Set(tileSources.keys())
-  const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions, project.definitions)
+  const levelHud = new Map(levels.map(level => [level.id,
+    resolveGameLevelHud(level, settings, project.uiScreens, compositions, project.definitions)] as const))
   const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions, project.definitions)
   const mainMenu = resolveGameMainMenuScreenForRun(mainMenuScreenId, project.uiScreens, compositions, project.definitions)
   const loading = resolveGameLoadingScreenForRun(loadingScreenId, project.uiScreens, compositions, project.definitions)
   const result = resolveGameResultScreenForRun(resultScreenId, project.uiScreens, compositions, project.definitions)
-  const screens = [hudScreen, pauseScreen, mainMenu, loading, result].filter(screen => screen !== undefined)
-  let screenPixels = 0
-  if (!hudScreen) {
-    const hudIssue = describeGameHudIssue(hud, ids)
-    if (hudIssue) throw new Error(hudIssue)
-    if (hud?.compositionId) {
-      screenPixels = gameVisualCanvasPixels(compositions.get(hud.compositionId)!, 'Health HUD')
-      visualIds.add(hud.compositionId)
-    }
-  }
+  const flowScreens = [pauseScreen, mainMenu, loading, result].filter(screen => screen !== undefined)
+  const hudScreens = Array.from(levelHud.values()).flatMap(hud => hud.screen ? [hud.screen] : [])
+  const screenPixels = flowScreens.reduce((pixels, screen) =>
+    gameUiScreenCanvasPixels(screen, compositions, pixels, project.definitions), 0)
+  levelHud.forEach(hud => { if (hud.legacy?.compositionId) visualIds.add(hud.legacy.compositionId) })
   const definitionIds = new Set(levels.flatMap(level => level.entities.flatMap(entity => entity.definitionId ? [entity.definitionId] : [])))
-  for (const screen of screens) {
-    screenPixels = gameUiScreenCanvasPixels(screen, compositions, screenPixels, project.definitions)
+  for (const screen of [...hudScreens, ...flowScreens]) {
     for (const element of screen.elements) {
       const link = resolveGameUiScreenVisualLink(element, project.definitions)
       if (link) visualIds.add(link.compositionId)
@@ -121,7 +117,12 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
     const candidate = level.id === entryLevelId
       ? createGameLevelEntrySession(project, level.id, executable, input, display, spawnId, settings.data).session
       : createGameLevelSession(project, level.id, {}, executable, input, display, settings.data)
-    try { assertGameWorldVisualBudget(candidate.frame, compositions, screenPixels) }
+    try {
+      const hud = levelHud.get(level.id)!
+      assertMotionHudCommandDestination(hud.screen, candidate.acceptsHudCommands)
+      assertGameWorldVisualBudget(candidate.frame, compositions,
+        gameLevelHudCanvasPixels(hud, compositions, screenPixels, project.definitions))
+    }
     finally { candidate.stop() }
     for (const exit of level.exits) {
       createGameLevelSession(project, exit.levelId, { spawnId: exit.spawnId }, executable, input, display, settings.data).stop()
@@ -150,7 +151,10 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   else delete packageSource.tileAtlases
   if (setupFlowIds.size) packageSource.setupFlows = project.setupFlows?.filter(flow => setupFlowIds.has(flow.id))
   else delete packageSource.setupFlows
-  const uiScreens = screens.filter(screen => !hudComposition || screen !== hudScreen)
+  const authoredScreens = new Map((project.uiScreens ?? []).map(screen => [screen.id, screen]))
+  const screenIds = new Set([...Array.from(levelHud.values()).flatMap(hud => hud.authoredScreenId ? [hud.authoredScreenId] : []),
+    ...flowScreens.map(screen => screen.id)])
+  const uiScreens = Array.from(screenIds, id => authoredScreens.get(id)!)
   if (uiScreens.length) packageSource.uiScreens = uiScreens
   else delete packageSource.uiScreens
   if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length || project.prefabs?.length || project.tileAtlases?.length)) {

@@ -4,6 +4,7 @@ import { assertUniqueGameSourceRecords, isGameSourceName } from '../sourceValida
 export type GameDataField = { readonly id: string; readonly name: string } & (
   | { readonly type: 'number'; readonly defaultValue: number }
   | { readonly type: 'boolean'; readonly defaultValue: boolean }
+  | { readonly type: 'string'; readonly defaultValue: string }
 )
 
 export type GameDataValue = GameDataField['defaultValue']
@@ -13,6 +14,7 @@ export type GameDataOperation = 'set' | 'add'
 /** Admit finite primitive operands at the saved and executing boundaries. */
 export function isGameDataValue(value: unknown): value is GameDataValue {
   return typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)
+    || typeof value === 'string' && value.length <= 2048
 }
 
 /** Validate a bounded editable field list before publication. */

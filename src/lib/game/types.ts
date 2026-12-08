@@ -215,6 +215,8 @@ export interface Level {
   /** Omission uses the four-direction Top Down simulation. */
   physics2d?: GameSideScrollerPhysics2D
   camera2d?: GameCamera2D
+  /** Optional HUD-role document. Omission inherits the Game's HUD. */
+  hudScreenId?: string
   initialHealth?: number
   entities: readonly SceneEntity[]
   spawns: readonly { id: string; name: string; x: number; y: number }[]

@@ -1,4 +1,5 @@
 import { isGameDataValue } from '../data/gameData'
+import { isMotionGamePortAddress } from '../../animation/gameInterface'
 import { isGameSourceId, isGameSourceName } from '../sourceValidation'
 import { isGameParameterLiteral, isGameParameterValue } from '../parameters/validation'
 import type { GameParameter, GameParameterValue } from '../parameters/types'
@@ -162,7 +163,7 @@ function lowerGraph(source: GameBehaviorGraph, complete: boolean): GameBehaviorP
   const nodeIds = Array.from(nodes.keys()).sort()
   const addresses = new Map(nodeIds.map((id, pc) => [id, pc] as const))
   for (const [entry, id] of Object.entries(source.entries)) {
-    if (!entryKinds.has(entry) || (source.version === 1 && entry === 'overlap') || typeof id !== 'string' || !addresses.has(id)) {
+    if (!entryKinds.has(entry) || (source.version === 1 && (entry === 'overlap' || entry === 'hudCommand')) || typeof id !== 'string' || !addresses.has(id)) {
       throw new GameBehaviorCompileError(source.id, `invalid behavior entry ${entry}.`, undefined, entry)
     }
   }
@@ -184,6 +185,9 @@ function lowerGraph(source: GameBehaviorGraph, complete: boolean): GameBehaviorP
     const instruction = instructions[pc]
     if (instruction.type === 'setGameData' && !instruction.fieldId) {
       throw new GameBehaviorCompileError(source.id, 'Choose a Game Data field.', nodeIds[pc], 'fieldId')
+    }
+    if ((instruction.type === 'emitHudEvent' || instruction.type === 'branchHudCommand') && !instruction.portId) {
+      throw new GameBehaviorCompileError(source.id, 'Choose a published HUD port.', nodeIds[pc], 'portId')
     }
     if (instruction.type === 'setParameter') {
       if (!instruction.parameterId) throw new GameBehaviorCompileError(source.id, 'Choose an Actor parameter.', nodeIds[pc], 'parameterId')
@@ -249,8 +253,16 @@ function lowerInstruction(graphId: string, node: GameBehaviorNode, addresses: Re
     return { type, opcode: GAME_BEHAVIOR_OPCODES[type], mode: node.mode, condition: inputs?.get('condition'),
       ifTrue: address(node.ifTrue, 'ifTrue'), ifFalse: address(node.ifFalse, 'ifFalse') }
   }
+  if (type === 'branchHudCommand') {
+    if (node.portId !== '' && !isMotionGamePortAddress(node.portId)) throw invalid('portId')
+    return { type, opcode: GAME_BEHAVIOR_OPCODES[type], portId: node.portId, ifTrue: address(node.ifTrue, 'ifTrue'),
+      ifFalse: address(node.ifFalse, 'ifFalse') }
+  }
   const next = address(node.next, 'next')
   switch (type) {
+    case 'emitHudEvent':
+      if (node.portId !== '' && !isMotionGamePortAddress(node.portId)) throw invalid('portId')
+      return { type, opcode: GAME_BEHAVIOR_OPCODES[type], portId: node.portId, next }
     case 'setGameData':
       if ((node.fieldId === '' || isGameSourceId(node.fieldId)) && isGameDataValue(node.value)
         && (node.operation === 'set' || node.operation === 'add' && typeof node.value === 'number')) {

@@ -2,6 +2,8 @@ import type { ChronoScene } from '../../types'
 import { assertPlaybackCompatibility } from '../../player/PlaybackCompatibility'
 import { gameHudTimeMs } from '../hud/gameHudPresentation'
 import type { GameFrame } from '../runtime'
+import type { GameHudSignal } from '../ui-screen/motionHudBindings'
+import { motionGamePortAddress, type MotionGameEventInput } from '../../animation/gameInterface'
 import type { EntityDefinition } from '../types'
 import {
   gameUiScreenActionEnabled, gameUiScreenFill, gameUiScreenParameterValues, gameUiScreenText, resolveGameUiScreenLayout,
@@ -12,6 +14,8 @@ import { drawGameShape2D } from './gameShape2D'
 import { sampleGameUiComposition } from './gameUiComposition'
 import { resolveGameUiScreenArtwork } from './gameUiScreenArtwork'
 import { gameVisualCanvasPixels } from './gameVisualBudget'
+import type { GameLevelHud } from '../ui-screen/hudComposition'
+import { describeGameHudIssue } from '../hud/describeGameHudIssue'
 import { createGameVisualPlayback } from './GameVisualPlayback'
 
 interface UiVisual extends NonNullable<ReturnType<typeof resolveGameUiScreenArtwork>> {
@@ -19,6 +23,10 @@ interface UiVisual extends NonNullable<ReturnType<typeof resolveGameUiScreenArtw
   readonly playback: ReturnType<typeof createGameVisualPlayback>
   timeMs?: number
   parameterValue?: number
+  data?: GameFrame['data']
+  signals?: GameFrame['hudSignals']
+  world?: object
+  appliedSignals?: WeakSet<GameHudSignal>
 }
 
 /** Count each visible link as a separate playback instance and enforce the shared
@@ -38,6 +46,17 @@ export function gameUiScreenCanvasPixels(screen: GameUiScreenV1, sources: Readon
   return pixels
 }
 
+/** Validate one Level HUD against the same linked visual budget used by the
+ * canvas. Different levels reserve their own HUD, including the legacy art. */
+export function gameLevelHudCanvasPixels(hud: GameLevelHud, sources: ReadonlyMap<string, ChronoScene>, pixels = 0,
+  definitions?: readonly EntityDefinition[]): number {
+  if (hud.screen) return gameUiScreenCanvasPixels(hud.screen, sources, pixels, definitions)
+  const issue = describeGameHudIssue(hud.legacy, sources)
+  if (issue) throw new Error(issue)
+  const id = hud.legacy?.compositionId
+  return id ? gameVisualCanvasPixels(sources.get(id)!, 'Health HUD', pixels) : pixels
+}
+
 /** Paint one authored screen independently of the world camera. One instance
  * owns linked visual resources, sampled time and value caches. Dispose it
  * when the pinned screen or Play session changes. Resource callbacks run
@@ -47,7 +66,7 @@ export class GameUiScreenPainter {
   private readonly visuals = new Map<string, UiVisual>()
 
   constructor(private readonly screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>, owner: Document,
-    onResourceRedraw?: () => void, definitions?: readonly EntityDefinition[]) {
+    onResourceRedraw?: () => void, definitions?: readonly EntityDefinition[], previousSignals?: readonly GameHudSignal[]) {
     this.pixels = gameUiScreenCanvasPixels(screen, sources, 0, definitions)
     try {
       for (const layer of screen.elements) {
@@ -59,7 +78,8 @@ export class GameUiScreenPainter {
         canvas.width = scene.composition.width
         canvas.height = scene.composition.height
         const playback = createGameVisualPlayback(canvas, scene, onResourceRedraw)
-        this.visuals.set(layer.id, { ...artwork, canvas, playback })
+        this.visuals.set(layer.id, { ...artwork, canvas, playback,
+          ...(previousSignals?.length && { appliedSignals: new WeakSet(previousSignals) }) })
       }
     } catch (cause) {
       this.dispose()
@@ -83,7 +103,7 @@ export class GameUiScreenPainter {
       ctx.rect(0, 0, this.screen.display.width, this.screen.display.height)
       ctx.clip()
       for (const { element, bounds } of elements) {
-        if (!element.visible) continue
+        if (!element.visible || element.kind === 'button' && element.hudCommandId) continue
         const { x, y, width, height } = bounds
         ctx.save()
         try {
@@ -96,10 +116,31 @@ export class GameUiScreenPainter {
           if (visual) {
             const link = element.kind === 'composition' ? element : undefined
             const parameter = link?.parameterBinding ? values.healthRatio : undefined
-            if (visual.timeMs !== timeMs || visual.parameterValue !== parameter) {
-              visual.playback.renderSample(sampleGameUiComposition(visual.scene, timeMs, link && gameUiScreenParameterValues(link, values)))
+            if (visual.timeMs !== timeMs || visual.parameterValue !== parameter || visual.data !== values.data
+              || visual.signals !== frame?.hudSignals || visual.world !== frame?.hudWorld) {
+              const parameters = link && gameUiScreenParameterValues(link, values)
+              if (link && (link.eventBindings?.length || visual.scene.gameInterface && visual.scene.stateMachines?.length)) {
+                const applied = visual.appliedSignals ??= new WeakSet()
+                const events: MotionGameEventInput[] = []
+                for (const signal of frame?.hudSignals ?? []) {
+                  if (applied.has(signal)) continue
+                  applied.add(signal)
+                  for (const binding of link.eventBindings ?? []) {
+                    if (binding.source === 'visualCode' ? signal.kind === 'hudSignal'
+                      && signal.portId === motionGamePortAddress(link.compositionId, binding.portId)
+                      : signal.kind === 'gameData' && signal.fieldId === binding.fieldId) {
+                      const event = visual.scene.gameInterface?.events.find(port => port.id === binding.portId)
+                      if (event) events.push(event)
+                    }
+                  }
+                }
+                visual.playback.renderHud(timeMs, parameters, events, frame?.hudWorld)
+              } else visual.playback.renderSample(sampleGameUiComposition(visual.scene, timeMs, parameters))
               visual.timeMs = timeMs
               visual.parameterValue = parameter
+              visual.data = values.data
+              visual.signals = frame?.hudSignals
+              visual.world = frame?.hudWorld
             }
             const crop = visual.crop
             if (crop) ctx.drawImage(visual.canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)

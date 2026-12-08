@@ -157,6 +157,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   showActorGizmos, showCameraGizmos, showLightGizmos, actorSelection, cameraSelected, spawnSelectedId,
   compositions, renderVisual, display, device, projection, profile, camera, onCamera, onPresented,
   onSelect, onSelectCamera, onSelectSpawn, onSelectRole, onPlaceVisual, onPlaceSprite, onPlaceDefinition, onPlacePrefab, placement, transform, hud, hudScreen, hudSources,
+  activeHudSources = hudSources, previousHudSignals,
   pauseScreen, flowScreen, uiDefinitions, uiActions }: {
   level: Level; frame?: GameFrame; timeMs: number; interpolate: boolean; showDebug: boolean; actorSelection: LayerSelection
   showGrid: boolean; showCameraFrame: boolean; view: 'scene' | 'preview'; realtimeEdit: boolean; cameraSelected: boolean
@@ -177,10 +178,12 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   hud?: GameHudSourceV1
   hudScreen?: GameUiScreenV1
   hudSources?: ReadonlyMap<string, ChronoScene>
+  activeHudSources?: ReadonlyMap<string, ChronoScene>
+  previousHudSignals?: GameFrame['hudSignals']
   pauseScreen?: GameUiScreenV1
   flowScreen?: { screen?: GameUiScreenV1; availability?: GameUiScreenActionAvailability; fallback?: ReactNode }
   uiDefinitions?: readonly EntityDefinition[]
-  uiActions?: { active: boolean; gamepadAllowed: boolean; focusFallback(): HTMLElement | null; onAction(action: GameUiScreenAction): void }
+  uiActions?: { active: boolean; gamepadAllowed: boolean; focusFallback(): HTMLElement | null; onAction(action: GameUiScreenAction, commandId?: string): void }
 }) {
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -424,13 +427,14 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
             : <circle data-game-camera-dead-zone cx={followGuides.deadZone[0].x} cy={followGuides.deadZone[0].y} r="3" />}
         </svg>}
         {hud && frame && hudHealth !== undefined && <GameHudOverlay hud={hud} design={geometry.design} device={device}
-          scaling={scaling} health={hudHealth} artwork={hud.compositionId ? renderVisual?.(hud.compositionId, gameHudTimeMs(frame)) : undefined} />}
+          scaling={scaling} health={hudHealth} artwork={hud.compositionId
+            ? renderVisual?.(hud.compositionId, gameHudTimeMs(frame), undefined, activeHudSources?.get(hud.compositionId)) : undefined} />}
       </div>}
       {flowScreen?.screen && <GameUiScreenOverlay screen={flowScreen.screen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} availability={flowScreen.availability} independentClock />}
       {flowScreen?.fallback}
-      {!flowScreen && !canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={hudSources} definitions={uiDefinitions}
-        device={device} size={geometry.frame} frame={frame} />}
+      {!canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={activeHudSources} definitions={uiDefinitions}
+        device={device} size={geometry.frame} frame={frame} previousSignals={previousHudSignals} hidden={!!flowScreen} />}
       {!flowScreen && !canEdit && pauseScreen && frame && <GameUiScreenOverlay screen={pauseScreen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} frame={frame} independentClock />}
       {!canEdit && (frame || flowScreen?.screen) && uiActions && <GameUiScreenActions

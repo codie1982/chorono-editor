@@ -75,7 +75,10 @@ export async function createWasmGameBehaviorEngine(bytes: ArrayBuffer | Uint8Arr
       // exact validated operation in the host instead of widening the ABI.
       const hostAction = instruction?.type === 'setIKTarget' || instruction?.type === 'clearIKTarget'
         || instruction?.type === 'setParameter' || instruction?.type === 'finishGame' || instruction?.type === 'setGameData'
-      words.setInt32(offset, validOpcode ? (hostAction ? GAME_BEHAVIOR_OPCODES.toggleSwitch : expected) : InvalidWord, true)
+        || instruction?.type === 'emitHudEvent'
+      const opcode = hostAction ? GAME_BEHAVIOR_OPCODES.toggleSwitch
+        : instruction?.type === 'branchHudCommand' ? GAME_BEHAVIOR_OPCODES.branchCondition : expected
+      words.setInt32(offset, validOpcode ? opcode : InvalidWord, true)
       words.setInt32(offset + 4, optionalAddress(branch ? instruction.ifFalse : instruction?.next), true)
       words.setInt32(offset + 8, branch ? optionalAddress(instruction.ifTrue) : InvalidWord, true)
     }

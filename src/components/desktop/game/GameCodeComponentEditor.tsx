@@ -84,7 +84,8 @@ export function GameCodeComponentEditor({ graph, disabled, debug, canReload, ani
         </label>
         {animationEvents}
         <details className={styles.output}><summary>Supported events and calls</summary>
-          <p>Use <code>onEnter()</code>, <code>onInteract()</code> or <code>onTimelineEvent()</code>. Bind each input name in the Actor Inspector.</p>
+          <p>Use <code>onEnter()</code>, <code>onInteract()</code>, <code>onTimelineEvent()</code> or <code>onHudCommand()</code>. Bind Actor inputs in the Actor Inspector.</p>
+          <p>Use <code>game.emitHudEvent(compositionId, portId)</code> for a published Motion event input. Route Motion command outputs in the HUD Inspector.</p>
           <pre>{'if (game.parameter("enabled") === true) {\n  game.setParameter("enabled", false);\n  game.showHint("Activated");\n}'}</pre>
           <p>Read a named chain on this Actor with <code>ikTargetActive</code>, <code>ikTargetDistance</code> or <code>distance2d</code> between two <code>ikTipPosition</code> values. Guard a distance to target with nested conditions.</p>
           <pre>{'if (game.ikTargetActive("arm-upper")) {\n  if (game.ikTargetDistance("arm-upper") <= 5) {\n    game.clearIKTarget("arm-upper");\n  }\n}'}</pre>

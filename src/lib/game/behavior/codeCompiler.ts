@@ -1,4 +1,5 @@
 import { isGameDataValue } from '../data/gameData'
+import { isMotionGamePortAddress, motionGamePortAddress } from '../../animation/gameInterface'
 import * as ts from 'typescript'
 import { assertGameBehaviorGraph } from './compiler'
 import { GAME_BEHAVIOR_NODE_LIMIT } from './program'
@@ -128,6 +129,10 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     if (method === 'setCollider' && args.length === 1 && typeof a === 'boolean') return { id, type: 'setCollider', enabled: a, next }
     if (method === 'playSound' && args.length === 1 && isGameSourceId(a)) return { id, type: 'playSound', assetId: a, next }
     if (method === 'pauseGame' && !args.length) return { id, type: 'pauseGame', next }
+    if (method === 'emitHudEvent' && args.length === 2 && typeof a === 'string' && typeof b === 'string') {
+      const portId = motionGamePortAddress(a, b)
+      if (isMotionGamePortAddress(portId)) return { id, type: 'emitHudEvent', portId, next }
+    }
     if (method === 'finishGame' && args.length === 1 && (a === 'won' || a === 'lost')) return { id, type: 'finishGame', outcome: a, next }
     if (method === 'moveHinge' && args.length === 2 && (a === 'openOnce' || a === 'toggle') && typeof b === 'number'
       && Number.isSafeInteger(b) && b >= 0 && b <= 36000) return { id, type: 'moveHinge', mode: a, durationTicks: b, next }
@@ -160,10 +165,11 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     if (!ts.isFunctionDeclaration(statement) || !statement.name || !statement.body || statement.parameters.length
       || statement.modifiers?.length || statement.asteriskToken || statement.typeParameters?.length
       || statement.type && statement.type.kind !== ts.SyntaxKind.VoidKeyword) {
-      return reject(statement, 'Declare function onEnter(), onInteract() or onTimelineEvent().')
+      return reject(statement, 'Declare function onEnter(), onInteract(), onTimelineEvent() or onHudCommand().')
     }
     const name = statement.name.text
-    const entry = name === 'onEnter' ? 'enter' : name === 'onInteract' ? 'interact' : name === 'onTimelineEvent' ? 'timelineEvent' : undefined
+    const entry = name === 'onEnter' ? 'enter' : name === 'onInteract' ? 'interact'
+      : name === 'onTimelineEvent' ? 'timelineEvent' : name === 'onHudCommand' ? 'hudCommand' : undefined
     if (!entry || seen.has(entry)) return reject(statement, 'Use each supported handler at most once.')
     seen.add(entry)
     serial = 0

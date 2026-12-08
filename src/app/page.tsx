@@ -3379,7 +3379,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             sharedImageIds={sharedSpriteTextures}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
-          {desktopMode === 'game' && <DesktopGameWorkspace
+          {(desktopMode === 'game' || desktopMode === '2d' && gamePreviewActive) && <div
+            className={desktopMode === 'game' ? 'contents' : 'hidden'}><DesktopGameWorkspace
             key={sessionIdentity.id} documentId={sessionIdentity.id} dock={gameDock} source={gameWorkspace?.present ?? undefined}
             activeGameId={gameWorkspace?.activeGameId} activeLevelId={gameWorkspace?.activeLevelId}
             editorStartupLevels={gameWorkspace?.editorStartupLevels}
@@ -3410,7 +3411,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             renderVisual={(id, timeMs, sample, pinnedSource, sourceLayerId) => {
               const source = pinnedSource ?? gameVisualSources.get(id)
               return source ? <GameCompositionView scene={source} timeMs={timeMs} sample={sample} sourceLayerId={sourceLayerId} /> : null
-            }} />}
+            }} /></div>}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
           </div>}

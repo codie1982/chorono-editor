@@ -14,6 +14,7 @@ const operationGroups = [
   { title: 'Animation', operations: ['setIKTarget', 'clearIKTarget', 'ikTipPosition', 'ikTargetDistance', 'ikTargetActive'] },
   { title: 'Parameters', operations: ['parameterValue', 'compareValue', 'readParameter', 'setParameter'] },
   { title: 'Game Data', operations: ['setGameData'] },
+  { title: 'HUD', operations: ['emitHudEvent', 'branchHudCommand'] },
   { title: 'Game Flow', operations: ['pauseGame', 'requestLevel', 'finishGame'] },
 ] as const satisfies readonly { title: string; operations: readonly GameBehaviorKind[] }[]
 

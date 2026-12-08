@@ -7,7 +7,7 @@ import type { GameBehaviorExecutable } from '../behavior/engine'
 import { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION } from '../behavior/program'
 import { GAME_BEHAVIOR_WASM_FILE, GAME_BEHAVIOR_WASM_INTEGRITY, loadGameBehaviorEngine } from '../behavior/wasm/artifact'
 import { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
-import { describeGameHudIssue } from '../hud/describeGameHudIssue'
+import { resolveGameLevelHud, type GameLevelHud } from '../ui-screen/hudComposition'
 import { gameHudHealth } from '../hud/gameHudPresentation'
 import { pollGamepad } from '../input/browserGamepad'
 import { gameInputHelp, gameTouchControls } from '../input/inputPresentation'
@@ -15,10 +15,9 @@ import { assertGameProject } from '../validation'
 import { GameAudioPlayback } from '../render/GameAudioPlayback'
 import { createGameHandPoseSampler } from '../render/GameHandPoseSampler'
 import { WebGameCanvas } from '../render/WebGameCanvas'
-import { gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
+import { gameLevelHudCanvasPixels, gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
 import { GameUiScreenControls } from '../render/GameUiScreenControls'
-import { gameVisualCanvasPixels } from '../render/gameVisualBudget'
-import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
+import { resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
   resolveGameResultScreenForRun, type GameUiScreenAction, type GameUiScreenV1 } from '../ui-screen'
 import { GameRun, type GameFrame } from '../runtime'
 import type { GameFlowTransportAction } from '../setup/gameFlowTransport'
@@ -65,24 +64,17 @@ async function readPackage() {
     }
     const launch = resolveGameLaunch(payload.project, { gameId: payload.id })
     const { definitions, uiScreens } = payload.project
-    const hudScreen = resolveGameHudForRun(launch.game.settings, uiScreens, compositionSources, definitions)
+    const levelHud = new Map(payload.project.levels.map(level => [level.id,
+      resolveGameLevelHud(level, launch.game.settings, uiScreens, compositionSources, definitions)] as const))
     const pauseScreen = resolveGamePauseScreenForRun(launch.game.settings?.pauseScreenId, uiScreens, compositionSources, definitions)
     const mainMenu = resolveGameMainMenuScreenForRun(launch.game.settings?.mainMenuScreenId, uiScreens, compositionSources, definitions)
     const loading = resolveGameLoadingScreenForRun(launch.game.settings?.loadingScreenId, uiScreens, compositionSources, definitions)
     const result = resolveGameResultScreenForRun(launch.game.settings?.resultScreenId, uiScreens, compositionSources, definitions)
     let reserved = 0
-    if (hudScreen) reserved = gameUiScreenCanvasPixels(hudScreen, compositionSources, reserved, definitions)
-    else {
-      const hud = launch.game.settings?.hud
-      const hudIssue = describeGameHudIssue(hud, compositionSources)
-      if (hudIssue) throw new Error(hudIssue)
-      if ((pauseScreen || mainMenu || loading || result) && hud?.compositionId) {
-        reserved = gameVisualCanvasPixels(compositionSources.get(hud.compositionId)!, 'Health HUD')
-      }
-    }
     for (const screen of [pauseScreen, mainMenu, loading, result]) {
       if (screen) reserved = gameUiScreenCanvasPixels(screen, compositionSources, reserved, definitions)
     }
+    levelHud.forEach(hud => gameLevelHudCanvasPixels(hud, compositionSources, reserved, definitions))
     const graphs = payload.project.behaviorGraphs ?? []
     if (!Array.isArray(payload.behaviorPrograms) || payload.behaviorPrograms.length !== graphs.length) {
       throw new Error('Invalid Game behavior program catalog.')
@@ -99,7 +91,7 @@ async function readPackage() {
     })
     const behavior: GameBehaviorExecutable = { engine, programs, compositionSources, createHandSampler: createGameHandPoseSampler,
       createAnimator: createGameActorAnimator, audioAssetIds: payload.audio.map(asset => asset.id) }
-    return { content: payload, launch, compositionSources, behavior, hudScreen, pauseScreen, mainMenu, loading, result }
+    return { content: payload, launch, compositionSources, behavior, levelHud, pauseScreen, mainMenu, loading, result }
   } finally { content.release() }
 }
 
@@ -116,30 +108,29 @@ async function mountGame(): Promise<void> {
   const status = document.querySelector('#status') as HTMLParagraphElement
   const viewport = document.querySelector('#viewport') as HTMLCanvasElement
   const viewportFrame = document.querySelector('#viewport-frame') as HTMLDivElement
-  const { content, behavior, launch: { game, level, display }, compositionSources, hudScreen, pauseScreen, mainMenu,
+  const { content, behavior, launch: { game, level, display }, compositionSources, levelHud, pauseScreen, mainMenu,
     loading: loadingScreen, result: resultScreen } = await readPackage()
   if (level.id !== content.entryLevelId) throw new Error('The packaged Game entry level is inconsistent.')
-  const hud = hudScreen ? undefined : game.settings?.hud
   // TODO(Game Setup GS-3D-03–05): Select the spatial runtime and renderer from the verified package capability.
-  const canvas = new WebGameCanvas(viewport, compositionSources, display, hud, hudScreen, pauseScreen, content.project.definitions)
+  const canvas = new WebGameCanvas(viewport, compositionSources, display, undefined, undefined, pauseScreen, content.project.definitions)
   const meter = document.querySelector('#hud-health') as HTMLMeterElement
-  const linkedHealth = hudScreen?.elements.some(element => element.visible && (element.kind === 'text' ? !!element.textBinding
-    : element.kind === 'shape' ? !!element.fillBinding : element.kind === 'composition' && !!element.parameterBinding))
-  const healthLabel = linkedHealth ? `${hudScreen!.name} health` : hud?.health.label
-  if (healthLabel) meter.setAttribute('aria-label', healthLabel)
   /** Mirror the drawn value for assistive technology without taking focus. */
-  const updateHealthMeter = (frame?: GameFrame) => {
-    if (!healthLabel) return
-    const health = gameHudHealth(frame)
+  const updateHealthMeter = (frame?: GameFrame, hud?: GameLevelHud) => {
+    const screen = hud?.screen
+    const linkedHealth = screen?.elements.some(element => element.visible && (element.kind === 'text' ? !!element.textBinding
+      : element.kind === 'shape' ? !!element.fillBinding : element.kind === 'composition' && !!element.parameterBinding))
+    const healthLabel = linkedHealth ? `${screen!.name} health` : hud?.legacy?.health.label
+    if (healthLabel && meter.getAttribute('aria-label') !== healthLabel) meter.setAttribute('aria-label', healthLabel)
+    const health = healthLabel ? gameHudHealth(frame) : undefined
     if (meter.hidden !== (health === undefined)) meter.hidden = health === undefined
     if (health !== undefined && meter.value !== health) meter.value = health
   }
   const report = (message: string) => { status.textContent = message }
   const run = new GameRun(content.project, content.id, {
-    behavior,
+    behavior, hudForLevel: id => levelHud.get(id),
     renderer: {
-      load: frame => { canvas.load(frame); updateHealthMeter(frame) },
-      draw: frame => { canvas.draw(frame); updateHealthMeter(frame) },
+      load: (frame, hud) => { canvas.load(frame, hud); updateHealthMeter(frame, hud) },
+      draw: frame => { canvas.draw(frame); updateHealthMeter(frame, run.hud) },
       clear: () => { canvas.dispose(); updateHealthMeter() },
     },
     createAudio: () => new GameAudioPlayback(content.audio),
@@ -183,7 +174,7 @@ async function mountGame(): Promise<void> {
   let wasPlayingBeforePageHide = false
   let worldInput = run.input
   const uiControls = new GameUiScreenControls(document.querySelector<HTMLElement>('#ui-screen-controls')!,
-    () => viewport, action => { requestUiAction(action) }, false)
+    () => viewport, (action, commandId) => { requestUiAction(action, commandId) }, false)
   const actionAvailability = () => ({ canContinue: !!checkpoints.snapshot && !checkpoints.busy,
     busy: !!preparation, canCancelLoad: !!preparation })
   const fullScreen = () => preparation ? loadingScreen : run.outcome ? resultScreen : run.state === 'ready' ? mainMenu : undefined
@@ -193,7 +184,7 @@ async function mountGame(): Promise<void> {
     const size = { width: viewport.clientWidth, height: viewport.clientHeight }
     const current = phase()
     const screen = fullScreen() ?? (current === 'world'
-      ? pauseTimeMs !== undefined ? pauseScreen : run.state === 'playing' ? hudScreen : undefined : undefined)
+      ? pauseTimeMs !== undefined ? pauseScreen : run.state === 'playing' ? run.hud?.screen : undefined : undefined)
     const gamepadAllowed = (run.input?.map ?? game.settings?.input)?.devices.gamepad ?? true
     const visibleActions = uiControls.update(screen, size, size, gamepadAllowed, actionAvailability())
     if (screen?.role === 'pause') pause.hidden = visibleActions
@@ -295,7 +286,7 @@ async function mountGame(): Promise<void> {
     return true
   }
   /** Route approved actions from authored controls and their native fallbacks. */
-  const requestUiAction = (action: GameUiScreenAction) => {
+  const requestUiAction = (action: GameUiScreenAction, commandId?: string) => {
     switch (action) {
       case 'startGame': begin(); break
       case 'continueGame': begin(true); break
@@ -310,6 +301,7 @@ async function mountGame(): Promise<void> {
         }
         break
       case 'cancelLoad': cancelPreparation(); break
+      case 'hudCommand': if (phase() === 'world' && commandId) run.enqueueHudCommand(commandId); break
       default: requestFlowAction(action)
     }
   }

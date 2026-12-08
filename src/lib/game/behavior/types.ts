@@ -20,7 +20,7 @@ export function isGameBehaviorIKRead(node: { readonly type: string }): node is G
   return node.type === 'ikTipPosition' || node.type === 'ikTargetDistance' || node.type === 'ikTargetActive'
 }
 
-export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap' | 'timelineEvent'
+export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap' | 'timelineEvent' | 'hudCommand'
 export type GameOutcome = 'won' | 'lost'
 
 type Branch = { readonly ifTrue: string; readonly ifFalse?: string }
@@ -53,6 +53,8 @@ export type GameBehaviorNode = GameBehaviorNodeV1 | { readonly id: string } & (
   | ({ readonly type: 'setIKTarget'; readonly actorId?: string; readonly chainId?: string; readonly target?: GameIKTarget } & Action)
   | ({ readonly type: 'clearIKTarget'; readonly actorId?: string; readonly chainId?: string } & Action)
   | ({ readonly type: 'setGameData'; readonly fieldId: string; readonly operation: GameDataOperation; readonly value: GameDataValue } & Action)
+  | ({ readonly type: 'emitHudEvent'; readonly portId: string } & Action)
+  | { readonly type: 'branchHudCommand'; readonly portId: string; readonly ifTrue?: string; readonly ifFalse?: string }
   | ({ readonly type: 'setParameter'; readonly parameterId: string; readonly value: GameParameterValue; readonly port?: GameParameterPort } & Action)
 )
 
@@ -149,6 +151,7 @@ export type GameBehaviorFlowRequest = {
 
 export type GameBehaviorEvent = { readonly tick: number; readonly entityId: string } & (
   | { readonly kind: 'gameData'; readonly fieldId: string; readonly value: GameDataValue }
+  | { readonly kind: 'hudSignal'; readonly portId: string }
   | { readonly kind: 'parameter'; readonly parameterId: string; readonly value: GameParameterValue }
   | { readonly kind: 'switch'; readonly value: boolean }
   | { readonly kind: 'doorStarted' | 'doorOpened' | 'doorClosed'; readonly revision: number }

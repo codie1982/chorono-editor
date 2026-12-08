@@ -1,6 +1,8 @@
 'use client'
 
 import type { GameDataField } from '@/lib/game/data/gameData'
+import type { ChronoScene } from '@/lib/types'
+import { motionGamePortAddress } from '@/lib/animation/gameInterface'
 import { useState } from 'react'
 import type { GameBehaviorDataPort, GameBehaviorGraph, GameBehaviorNode } from '@/lib/game/behavior/types'
 import { GameIKTargetFields } from './GameIKTargetFields'
@@ -15,11 +17,12 @@ import styles from './gameBehaviorEditor.module.css'
 
 /** Give each node operand its runtime type and unit. Every saved
  * edit is sent to the workbench's checked project command. */
-export function GameBehaviorNodeInspector({ graph, node, titles, sockets, dataFields = [], disabled, onChange, onConnect, onConnectData, onRemove }: {
+export function GameBehaviorNodeInspector({ graph, node, titles, sockets, dataFields = [], compositions, disabled, onChange, onConnect, onConnectData, onRemove }: {
   graph: GameBehaviorGraph
   node?: GameBehaviorVisualNode
   sockets: GameBehaviorSocketSources
   dataFields?: readonly GameDataField[]
+  compositions?: ReadonlyMap<string, ChronoScene>
   titles: ReadonlyMap<string, string>
   disabled: boolean
   onChange(node: GameBehaviorVisualNode): boolean
@@ -39,13 +42,14 @@ export function GameBehaviorNodeInspector({ graph, node, titles, sockets, dataFi
       {tab === 'properties' ? <div className={styles.nodeFields}>
         {isGameBehaviorDataNode(node)
           ? <GameBehaviorDataFields key={node.id} node={node} sockets={sockets} disabled={disabled} onChange={onChange} />
-          : <GameBehaviorOperands key={node.id} node={node} sockets={sockets} dataFields={dataFields} disabled={disabled} onChange={onChange} />}
+          : <GameBehaviorOperands key={node.id} node={node} sockets={sockets} dataFields={dataFields} compositions={compositions}
+            disabled={disabled} onChange={onChange} />}
         <dl className={styles.nodeMeta}><dt>Node ID</dt><dd>{node.id}</dd></dl>
         <button type="button" className="desktop-project-button" disabled={disabled} onClick={() => onRemove(node.id)}>Remove Node</button>
       </div> : <div className={styles.nodeFields}>
         {!isGameBehaviorDataNode(node) && gameBehaviorOutputs(node).map(port => {
           const target = gameBehaviorTarget(graph, port)
-          const required = port.field === 'ifTrue' && node.type !== 'branchCondition'
+          const required = port.field === 'ifTrue' && (node.type === 'branchSwitch' || node.type === 'branchDoorOpen')
           return <label className={styles.field} key={port.field}><span>{gameBehaviorPortLabels[port.field]} target</span>
             <select aria-label={`${gameBehaviorPortLabels[port.field]} target`} value={target ?? ''} disabled={disabled}
               onChange={event => onConnect(port, event.currentTarget.value || undefined)}>
@@ -65,10 +69,26 @@ export function GameBehaviorNodeInspector({ graph, node, titles, sockets, dataFi
 
 /** Render typed values for the existing compiler operations, with reference
  * fields carrying portable IDs and numbers using the shared ScrubInput path. */
-function GameBehaviorOperands({ node, sockets, dataFields, disabled, onChange }: {
-  node: GameBehaviorNode; sockets: GameBehaviorSocketSources; dataFields: readonly GameDataField[]; disabled: boolean; onChange(node: GameBehaviorNode): boolean
+function GameBehaviorOperands({ node, sockets, dataFields, compositions, disabled, onChange }: {
+  node: GameBehaviorNode; sockets: GameBehaviorSocketSources; dataFields: readonly GameDataField[]
+  compositions?: ReadonlyMap<string, ChronoScene>; disabled: boolean; onChange(node: GameBehaviorNode): boolean
 }) {
   switch (node.type) {
+    case 'emitHudEvent':
+    case 'branchHudCommand': {
+      const event = node.type === 'emitHudEvent'
+      const choices = Array.from(compositions?.entries() ?? []).flatMap(([id, scene]) =>
+        ((event ? scene.gameInterface?.events : scene.gameInterface?.commands) ?? []).map(port =>
+          ({ id: motionGamePortAddress(id, port.id), label: `${scene.composition.id} · ${port.name}` })))
+      return <label className={styles.field}>
+        {event ? 'Published HUD event input' : 'Published HUD command output'}
+        <select value={node.portId} disabled={disabled} onChange={change => onChange({ ...node, portId: change.currentTarget.value })}>
+          <option value="">Choose a Motion port</option>
+          {node.portId && !choices.some(port => port.id === node.portId) && <option value={node.portId}>Missing · {node.portId}</option>}
+          {choices.map(port => <option key={port.id} value={port.id}>{port.label}</option>)}
+        </select>
+      </label>
+    }
     case 'hint': return <BehaviorText label="Text" value={node.text} maxLength={1024} disabled={disabled}
       onChange={text => onChange({ ...node, text })} />
     case 'branchCondition': return <label className={styles.field}><span>Condition mode</span>
@@ -120,6 +140,8 @@ function GameBehaviorOperands({ node, sockets, dataFields, disabled, onChange }:
             resetValue={field.defaultValue} sourceRevision={node} value={typeof node.value === 'number' ? node.value : field.defaultValue}
             onChange={value => onChange({ ...node, value })} />
         </>}
+        {field?.type === 'string' && <BehaviorText label="New value" maxLength={2048} disabled={disabled}
+          value={typeof node.value === 'string' ? node.value : field.defaultValue} onChange={value => onChange({ ...node, value })} />}
         {field?.type === 'boolean' && <label className={styles.field}><input type="checkbox" checked={node.value === true}
           disabled={disabled} onChange={event => onChange({ ...node, operation: 'set', value: event.currentTarget.checked })} /> New value</label>}
       </>

@@ -12,7 +12,8 @@ const emptyScenes: ReadonlyMap<string, ChronoScene> = new Map()
 
 /** Draw the same pinned HUD as the standalone player, over the preview's device
  * frame. This surface never consumes gameplay pointer or keyboard events. */
-export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions, device, size, frame, availability, independentClock = false }: {
+export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions, device, size, frame, availability,
+  independentClock = false, hidden = false, previousSignals }: {
   screen: GameUiScreenV1
   sources?: ReadonlyMap<string, ChronoScene>
   definitions?: readonly EntityDefinition[]
@@ -21,6 +22,8 @@ export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions
   frame?: GameFrame
   availability?: GameUiScreenActionAvailability
   independentClock?: boolean
+  hidden?: boolean
+  previousSignals?: GameFrame['hudSignals']
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const painter = useRef<GameUiScreenPainter>()
@@ -31,14 +34,14 @@ export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions
     const surface = canvas.current!
     try {
       const owned = new GameUiScreenPainter(screen, sources, surface.ownerDocument,
-        () => repaint.current?.(independentClock ? menuTime.current : undefined), definitions)
+        () => repaint.current?.(independentClock ? menuTime.current : undefined), definitions, previousSignals)
       painter.current = owned
       setIssue(undefined)
       return () => { repaint.current = undefined; painter.current = undefined; owned.dispose() }
     } catch (error) {
       setIssue(error instanceof Error ? error.message : String(error))
     }
-  }, [screen, sources, definitions, independentClock])
+  }, [screen, sources, definitions, independentClock, previousSignals])
   useLayoutEffect(() => {
     const surface = canvas.current!
     const ctx = surface.getContext('2d')
@@ -78,12 +81,12 @@ export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions
   }, [screen, independentClock])
   const values = sampleGameUiScreenValues(frame)
   return <>
-    <canvas ref={canvas} aria-hidden="true" data-game-ui-screen={screen.id} data-game-ui-health={values.health}
+    <canvas ref={canvas} aria-hidden="true" data-game-ui-screen={screen.id} data-game-ui-health={values.health} style={{ visibility: hidden ? 'hidden' : undefined }}
       className="pointer-events-none absolute inset-0 size-full" />
-    <div className="sr-only" aria-label={screen.name}>
+    <div className="sr-only" aria-label={screen.name} hidden={hidden}>
       {!issue && screen.elements.map(element => element.visible && element.kind === 'text'
         ? <span key={element.id} data-game-ui-screen-text={element.id}>{gameUiScreenText(element, values)}</span> : null)}
     </div>
-    {issue && <span role="status" className="pointer-events-none absolute left-2 top-2">{issue}</span>}
+    {issue && !hidden && <span role="status" className="pointer-events-none absolute left-2 top-2">{issue}</span>}
   </>
 }

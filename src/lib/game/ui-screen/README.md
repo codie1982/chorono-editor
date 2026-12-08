@@ -12,6 +12,22 @@ Game UI Screen belgeleri HUD, Main Menu, Loading, Pause ve Result arayüzlerinin
 
 ## HUD ve veri bağları
 
+HUD tasarımı ve yeni geliştirmeler [Chorono HUD Genel Teknik Sözleşmesi](../../../../docs/tr/references/Chorono_HUD_Genel_Sozlesmesi.pdf) ile [Game planındaki aşama ve kabul ölçütlerine](../roadmap/play-and-logic/README.md#hud-genel-teknik-sözleşmesi) göre ilerler.
+
+### Motion Game Interface
+
+1. **2D Graphics → Parameters → Game Interface** altında Number, Boolean veya Text parametresini yayınla. Event Input için bir Timeline segmenti veya isimli State Machine geçişi seç. Command Output için erişilebilir ad ve kompozisyon pikseli cinsinden hit alanı ver.
+2. Content Library'den kompozisyonu bağla. Tam kompozisyon için **Game Settings → Gameplay → HUD screen** yolunu veya bir HUD UI Screen'de **Add 2D Source → Inspector** yolunu kullan. **Game Data Bindings**, aynı tipte Game Data alanını yayınlanan Motion parametresine bağlar. **Motion Game Interface**, olayın ve komutun yönünü seçer.
+3. Visual Code'da **Set Game Data** ile değeri, **Send HUD Event** ile bildirimi üret. Inspector'da olay kaynağı olarak Visual Code ya da seçili Game Data değişikliği kullanılabilir. Bir komut çıkışı doğrudan **Pause Game** isteyebilir veya yerel Player'ın **On HUD Command** girişine gidebilir. **Match HUD Command** aynı graph'ta farklı çıkışlara farklı işlem verir.
+
+Olaylar başarılı Game çağrısı sonunda yayımlanır. Son tamamlanmış tick'in değerleri, Motion segmenti veya State Machine'e gönderilen olaylardan önce uygulanır. Her yerleştirme kendi oynatıcısını taşır. Komut bölgeleri görselle aynı ekran dönüşümü ve kırpma hesabını kullanır. Görsel ve animasyon kaynağı 2D Motion belgesinde kalır. Alan kimliğini koruyan ad değişikliği Game bağını korur. Eksik veya türü değişmiş bağlı port Play ve Build'de kaynak konumuyla tanılanır.
+
+### Level HUD ve canlı kaynak yenileme
+
+- **Level → Inspector → Level HUD** altında HUD rolündeki bir UI Screen'i ata. **Use Game default**, Game Settings'teki tam kompozisyon, UI Screen veya yerleşik HUD seçimini kullanır. Play, Start, geçiş, Retry ve Continue, girilen Level'ın HUD'ını seçer. Player 28 paketi erişilebilir Level'ların HUD belgelerini ve kullandıkları kaynakları taşır.
+- Editör Play sırasında **Edit HUD Source** ile bağlı kompozisyonu 2D Motion'da aç. Game'e dönünce kabul edilen kaynak görünür ve oturum aynı dünya/tick akışından devam eder. Yenileme, yalnız etkin HUD'ın bağlı Motion kaynaklarını son kaydedilmiş editör komutundan alır. Değer bağları son tamamlanmış tick'i örnekler, komut alanı yeni kaynağa göre hesaplanır ve önceden tüketilmiş olaylar yeni oynatıcıya verilmez. Yeni Motion oynatıcısı kaynak sürümüyle kurulur.
+- Eksik veya değişmiş tipte bağlı port ile uyumsuz/çok büyük görsel kaynak, ilgili HUD kaynak konumuyla bildirilir. Çalışan son geçerli sürüm ve bağları elde kalır. Kaynağı düzeltmek veya Undo, aynı doğrulama yolundan uygun sürümü uygular.
+
 **Game Data.** **Game Settings → Game Data** içinde Number veya Boolean alanını ve başlangıç değerini oluştur. Visual Code’da **Game Data → Set Game Data** düğümünü bir Game olayına bağla. Sayı için **Set value** ve **Add amount**, Boolean için **New value** kullan. 2D Motion’da parametreyi oluşturup görsel özelliğe bağla. Kompozisyonu Content Library’de **Import to Game** ile ekle. **Gameplay → HUD screen** içindeki kompozisyona veya bir HUD UI Screen’in **Add 2D Source** katmanına **Game Data Bindings** ile aynı tipteki parametreyi bağla. Ayrı 2D parametreleri farklı oyun alanlarından besleyebilirsin.
 
 Alan şeması Game Settings’te, bağ ise HUD örneğinde saklanır. `GameDataState` başarılı graph çağrısının yazılarını birlikte yayımlar. `GameFrame.data` son tamamlanmış tick’in değişmez snapshot’ıdır. Play, Web ve macOS Player 26 aynı snapshot’ı 2D oynatma sırasında kaynak parametrelerine uygular. Örneğin Visual Code `Charge` alanına 15 ekleyince HUD sonraki sunumda yeni değeri kullanır. Bölüm geçişinde snapshot taşınır. Yeni oyun, Retry ve checkpoint’ten açılış Game Data varsayılanlarıyla başlar. Play/Stop kaynak varsayılanını, 2D belgeyi ve Undo geçmişini korur. Eksik alan ve eşleşmeyen tip Play ve Build’de ilgili HUD kaynağıyla raporlanır.

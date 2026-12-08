@@ -2,12 +2,13 @@ import type { GameDisplayInsets } from '../render/gameDisplayTransform'
 import { GAME_FLOW_TRANSPORT_LABELS } from '../setup/gameFlowTransport'
 import type { GameDisplaySettings } from '../setup/gameSettings'
 import type { GameShape2DKind } from '../types'
+import type { GameHudEventBinding, GameHudCommandBinding } from './motionHudBindings'
 
 export const GAME_UI_SCREEN_ROLES = { hud: 'HUD', 'main-menu': 'Main Menu', loading: 'Loading', pause: 'Pause', result: 'Result' } as const
 export type GameUiScreenRole = keyof typeof GAME_UI_SCREEN_ROLES
 export const GAME_UI_SCREEN_ACTION_LABELS = {
   ...GAME_FLOW_TRANSPORT_LABELS, startGame: 'Start Game', continueGame: 'Continue',
-  cancelLoad: 'Cancel loading', retryGame: 'Retry', mainMenu: 'Main Menu',
+  cancelLoad: 'Cancel loading', retryGame: 'Retry', mainMenu: 'Main Menu', hudCommand: 'Run Visual Code',
 } as const
 export type GameUiScreenAction = keyof typeof GAME_UI_SCREEN_ACTION_LABELS
 
@@ -52,6 +53,8 @@ export interface GameUiScreenButton extends GameUiScreenElementBase {
   readonly action?: GameUiScreenAction
   /** Stable Game library definition for a linked composition or planar layer. */
   readonly visualDefinitionId?: string
+  /** Runtime-only identity of a command region compiled from Motion. */
+  readonly hudCommandId?: string
 }
 
 /** A normalized Health ratio published to an existing numeric 2D parameter. */
@@ -63,6 +66,7 @@ export interface GameUiScreenParameterBinding {
 export interface GameUiScreenDataBinding {
   readonly fieldId: string
   readonly parameterId: string
+  readonly publishedType?: 'number' | 'boolean' | 'string'
 }
 
 /** Stable Game Settings reference to a finished 2D composition. The 2D
@@ -71,6 +75,8 @@ export interface GameHudCompositionLink {
   readonly compositionId: string
   readonly parameterBinding?: GameUiScreenParameterBinding
   readonly dataBindings?: readonly GameUiScreenDataBinding[]
+  readonly eventBindings?: readonly GameHudEventBinding[]
+  readonly commandBindings?: readonly GameHudCommandBinding[]
 }
 
 /** A screen-space layer with an optional typed data binding. Text receives

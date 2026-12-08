@@ -35,7 +35,7 @@ export function describeGameUiScreenButtonIssue(screenId: string, role: GameUiSc
   const location = `UI Screen ${screenId} · Layer ${button.id}`
   if (!gameUiScreenButtonLabel(button)) return `${location}: Add button text or an accessible name.`
   if (!button.action) return `${location}: Choose a Game Flow action for this Button.`
-  if (!gameUiScreenActionsForRole(role).includes(button.action)) {
+  if (!gameUiScreenActionsForRole(role).includes(button.action) && !(role === 'hud' && button.hudCommandId && button.action === 'hudCommand')) {
     return `${location}: Game Flow action ${button.action} is unavailable for this screen role.`
   }
 }

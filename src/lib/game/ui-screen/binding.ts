@@ -8,10 +8,11 @@ import { describeGameUiScreenButtonIssue, resolveGameUiScreenButtons } from './i
 import { GAME_UI_SCREEN_ROLES, type GameHudCompositionLink, type GameUiScreenElement, type GameUiScreenParameterBinding,
   type GameUiScreenRole, type GameUiScreenV1 } from './types'
 import { resolveGameUiScreenVisualLink } from './visualLink'
+import { assertGameHudPortBindings, describeGameHudPortIssue, type MotionHudSource } from './motionHudBindings'
 
 /** A linked 2D source contributes the parameter identities visible in its
  * retained revision. The caller owns the rest of the source and its lifetime. */
-export interface GameUiScreenCompositionSource {
+export interface GameUiScreenCompositionSource extends MotionHudSource {
   readonly parameters?: readonly SceneParameter[]
 }
 
@@ -30,16 +31,19 @@ export function gameUiScreenParameterCandidates(source?: GameUiScreenComposition
   const counts = new Map<string, number>()
   for (const parameter of parameters) counts.set(parameter.id, (counts.get(parameter.id) ?? 0) + 1)
   return parameters.filter(parameter => counts.get(parameter.id) === 1 && isGameSourceName(parameter.id)
-    && parameter.type === type && (type === 'number' ? Number.isFinite(parameter.defaultValue) : typeof parameter.defaultValue === 'boolean'))
+    && parameter.type === type && typeof parameter.defaultValue === type
+    && (type !== 'number' || Number.isFinite(parameter.defaultValue)))
 }
 
 /** Validate bounded Game bindings and one producer per 2D parameter. */
 export function assertGameUiScreenDataBindings(link: GameHudCompositionLink): void {
+  assertGameHudPortBindings(link)
   if (link.dataBindings === undefined) return
   if (!Array.isArray(link.dataBindings) || link.dataBindings.length > 64) throw new Error('Invalid HUD Game Data bindings.')
   const targets = new Set(link.parameterBinding ? [link.parameterBinding.parameterId] : [])
   for (const binding of link.dataBindings) {
-    if (!binding || !isGameSourceId(binding.fieldId) || !isGameSourceName(binding.parameterId) || targets.has(binding.parameterId)) {
+    if (!binding || !isGameSourceId(binding.fieldId) || !isGameSourceName(binding.parameterId) || targets.has(binding.parameterId)
+      || binding.publishedType !== undefined && !['number', 'boolean', 'string'].includes(binding.publishedType)) {
       throw new Error('Choose one valid Game Data source per HUD parameter.')
     }
     targets.add(binding.parameterId)
@@ -66,6 +70,8 @@ export function describeGameUiScreenElementIssue(screenId: string, element: Game
 export function describeGameUiScreenCompositionIssue(location: string, link: GameHudCompositionLink,
   source: GameUiScreenCompositionSource | undefined, fields?: readonly GameDataField[]): string | undefined {
   if (!source) return `${location}: 2D composition ${link.compositionId} is missing.`
+  const portIssue = describeGameHudPortIssue(link, source, fields)
+  if (portIssue) return `${location}: ${portIssue}`
   const binding = link.parameterBinding
   if (binding && !gameUiScreenParameterCandidates(source).some(parameter => parameter.id === binding.parameterId)) {
     return `${location}: Choose one numeric parameter with a finite default in 2D composition ${link.compositionId}. Target ${binding.parameterId} is missing, ambiguous or incompatible.`
@@ -74,7 +80,7 @@ export function describeGameUiScreenCompositionIssue(location: string, link: Gam
     const field = fields?.find(candidate => candidate.id === row.fieldId)
     if (fields && !field) return `${location}: Missing Game Data field ${row.fieldId}.`
     const targets = field ? gameUiScreenParameterCandidates(source, field.type)
-      : [...gameUiScreenParameterCandidates(source), ...gameUiScreenParameterCandidates(source, 'boolean')]
+      : [...gameUiScreenParameterCandidates(source), ...gameUiScreenParameterCandidates(source, 'boolean'), ...gameUiScreenParameterCandidates(source, 'string')]
     if (!targets.some(parameter => parameter.id === row.parameterId)) {
       return `${location}: HUD parameter ${row.parameterId} in ${link.compositionId} is missing, ambiguous or incompatible.`
     }

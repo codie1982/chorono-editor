@@ -136,6 +136,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
       }
       const needsTypedGraph = node.type === 'branchCondition' || node.type === 'moveHinge' || node.type === 'pauseGame' || node.type === 'finishGame'
         || node.type === 'setIKTarget' || node.type === 'clearIKTarget' || node.type === 'setParameter' || node.type === 'setGameData'
+        || node.type === 'emitHudEvent' || node.type === 'branchHudCommand'
       const graph = needsTypedGraph ? upgradeGameBehaviorGraph(before) : before
       return { ...graph, nodes: [...graph.nodes, node] }
     })
@@ -211,7 +212,8 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
         <div className={styles.workspace}>
           <GameBehaviorNodePalette graph={graph} titles={titles} disabled={disabled} onAdd={add} />
           <GameBehaviorCanvas graph={graph} titles={titles} sockets={sockets} selected={selected?.id} disabled={disabled} debug={debug} onSelect={setSelection} onConnect={connect} onConnectData={connectData} />
-          <GameBehaviorNodeInspector graph={graph} node={selected} titles={titles} sockets={sockets} dataFields={dataFields} disabled={disabled} onChange={change}
+          <GameBehaviorNodeInspector graph={graph} node={selected} titles={titles} sockets={sockets} dataFields={dataFields}
+            compositions={compositions} disabled={disabled} onChange={change}
             onConnect={connect} onConnectData={connectData} onRemove={id => {
               if (commit('Remove behavior node', before => removeGameBehaviorNode(before, id), id)) setSelection(undefined)
             }} />

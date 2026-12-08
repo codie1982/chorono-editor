@@ -23,6 +23,7 @@ import {
   makeAddParamCmd, makeDeleteParamCmd, makeUpdateParamCmd,
 } from '@/lib/editor/commands-interactive'
 import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
+import { MotionGameInterfaceFields } from './MotionGameInterfaceFields'
 
 interface Props {
   scene: ChronoScene
@@ -87,6 +88,7 @@ export default function ParametersPanel({ scene, editor }: Props) {
 
       {/* ── Parameter rows ──────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto">
+        <MotionGameInterfaceFields scene={scene} editor={editor} />
         {scene.parameters.map((p) => (
           <ParameterRow key={p.id} param={p} editor={editor} />
         ))}

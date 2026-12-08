@@ -30,17 +30,22 @@ export function GameDataSettings({ fields, disabled, onChange }: {
           onChange={event => {
             const next = event.currentTarget.value
             if (next !== field.type) replace(next === 'boolean' ? { ...field, type: 'boolean', defaultValue: false }
-              : { ...field, type: 'number', defaultValue: 0 })
+              : next === 'string' ? { ...field, type: 'string', defaultValue: '' } : { ...field, type: 'number', defaultValue: 0 })
           }}>
           <option value="number">Number</option>
           <option value="boolean">Boolean</option>
+          <option value="string">Text</option>
         </select>
       </label>
       {field.type === 'number' ? <NumberField label={`Default value ${index + 1}`} value={field.defaultValue}
         disabled={disabled} sourceRevision={field} resetValue={0}
         onChange={defaultValue => replace({ ...field, defaultValue })} />
-        : <label><input type="checkbox" aria-label={`Default value ${index + 1}`} checked={field.defaultValue}
-          onChange={event => replace({ ...field, defaultValue: event.currentTarget.checked })} /> On by default</label>}
+        : field.type === 'boolean' ? <label><input type="checkbox" aria-label={`Default value ${index + 1}`} checked={field.defaultValue}
+          onChange={event => replace({ ...field, defaultValue: event.currentTarget.checked })} /> On by default</label>
+          : <label className={styles.control}>Default text
+            <input aria-label={`Default value ${index + 1}`} maxLength={2048} value={field.defaultValue}
+              onChange={event => replace({ ...field, defaultValue: event.currentTarget.value })} />
+          </label>}
       <button type="button" className="desktop-project-button" aria-label={`Remove ${field.name || index + 1}`}
         onClick={() => onChange(fields.filter(item => item.id !== field.id))}>Remove</button>
     </fieldset>)}

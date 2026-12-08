@@ -123,7 +123,8 @@ function sameGamePhysics(a: GameSideScrollerPhysics2D | undefined, b: GameSideSc
  * history for a reopened draft with equivalent values. */
 function sameGameHudComposition(a?: GameHudCompositionLink, b?: GameHudCompositionLink): boolean {
   return a === b || (a?.compositionId === b?.compositionId && a?.parameterBinding?.source === b?.parameterBinding?.source
-    && a?.parameterBinding?.parameterId === b?.parameterBinding?.parameterId && a?.dataBindings === b?.dataBindings)
+    && a?.parameterBinding?.parameterId === b?.parameterBinding?.parameterId && a?.dataBindings === b?.dataBindings
+    && a?.eventBindings === b?.eventBindings && a?.commandBindings === b?.commandBindings)
 }
 
 /** Replace the authored level physics. Top Down deliberately serializes as

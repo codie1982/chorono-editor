@@ -15,7 +15,7 @@ export function GameUiScreenActions({ screen, device, size, gamepadAllowed, avai
   gamepadAllowed: boolean
   availability?: GameUiScreenActionAvailability
   trapTab?: boolean
-  onAction(action: GameUiScreenAction): void
+  onAction(action: GameUiScreenAction, commandId?: string): void
   focusFallback(): HTMLElement | null
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -23,7 +23,8 @@ export function GameUiScreenActions({ screen, device, size, gamepadAllowed, avai
   const latest = useRef({ onAction, focusFallback })
   latest.current = { onAction, focusFallback }
   useLayoutEffect(() => {
-    const owned = new GameUiScreenControls(host.current!, () => latest.current.focusFallback(), action => latest.current.onAction(action), trapTab)
+    const owned = new GameUiScreenControls(host.current!, () => latest.current.focusFallback(),
+      (action, commandId) => latest.current.onAction(action, commandId), trapTab)
     controls.current = owned
     return () => { owned.dispose(); controls.current = undefined }
   }, [trapTab])

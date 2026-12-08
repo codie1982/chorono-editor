@@ -2,6 +2,7 @@
 
 import type { GameDataField } from '@/lib/game/data/gameData'
 import { GameHudDataFields } from './GameHudDataFields'
+import { GameHudPortFields } from './GameHudPortFields'
 import { gameUiScreenParameterCandidates, type GameUiScreenElement } from '@/lib/game/ui-screen'
 import type { ChronoScene } from '@/lib/types'
 import type { GameCompositionOption } from './gameAuthoring'
@@ -68,7 +69,8 @@ export function GameUiScreenLayerData({ element, disabled, compositions, composi
           const compositionId = event.currentTarget.value
           if (!sources.some(item => item.id === compositionId)) return
           onEdit('Relink UI Screen Composition', current => current.kind === 'composition' && current.compositionId !== compositionId
-            ? { ...current, compositionId, parameterBinding: undefined, dataBindings: undefined } : current)
+            ? { ...current, compositionId, parameterBinding: undefined, dataBindings: undefined,
+              eventBindings: undefined, commandBindings: undefined } : current)
         }}>
           {!linked && <option value={element.compositionId} disabled>Missing composition · {element.compositionId}</option>}
           {sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -101,5 +103,9 @@ export function GameUiScreenLayerData({ element, disabled, compositions, composi
     {dataFields && <GameHudDataFields fields={dataFields} source={source} link={element} disabled={disabled || !source}
       onChange={dataBindings => { onEdit('Bind HUD Game Data', current =>
         current.kind === 'composition' && current.compositionId === element.compositionId ? { ...current, dataBindings } : current) }} />}
+    {dataFields && <GameHudPortFields fields={dataFields} source={source} link={element} disabled={disabled}
+      onChange={link => { onEdit('Bind Motion HUD Port', current =>
+        current.kind === 'composition' && current.compositionId === element.compositionId
+          ? { ...current, eventBindings: link.eventBindings, commandBindings: link.commandBindings } : current) }} />}
   </>
 }

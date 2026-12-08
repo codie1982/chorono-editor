@@ -1,4 +1,7 @@
 import { GAME_INPUT_INTERACTION_LIMIT, type GameInputSample } from './GameInput'
+import { isMotionGamePortAddress } from '../../animation/gameInterface'
+
+export const GAME_HUD_COMMAND_LIMIT = 32
 
 /** The gameplay values consumed on one completed 60 Hz tick. The tick and
  * clear counter are local to a world. The counter invalidates held/buffered
@@ -7,6 +10,7 @@ export interface GameActionTick {
   readonly tick: number
   readonly clearGeneration: number
   readonly sample: GameInputSample
+  readonly hudCommands?: readonly string[]
 }
 
 /** Portable gameplay input for contiguous ticks in execution order. The local
@@ -26,7 +30,9 @@ export function assertGameActionTick(frame: unknown): asserts frame is GameActio
     || typeof value.clearGeneration !== 'number' || !Number.isSafeInteger(value.clearGeneration) || value.clearGeneration < 0
     || !sample || !Number.isFinite(sample.x) || !Number.isFinite(sample.y) || Math.hypot(sample.x, sample.y) > 1 + 1e-12
     || !Number.isSafeInteger(sample.interactions) || sample.interactions < 0 || sample.interactions > GAME_INPUT_INTERACTION_LIMIT
-    || (sample.jump !== undefined && typeof sample.jump !== 'boolean')) {
+    || (sample.jump !== undefined && typeof sample.jump !== 'boolean')
+    || (value.hudCommands !== undefined && (!Array.isArray(value.hudCommands)
+      || value.hudCommands.length > GAME_HUD_COMMAND_LIMIT || !value.hudCommands.every(isMotionGamePortAddress)))) {
     throw new Error('Invalid Game action tick.')
   }
 }

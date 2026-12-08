@@ -40,9 +40,11 @@ export function assertGameUiScreenElement(element: GameUiScreenElement): void {
     if (element.kind !== 'composition' || !isGameUiScreenParameterBinding(element.parameterBinding)) throw invalid('parameterBinding')
   }
   if (element.kind === 'composition') assertGameUiScreenDataBindings(element)
-  else if ('dataBindings' in element) throw invalid('dataBindings')
+  else if ('dataBindings' in element || 'eventBindings' in element || 'commandBindings' in element) throw invalid('Motion bindings')
+  if ('hudCommandId' in element) throw invalid('runtime control')
   if ('action' in element && element.action !== undefined
-    && (element.kind !== 'button' || typeof element.action !== 'string' || !Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, element.action))) {
+    && (element.kind !== 'button' || element.action === 'hudCommand' || typeof element.action !== 'string'
+      || !Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, element.action))) {
     throw invalid('action')
   }
   if ('visualDefinitionId' in element && element.visualDefinitionId !== undefined

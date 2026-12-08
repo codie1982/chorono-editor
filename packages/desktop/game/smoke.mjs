@@ -3939,8 +3939,8 @@ try {
     const files = await exportWebLevel(application, page, join(directory, `${name}.chorono-game.zip`))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
-    assert.equal(manifest.behavior.registryVersion, 10)
+    assert.equal(manifest.runtimeVersion, 28)
+    assert.equal(manifest.behavior.registryVersion, 11)
     const program = content.behaviorPrograms.find(program => program.id === 'station-flow')
     if (multiChain) {
       assert.match(program.instructions[program.entries.interact].chainId, /^arm-upper$/)
@@ -4081,7 +4081,7 @@ try {
       version: 24, undoRedo: true, nativeReopen: true, nativePlayPausedAtTick: 1, webAndMacPackagePaused: true,
       parameterId: expected.present.definitions[0].parameters.fields[0].id,
     }, null, 2) + '\n')
-    console.log(`Actor parameters, Construction, TypeScript Code Component, Undo, native reopen and Player 26 verified: ${directory}`)
+    console.log(`Actor parameters, Construction, TypeScript Code Component, Undo, native reopen and Player 28 verified: ${directory}`)
   } else if (target === 'editor-tilemap') {
     const directory = await mkdtemp(join(screenshots, 'tilemap-'))
     const authored = await verifyEditorTileMap({ application, page, fixture, directory, enter, chooseCommand,
@@ -4089,7 +4089,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'tilemap-acceptance.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.deepEqual(content.project.levels[0].tileMaps, [authored.map])
     assert.deepEqual(content.project.tileAtlases.map(atlas => [atlas.id, atlas.revision]), [[authored.map.atlasId, 2]])
     await application.close()
@@ -4107,7 +4107,7 @@ try {
     assert.match(player.url(), /^chorono-game:/)
     const macOS = await verifyTileMapPlayer(player, join(directory, '05-macos-tilemap.png'))
     await writeFile(join(directory, 'evidence.json'), JSON.stringify({ ...authored, web, macOS, runtimeVersion: manifest.runtimeVersion }, null, 2) + '\n')
-    console.log(`TileMap, Game collision, Reimport, Undo and Game Player 26 verified: ${directory}`)
+    console.log(`TileMap, Game collision, Reimport, Undo and Game Player 28 verified: ${directory}`)
   } else if (target === 'editor-prefab') {
     const directory = await mkdtemp(join(screenshots, 'prefab-'))
     const controls = { application, page, fixture, directory, enter, chooseCommand, saveProject, selectComponent, componentNumber,
@@ -4277,7 +4277,7 @@ try {
     const manifest = JSON.parse(Buffer.from(landscapeFiles['manifest.json']).toString('utf8'))
     const wideContent = JSON.parse(Buffer.from(landscapeFiles['game.json']).toString('utf8'))
     const tallContent = JSON.parse(Buffer.from(portraitFiles['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.deepEqual(wideContent.project.levels, tallContent.project.levels)
     assert.equal(wideContent.project.levels[0].camera2d.follow.targetId, authored.playerId)
     assert.deepEqual(tallContent.project.games[0].settings.display, { width: 1080, height: 1920, scaling: 'fit' })
@@ -4344,7 +4344,7 @@ try {
     application = undefined
     activePage = undefined
     const manifest = JSON.parse(Buffer.from(portraitFiles['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     browser = await chromium.launch({ headless: true, ...(process.env.CHORONO_SMOKE_CHROME ? { executablePath: process.env.CHORONO_SMOKE_CHROME } : {}) })
     const webLandscape = await withWebGame(browser, landscapeFiles, errors, '/hud/landscape/',
       player => verifyStandaloneHud(player, join(directory, '05-web-landscape.png')))
@@ -4379,7 +4379,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'bound-ui-screen.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.deepEqual(content.project.uiScreens, [screen])
     assert.equal(content.project.games[0].settings.hudScreenId, screen.id)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
@@ -4417,7 +4417,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'composition-hud.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.equal(content.project.uiScreens, undefined)
     assert.deepEqual(content.project.games[0].settings.hudComposition, state.present.games[0].settings.hudComposition)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
@@ -4455,8 +4455,8 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'pause-screen.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
-    assert.equal(manifest.behavior.registryVersion, 10)
+    assert.equal(manifest.runtimeVersion, 28)
+    assert.equal(manifest.behavior.registryVersion, 11)
     assert.deepEqual(content.project.behaviorGraphs, graphWorkspace.present.behaviorGraphs)
     const program = content.behaviorPrograms.find(program => program.id === graphEditor.graphId)
     const pause = program.instructions[program.nodeIds.indexOf(graphEditor.nodeId)]
@@ -4499,7 +4499,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'particles.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
     assert.deepEqual(content.project.levels[0].entities, state.present.levels[0].entities)
     await application.close()
@@ -4581,7 +4581,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'point-light.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.deepEqual(content.visuals, [])
     assert.deepEqual(content.project.levels[0].entities, state.present.levels[0].entities)
     await application.close()
@@ -4629,7 +4629,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'input-map.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.equal(content.project.games.length, 1)
     assert.equal(content.id, authored.gameId)
     assert.deepEqual(content.project.games[0].settings.input, authored.mappings)
@@ -4670,7 +4670,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'side-scroller.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     const level = content.project.levels.find(item => item.id === authored.levelId)
     assert.deepEqual(level.physics2d, authored.physics)
     const controller = level.entities.find(item => item.name === 'Player').components.find(item => item.type === 'animationController2d')
@@ -4700,7 +4700,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'speed-blend.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     const state = content.visuals[0].scene.stateMachines.find(machine => machine.id === ids.machine).states[0]
     assert.deepEqual(state.speedBlend, { version: 1, samples: [
       { speed: 0, timelineId: ids.idleClip }, { speed: 80, timelineId: 'walk-clip' }, { speed: 200, timelineId: ids.runClip },
@@ -4761,7 +4761,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'animation-controller.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.equal(content.entryLevelId, authored.ids.level)
     assert.equal(content.visuals.length, 1)
     assert.equal(content.visuals[0].id, authored.ids.composition)
@@ -4802,7 +4802,7 @@ try {
     const [program] = content.behaviorPrograms
     assert.equal(program.version, 2)
     assert.equal(program.reachableData.length, 5)
-    assert.equal(manifest.runtimeVersion, 26)
+    assert.equal(manifest.runtimeVersion, 28)
     assert.equal(manifest.behavior.wasmIntegrity, `sha256-${createHash('sha256').update(files['behavior.wasm']).digest('base64')}`)
     await application.close()
     application = undefined
@@ -4857,8 +4857,8 @@ try {
     assert.equal(program.instructions[hintPc].text, visualCodeHint)
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const wasmIntegrity = `sha256-${createHash('sha256').update(files['behavior.wasm']).digest('base64')}`
-    assert.equal(manifest.runtimeVersion, 26)
-    assert.deepEqual(manifest.behavior, { programVersion: 2, registryVersion: 10, abiVersion: 2, wasmIntegrity })
+    assert.equal(manifest.runtimeVersion, 28)
+    assert.deepEqual(manifest.behavior, { programVersion: 2, registryVersion: 11, abiVersion: 2, wasmIntegrity })
     const actor = expected.present.levels[0].entities.find(item => item.id === actorId)
     assert.ok(actor)
     const debuggerEvidence = await verifyVisualCodeDebugger({ application, page: reopened, directory, actor, hint, dial,

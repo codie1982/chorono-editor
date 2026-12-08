@@ -8,6 +8,8 @@ import { dispatchGameFlowTransport, type GameFlowTransportAction } from '../setu
 import type { GameProjectSourceV1 } from '../types'
 import type { GameDataField } from '../data/gameData'
 import { createGameLevelEntrySession, createGameLevelSession } from './createGameLevelSession'
+import { assertMotionHudCommandDestination } from '../ui-screen/motionHudControls'
+import type { GameLevelHud } from '../ui-screen/hudComposition'
 import type { GameInput } from './GameInput'
 import type { GameActionTick } from './gameActionTick'
 import type { GameCameraDesign, GameFrame, GameSession } from './GameSession'
@@ -37,8 +39,9 @@ export interface GameRunAudio {
  * and leaves the borrowed renderer available for a later load. */
 export interface GameRunPorts {
   readonly behavior?: GameBehaviorExecutable
+  readonly hudForLevel?: (levelId: string) => GameLevelHud | undefined
   readonly renderer: {
-    load(frame: GameFrame): void
+    load(frame: GameFrame, hud?: GameLevelHud): void
     draw(frame: GameFrame): void
     clear(): void
   }
@@ -57,6 +60,7 @@ interface World {
   readonly spawnId?: string
   readonly elapsedTicks: number
   readonly consumed: ReadonlySet<string>
+  readonly hud?: GameLevelHud
 }
 
 /** Own a single active standalone world and admit candidates before switching.
@@ -87,10 +91,16 @@ export class GameRun {
   }
 
   get frame(): GameFrame | undefined { return this.world?.session.frame }
+  get hud(): GameLevelHud | undefined { return this.world?.hud }
   get input(): GameInput | undefined { return this.world?.session.input }
   get canCheckpoint(): boolean { return !!this.world?.spawnId && !this.transitionRequest && !this.result }
   get pendingLevel(): GameLevelRequest | undefined { return this.transitionRequest }
   get outcome(): GameOutcome | undefined { return this.result }
+
+  /** Forward an authored HUD command to the active standalone world. */
+  enqueueHudCommand(portId: string): boolean {
+    return !this.result && !this.transitionRequest && !!this.world?.session.enqueueHudCommand(portId)
+  }
 
   /** Prepare a paused entry or a checkpoint already validated by storage.
    * Failed admission leaves the runner ready for another load. */
@@ -276,16 +286,20 @@ export class GameRun {
   /** Keep the previous world until the candidate audio and visual set are ready. */
   private open(candidate: Omit<World, 'audio'>, playing = false): void {
     let audio: GameRunAudio | undefined
+    let hud: GameLevelHud | undefined
     try {
+      hud = this.ports.hudForLevel?.(candidate.levelId)
+      assertMotionHudCommandDestination(hud?.screen, candidate.session.acceptsHudCommands)
       audio = this.ports.createAudio()
-      this.ports.renderer.load(candidate.session.frame)
+      if (hud) this.ports.renderer.load(candidate.session.frame, hud)
+      else this.ports.renderer.load(candidate.session.frame)
     } catch (error) {
       candidate.session.stop()
       audio?.dispose()
       throw error
     }
     const previous = this.world
-    this.world = { ...candidate, audio }
+    this.world = { ...candidate, audio, hud }
     if (this.ports.recordInput) candidate.session.setInputRecorder(input => {
       this.ports.recordInput?.(input, candidate.elapsedTicks + input.tick, candidate.levelId)
     })

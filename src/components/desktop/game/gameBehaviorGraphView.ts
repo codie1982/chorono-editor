@@ -7,6 +7,7 @@ import { isGameBehaviorIKRead, type GameBehaviorDataNode, type GameBehaviorDataP
 export const gameBehaviorEventLabels: Record<GameBehaviorEntry, string> = {
   interact: 'On Interact', enter: 'On Enter', exit: 'On Exit', doorOpened: 'On Door Opened', doorClosed: 'On Door Closed', overlap: 'While Overlapping',
   timelineEvent: 'On Timeline Event',
+  hudCommand: 'On HUD Command',
 }
 /** The canvas exposes Actor events. Timeline events get individual routes in
  * Animation Events, while the Code Component owns the shared handler entry. */
@@ -28,7 +29,7 @@ export const gameBehaviorInputY = 46
 
 /** An output in the saved graph routes execution to at most one destination. */
 export function gameBehaviorOutputs(node: GameBehaviorNode): readonly Extract<GameBehaviorPort, { nodeId: string }>[] {
-  return node.type === 'branchSwitch' || node.type === 'branchDoorOpen' || node.type === 'branchCondition'
+  return node.type === 'branchSwitch' || node.type === 'branchDoorOpen' || node.type === 'branchCondition' || node.type === 'branchHudCommand'
     ? [{ nodeId: node.id, field: 'ifTrue' }, { nodeId: node.id, field: 'ifFalse' }]
     : [{ nodeId: node.id, field: 'next' }]
 }
@@ -38,7 +39,7 @@ export function gameBehaviorTarget(graph: GameBehaviorGraph, port: GameBehaviorP
   if ('entry' in port) return graph.entries[port.entry]
   const node = graph.nodes.find(candidate => candidate.id === port.nodeId)
   if (!node) return undefined
-  if (node.type === 'branchSwitch' || node.type === 'branchDoorOpen' || node.type === 'branchCondition') {
+  if (node.type === 'branchSwitch' || node.type === 'branchDoorOpen' || node.type === 'branchCondition' || node.type === 'branchHudCommand') {
     return port.field === 'next' ? undefined : node[port.field]
   }
   return port.field === 'next' ? node.next : undefined
@@ -50,7 +51,7 @@ export function connectGameBehavior(graph: GameBehaviorGraph, from: GameBehavior
   if (target !== undefined && !graph.nodes.some(node => node.id === target)) throw new Error('The target node is missing.')
   if (gameBehaviorTarget(graph, from) === target) return graph
   if ('entry' in from) {
-    if (from.entry === 'overlap' && target !== undefined) graph = upgradeGameBehaviorGraph(graph)
+    if ((from.entry === 'overlap' || from.entry === 'hudCommand') && target !== undefined) graph = upgradeGameBehaviorGraph(graph)
     const entries = { ...graph.entries }
     if (target === undefined) delete entries[from.entry]
     else entries[from.entry] = target
@@ -58,7 +59,7 @@ export function connectGameBehavior(graph: GameBehaviorGraph, from: GameBehavior
   }
   const node = graph.nodes.find(candidate => candidate.id === from.nodeId)
   if (!node || !gameBehaviorOutputs(node).some(port => port.field === from.field)) throw new Error('The output pin is missing.')
-  if (from.field === 'ifTrue' && !target && node.type !== 'branchCondition') throw new Error('A condition needs a True target.')
+  if (from.field === 'ifTrue' && !target && (node.type === 'branchSwitch' || node.type === 'branchDoorOpen')) throw new Error('A condition needs a True target.')
   const next = { ...node, [from.field]: target }
   return { ...graph, nodes: graph.nodes.map(candidate => candidate.id === next.id ? next : candidate) }
 }
@@ -115,6 +116,8 @@ export function newGameBehaviorNode(id: string, kind: GameBehaviorKind, required
     case 'parameterValue': return { id, type: kind, parameterId: '', port: { type: 'boolean' } }
     case 'compareValue': return { id, type: kind, compare: 'equal', port: { type: 'number', unit: 'design units' } }
     case 'setGameData': return { id, type: kind, fieldId: '', operation: 'set', value: 0 }
+    case 'emitHudEvent':
+    case 'branchHudCommand': return { id, type: kind, portId: '' }
     case 'setParameter': return { id, type: kind, parameterId: '', value: null }
   }
 }

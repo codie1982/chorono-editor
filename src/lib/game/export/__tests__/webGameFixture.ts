@@ -1,4 +1,5 @@
-import { emptyScene, newRectLayer, newTimeline } from '../../../defaults'
+import { emptyScene, newRectLayer, newTextLayer, newTimeline } from '../../../defaults'
+import { motionGamePortAddress } from '../../../animation/gameInterface'
 import type { ChronoScene } from '../../../types'
 import { createValleyBehaviorGraphs } from '../../behavior'
 import { GAME_BEHAVIOR_WASM_URL } from '../../behavior/wasm/artifact'
@@ -6,7 +7,7 @@ import type { EntityDefinition, GameComponent, GameProjectSourceV1, SceneEntity 
 import { acquireGameWebPackage } from '../GameWebPackage'
 import { createGameEntryFlow, setGameEntryFlowSpawn } from '../../setup/gameEntryFlow'
 import { DEFAULT_GAME_SETTINGS } from '../../setup/gameSettings'
-import { createGameUiScreen, createGameUiScreenVisualButton, type GameUiScreenAction } from '../../ui-screen'
+import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, type GameHudCompositionLink, type GameUiScreenAction } from '../../ui-screen'
 
 /** Keep the real package validation, portable scene conversion and pinned player
  * for both browser fixtures. The returned bytes outlive the package lease. */
@@ -19,9 +20,82 @@ async function packFixture(project: GameProjectSourceV1, sources: ReadonlyMap<st
   finally { result.lease.release() }
 }
 
+/** Two packaging entry paths for one published HUD. The pulse guard can pass
+ * only when the renderer applies the accompanying committed Boolean first. */
+export async function makeMotionHudFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>,
+  asScreen: boolean): Promise<Uint8Array<ArrayBuffer>> {
+  const size = { width: 640, height: 360 }
+  const display = { ...size, scaling: 'fit' as const }
+  const art = emptyScene()
+  art.composition = { ...art.composition, ...size, id: 'status-art', durationMs: 2000 }
+  const flash = newRectLayer()
+  flash.id = 'flash'
+  flash.size = { width: 40, height: 40 }
+  flash.transform = { ...flash.transform, x: 80, y: 40, anchorX: 20, anchorY: 20 }
+  flash.style = { ...flash.style, fill: { type: 'solid', color: '#ff5e59' } }
+  const text = newTextLayer()
+  text.text = { ...text.text!, value: '{label}' }
+  text.transform = { ...text.transform, x: 210, y: 52 }
+  art.layers = [flash, text]
+  art.parameters = [
+    { id: 'ready', name: 'Ready', type: 'boolean', defaultValue: false },
+    { id: 'label', name: 'Label', type: 'string', defaultValue: 'Ready' },
+  ]
+  art.timelines = [0, 1].map(opacity => ({ ...newTimeline(), id: `motion-${opacity}`, tracks: [{
+    target: 'layers.flash.opacity', keyframes: [{ id: `opacity-${opacity}`, timeMs: 0, value: opacity, easing: { type: 'linear' } }],
+  }] }))
+  art.stateMachines = [{ id: 'feedback', name: 'Feedback', initialStateId: 'idle',
+    states: [{ id: 'idle', name: 'Idle', timelineId: 'motion-0' }, { id: 'lit', name: 'Lit', timelineId: 'motion-1' }],
+    transitions: [{ id: 'light', from: 'idle', to: 'lit', trigger: 'pulse', guard: { param: 'ready', op: '==', value: true } }],
+  }]
+  art.gameInterface = { version: 1, values: [{ id: 'ready', type: 'boolean' }, { id: 'label', type: 'string' }],
+    events: [{ id: 'pulse', name: 'Pulse', kind: 'stateMachine', machineId: 'feedback', event: 'pulse' }],
+    commands: [
+      { id: 'confirm', name: 'Confirm HUD', x: 80, y: 40, width: 40, height: 40 },
+      { id: 'inspect', name: 'Inspect HUD', x: 160, y: 40, width: 40, height: 40 },
+    ],
+  }
+  const link: GameHudCompositionLink = { compositionId: 'status-art',
+    dataBindings: [{ parameterId: 'ready', fieldId: 'ready', publishedType: 'boolean' },
+      { parameterId: 'label', fieldId: 'label', publishedType: 'string' }],
+    eventBindings: [{ portId: 'pulse', source: 'visualCode' }],
+    commandBindings: [{ portId: 'confirm', action: 'hudCommand' }, { portId: 'inspect', action: 'hudCommand' }],
+  }
+  const screen = { ...createGameUiScreen('status-screen', 'Status', 'hud', display), elements: [
+    { ...createGameUiScreenElement('status-layer', 'composition', 'status-art'), ...link, ...size, x: 0, y: 0, safeArea: false },
+  ] }
+  const gameId = asScreen ? 'motion-screen-smoke' : 'motion-direct-smoke'
+  const project: GameProjectSourceV1 = { version: 1, definitions: [],
+    games: [{ id: gameId, name: 'Motion HUD', levelIds: ['world'], entryLevelId: 'world',
+      entryFlow: createGameEntryFlow(gameId, 'world'), settings: { ...DEFAULT_GAME_SETTINGS, display,
+        ...(asScreen ? { hudScreenId: screen.id } : { hudComposition: link }),
+        data: [{ id: 'ready', name: 'Ready', type: 'boolean', defaultValue: false },
+          { id: 'label', name: 'Label', type: 'string', defaultValue: 'Ready' }],
+      } }],
+    ...(asScreen && { uiScreens: [screen] }),
+    levels: [{ id: 'world', name: 'HUD World', ...size, exits: [], spawns: [{ id: 'start', name: 'Start', x: 300, y: 180 }],
+      entities: [{ id: 'player', name: 'Player', transform: { x: 300, y: 180, scaleX: 1, scaleY: 1, rotation: 0 },
+        components: [{ type: 'player2d', id: 'movement', speed: 100 },
+          { type: 'boxCollider2d', id: 'body', width: 16, height: 16 }] }],
+      behaviors: [{ entityId: 'player', graphId: 'hud-behavior' }],
+    }],
+    behaviorGraphs: [{ id: 'hud-behavior', name: 'HUD Behavior', version: 2, entries: { hudCommand: 'which' },
+      nodes: [
+        { id: 'which', type: 'branchHudCommand', portId: motionGamePortAddress('status-art', 'confirm'), ifTrue: 'ready', ifFalse: 'inspect' },
+        { id: 'ready', type: 'setGameData', fieldId: 'ready', value: true, operation: 'set', next: 'label' },
+        { id: 'label', type: 'setGameData', fieldId: 'label', value: 'Confirmed', operation: 'set', next: 'pulse' },
+        { id: 'pulse', type: 'emitHudEvent', portId: motionGamePortAddress('status-art', 'pulse'), next: 'confirm' },
+        { id: 'confirm', type: 'hint', text: 'HUD confirmed' },
+        { id: 'inspect', type: 'hint', text: 'HUD inspected' },
+      ], dataNodes: [], dataLinks: [],
+    }],
+  }
+  return packFixture(project, new Map([['status-art', art]]), runtime, wasm)
+}
+
 /** A small authored scene opening one of two shared-definition gates. */
 export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>,
-  variant: boolean | 'flow' = false): Promise<Uint8Array<ArrayBuffer>> {
+  variant: boolean | 'flow' | 'level-hud' = false): Promise<Uint8Array<ArrayBuffer>> {
   const body = (id: string, x: number, y: number, components: readonly GameComponent[]): SceneEntity =>
     ({ id, name: id, transform: { x, y, rotation: 0, scaleX: 1, scaleY: 1 }, components })
   const player: GameComponent[] = [
@@ -62,6 +136,19 @@ export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm:
     style: { ...rectangle.style, fill: { type: 'solid', color: '#77dfff' } } }]
   const sources = new Map([['playerArt', art]])
   if (!variant) return packFixture(project, sources, runtime, wasm)
+  if (variant === 'level-hud') {
+    const label = (id: string, name: string) => ({
+      ...createGameUiScreen(id, name, 'hud', { width: 640, height: 360, scaling: 'fit' }),
+      elements: [{ ...createGameUiScreenElement(`${id}-label`, 'text'), text: name }],
+    })
+    const levelHud = label('courtyard-hud', 'Courtyard HUD')
+    const defaultHud = label('game-hud', 'Default HUD')
+    return packFixture({
+      ...project, uiScreens: [levelHud, defaultHud],
+      games: project.games.map(game => ({ ...game, settings: { ...game.settings!, hudScreenId: defaultHud.id } })),
+      levels: project.levels.map(level => level.id === 'courtyard' ? { ...level, hudScreenId: levelHud.id } : level),
+    }, sources, runtime, wasm)
+  }
   const buttonArt = emptyScene()
   buttonArt.composition = { ...buttonArt.composition, width: 200, height: 96 }
   const buttonFace = newRectLayer()

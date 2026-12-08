@@ -7,7 +7,6 @@ import { placeGameAssembly } from '@/lib/game/assembly'
 import type { GameBehaviorEngine } from '@/lib/game/behavior/engine'
 import { GAME_BEHAVIOR_WASM_URL, loadGameBehaviorEngine } from '@/lib/game/behavior/wasm/artifact'
 import { assignGameObjectDefinition } from '@/lib/game/componentAuthoring'
-import { describeGameHudIssue } from '@/lib/game/hud/describeGameHudIssue'
 import { resolveGameLevelProfile } from '@/lib/game/levelProfile'
 import { describeGameEmitterIssue } from '@/lib/game/particles/gameParticleEmitter'
 import { describeLevelIssues, reparentGameEntity, resolveGameComponents, resolveLevelEntities } from '@/lib/game/project'
@@ -15,8 +14,9 @@ import { createGameCamera2D } from '@/lib/game/render/gameCamera2D'
 import { createGameLevelEntrySession, createGameLevelSession } from '@/lib/game/runtime/createGameLevelSession'
 import type { GameSession } from '@/lib/game/runtime'
 import { createGameHandPoseSampler } from '@/lib/game/render/GameHandPoseSampler'
-import { gameUiScreenCanvasPixels } from '@/lib/game/render/GameUiScreenPainter'
-import { assertGameWorldVisualBudget, gameVisualCanvasPixels } from '@/lib/game/render/gameVisualBudget'
+import { gameLevelHudCanvasPixels, gameUiScreenCanvasPixels } from '@/lib/game/render/GameUiScreenPainter'
+import { assertGameWorldVisualBudget } from '@/lib/game/render/gameVisualBudget'
+import { resolveGameLevelHud } from '@/lib/game/ui-screen/hudComposition'
 import { prepareGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
 import { createGameActorAnimator } from '@/lib/game/animation/GameActorAnimator'
 import type { GameTransformTarget } from '@/lib/game/sceneTransforms'
@@ -56,7 +56,8 @@ import { GameTileMapCreateDialog } from './game/GameTileMapCreateDialog'
 import { GameTileMapDocument } from './game/GameTileMapDocument'
 import { GameUiScreenCreateDialog } from './game/GameUiScreenCreateDialog'
 import { GameUiScreenDocument } from './game/GameUiScreenDocument'
-import { createGameUiScreen, putGameUiScreen, resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun,
+import { assertMotionHudCommandDestination } from '@/lib/game/ui-screen/motionHudControls'
+import { createGameUiScreen, putGameUiScreen, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun,
   resolveGamePauseScreenForRun, resolveGameResultScreenForRun,
   type GameUiScreenRole, type GameUiScreenV1 } from '@/lib/game/ui-screen'
 import type { GameVisualRenderer } from './game/GameViewport'
@@ -139,7 +140,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     current?: { actorId: string; compositionId: string; emitterLayerId: string }
   }>()
   const previewSources = useRef<{ project: GameProjectSourceV1; scenes?: ReadonlyMap<string, ChronoScene>;
-    options: readonly GameCompositionOption[]; gameId?: string }>()
+    motionSourceIds: ReadonlySet<string>; options: readonly GameCompositionOption[]; gameId?: string }>()
   const workspaceRoot = useRef<HTMLElement>(null)
   const debug = useMemo(() => new GameBehaviorDebugBridge(), [documentId])
   const [behaviorDocument, setBehaviorDocument] = useState<GameBehaviorDocumentRequest>()
@@ -199,11 +200,14 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const pinnedGame = previewSources.current?.project.games.find(item => item.id === previewSources.current?.gameId)
   const previewGame = previewSources.current ? pinnedGame : game
   const previewSettings = previewGame?.settings
-  const hud = previewSettings?.hudComposition || previewSettings?.hudScreenId !== undefined ? undefined : previewSettings?.hud
   const hudSources = (previewSources.current ? previewSources.current.scenes : playSources) ?? emptyHudSources
   const previewProject = previewSources.current?.project ?? source
   const hudScreens = previewProject?.uiScreens
   const uiDefinitions = previewProject?.definitions
+  const resolveHud = useCallback((id: string, sources: ReadonlyMap<string, ChronoScene>) => {
+    const admitted = previewProject?.levels.find(level => level.id === id)
+    return resolveGameLevelHud(admitted ?? { id }, previewSettings, hudScreens, sources, uiDefinitions)
+  }, [previewProject, previewSettings, hudScreens, uiDefinitions])
   const { mainMenuScreen, loadingScreen, resultScreen, mainMenuIssue } = useMemo(() => {
     try {
       const mainMenuScreen = resolveGameMainMenuScreenForRun(previewSettings?.mainMenuScreenId, hudScreens, hudSources, uiDefinitions)
@@ -215,16 +219,20 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       return { mainMenuScreen, loadingScreen, resultScreen }
     } catch (error) { return { mainMenuIssue: error instanceof Error ? error.message : String(error) } }
   }, [previewSettings?.mainMenuScreenId, previewSettings?.loadingScreenId, previewSettings?.resultScreenId, hudScreens, hudSources, uiDefinitions])
-  const { hudScreen, pauseScreen, screenIssue, screenPixels } = useMemo(() => {
+  const { pauseScreen, pausePixels, pauseIssue } = useMemo(() => {
     try {
-      const hudScreen = resolveGameHudForRun(previewSettings, hudScreens, hudSources, uiDefinitions)
       const pauseScreen = resolveGamePauseScreenForRun(previewSettings?.pauseScreenId, hudScreens, hudSources, uiDefinitions)
-      const legacyArt = hud?.compositionId && hudSources.get(hud.compositionId)
-      const hudPixels = hudScreen ? gameUiScreenCanvasPixels(hudScreen, hudSources, 0, uiDefinitions)
-        : pauseScreen && legacyArt ? gameVisualCanvasPixels(legacyArt, 'Health HUD') : 0
-      return { hudScreen, pauseScreen, screenPixels: pauseScreen ? gameUiScreenCanvasPixels(pauseScreen, hudSources, hudPixels, uiDefinitions) : hudPixels }
+      return { pauseScreen, pausePixels: pauseScreen ? gameUiScreenCanvasPixels(pauseScreen, hudSources, 0, uiDefinitions) : 0 }
+    } catch (error) { return { pauseIssue: error instanceof Error ? error.message : String(error) } }
+  }, [previewSettings?.pauseScreenId, hudScreens, hudSources, uiDefinitions])
+  const { hud, hudScreen, screenIssue } = useMemo(() => {
+    if (!level) return {}
+    try {
+      const presentation = resolveHud(level.id, hudSources)
+      gameLevelHudCanvasPixels(presentation, hudSources, pausePixels, uiDefinitions)
+      return { hud: presentation.legacy, hudScreen: presentation.screen }
     } catch (error) { return { screenIssue: error instanceof Error ? error.message : String(error) } }
-  }, [previewSettings, hud, hudScreens, hudSources, uiDefinitions])
+  }, [level, resolveHud, hudSources, uiDefinitions, pausePixels])
   const scene = useMemo(() => {
     if (!level || !source) return
     try { return resolveLevelEntities(source, level) } catch { return level }
@@ -233,7 +241,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const audioAssetIds = useMemo(() => timelineSources && Array.from(new Set(Array.from(timelineSources.values())
     .flatMap(project => project.assets.filter(item => item.type === 'audio').map(item => item.id)))), [timelineSources])
   const compositionIds = useMemo(() => new Set(viewportCompositions.map(composition => composition.id)), [viewportCompositions])
-  const hudIssue = screenIssue ?? describeGameHudIssue(hud, compositionIds)
+  const hudIssue = pauseIssue ?? screenIssue
   const issues = useMemo(() => {
     const levelIssues = level && source ? describeLevelIssues(source, level, compositionIds, playSources) : []
     return hudIssue ? [...levelIssues, hudIssue] : levelIssues
@@ -737,16 +745,20 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
 
   /** Pin one source for the menu and subsequent worlds in the same preview. */
   const pinPreview = () => {
-    previewSources.current ??= { project: source, scenes: playSources, options: viewportCompositions, gameId: game?.id }
+    previewSources.current ??= { project: source, scenes: playSources, motionSourceIds: new Set(timelineSources?.keys()),
+      options: viewportCompositions, gameId: game?.id }
   }
 
   /** Draw from the same admitted source as the fixed sampler if a separate
    * editor session changes this project's 2D composition during Play. */
-  const admitPreview = (session: GameSession) => {
-    if (screenPixels !== undefined && (hudScreen || pauseScreen)) {
-      try { assertGameWorldVisualBudget(session.frame, hudSources, screenPixels) }
-      catch (error) { session.stop(); throw error }
-    }
+  const admitPreview = (session: GameSession, levelId: string) => {
+    try {
+      if (pauseIssue) throw new Error(pauseIssue)
+      const presentation = resolveHud(levelId, hudSources)
+      assertMotionHudCommandDestination(presentation.screen, session.acceptsHudCommands)
+      if (presentation.screen || presentation.legacy || pauseScreen) assertGameWorldVisualBudget(session.frame, hudSources,
+        gameLevelHudCanvasPixels(presentation, hudSources, pausePixels, uiDefinitions))
+    } catch (error) { session.stop(); throw error }
     pinPreview()
     return session
   }
@@ -759,7 +771,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     const settings = gameSettingsFor(owner)
     return admitPreview(createGameLevelSession(project, id, start, { engine: behaviorEngine, audioAssetIds,
       compositionSources: pinned ? pinned.scenes : playSources, createHandSampler: createGameHandPoseSampler,
-      createAnimator: createGameActorAnimator }, settings.input, settings.display, settings.data))
+      createAnimator: createGameActorAnimator }, settings.input, settings.display, settings.data), id)
   }
   const savedEntry = previewGame && previewProject && {
     levelId: gameEntryLevelId(previewGame),
@@ -769,12 +781,12 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     start: () => {
       const { level: entryLevel, spawnId } = resolveGameLaunch(previewProject, { gameId: previewGame.id })
       const entryIssues = describeLevelIssues(previewProject, entryLevel, compositionIds, hudSources)
-      if (hudIssue) entryIssues.push(hudIssue)
+      if (pauseIssue) entryIssues.push(pauseIssue)
       if (entryIssues.length) throw new Error(entryIssues.join('\n'))
       if (!behaviorEngine) throw new Error(behaviorEngineError ?? 'The Game behavior engine is loading.')
       const entry = createGameLevelEntrySession(previewProject, entryLevel.id, { engine: behaviorEngine, audioAssetIds, compositionSources: hudSources,
         createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, previewSettings?.input, display, spawnId, previewSettings?.data)
-      return { session: admitPreview(entry.session), spawnId: entry.spawnId }
+      return { session: admitPreview(entry.session, entryLevel.id), spawnId: entry.spawnId }
     },
   }
   const multipleActors = actorIds.length > 1
@@ -841,11 +853,14 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         profilePreview={profileDraft?.candidate && profileDraft.profile}
         playFlowRequested={playFlowRequested} onPlayFlowHandled={clearFlowRequest} cameraSelected={cameraSelected}
         display={display} hud={hud} hudScreen={hudScreen} pauseScreen={pauseScreen} hudSources={hudSources}
+        resolveHud={resolveHud} liveMotionSources={timelineSources} motionSourceIds={previewSources.current?.motionSourceIds}
+        hudReservedPixels={pausePixels} onOpenHudSource={onOpenComposition}
         uiDefinitions={uiDefinitions} mainMenuScreen={mainMenuScreen} loadingScreen={loadingScreen} resultScreen={resultScreen} mainMenuIssue={mainMenuIssue}
         onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition} onPlaceSprite={placeSprite} onPlacePrefab={placePrefab}
         emitterSources={timelineSources}
         compositions={previewSources.current?.options ?? viewportCompositions}
-        renderVisual={renderVisual && ((id, timeMs, sample, _source, layerId) => renderVisual(id, timeMs, sample, previewSources.current?.scenes?.get(id), layerId))}
+        renderVisual={renderVisual && ((id, timeMs, sample, visualSource, layerId) =>
+          renderVisual(id, timeMs, sample, visualSource ?? previewSources.current?.scenes?.get(id), layerId))}
         issues={issues} onSelect={select} onSelectCamera={() => selectCamera()} onSelectSpawn={selectSpawn}
         onSelectRole={selectRole} spawnSelectedId={spawnSelectedId} onPlaceVisual={add}
         onExport={onExport && game && (() => onExport(game.id))} />}

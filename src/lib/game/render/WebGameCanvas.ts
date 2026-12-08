@@ -19,6 +19,7 @@ import { GameUiScreenPainter, gameUiScreenCanvasPixels } from './GameUiScreenPai
 import { gameVisualCanvasPixels } from './gameVisualBudget'
 import { interpolateGameActorPose } from './interpolateGameActorPose'
 import { sampleGameCamera2D } from './sampleGameCamera2D'
+import type { GameLevelHud } from '../ui-screen/hudComposition'
 
 interface CompositionVisual {
   canvas: HTMLCanvasElement
@@ -33,9 +34,8 @@ interface ActorVisual extends CompositionVisual {
 
 type DisplaySize = Readonly<{ width: number; height: number }>
 
-/** Present fixed-step Game snapshots on a borrowed 2D canvas. Visual clocks and
- * media belong to the world or its Game HUD. World visuals are replaced on a
- * level transition, but the HUD resource stays owned until the run clears. */
+/** Present fixed-step Game snapshots on a borrowed 2D canvas. Replace world
+ * visuals and any changed HUD together at Level admission. */
 export class WebGameCanvas {
   private readonly context: CanvasRenderingContext2D
   private readonly players = new Map<string, ActorVisual>()
@@ -47,8 +47,8 @@ export class WebGameCanvas {
   private lastFrame?: GameFrame
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly sources: ReadonlyMap<string, ChronoScene>,
-    private readonly display?: GameDisplaySettings, private readonly hud?: GameHudSourceV1,
-    private readonly hudScreen?: GameUiScreenV1, private readonly pauseScreen?: GameUiScreenV1,
+    private readonly display?: GameDisplaySettings, private hud?: GameHudSourceV1,
+    private hudScreen?: GameUiScreenV1, private readonly pauseScreen?: GameUiScreenV1,
     private readonly definitions?: readonly EntityDefinition[]) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('A 2D game canvas is unavailable.')
@@ -57,10 +57,10 @@ export class WebGameCanvas {
 
   /** Replace the visual set as one operation. A failed visual leaves the previous
    * world drawable and releases any resources prepared for the candidate. */
-  load(frame: GameFrame): void {
+  load(frame: GameFrame, hud: GameLevelHud = { legacy: this.hud, screen: this.hudScreen }): void {
     const candidate = new Map<string, ActorVisual>()
-    let hudVisual = this.hudVisual
-    let uiPainter = this.uiPainter
+    let hudVisual = hud.legacy === this.hud ? this.hudVisual : undefined
+    let uiPainter = hud.screen === this.hudScreen ? this.uiPainter : undefined
     let pausePainter = this.pausePainter
     let pixels = (hudVisual ? hudVisual.canvas.width * hudVisual.canvas.height : uiPainter?.pixels ?? 0)
       + (pausePainter?.pixels ?? 0) + (this.flowPainter?.painter.pixels ?? 0)
@@ -78,13 +78,13 @@ export class WebGameCanvas {
         centerX: artwork?.centerX ?? width / 2, centerY: artwork?.centerY ?? height / 2 }
     }
     try {
-      if (!uiPainter && this.hudScreen) {
-        pixels = gameUiScreenCanvasPixels(this.hudScreen, this.sources, pixels, this.definitions)
-        uiPainter = new GameUiScreenPainter(this.hudScreen, this.sources, this.canvas.ownerDocument, () => {
+      if (!uiPainter && hud.screen) {
+        pixels = gameUiScreenCanvasPixels(hud.screen, this.sources, pixels, this.definitions)
+        uiPainter = new GameUiScreenPainter(hud.screen, this.sources, this.canvas.ownerDocument, () => {
           if (this.lastFrame) this.draw(this.lastFrame)
         }, this.definitions)
       }
-      if (!hudVisual && this.hud?.compositionId) hudVisual = { ...prepare(this.hud.compositionId, 'the Health HUD'), timeMs: -1 }
+      if (!hudVisual && hud.legacy?.compositionId) hudVisual = { ...prepare(hud.legacy.compositionId, 'the Health HUD'), timeMs: -1 }
       if (!pausePainter && this.pauseScreen) {
         pixels = gameUiScreenCanvasPixels(this.pauseScreen, this.sources, pixels, this.definitions)
         pausePainter = new GameUiScreenPainter(this.pauseScreen, this.sources, this.canvas.ownerDocument, () => {
@@ -105,11 +105,16 @@ export class WebGameCanvas {
     this.releaseWorldVisuals()
     this.releaseFlowVisuals()
     candidate.forEach((visual, id) => this.players.set(id, visual))
+    if (hudVisual !== this.hudVisual) this.hudVisual?.playback.dispose()
+    if (uiPainter !== this.uiPainter) this.uiPainter?.dispose()
+    this.hud = hud.legacy
+    this.hudScreen = hud.screen
     this.hudVisual = hudVisual
     this.uiPainter = uiPainter
     this.pausePainter = pausePainter
     this.lastFrame = undefined
     if (this.hudScreen) this.canvas.dataset.gameUiScreen = this.hudScreen.id
+    else delete this.canvas.dataset.gameUiScreen
     this.canvas.dataset.gameLevelProfile = frame.profile
     const display = this.frameDisplay(frame)
     if (display) this.canvas.dataset.gameDisplay = display.scaling
@@ -197,6 +202,7 @@ export class WebGameCanvas {
     if (this.flowPainter) {
       this.releaseFlowVisuals()
       if (this.hudScreen) this.canvas.dataset.gameUiScreen = this.hudScreen.id
+      else delete this.canvas.dataset.gameUiScreen
       if (display) this.canvas.dataset.gameDisplay = display.scaling
       else delete this.canvas.dataset.gameDisplay
     }

@@ -15,16 +15,20 @@ export function GameHudDataFields({ fields, source, link, disabled, onChange }: 
   onChange(bindings: readonly GameUiScreenDataBinding[]): void
 }) {
   const bindings = link.dataBindings ?? []
-  const targets = [...gameUiScreenParameterCandidates(source), ...gameUiScreenParameterCandidates(source, 'boolean')]
+  const targets = [...gameUiScreenParameterCandidates(source), ...gameUiScreenParameterCandidates(source, 'boolean'),
+    ...gameUiScreenParameterCandidates(source, 'string')]
   const choices = (row?: GameUiScreenDataBinding) => targets.filter(target =>
     target.id !== link.parameterBinding?.parameterId && !bindings.some(binding => binding !== row && binding.parameterId === target.id))
   const replace = (row: GameUiScreenDataBinding, next: GameUiScreenDataBinding) =>
     onChange(bindings.map(binding => binding === row ? next : binding))
-  const available = choices().find(target => fields.some(field => field.type === target.type))
+  const isPublished = (id: string, type: string) => source?.gameInterface?.values.some(port => port.id === id && port.type === type)
+  const available = choices().find(target => (!source?.gameInterface || isPublished(target.id, target.type))
+    && fields.some(field => field.type === target.type))
   return <fieldset className={styles.control} disabled={disabled}>
     <legend>Game Data Bindings</legend>
     {bindings.map(row => {
-      const options = choices(row)
+      const options = choices(row).filter(item => !source?.gameInterface || isPublished(item.id, item.type)
+        || item.id === row.parameterId && !row.publishedType)
       const target = options.find(item => item.id === row.parameterId)
       const compatible = fields.filter(field => field.type === target?.type)
       return <div key={row.parameterId} className={styles.control}>
@@ -33,7 +37,8 @@ export function GameHudDataFields({ fields, source, link, disabled, onChange }: 
             const next = options.find(item => item.id === event.currentTarget.value)
             const field = next && (fields.find(item => item.id === row.fieldId && item.type === next.type)
               ?? fields.find(item => item.type === next.type))
-            if (next && field) replace(row, { parameterId: next.id, fieldId: field.id })
+            if (next && field) replace(row, { parameterId: next.id, fieldId: field.id,
+              ...(isPublished(next.id, next.type) && { publishedType: field.type }) })
           }}>
             {!target && <option value={row.parameterId}>Unavailable · {row.parameterId}</option>}
             {options.filter(item => item === target || fields.some(field => field.type === item.type)).map(item =>
@@ -54,7 +59,8 @@ export function GameHudDataFields({ fields, source, link, disabled, onChange }: 
     <button type="button" className="desktop-project-button" disabled={disabled || !available || bindings.length >= 64}
       onClick={() => {
         const field = fields.find(item => item.type === available?.type)
-        if (available && field) onChange([...bindings, { parameterId: available.id, fieldId: field.id }])
+        if (available && field) onChange([...bindings, { parameterId: available.id, fieldId: field.id,
+          ...(isPublished(available.id, available.type) && { publishedType: field.type }) }])
       }}>Add Data Binding</button>
     {!fields.length && <small>Define values in Game Settings → Game Data.</small>}
   </fieldset>

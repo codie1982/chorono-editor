@@ -1,17 +1,18 @@
 import type { GameBehaviorDataNode, GameBehaviorEntry, GameBehaviorIKRead, GameBehaviorNode, GameBehaviorNodeV1, GameTimelineEventRoute } from './types'
 
 export const GAME_BEHAVIOR_PROGRAM_VERSION = 2
-export const GAME_BEHAVIOR_REGISTRY_VERSION = 10
+export const GAME_BEHAVIOR_REGISTRY_VERSION = 11
 export const GAME_BEHAVIOR_NODE_LIMIT = 128
 
 /** Stable event order for program encoding and editor display. */
-export const GAME_BEHAVIOR_ENTRIES = ['interact', 'enter', 'exit', 'doorOpened', 'doorClosed', 'overlap', 'timelineEvent'] as const satisfies readonly GameBehaviorEntry[]
+export const GAME_BEHAVIOR_ENTRIES = ['interact', 'enter', 'exit', 'doorOpened', 'doorClosed', 'overlap', 'timelineEvent', 'hudCommand'] as const satisfies readonly GameBehaviorEntry[]
 
 /** Stable opcode numbers across both profiles. Zero is reserved for no instruction. */
 export const GAME_BEHAVIOR_OPCODES = {
   toggleSwitch: 1, branchSwitch: 2, moveDoor: 3, setCollider: 4, branchDoorOpen: 5,
   hint: 6, heal: 7, playSound: 8, requestLevel: 9,
   branchCondition: 10, moveHinge: 11, pauseGame: 12, setIKTarget: 13, clearIKTarget: 14, setParameter: 15, finishGame: 16, setGameData: 17,
+  emitHudEvent: 18, branchHudCommand: 19,
 } as const satisfies Record<GameBehaviorNode['type'], number>
 
 export const GAME_BEHAVIOR_NODE_LABELS = {
@@ -19,6 +20,7 @@ export const GAME_BEHAVIOR_NODE_LABELS = {
   moveDoor: 'Move door', setCollider: 'Set collider', heal: 'Restore health', playSound: 'Play sound', requestLevel: 'Request level',
   branchCondition: 'Branch', moveHinge: 'Move hinge', pauseGame: 'Pause Game', setIKTarget: 'Set IK Target', clearIKTarget: 'Clear IK Target',
   setParameter: 'Set Parameter', finishGame: 'Finish Game', setGameData: 'Set Game Data',
+  emitHudEvent: 'Send HUD Event', branchHudCommand: 'Match HUD Command',
 } as const satisfies Record<GameBehaviorNode['type'], string>
 
 type InstructionType = GameBehaviorNode['type']
@@ -27,6 +29,8 @@ type InstructionOf<Type extends InstructionType> = Omit<
 > & { readonly opcode: typeof GAME_BEHAVIOR_OPCODES[Type] } & (
   Type extends 'branchCondition'
     ? { readonly ifTrue?: number; readonly ifFalse?: number; readonly condition?: number }
+    : Type extends 'branchHudCommand'
+    ? { readonly ifTrue?: number; readonly ifFalse?: number }
     : Type extends 'setParameter'
       ? { readonly next?: number; readonly input?: number }
     : Type extends 'branchSwitch' | 'branchDoorOpen'
@@ -83,11 +87,12 @@ export interface GameBehaviorProgramV2 extends GameBehaviorProgramBase {
 }
 
 export type GameBehaviorProgram = GameBehaviorProgramV1 | GameBehaviorProgramV2
-type BranchInstruction = Extract<GameBehaviorInstruction, { type: 'branchSwitch' | 'branchDoorOpen' | 'branchCondition' }>
+type BranchInstruction = Extract<GameBehaviorInstruction, { type: 'branchSwitch' | 'branchDoorOpen' | 'branchCondition' | 'branchHudCommand' }>
 
 /** Identify the operation whose host result selects one of two successors. */
 export function isGameBehaviorBranchInstruction(instruction: GameBehaviorInstruction): instruction is BranchInstruction {
   return instruction.type === 'branchSwitch' || instruction.type === 'branchDoorOpen' || instruction.type === 'branchCondition'
+    || instruction.type === 'branchHudCommand'
 }
 
 /** Return the ordered reachable execution addresses. Omit compositionId for

@@ -1,4 +1,5 @@
-import type { ChronoScene } from '../../types'
+import type { ChronoScene, SceneParameterValue } from '../../types'
+import type { MotionGameEventInput } from '../../animation/gameInterface'
 import type { AssetElementMap } from '../../renderer'
 import { ChronoPlayer } from '../../player/ChronoPlayer'
 import { assertPlaybackCompatibility } from '../../player/PlaybackCompatibility'
@@ -18,6 +19,8 @@ export function createGameVisualPlayback(canvas: HTMLCanvasElement, scene: Chron
   assertPlaybackCompatibility(scene)
   let now = 0
   let player: ChronoPlayer | undefined
+  let hudWorld: object | undefined
+  let hudPlayer: ChronoPlayer | undefined
   const assets: AssetElementMap = new Map()
   const adapter = new CanvasRenderAdapter(context, { background: 'transparent', onResourceRedraw })
   return {
@@ -30,7 +33,31 @@ export function createGameVisualPlayback(canvas: HTMLCanvasElement, scene: Chron
     renderSample({ timeMs, overrides, paramValues }: GameVisualSample) {
       adapter.render({ scene, timeMs, overrides, paramValues, assets })
     },
+    /** Apply the committed values first, then admit the HUD pulses in order.
+     * Only this visual owns the Motion player and its state machines. */
+    renderHud(timeMs: number, parameters: ReadonlyMap<string, SceneParameterValue> | undefined,
+      events: readonly MotionGameEventInput[], world?: object) {
+      now = timeMs
+      if (hudWorld !== world) {
+        hudWorld = world
+        hudPlayer?.destroy()
+        hudPlayer = undefined
+      }
+      const host = hudPlayer ??= new ChronoPlayer(scene, null, { now: () => now, assets })
+      // Apply only host-owned inputs. Unbound parameters can be animated or
+      // changed by the composition's own triggers and state machines.
+      parameters?.forEach((value, id) => host.setParam(id, value))
+      for (const event of events) {
+        if (event.kind === 'segment') host.playSegment(event.timelineId, event.segmentId)
+        else host.dispatch(event.event, event.machineId)
+      }
+      const duration = scene.composition.durationMs
+      const sampleTime = duration > 0 ? timeMs % duration : timeMs
+      const { overrides, paramValues } = host.tick(sampleTime)
+      adapter.render({ scene, timeMs: sampleTime, overrides, paramValues, assets })
+    },
     dispose() {
+      hudPlayer?.destroy()
       if (player) player.destroy()
       else adapter.dispose()
     },

@@ -152,4 +152,8 @@ This profile supports fixed axis-aligned solid boxes, sensors, one moving player
 
 ### Game Data
 
-The **Set Game Data** node writes a Game Settings field by stable ID. A Number supports Set and Add. A Boolean supports Set. Code Components expose `game.setGameData(fieldId, value)` and `game.addGameData(fieldId, amount)` for literal IDs and operands. The compiler validates the field against the selected Game. The invocation leaves its staged writes unpublished on failure. Player 26 routes opcode 17 through the existing ABI 2 host-action control path. [HUD authoring and lifecycle](../ui-screen/README.md#hud-ve-veri-bağları)
+The **Set Game Data** node writes a Game Settings field by stable ID. A Number supports Set and Add. Boolean and Text support Set. Code Components expose `game.setGameData(fieldId, value)` and `game.addGameData(fieldId, amount)` for literal IDs and operands. The compiler validates the field against the selected Game. The invocation leaves its staged writes unpublished on failure. Player 26 introduced opcode 17 through the ABI 2 host-action control path. [HUD authoring and lifecycle](../ui-screen/README.md#hud-ve-veri-bağları)
+
+### HUD events and commands
+
+**Send HUD Event** stages one pulse by composition and published Motion event input ID. **On HUD Command** runs on the local Player's graph at the next simulation tick. **Match HUD Command** branches by composition and published output ID. The action recorder carries the ordered command addresses with that tick. Player 27 uses the existing WASM host action and branch shapes. A Code Component can send a pulse through `game.emitHudEvent(compositionId, portId)` and handle an activation through `onHudCommand()`. [HUD authoring](../ui-screen/README.md#motion-game-interface)

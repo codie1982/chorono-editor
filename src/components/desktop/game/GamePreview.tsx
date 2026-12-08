@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import DropdownButton from '@/components/TopToolbar/DropdownButton'
 import type { GameBehaviorDebugVisit } from '@/lib/game/behavior/debugger'
 import type { GameHudSourceV1 } from '@/lib/game/hud/gameHud'
 import {
@@ -26,6 +27,7 @@ import { useGamePreviewCheckpoint, type GamePreviewCheckpointScope } from './use
 import { useGamePreviewLoading } from './useGamePreviewLoading'
 import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
 import { useGameViewportFps } from './useGameViewportFps'
+import { useLiveGameHud, type GamePreviewHudResolver } from './useLiveGameHud'
 import viewportStyles from './gameViewportSettings.module.css'
 import styles from './gameWorkspace.module.css'
 
@@ -52,7 +54,8 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   playFlowRequested, onPlayFlowHandled, actorSelection, cameraSelected, spawnSelectedId, compositions,
   renderVisual, issues, display, editorView, onEditorView, onSelect, onSelectCamera, onSelectSpawn, onSelectRole,
   onPlaceVisual, onPlaceSprite, onPlaceModel, modelSources, onPlaceDefinition, onPlacePrefab, onDiagnostics, onActiveChange, onExport,
-  placement, transform, sceneAuthoring, profilePreview, hud, hudScreen, pauseScreen, hudSources, uiDefinitions, mainMenuScreen, loadingScreen, resultScreen, mainMenuIssue, emitterSources }: {
+  placement, transform, sceneAuthoring, profilePreview, hud: fallbackHud, hudScreen: fallbackHudScreen, pauseScreen, hudSources, uiDefinitions,
+  resolveHud, liveMotionSources, motionSourceIds, hudReservedPixels, onOpenHudSource, mainMenuScreen, loadingScreen, resultScreen, mainMenuIssue, emitterSources }: {
   level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; savedEntry?: SavedGameEntry
   behaviorEngineReady: boolean; behaviorEngineError?: string
   debug?: GameBehaviorDebugBridge
@@ -81,6 +84,11 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   hudScreen?: ComponentProps<typeof GameViewport>['hudScreen']
   pauseScreen?: ComponentProps<typeof GameViewport>['pauseScreen']
   hudSources?: ComponentProps<typeof GameViewport>['hudSources']
+  resolveHud?: GamePreviewHudResolver
+  liveMotionSources?: ReadonlyMap<string, ChronoScene>
+  motionSourceIds?: ReadonlySet<string>
+  hudReservedPixels?: number
+  onOpenHudSource?(id: string): void
   uiDefinitions?: ComponentProps<typeof GameViewport>['uiDefinitions']
   mainMenuScreen?: GameUiScreenV1
   loadingScreen?: GameUiScreenV1
@@ -94,6 +102,10 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   const { preferences, setPreferences } = useGameViewportPreferences()
   const inputSource = preferences.inputSource
   const preview = useGamePreview(onActiveChange, debug, resetTouches, viewport, inputSource, !!pauseScreen, true)
+  const liveHud = useLiveGameHud({ levelId: preview.levelId ?? level.id, frame: preview.frame, resolve: resolveHud,
+    fallback: { legacy: fallbackHud, screen: fallbackHudScreen }, pinned: hudSources, motionSourceIds,
+    live: liveMotionSources, definitions: uiDefinitions, reservedPixels: hudReservedPixels })
+  const { legacy: hud, screen: hudScreen } = liveHud.hud
   const loading = useGamePreviewLoading(viewport)
   const transport = useRef<HTMLButtonElement>(null)
   const gameTransport = useRef<HTMLButtonElement>(null)
@@ -202,9 +214,13 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   }
 
   /** Route startup, terminal and in-world UI actions through their lifecycle. */
-  const activateScreen = (action: GameUiScreenAction) => {
+  const activateScreen = (action: GameUiScreenAction, commandId?: string) => {
     if (action === 'cancelLoad') { loading.cancel(); preview.completeTransition(false); return }
     if (loadingLabel) return
+    if (action === 'hudCommand') {
+      if (!mainMenuOpen && !preview.outcome && commandId) preview.session.current?.enqueueHudCommand(commandId)
+      return
+    }
     if (action === 'pause' || action === 'resume') { preview.requestFlowAction(action); return }
     if (preview.outcome) {
       if (action === 'retryGame') {
@@ -343,6 +359,10 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
           onClick={preview.step}><WelcomeIcon name="stepForward" size={14} />Step</button>
         <button type="button" className="desktop-project-button" disabled={!active}
           onClick={stop}><WelcomeIcon name="stop" size={14} />Stop</button>
+        {onOpenHudSource && active && !inFlow && liveHud.motionIds.length > 0 && <DropdownButton
+          label="Edit HUD Source" appearance="desktop-menu" sections={[{ label: '2D Motion', items: liveHud.motionIds.map(id => ({
+            kind: 'action', label: liveMotionSources?.get(id)?.composition.id ?? id, onSelect: () => onOpenHudSource(id),
+          })) }]} />}
         {savedEntry && <button type="button" ref={gameTransport} className="desktop-project-button" disabled={active || !behaviorEngineReady || !!mainMenuIssue}
           title="Play from the saved runtime entry" onClick={playSaved}>Play Game</button>}
         {savedEntry && !mainMenuScreen && !active && <button type="button" className="desktop-project-button"
@@ -447,7 +467,8 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
         selected={actorSelection.selectedIds} showGrid={preferences.showGrid} showColliders={preferences.showColliders}
         onPlace={onPlaceModel} onSelect={onSelect} /> :
       <GameViewport level={level} frame={preview.frame} actorSelection={actorSelection} cameraSelected={cameraSelected} view={view === 'spatial' ? 'scene' : view}
-        hud={hud} hudScreen={hudScreen} hudSources={hudSources} pauseScreen={preview.menuOpen ? pauseScreen : undefined}
+        hud={hud} hudScreen={hudScreen} hudSources={hudSources} activeHudSources={liveHud.sources} previousHudSignals={liveHud.previousSignals}
+        pauseScreen={preview.menuOpen ? pauseScreen : undefined}
         uiDefinitions={uiDefinitions} flowScreen={flowScreen}
         uiActions={active && (flowScreen?.screen || hudScreen || pauseScreen) ? {
           active: running,
@@ -467,6 +488,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
         onSelectSpawn={onSelectSpawn} onSelectRole={onSelectRole}
         onPlaceVisual={onPlaceVisual} onPlaceSprite={onPlaceSprite} onPlaceDefinition={onPlaceDefinition} onPlacePrefab={onPlacePrefab}
         placement={canNavigate ? placement : undefined} transform={canNavigate ? transform : undefined} />}
+      {liveHud.notice && active && <small role="status">{liveHud.notice.message}</small>}
       {active && !inFlow && !preview.menuOpen && <div className={styles.inputControls}>
         {hint?.kind === 'hint' && <p className={styles.hint} role="status">{hint.text}</p>}
         <span id="game-preview-input-help">{inputHelp}</span>
@@ -562,6 +584,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
 function behaviorLabel(event: GameBehaviorEvent): string {
   switch (event.kind) {
     case 'gameData': return `Game Data ${event.fieldId} · ${event.value}`
+    case 'hudSignal': return `HUD Event · ${event.portId}`
     case 'parameter': return `Parameter ${event.parameterId} · ${event.value ?? 'None'}`
     case 'switch': return event.value ? 'Dial on' : 'Dial off'
     case 'doorStarted': return 'Door motion started'

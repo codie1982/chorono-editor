@@ -356,6 +356,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
     if (!name(level.name) || !size(level.width) || !size(level.height)) throw new Error(`Invalid level ${level.id}.`)
     if (level.profile !== undefined && !isGameLevelProfile(level.profile)) throw new Error(`Unsupported Game profile in level ${level.id} at profile.`)
     if (level.physics2d !== undefined) assertGameSideScrollerPhysics(level.physics2d)
+    if (level.hudScreenId !== undefined && !id(level.hudScreenId)) throw new Error(`Invalid HUD identity in level ${level.id} at hudScreenId.`)
     const camera = level.camera2d
     if (camera !== undefined && (!camera || !id(camera.id) || !name(camera.name)
       || !finite(camera.x, GAME_CAMERA2D_POSITION_LIMIT) || !finite(camera.y, GAME_CAMERA2D_POSITION_LIMIT)
