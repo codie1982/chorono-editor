@@ -105,7 +105,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   const projectAssetIds = useMemo(() => new Set([
     ...(scene.projectModelScenes ?? []).flatMap(model =>
       (['models', 'textures', 'images'] as const).flatMap(group => projectModelGroupAssets(model, group))),
-    ...gameImageAssetIds(gameSource),
+    ...Array.from(gameImageAssetIds(gameSource)),
   ]), [scene.projectModelScenes, gameSource])
 
   // Inventory summary: total bytes + count of assets no layer references.
