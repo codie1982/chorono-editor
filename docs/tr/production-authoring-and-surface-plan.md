@@ -31,7 +31,7 @@ kurulmaz. [Devralma sınırları](image-editor.md#paralel-çalışma-ve-devralma
 
 **v0.6.2 seçimi — 28 Kasım:** Bu oturum önce bağımsız Texture Mode'un dikdörtgen
 seçim, seçili raster piksel taşıma/kopyalama/silme ve tek işlem Undo akışını
-ilerletir. Video Editor sonraki bağımsız teslim olarak bekler. Kaynak şeması
+ilerletir. Video Editor v0.10.0’a ertelendi. Kaynak şeması
 yeni piksel işlemiyle v2'ye yükselir; eski v1 okuma korunur.
 
 **Hareket ve yüzey teslimleri — 28 Kasım:** `codex/editor-v0.6.2` sırası **F1 ayak teması → D1
@@ -160,7 +160,7 @@ Video kolu T0'dan sonra bağımsız yürüyebilir; dinamik fizik bitene kadar be
 | **T0** | Ortak belge/asset/zaman ve mevcut kod envanteri | Mevcut proje/asset/history/çıktı sahipleri | Eski sahne açılır; yeni belge kaynakları bağımsız kaydedilir; capability ve kaynak revizyonu açık |
 | **T1** | Texture/Image editörü: serbest çizim, katman ve maske | T0 | Boş tuvalde çiz, maskele, katman taşı, tek stroke Undo; kaydet/aç ve PNG aynı |
 | **T2** | Sprite authoring ve UV/material bağı | T1 + mevcut frameSequence/UV adapter'ları | Aynı başın ön/üç çeyrek/yan karelerini oluştur, onion skin ile düzenle, sprite-sheet üret ve mevcut sahnede oynat |
-| **V1 → V2** | Video Editor sayfası; kurgu ve maske/efekt/çıktı | T0; katmanlı görsel düzenleme için T1/T2 | İki video + sprite/animasyon + ses kurgula; kes/trim/geçiş ve rastgele seek; gerçek video çıktı |
+| **V1 → V2 · v0.10.0** | Video Editor sayfası; kurgu ve maske/efekt/çıktı | T0; katmanlı görsel düzenleme için T1/T2 | İki video + sprite/animasyon + ses kurgula; kes/trim/geçiş ve rastgele seek; gerçek video çıktı |
 | **F1** | Ayak teması ve sınırlı pelvis/erişim koordinasyonu | Mevcut IK + ilk surface query adapter'ı | Düz zemin ve hareketli taş üstünde foot plant/lock/release; kayma ve erişim hataları ölçülür |
 | **D1** | 2D/2.5D alıcı yüzeyde dinamik maske/kalıcı iz | T1/T2 kaynak/maske bağı + F1 contact olayları | Ada yürür; her basış bir iz, ayak havadayken iz yok; geri sarma/kaydet/aç/çıktı aynı |
 | **W1** | Otomatik saç/dal/çim zinciri ve rüzgâr | Mevcut skin + desteklenen collider/field adapter'ları | Baş döner/durur, saç kökü sabit kalır; uçlar gecikir/sönümlenir; rüzgârda çiçek/çim farklı esneklik gösterir |
@@ -217,15 +217,15 @@ Video kolu T0'dan sonra bağımsız yürüyebilir; dinamik fizik bitene kadar be
 
 ### V1/V2 — Video Editor
 
-**Ortak efekt akışı:** [v0.7.0 FX0–FX8](plans/v0.7.0-effects-flow-plan.md),
-2D ile Video için aynı stack/typed graph/kernel ve kitap rehberli matematik
-sözleşmesini sağlar. V1 gerekli temel alt kümeyi tüketir; üç fazın 78 kartı
-v0.7.0 birleşik kabulünde tamamlanır.
+**6 Aralık sürüm kararı.** Video Editor V1/V2 v0.10.0’a ertelendi.
+V1 temel kurgu, maske, efekt, başlık, geçiş ve ses kontrollerini kapsar.
+V2 gelişmiş kurgu ve kompozisyonu tamamlar. Uygulama sırası ve güncel
+aşama eşlemesi [v0.10.0 Video Editor planında](plans/v0.10.0-video-editor-plan.md)
+tanımlanır.
 
-**28 Kasım sürüm kararı:** V1/V2, [v0.7.0 ana planına](plans/v0.7.0-master-plan.md)
-bağlandı. Güncel kapsam V1 temel mask/efekt/başlık/geçiş ve ses kontrollerini
-içerir; V2 gelişmiş kurgu/kompozisyonu tamamlar. Her ikisi v0.7.0 hedefidir.
-Aşağıdaki ilk ayrımın aşama eşlemesi için v0.7.0 planı esas alınır.
+[v0.7.0 FX0–FX8](plans/v0.7.0-effects-flow-plan.md) üç fazdaki 78 efekt ve
+reçeteyi 2D, Texture ve destekli Render ile doğrular. Video Editor v0.10.0’da
+uygun ortak çekirdekleri devralır.
 
 - V1 gerçek sayfa: Media bin, preview monitor, çoklu video/image ve ses track'i,
   transport/zaman cetveli, waveform/thumbnail, inspector ve export girişi.
@@ -235,9 +235,9 @@ Aşağıdaki ilk ayrımın aşama eşlemesi için v0.7.0 planı esas alınır.
 - Kaynak/proje zamanı eşlemesi, source FPS/PTS ve VFR, rate değişimi, audio sync,
   proxy/original değişimi ve frame-accurate seek; yalnız HTML video play/stop
   kontrolü Video Editor teslimi sayılmaz.
-- V2: görüntü transformu/crop/opacity, kısa dissolve/crossfade, ses fade/level,
-  desteklenen temel renk/efekt ve başlık/altyazı; klip/track maskesi ve maskenin
-  zamanla değişmesi. Serbest maskenin resmi T1'de düzenlenebilir; sequencer
+- V1 temel transform/crop/opacity, dissolve, ses fade/level, temel renk/efekt,
+  başlık ve maske sağlar. V2 gelişmiş klip/track maskesi, hareketli maske ve
+  ayrı altyazı şeridini ekler. Serbest maske T1’de düzenlenebilir. Sequencer
   bunun kaynak referansı ve zamanlamasını yönetir. Video karesi üstüne serbest
   çizim/manuel maskeleme ayrı overlay/cel katmanında, açık süreyle saklanır;
   kaynak video korunur. Otomatik tracking/AI rotoscoping bu ilk teslimin şartı değildir.

@@ -941,7 +941,7 @@ async function exerciseModelEmitter(page, graph, screenshot) {
 
 /** Prepare in the Inspector and apply the same candidate from the Jobs dock.
  * A short interval still warms up through prior ticks and keeps the fixture bounded. */
-async function exerciseModelParticleBake(page, tab) {
+async function exerciseModelParticleBake(page, tab, saveArtifacts) {
   await tab('Bake').click()
   const inspector = page.getByRole('tabpanel', { name: 'Bake', exact: true })
   const first = page.getByRole('textbox', { name: 'First bake tick', exact: true })
@@ -953,6 +953,7 @@ async function exerciseModelParticleBake(page, tab) {
   await jobs.getByText('118–121 ticks', { exact: true }).waitFor()
   await jobs.getByRole('button', { name: 'Preview Bake', exact: true }).click()
   await jobs.getByRole('button', { name: 'End Bake preview', exact: true }).waitFor()
+  if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, 'v060-particle-bake-candidate.png') })
   await jobs.getByRole('button', { name: 'Apply playback', exact: true }).click()
   await jobs.getByText('Bake completed', { exact: true }).waitFor()
   const applied = inspector.getByText('Applied playback', { exact: true })
@@ -1150,7 +1151,7 @@ async function exerciseModelSimulation(application, page, profile, saveArtifacts
   assert.ok(await compactCanvas.evaluate(element => element === document.activeElement))
   await resizeWindow(application, page, 1440, 900)
 
-  await exerciseModelParticleBake(page, tab)
+  await exerciseModelParticleBake(page, tab, saveArtifacts)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const projectFile = join(profile, 'v066-3d-bounce-and-sparks.chorono.json')
   const project = await saveProject(application, page, projectFile)
@@ -9023,6 +9024,27 @@ async function createRenderSmokeFolderProject(application, page, profile) {
 
 /** Exercise native Import, the render queue and Export against one real pose. */
 async function exerciseRenderProduction(application, page, profile) {
+  await chooseCommand(page, 'Help', 'Helper Docs')
+  const docs = page.getByRole('complementary', { name: 'Helper Docs' })
+  const search = docs.getByRole('searchbox')
+  for (const [query, title, text, path, anchor] of [
+    ['safe frame shortcuts', '3D render camera, Safe Frame and shortcuts', 'Settings → Shortcuts', 'render', 'set-a-render-camera'],
+    ['camera sequence', 'Preview and render a camera sequence', 'Play sequence', 'render', 'preview-and-render-a-camera-sequence'],
+    ['render queue compare', 'Review and compare 3D Render Queue jobs', 'Shift+Arrow', 'render', 'review-render-jobs-and-export'],
+    ['temporary files trash', 'Render output sizes, temporary files and Trash', 'Move selected to Trash', 'render', 'manage-render-output-and-temporary-files'],
+    ['resize still clips', 'Resize still clips in the Export timeline', 'It starts at 2 seconds', 'export', 'edit-rendered-clips-in-the-export-timeline'],
+    ['video editor roadmap', 'Video Editor roadmap', 'planned for v0.10.0', 'export', 'video-editor-roadmap'],
+  ]) {
+    await search.fill(query)
+    await docs.getByRole('button', { name: title, exact: true }).click()
+    await docs.getByText(text, { exact: false }).waitFor()
+    const url = new URL(await docs.getByRole('link', { name: /^Read full guide/ }).getAttribute('href'))
+    assert.equal(url.pathname, '/docs/editor/3d/' + path)
+    assert.equal(url.hash, '#' + anchor)
+  }
+  await search.press('Escape')
+  await docs.waitFor({ state: 'hidden' })
+  console.log('Render and Export Helper Docs: offline topics and handbook links verified.')
   const projectFolder = await createRenderSmokeFolderProject(application, page, profile)
   const model = join(profile, 'render-triangle.obj')
   await writeFile(model, 'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n')
@@ -9266,6 +9288,10 @@ async function exerciseRenderProduction(application, page, profile) {
   assert.equal(await timeline.getByRole('button', { name: 'Scene render', exact: true }).count(), 1)
   const durationField = composition.getByRole('textbox', { name: 'Still duration (frames)', exact: true })
   assert.equal(await durationField.inputValue(), '60')
+  if (process.argv.includes('--screenshot')) {
+    await durationField.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(desktopOutput, 'render-still-timeline.png') })
+  }
   const resizeStill = timeline.getByRole('button', { name: /^Resize (?!Scene render).+ end$/ })
   await resizeStill.scrollIntoViewIfNeeded()
   const edge = await resizeStill.boundingBox()
@@ -9302,6 +9328,11 @@ async function exerciseRenderProduction(application, page, profile) {
   await workspace.getByRole('button', { name: 'Render', exact: true }).click()
   await workspace.getByRole('button', { name: 'Export', exact: true }).click()
   await timeline.getByRole('button', { name: 'Scene render', exact: true }).waitFor()
+  if (process.argv.includes('--screenshot')) {
+    const dialog = await openSceneExport(page)
+    await dialog.getByRole('button', { name: 'Export GLB', exact: true }).and(page.locator(':enabled')).waitFor()
+    await dialog.screenshot({ path: join(desktopOutput, 'render-scene-export.png') })
+  }
   const glb = await saveModelGlb(application, page, join(profile, 'original-scene.glb'))
   assert.ok(glb.meshes.length > 0)
   console.log('Transparent model render, saved timeline, ten-frame layered MP4 and separate GLB delivery verified.')
@@ -9399,6 +9430,7 @@ async function exerciseRenderProduction(application, page, profile) {
   await shotPreview.getByRole('button', { name: 'Play sequence', exact: true }).click()
   await shotPreview.getByText(/21\/21 · Camera 2 · Source frame 20/).waitFor()
   await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 2/ }).waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-camera-sequence.png') })
   await shotPreview.getByRole('slider').press('Home')
   await viewport.getByLabel('Current viewport view').filter({ hasText: /^Camera 1/ }).waitFor()
   await shotPreview.getByRole('button', { name: 'Exit preview', exact: true }).click()
@@ -9544,6 +9576,17 @@ async function smoke() {
         assets: [], layers: [], timelines: [], triggers: [], bindings: [], parameters: [], initialState: {},
       }))
       await openUvVerificationProject(page, empty)
+      await chooseCommand(page, 'Help', 'Helper Docs')
+      const docs = page.getByRole('complementary', { name: 'Helper Docs' })
+      const search = docs.getByRole('searchbox')
+      await search.fill('3d particle bake')
+      await docs.getByRole('button', { name: 'Bake and render 3D particle playback', exact: true }).click()
+      await docs.getByText(/^Select Bake in the Simulation Inspector/).waitFor()
+      const url = new URL(await docs.getByRole('link', { name: /^Read full guide/ }).getAttribute('href'))
+      assert.equal(url.pathname, '/docs/editor/3d/helpers')
+      assert.equal(url.hash, '#bake-and-render-3d-particle-playback')
+      await search.press('Escape')
+      await docs.waitFor({ state: 'hidden' })
       await exerciseSimulationWorkspaces(application, page, profile, process.argv.includes('--screenshot'))
       await openUvVerificationProject(page, join(root, 'packages/desktop/fixtures/particle-bounce.chorono.json'))
       await exerciseModelSimulation(application, page, profile, process.argv.includes('--screenshot'))
