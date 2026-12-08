@@ -9,8 +9,8 @@ const production: AnalyticsEnvironment = { production: true, enabled: true, auto
 function harness() {
   const values = new Map<string, string>()
   let ready = () => {}, failed = () => {}, eligible = true, storageFailed = false, time = 0
-  const transport: AnalyticsTransport = { start: vi.fn((onReady, onFailed) => { ready = onReady; failed = onFailed }),
-    stop: vi.fn(), send: vi.fn() }
+  const transport = { start: vi.fn((onReady, onFailed) => { ready = onReady; failed = onFailed }),
+    stop: vi.fn(), send: vi.fn() } satisfies AnalyticsTransport
   const storage = {
     getItem: (key: string) => { if (storageFailed) throw Error('blocked'); return values.get(key) ?? null },
     setItem: (key: string, value: string) => { if (storageFailed) throw Error('blocked'); values.set(key, value) },

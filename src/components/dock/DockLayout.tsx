@@ -16,6 +16,8 @@ interface Props {
   theme?: DockTheme
   /** Supply static leaf chrome while retaining normal pointer and keyboard resizing. */
   renderLeaf?: (leaf: DockLeaf) => ReactNode
+  /** Add workspace chrome around a selected dock branch in its allocated area. */
+  wrapNode?: (node: DockNode, content: ReactNode) => ReactNode
 }
 
 /**
@@ -24,11 +26,10 @@ interface Props {
  *  - Leaf nodes  → DockLeafComponent (tabs + body + drop overlay)
  */
 export default function DockLayout({
-  node, registry, onTabSelect, onClosePanel, onResize, onCollapse, collapseSide, theme = 'default', renderLeaf,
+  node, registry, onTabSelect, onClosePanel, onResize, onCollapse, collapseSide, theme = 'default', renderLeaf, wrapNode,
 }: Props) {
-  if (node.kind === 'leaf') {
-    if (renderLeaf) return renderLeaf(node)
-    return (
+  const content = node.kind === 'leaf'
+    ? (renderLeaf ? renderLeaf(node) : (
       <DockLeafComponent
         leaf={node}
         registry={registry}
@@ -40,20 +41,21 @@ export default function DockLayout({
         collapseSide={collapseSide}
         theme={theme}
       />
+    ))
+    : (
+      <DockSplitComponent
+        split={node}
+        registry={registry}
+        onTabSelect={onTabSelect}
+        onClosePanel={onClosePanel}
+        onResize={onResize}
+        onCollapse={onCollapse}
+        renderLeaf={renderLeaf}
+        wrapNode={wrapNode}
+        theme={theme}
+      />
     )
-  }
-  return (
-    <DockSplitComponent
-      split={node}
-      registry={registry}
-      onTabSelect={onTabSelect}
-      onClosePanel={onClosePanel}
-      onResize={onResize}
-      onCollapse={onCollapse}
-      renderLeaf={renderLeaf}
-      theme={theme}
-    />
-  )
+  return wrapNode ? wrapNode(node, content) : content
 }
 
 interface SplitProps {
@@ -65,11 +67,12 @@ interface SplitProps {
   onCollapse?: (leafId: string, collapsed: boolean) => void
   theme: DockTheme
   renderLeaf?: Props['renderLeaf']
+  wrapNode?: Props['wrapNode']
 }
 
 const COLLAPSED_PX = 24
 
-function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResize, onCollapse, theme, renderLeaf }: SplitProps) {
+function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResize, onCollapse, theme, renderLeaf, wrapNode }: SplitProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   /** Suspends the size CSS transition while the user is actively dragging
    *  the splitter so the panel tracks the cursor with zero lag. */
@@ -146,6 +149,7 @@ function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResi
           onResize={onResize}
           onCollapse={onCollapse}
           renderLeaf={renderLeaf}
+          wrapNode={wrapNode}
           theme={theme}
           collapseSide={aSide}
         />
@@ -186,6 +190,7 @@ function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResi
           onResize={onResize}
           onCollapse={onCollapse}
           renderLeaf={renderLeaf}
+          wrapNode={wrapNode}
           theme={theme}
           collapseSide={bSide}
         />

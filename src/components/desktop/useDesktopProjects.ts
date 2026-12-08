@@ -13,10 +13,13 @@ import { useProjectAutomaticBackups } from './useProjectAutomaticBackups'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
+const recoveredConflict = 'This recovered draft has no known disk revision. Your edits are still open.'
+
 /** Owns the association between one live editor document and its folder.
  * All scene reads use the normal portable loader. Disk operations serialize
  * committed source and never change the saved revision on a stale result. */
-export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, getCommittedHistory, sessionId, recoveredId, load, adopt, canSwitch, canBackup, getPreviews, onTrashActive, onProjectReady }: {
+export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, getCommittedHistory, sessionId, recoveredId, load, adopt, canSwitch, canBackup, getPreviews,
+  onTrashActive, onProjectReady, onAssetFolderChanged }: {
   scene: ChronoScene
   documentSignal: AbortSignal
   getRevision(): number
@@ -31,6 +34,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   getPreviews(): ViewportPreviews
   onTrashActive(): void
   onProjectReady(showGallery: boolean, target?: ProjectOpenTarget): void
+  onAssetFolderChanged?(operation: AssetFolderOperation): void
 }) {
   const api = desktopProjects()
   const operation = useOutputOperation(documentSignal)
@@ -42,10 +46,12 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [savedRevision, setSavedRevision] = useState<number | null>(null)
+  const [diskConflict, setDiskConflict] = useState<string | null>(null)
   const locked = useRef(false)
   const active = useRef<DesktopProject | null>(null)
   const canSwitchNow = useRef(canSwitch)
   canSwitchNow.current = canSwitch
+  const diskRevision = useRef<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<DesktopProject>()
 
   const refreshRecent = useCallback(async () => {
@@ -71,7 +77,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
         if (!valid) return
         active.current = opened.project
         setProject(opened.project)
-        // Recovered edits may be newer than the copy currently on disk.
+        // Recovery does not identify the disk version the draft was based on.
+        // Opening the folder here registers its path without adopting its source.
+        diskRevision.current = null
+        setDiskConflict(recoveredConflict)
         setSavedRevision(null)
       } finally {
         locked.current = false
@@ -101,7 +110,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     })
   }, [api, project, refreshTree])
 
-  /** Replacing the live workspace is explicit whenever disk state is older. */
+  /** Confirm replacement when the live editor has edits that could be lost. */
   const allowReplacement = () => {
     if (locked.current || !canSwitch()) return false
     const dirty = active.current ? savedRevision !== getRevision() : recoveredId || getRevision() > 0
@@ -126,23 +135,34 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     }
   }
 
-  const read = async (text: string, name: string, id?: string, target?: ProjectOpenTarget, beforeAdopt?: () => void) => {
+  /** Check revision again after asynchronous parsing. Report the exact editor
+   * revision adopted before native activation can yield to further edits. */
+  const read = async (text: string, name: string, expectedRevision: number, id: string, target?: ProjectOpenTarget, beforeAdopt?: () => void) => {
     let failure: Error | undefined
+    let adoptedRevision: number | undefined
     const loaded = await load(new File([text], name, { type: 'application/json' }),
-      parsed => { beforeAdopt?.(); adopt(parsed, id, target) }, error => { failure = error })
+      parsed => {
+        if (expectedRevision !== getRevision() || !canSwitchNow.current()) throw new Error('The workspace changed while opening. Open the project again when ready.')
+        beforeAdopt?.()
+        adopt(parsed, id, target)
+        adoptedRevision = getRevision()
+      }, error => { failure = error })
     if (failure) throw failure
-    return loaded
+    return loaded ? adoptedRevision : undefined
   }
 
   /** The native target becomes active only after successful scene adoption. */
   const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision(), action: 'created' | 'opened' = 'opened', target?: ProjectOpenTarget) => {
     if (!api || !opened || documentSignal.aborted || !canSwitch()) return
     if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
-    if (!await read(opened.scene, opened.project.name + '.chorono.json', opened.project.id, target)) return
+    const adoptedRevision = await read(opened.scene, opened.project.name + '.chorono.json', expectedRevision, opened.project.id, target)
+    if (adoptedRevision === undefined) return
     await api.activate(opened.project.key)
     active.current = opened.project
+    diskRevision.current = opened.diskRevision
+    setDiskConflict(null)
     setProject(opened.project)
-    setSavedRevision(getRevision())
+    setSavedRevision(adoptedRevision)
     setLocation('')
     onProjectReady(!target?.sceneId, target)
     editorAnalytics.project(action, 'folder')
@@ -170,24 +190,45 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     })
   }
 
-  /** Save committed source. Return false when the operation failed, was
-   * superseded, or the project became dirty again during the native write. */
-  const save = async (checkpoint = false) => {
+  /** Keep the authoritative disk token separate from the local editor revision.
+   * A conflict leaves both the token and the draft available for recovery. */
+  const save = async (checkpoint = false): Promise<boolean> => {
     if (!api || !project || !canSwitch()) return false
+    const expectedDiskRevision = diskRevision.current
+    if (!expectedDiskRevision) {
+      setDiskConflict(recoveredConflict)
+      return false
+    }
     const revision = getRevision()
     let saved = false
     await run(async () => {
       const previews = getPreviews()
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
-          await api.save(project.key, lease.value.text, checkpoint, previews)
+          const result = await api.save(project.key, lease.value.text, expectedDiskRevision, checkpoint, previews)
+          if (active.current?.key !== project.key || diskRevision.current !== expectedDiskRevision) return
+          if (!result.ok) {
+            if (!context.isCurrent()) return
+            if (result.code === 'REVISION_CONFLICT') {
+              setDiskConflict('The project changed on disk. Your edits are still open.')
+            } else {
+              const message = 'Another editor is saving this project. Try again after it finishes.'
+              setError(message)
+              toast.error('Could not save project', { detail: message })
+            }
+            return
+          }
+          diskRevision.current = result.diskRevision
           if (!context.isCurrent()) return
-          setSavedRevision(revision)
           saved = true
+          setDiskConflict(null)
+          setSavedRevision(revision)
           backups.manualSaveSucceeded()
           editorAnalytics.project('saved', 'folder')
           await refreshTree()
-          toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
+          const failedOutputs = [result.mirrorsSaved === false && 'scene files', result.checkpointSaved === false && 'project version'].filter(Boolean)
+          if (failedOutputs.length) toast.warning('Project source saved', { detail: `Update failed for ${failedOutputs.join(' and ')}.` })
+          else toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
         }, message => { setError(message); toast.error('Could not save project', { detail: message }) })
     })
     return saved && getRevision() === revision && active.current?.key === project.key
@@ -208,7 +249,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     void run(async () => {
       const text = await api.readVersion(project.key, file.path)
       ensureCurrent()
-      if (await read(text, file.name, project.id, undefined, ensureCurrent)) {
+      if (await read(text, file.name, revision, project.id, undefined, ensureCurrent) !== undefined) {
         setSavedRevision(null)
         onProjectReady(false)
         toast.success(`Project ${kind} opened`)
@@ -218,6 +259,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
 
   const clear = () => {
     active.current = null
+    diskRevision.current = null
+    setDiskConflict(null)
     setProject(null)
     setSavedRevision(null)
     void api?.activate(null).catch(failure => setError((failure as Error).message))
@@ -247,6 +290,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       if (!await api.trash(key)) return
       if (active.current?.key === key) {
         active.current = null
+        diskRevision.current = null
+        setDiskConflict(null)
         setProject(null)
         setTree([])
         setSavedRevision(null)
@@ -258,7 +303,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   }
 
   return {
-    project, recent, defaultFolder, location, tree, error, busy, dirty: savedRevision !== getRevision(),
+    project, recent, defaultFolder, location, tree, error, busy, diskConflict, dirty: savedRevision !== getRevision(),
     backupPreferences: backups.preferences, backupStatus: backups.status, setBackupPreferences: backups.updatePreferences,
     allowReplacement, create, save, restore, clear,
     renameTarget, rename, duplicate, trash,
@@ -273,6 +318,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const revision = getRevision()
       if (api && allowReplacement()) void run(async () => open(await api.openRecent(key), revision, 'opened', target))
     },
+    reload: () => {
+      const revision = getRevision()
+      if (api && project && allowReplacement()) void run(async () => open(await api.openRecent(project.key), revision))
+    },
     removeRecent: (key: string) => {
       if (api) void run(async () => { await api.removeRecent(key); await refreshRecent() })
     },
@@ -282,7 +331,11 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     useDefault: () => setLocation(''),
     refreshTree: () => void run(refreshTree),
     changeAssetFolder: (operation: AssetFolderOperation) => api && project && canSwitch()
-      ? run(async () => { await api.changeAssetFolder(project.key, operation); await refreshTree() })
+      ? run(async () => {
+        await api.changeAssetFolder(project.key, operation)
+        if (!documentSignal.aborted && active.current?.key === project.key) onAssetFolderChanged?.(operation)
+        await refreshTree()
+      })
       : Promise.resolve(false),
     importAssetFiles: (destination: string, files: File[]) => api && project && canSwitch()
       ? run(async () => { await api.importAssetFiles(project.key, destination, files); await refreshTree() })

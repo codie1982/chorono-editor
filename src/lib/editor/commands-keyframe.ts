@@ -15,7 +15,7 @@ import type { TimelineAuthoringContext } from '../timeline/authoring/TimelineAut
 import { LayerIndex } from '../scene/LayerIndex'
 import { layerRegistry } from '../registry'
 
-export interface EditorCommand {
+export interface EditorCommand<Source = ChronoScene> {
   /** Optional fixed usage category, separate from display labels and scene data. */
   analyticsCommand?: import('./analytics/events').AnalyticsCommand
   /** Explicit editor inspection intent; not scene data or an Undo channel. */
@@ -24,8 +24,8 @@ export interface EditorCommand {
   label: string
   /** Internal commit context; ignored by pure execute/preview and restored by history. */
   authoring?: import('../types/authoring').AuthoringHints
-  execute(scene: ChronoScene): ChronoScene
-  undo(scene: ChronoScene): ChronoScene
+  execute(scene: Source): Source
+  undo(scene: Source): Source
 }
 
 // ── Add keyframe ──────────────────────────────────────────────────────────────

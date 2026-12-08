@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast/toast'
  * 2D scene. Dialogs are scoped to the document in which they were opened. */
 export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean,
   readPlayhead: () => Project2DPlayhead, onOpen: (history: HistoryState, openEditor?: boolean) => void) {
-  const [dialog, setDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
+  const [dialog, setDialog] = useState<{ id?: string; name: string; document: AbortSignal; onCreated?(id: string): void }>()
   const removal = useRef<{ leases: AssetSourceLease[]; timeout?: number; notice?: string }>()
   const history = editor.committedHistory
   const scenes = useMemo(() => project2DSceneList(history), [history])
@@ -51,14 +51,18 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
     canRemove: scenes.length > 1,
     dialog: dialog && !dialog.document.aborted ? dialog : undefined,
     closeDialog: () => setDialog(undefined),
-    create() {
+    create(onCreated?: (id: string) => void) {
       if (!canEdit() || scenes.length >= MAX_PROJECT_2D_SCENES) return
-      setDialog({ name: '', document: editor.getDocumentSignal() })
+      setDialog({ name: '', document: editor.getDocumentSignal(), onCreated })
     },
-    open(id: string) {
-      if (!canEdit()) return
-      try { onOpen(activateProject2DScene(editor.getCommittedHistory(), id, { playhead: readPlayhead() })) }
-      catch (error) { toast.error('Could not open 2D scene', { detail: (error as Error).message }) }
+    /** Return admission so a caller can open a source-local panel after the scene. */
+    open(id: string): boolean {
+      if (!canEdit()) return false
+      try { onOpen(activateProject2DScene(editor.getCommittedHistory(), id, { playhead: readPlayhead() })); return true }
+      catch (error) {
+        toast.error('Could not open 2D scene', { detail: (error as Error).message })
+        return false
+      }
     },
     rename(id: string) {
       const scene = scenes.find(item => item.id === id)
@@ -93,7 +97,11 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
       if (!dialog || dialog.document.aborted || !canEdit()) return 'Finish the current operation before editing the scene.'
       const history = editor.getCommittedHistory()
       try {
-        if (!dialog.id) onOpen(activateProject2DScene(history, crypto.randomUUID(), { name: value, playhead: readPlayhead(), settings }))
+        if (!dialog.id) {
+          const id = crypto.randomUUID()
+          onOpen(activateProject2DScene(history, id, { name: value, playhead: readPlayhead(), settings }))
+          dialog.onCreated?.(id)
+        }
         else if (scenes.some(scene => scene.id === dialog.id && scene.active)) {
           const composition = history.present.composition
           const name = renameActiveProject2DScene(history, value)

@@ -16,6 +16,8 @@ import type { useProject2DScenes } from './useProject2DScenes'
 import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
 import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
+import { GAME_COMPOSITION_DRAG_TYPE } from './game/gameAuthoring'
+import type { GameProjectSourceV1 } from '@/lib/game/types'
 
 export interface ProjectSceneTreeActions {
   disabled: boolean
@@ -29,11 +31,15 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, imageEditor }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, imageEditor,
+  gameCompositionDrag, game, onOpenGameLevel }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
   onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
   imageEditor?: EditorStateReturn
+  gameCompositionDrag?: boolean
+  game?: GameProjectSourceV1
+  onOpenGameLevel?(id: string): void
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -46,9 +52,10 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const pickerDestination = useRef<string>(undefined)
   const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
   const [dropPath, setDropPath] = useState<string>()
-  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
+  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets', 'game']))
   const [renderOutput, setRenderOutput] = useState<ProjectTreeRow['renderOutput']>()
-  const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
+  const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes, game),
+    [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes, game])
   const raw = tree[0]?.children?.find(node => node.file?.path === 'assets/raw')
   const projectKey = projects.project?.key
   const clip = clipboard?.projectKey === projectKey ? clipboard : undefined
@@ -209,12 +216,15 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const texture = node.asset
       const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
         ? () => onEditTexture(texture) : undefined
-      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openVersion ?? openTexture
+      const gameLevelId = node.gameLevelId
+      const openGame = canManage && gameLevelId && onOpenGameLevel ? () => onOpenGameLevel(gameLevelId) : undefined
+      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openGame ?? openVersion ?? openTexture
       const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
       const folderPath = file?.assetLocation && file.children ? file.path : undefined
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
       const draggable = !!projectKey && canManage && (!!entryPath || !!onImport && !!file && canDragProjectAsset(file) ||
         !!onPlaceMedia && canPlaceProjectMedia(node.asset))
+      const compositionDrag = gameCompositionDrag && canManage && node.scene2D && !node.sceneFile ? node.sceneId : undefined
       return <li key={node.key}>
         <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 16 }}>
           {isScene && node.children ? <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
@@ -285,9 +295,12 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
               })
               else void pasteFiles(destination)
             } : undefined}
-            draggable={draggable}
+            draggable={draggable || !!compositionDrag}
             onDragStart={event => {
-              if (draggable && projectKey) startProjectAssetDrag(event.dataTransfer, projectKey, file, node.asset, !!onImport || !!onPlaceMedia)
+              if (compositionDrag) {
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData(GAME_COMPOSITION_DRAG_TYPE, compositionDrag)
+              } else if (draggable && projectKey) startProjectAssetDrag(event.dataTransfer, projectKey, file, node.asset, !!onImport || !!onPlaceMedia)
               else event.preventDefault()
             }}
             onDragEnd={() => setDropPath(undefined)}

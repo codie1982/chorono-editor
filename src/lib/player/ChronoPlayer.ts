@@ -1,3 +1,4 @@
+import type { RigGoalOverrides } from '../rig2d/frame'
 // ── ChronoPlayer ──────────────────────────────────────────────────────────────
 //
 // Framework-free runtime player. The React-free port of useInteractiveRuntime +
@@ -43,7 +44,7 @@ import {
   type SegmentPlaybackState,
 } from '@/lib/runtime/segmentPlayer'
 import type { SMAction } from '@/lib/types'
-import { reconcileStateMachines } from './RuntimeSceneLoader'
+import { reconcileStateMachines } from './reconcileStateMachines'
 import { EventBridge } from './EventBridge'
 import { assertPlaybackCompatibility } from './PlaybackCompatibility'
 import type { RenderAdapter } from './RenderAdapter'
@@ -53,6 +54,10 @@ export interface ChronoPlayerOptions {
   assets?: AssetElementMap
   /** Loop the global timeline at composition.durationMs. Default true. */
   loop?: boolean
+  /** Optional monotonic clock in milliseconds for transport, segments and
+   * state-machine blends. A host driving tick() can supply its simulation time.
+   * The default preserves wall-clock animation playback. */
+  now?: () => number
 }
 
 export interface FrameResult {
@@ -66,7 +71,7 @@ export interface FrameResult {
   segmentState: SegmentPlaybackState | null
 }
 
-const now = (): number =>
+const wallClockMs = (): number =>
   (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /** Framework-free playback/session orchestrator. The host supplies media and
@@ -92,6 +97,7 @@ export class ChronoPlayer {
   // ── Playback clock ──────────────────────────────────────────────────────────
   private _playing = false
   private _loop: boolean
+  private readonly now: () => number
   private _startWall = 0       // wall-clock at last (re)start
   private _offsetMs = 0        // timeline position banked at last pause/seek
   private _rafId: number | null = null
@@ -102,6 +108,7 @@ export class ChronoPlayer {
     this._adapter = adapter
     this._assets = opts.assets ?? new Map()
     this._loop = opts.loop ?? true
+    this.now = opts.now ?? wallClockMs
     this._smRuntimes = reconcileStateMachines(scene)
   }
 
@@ -175,7 +182,7 @@ export class ChronoPlayer {
     const tl = this._scene.timelines.find((t) => t.id === timelineId)
     const seg = (tl?.segments ?? []).find((s) => s.id === segmentId)
     if (!seg) return
-    this._segment = startSegment(timelineId, seg, loop, now())
+    this._segment = startSegment(timelineId, seg, loop, this.now())
   }
 
   stopSegment(): void {
@@ -187,7 +194,7 @@ export class ChronoPlayer {
   play(): void {
     if (this._playing) return
     this._playing = true
-    this._startWall = now()
+    this._startWall = this.now()
     this._startRaf()
   }
 
@@ -205,7 +212,7 @@ export class ChronoPlayer {
 
   seek(timeMs: number): void {
     this._offsetMs = timeMs
-    this._startWall = now()
+    this._startWall = this.now()
     this.tick(timeMs)
   }
 
@@ -223,10 +230,10 @@ export class ChronoPlayer {
   //
   // Pure enough to call from Node tests with an explicit time. Returns the
   // evaluated frame and renders it through the adapter when one is attached.
-  tick(globalTimeMs: number): FrameResult {
+  tick(globalTimeMs: number, rigGoalOverrides?: RigGoalOverrides): FrameResult {
     const scene = this._scene
     const paramValues = buildParamValues(scene.parameters, this._paramOverrides)
-    const wallMs = now()
+    const wallMs = this.now()
 
     const externalTime: ExternalTimelineTime | null = this._segment
       ? { timelineId: this._segment.timelineId, localTimeMs: computeSegmentTime(this._segment, wallMs) }
@@ -258,7 +265,7 @@ export class ChronoPlayer {
       baseOverrides = evaluateTimelines(scene.timelines, globalTimeMs, externalTime)
     }
 
-    const driverFrame = evaluateSceneFrame(scene, globalTimeMs, { baseOverrides, paramValues, externalTime, timelineWeights })
+    const driverFrame = evaluateSceneFrame(scene, globalTimeMs, { baseOverrides, paramValues, externalTime, timelineWeights, rigGoalOverrides })
     const overrides = driverFrame.overrides
 
     const activeTimelineId = smActiveTimelineId
@@ -280,7 +287,7 @@ export class ChronoPlayer {
     const allEvents = lifecycleEvents.concat(externalEvents)
 
     const actions = evaluateTriggers(scene.triggers, allEvents, paramValues)
-    actions.forEach((action) => this._applyAction(action))
+    actions.forEach((action) => this._applyAction(action, wallMs))
 
     if (this._segment && isSegmentComplete(this._segment, wallMs)) {
       this._segment = null
@@ -350,7 +357,8 @@ export class ChronoPlayer {
     }
   }
 
-  private _applyAction(action: ResolvedAction): void {
+  /** Apply a trigger action using the frame's common monotonic timestamp. */
+  private _applyAction(action: ResolvedAction, wallMs: number): void {
     switch (action.type) {
       case 'setParam': {
         if (!action.paramId) return
@@ -368,7 +376,7 @@ export class ChronoPlayer {
         if (!action.segmentId) return
         for (const tl of this._scene.timelines) {
           const seg = (tl.segments ?? []).find((s: TimelineSegment) => s.id === action.segmentId)
-          if (seg) { this._segment = startSegment(tl.id, seg, action.loop ?? false, now()); return }
+          if (seg) { this._segment = startSegment(tl.id, seg, action.loop ?? false, wallMs); return }
         }
         return
       }
@@ -384,7 +392,7 @@ export class ChronoPlayer {
 
   private _clockTimeMs(): number {
     const duration = this._scene.composition.durationMs
-    let elapsed = this._offsetMs + (now() - this._startWall)
+    let elapsed = this._offsetMs + (this.now() - this._startWall)
     if (duration > 0) {
       elapsed = this._loop ? elapsed % duration : Math.min(elapsed, duration)
     }

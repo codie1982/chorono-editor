@@ -786,6 +786,8 @@ export interface ChronoScene {
   timelines: Timeline[]
   /** Runtime-tunable parameters. Surfaced via setParam() on the host platform. */
   parameters: SceneParameter[]
+  /** Optional interface published by 2D Motion for Game composition instances. */
+  gameInterface?: import('../animation/gameInterface').MotionGameInterface
   triggers: Trigger[]
   bindings: Binding[]
   /** Expression-based parameter wires (BL-05). Optional for backward compat;

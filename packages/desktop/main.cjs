@@ -2,6 +2,7 @@ const { join } = require('node:path')
 const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require('electron')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
+const { registerGameCheckpoints } = require('./game/checkpointIpc.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
 const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 const { normalizeUpdateSite } = require('./updateSite.cjs')
@@ -79,6 +80,7 @@ async function launchEditor() {
     if (!url || event.sender !== contents || !frame || frame !== contents.mainFrame || !allowed(frame.url)) return false
     try { await shell.openExternal(url); return true } catch { return false }
   })
+  registerGameCheckpoints({ window: editorWindow, profile, namespace: 'preview', allowsUrl: allowed })
   editorWindow.webContents.on('will-frame-navigate', event => {
     if (!allowed(event.url)) event.preventDefault()
   })

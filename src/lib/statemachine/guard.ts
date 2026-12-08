@@ -29,7 +29,9 @@ export function evaluateGuard(guard: SMGuard, getParam: ParamLookup): boolean {
   if (actual === undefined) return false
   switch (guard.op) {
     case '>':  return num(actual) >  num(guard.value)
+    case '>=': return num(actual) >= num(guard.value)
     case '<':  return num(actual) <  num(guard.value)
+    case '<=': return num(actual) <= num(guard.value)
     case '==': return looseEq(actual, guard.value)
     case '!=': return !looseEq(actual, guard.value)
     default:   return false

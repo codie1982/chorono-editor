@@ -7,13 +7,13 @@ const entries = [
   { id: 'texture', label: 'Image Editor', icon: 'image' },
   { id: 'graphics', label: '2D Graphics & Animation', icon: 'layers' },
   { id: '3d', label: '3D Modeling & Animation', icon: 'box' },
+  { id: 'game', label: 'Game', icon: 'game' },
 ] as const
 
 export type DesktopMode = '2d' | '3d' | 'texture' | 'game'
-export type DesktopWorkspaceEntry = (typeof entries)[number]['id'] | 'game'
+export type DesktopWorkspaceEntry = (typeof entries)[number]['id']
 
-/** Desktop workbench navigation. The 2D workspace includes its Timeline;
- * the Game preview has no public entry while its mode is hidden. */
+/** Select a workbench while respecting the active detail editor's apply/close boundary. */
 export function DesktopModeSelector({ active, detailOpen, onChange }: {
   active: DesktopWorkspaceEntry; detailOpen: boolean; onChange(entry: DesktopWorkspaceEntry): void
 }) {

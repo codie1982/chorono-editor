@@ -1,0 +1,40 @@
+.guides, .markers { position: absolute; inset: 0; pointer-events: none; --game-emitter-mark: #b4efdc; }
+.guides { z-index: 4; }
+.markers { z-index: 5; }
+.guides [data-game-emitter-spawn] { stroke: var(--game-emitter-mark); stroke-width: 1.25px; stroke-dasharray: 5 3; }
+.guides polygon { fill: color-mix(in srgb, var(--game-emitter-mark) 12%, transparent); }
+.guides polyline { fill: none; }
+.guides [data-game-emitter-direction] { stroke: var(--game-emitter-mark); stroke-width: 1.5px; }
+.guides [data-game-emitter-origin] { fill: var(--desktop-panel); stroke: var(--game-emitter-mark); stroke-width: 1.5px; }
+.arrow { fill: var(--game-emitter-mark); }
+.marker {
+  position: absolute;
+  display: flex;
+  min-block-size: 24px;
+  max-inline-size: 146px;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  transform: translate(var(--emitter-badge-x, -50%), var(--emitter-badge-y, calc(-100% - 6px)));
+  background: var(--desktop-bg);
+  font-size: 11px;
+  text-align: start;
+  pointer-events: auto;
+}
+.marker::after {
+  position: absolute;
+  inset: auto auto -7px var(--emitter-stem-x, 50%);
+  inline-size: 1px;
+  block-size: 6px;
+  background: var(--game-emitter-mark);
+  content: '';
+  pointer-events: none;
+}
+.marker[data-below='true'] { --emitter-badge-y: 6px; }
+.marker[data-below='true']::after { inset-block: -7px auto; }
+.marker[data-edge='left'] { --emitter-badge-x: 0; --emitter-stem-x: 0; }
+.marker[data-edge='right'] { --emitter-badge-x: -100%; --emitter-stem-x: 100%; }
+.marker svg { flex: none; color: var(--game-emitter-mark); }
+.marker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marker[aria-pressed='true'] { border-color: var(--game-emitter-mark); background: var(--desktop-raised); }
+.marker:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: 1px; }

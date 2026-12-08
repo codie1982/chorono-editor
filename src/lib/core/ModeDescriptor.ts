@@ -43,8 +43,9 @@ export interface ModeDescriptor {
   createDefaultScene(): IScene
 
   // ── Runtime components ────────────────────────────────────────────────────
-  /** Instantiate the renderer for this mode. */
-  createRenderer(): IRenderer
+  /** Instantiate a timeline renderer when this mode uses the timeline shell.
+   * Session-driven workspaces bind their presentation adapter at the host. */
+  createRenderer?(): IRenderer
   /** All exporters this mode supports (e.g. GIF + HTML for 2D anim). */
   createExporters(): IExporter[]
 

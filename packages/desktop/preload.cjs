@@ -1,10 +1,11 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron')
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
 contextBridge.exposeInMainWorld('choronoDesktopEnvironment',
   process.argv.includes('--chorono-desktop-production') ? 'production' : 'test')
 contextBridge.exposeInMainWorld('choronoOpenUpdateSite', url => ipcRenderer.invoke('chorono:open-update-site', url))
+contextBridge.exposeInMainWorld('choronoDesktopZoom', () => webFrame.getZoomFactor())
 // Main process marks installed production launches; renderer URL is always loopback.
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
@@ -12,6 +13,11 @@ contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
 contextBridge.exposeInMainWorld('choronoDiagnosticCrashes', {
   synchronize: generation => ipcRenderer.invoke('chorono:diagnostic-crashes', generation),
   acknowledge: (generation, id) => ipcRenderer.invoke('chorono:diagnostic-crashes', generation, id),
+})
+
+contextBridge.exposeInMainWorld('choronoGameCheckpoints', {
+  read: key => ipcRenderer.invoke('chorono:game-checkpoint-read', key),
+  compareAndSwap: (key, revision, next) => ipcRenderer.invoke('chorono:game-checkpoint-write', key, revision, next),
 })
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
@@ -37,7 +43,7 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   readRecentPreview: (key, path) => ipcRenderer.invoke('chorono:projects', 'readRecentPreview', key, path),
   removeRecent: key => ipcRenderer.invoke('chorono:projects', 'removeRecent', key),
   activate: key => ipcRenderer.invoke('chorono:projects', 'activate', key),
-  save: (key, scene, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, checkpoint, previews),
+  save: (key, scene, diskRevision, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, diskRevision, checkpoint, previews),
   backupPreferences: () => ipcRenderer.invoke('chorono:projects', 'backupPreferences'),
   setBackupPreferences: value => ipcRenderer.invoke('chorono:projects', 'setBackupPreferences', value),
   saveAutomaticBackup: (key, scene, historyHashes) => ipcRenderer.invoke('chorono:projects', 'saveAutomaticBackup', key, scene, historyHashes),
@@ -51,7 +57,7 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   importAssetFiles: (key, destination, files) => ipcRenderer.invoke('chorono:projects', 'importAssetFiles', key,
     destination, files.map(file => webUtils.getPathForFile(file))),
   readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
-  readAsset: (key, path) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path),
+  readAsset: (key, path, maxBytes) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path, maxBytes),
   reveal: (key, path) => ipcRenderer.invoke('chorono:projects', 'reveal', key, path),
   onFilesChanged: callback => {
     const receive = (_event, error) => callback(error)

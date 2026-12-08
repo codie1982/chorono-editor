@@ -1,5 +1,6 @@
 'use client'
 import { rememberProject2DPlayhead, type Project2DPlayhead, type Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
+import { publishExternal2DComposition } from '@/lib/editor/session/External2DComposition'
 import { assertSceneModifierStacks, normalizeSceneSplineModifierSources } from '@/lib/modifiers'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react'
@@ -21,6 +22,7 @@ import { prepareHistory } from '@/lib/editor/history/HistoryGraph'
 import { assertDepth25DEditView, type Depth25DView } from '@/lib/depth25d/authoringView'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { AnalyticsWorkspace } from '@/lib/editor/analytics/events'
+import { dispatchGameAnimationCommand, dispatchGameCommand, selectGameLevel, stepGameHistory, type GameEditorStartupEdit, type GameWorkspace } from '@/lib/editor/session/GameWorkspace'
 
 // ── Transaction ref ────────────────────────────────────────────────────────────
 // A transaction lets a drag op preview many intermediate scenes without each
@@ -94,6 +96,17 @@ export interface EditorStateReturn {
   clearLayerMeta: () => void
 }
 
+interface GameEditorState {
+  /** Publish a staged file into the same project snapshot as its library entry. */
+  publishExternalComposition: (id: string, fileName: string, source: ChronoScene,
+    target: { readonly folder: string } | { readonly previous: ChronoScene }) => void
+  dispatchGameCommand: (command: EditorCommand<GameWorkspace['present']>, startup?: GameEditorStartupEdit) => void
+  dispatchGameAnimationCommand: (compositionId: string, updateScene: (scene: ChronoScene) => ChronoScene,
+    command?: EditorCommand<GameWorkspace['present']>) => void
+  selectGameLevel: (id: string, gameId?: string) => void
+  stepGameHistory: (direction: 'undo' | 'redo') => void
+}
+
 /**
  * Central editor state: history stack + transaction system.
  *
@@ -113,7 +126,7 @@ export interface EditorStateReturn {
  * final release. Reset discards both history and an in-progress transaction.
  */
 export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState,
-  historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY, analyticsWorkspace?: AnalyticsWorkspace): EditorStateReturn {
+  historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY, analyticsWorkspace?: AnalyticsWorkspace): EditorStateReturn & GameEditorState {
   const workspaceForAnalytics = useRef(analyticsWorkspace)
   useLayoutEffect(() => { workspaceForAnalytics.current = analyticsWorkspace }, [analyticsWorkspace])
   /** Measure a committed human command without reading source data or its label. */
@@ -333,6 +346,24 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
     undo, redo, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
+    publishExternalComposition(id, fileName, source, target) {
+      if (txRef.current) throw new Error('Finish the current gesture first.')
+      updateHistory(current => publishExternal2DComposition(current, id, fileName, source, target))
+    },
+    dispatchGameCommand(command, startup) {
+      if (txRef.current) throw new Error('Finish the current gesture first.')
+      updateHistory(current => dispatchGameCommand(current, command, startup))
+    },
+    dispatchGameAnimationCommand(compositionId, updateScene, command) {
+      if (txRef.current) throw new Error('Finish the current gesture first.')
+      updateHistory(current => dispatchGameAnimationCommand(current, compositionId, updateScene, command))
+    },
+    selectGameLevel(id, gameId) {
+      if (!txRef.current) updateHistory(current => selectGameLevel(current, id, gameId))
+    },
+    stepGameHistory(direction) {
+      if (!txRef.current) updateHistory(current => stepGameHistory(current, direction))
+    },
     layerMetaById,
     getSiblingsInArray,
     clearLayerMeta,

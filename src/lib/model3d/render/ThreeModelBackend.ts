@@ -43,7 +43,26 @@ export class ThreeModelBackend {
       if (!(width > 0 && height > 0 && width <= MAX_MODEL_BOX_SIDE && height <= MAX_MODEL_BOX_SIDE)) throw new Error(`3D layer size must be 1..${MAX_MODEL_BOX_SIDE} px.`)
       world.configure(data, width, height, resources, inspection, glb || resources?.requireTextureImages, glb ? 'atlas' : 'sparse-pages', bakedFrame)
     }
+    const placements = new Set<() => void>()
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
+      createPlacement: (data, lookup) => {
+        if (disposed) throw new Error('3D resource lease has expired.')
+        validateModelPlacement(data)
+        const pose = new ModelComposition(source, asset => this.sources.get(asset))
+        try {
+          pose.configure(data, 1, 1, lookup)
+          const root = pose.detachPlacement()
+          const dispose = () => {
+            if (!placements.delete(dispose)) return
+            root.removeFromParent()
+            this.worlds.delete(pose)
+            pose.dispose()
+          }
+          placements.add(dispose)
+          this.worlds.add(pose)
+          return { root, dispose }
+        } catch (error) { pose.dispose(); throw error }
+      },
       inspector: {
         projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
@@ -185,7 +204,7 @@ export class ThreeModelBackend {
       },
       dispose: () => {
         if (disposed) return
-        disposed = true; clustered.dispose(); world.dispose(); this.worlds.delete(world); this.worlds.forEach(w => w.releaseSource(source)); this.sources.delete(resource); disposeModelTrees(allScenes, extras)
+        disposed = true; placements.forEach(release => release()); clustered.dispose(); world.dispose(); this.worlds.delete(world); this.worlds.forEach(w => w.releaseSource(source)); this.sources.delete(resource); disposeModelTrees(allScenes, extras)
         if (--this.users === 0) {
           this.surface?.dispose()
           this.surface = undefined

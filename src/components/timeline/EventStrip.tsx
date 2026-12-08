@@ -1,15 +1,4 @@
 'use client'
-// ── EventStrip (BL-36) ──────────────────────────────────────────────────────
-// Thin strip rendered below the SegmentStrip. One ▲ marker per timeline
-// event, anchored at the event's `timeMs`. The strip is purely visual +
-// interaction routing — parent owns the underlying TimelineEvent[] and
-// dispatches the actual add/edit/delete commands.
-//
-//   – click a marker        → onEdit (rename/payload — for now: prompt)
-//   – right-click a marker  → onDelete
-//   – double-click strip    → onCreateAt(ms) — quick add
-//   – right-click strip     → onCreateAt(ms) (alias)
-
 import { useState } from 'react'
 import type { TimelineEvent } from '@/lib/types'
 
@@ -24,6 +13,10 @@ interface Props {
   onDelete?:       (event: TimelineEvent) => void
 }
 
+/** Draw each visible event at its timeline millisecond. Activating a marker
+ * opens its editor. A right-click deletes a marker or adds an event on empty
+ * space. Double-clicking empty space also adds an event. The parent owns all
+ * event records and dispatches the undoable commands. */
 export default function EventStrip({
   events, durationMs, totalContentPx,
   msToScreenPx, clientXToMs,
@@ -34,6 +27,7 @@ export default function EventStrip({
   return (
     <div
       className="h-4 bg-gray-950/60 border-b border-gray-800 relative overflow-hidden select-none"
+      role="group" aria-label="Timeline events"
       onDoubleClick={(e) => {
         if (!onCreateAt) return
         const ms = clientXToMs(e.clientX)
@@ -66,20 +60,23 @@ export default function EventStrip({
         const x = msToScreenPx(ev.timeMs)
         if (x < -10 || x > totalContentPx + 10) return null
         return (
-          <div
-            key={ev.id}
+          <button
+            type="button" key={ev.id}
             data-event-id={ev.id}
+            aria-label={`Rename event ${ev.name} at ${Math.round(ev.timeMs)} ms`} aria-haspopup="dialog"
             className="absolute top-0 bottom-0 flex items-center justify-center cursor-pointer
-                       text-green-300 hover:text-white hover:scale-110 transition-transform"
+                       text-green-300 hover:text-white hover:scale-110 transition-transform
+                       focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-blue-400"
             style={{ left: `${x - 6}px`, width: 12 }}
             onClick={(e) => { e.stopPropagation(); onEdit?.(ev) }}
+            onDoubleClick={e => e.stopPropagation()}
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onDelete?.(ev) }}
             title={`${ev.name} @ ${Math.round(ev.timeMs)}ms\nClick: rename · Right-click: delete`}
           >
-            <span className="text-[10px] leading-none font-bold drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]">
+            <span aria-hidden="true" className="text-[10px] leading-none font-bold drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]">
               ▲
             </span>
-          </div>
+          </button>
         )
       })}
 

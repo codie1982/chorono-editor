@@ -1,0 +1,17 @@
+{
+  "core": "Core",
+  "levels": "Levels",
+  "game-objects": "GameObjects",
+  "prefabs": "Prefabs",
+  "components": "Components",
+  "gameplay": "Gameplay",
+  "ai": "AI",
+  "ui": "UI",
+  "input": "Input",
+  "physics": "Physics",
+  "game-flow": "GameFlow",
+  "scripts": "Scripts",
+  "data": "Data",
+  "settings": "Settings",
+  "config": "Config"
+}

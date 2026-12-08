@@ -21,6 +21,7 @@ import styles from './imageEditor.module.css'
 interface TextureWorkspaceProps {
   editor?: EditorStateReturn
   initialAsset?: Asset
+  sharedImageIds?: ReadonlySet<string>
   meshTexture?: {layerId:string;expectedAssetId:string}
   layerTarget?: LayerTextureTarget
   surfaceMask?: { id: string; timeMs: number }
@@ -43,7 +44,7 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, initialAsset, sharedImageIds, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
@@ -132,6 +133,7 @@ export function TextureWorkspace({
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
     asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget} viewSettings={viewSettings}
+    preferSharedAsset={!!entry.asset && sharedImageIds?.has(entry.asset.id)}
     meshTexture={entry.asset?.id === meshTexture?.expectedAssetId ? meshTexture : undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />

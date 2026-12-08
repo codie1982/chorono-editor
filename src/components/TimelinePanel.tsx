@@ -21,7 +21,7 @@ import { BulkEditPolicyControl } from './timeline/authoring/BulkEditPolicyContro
 import { SetKeyReview } from './timeline/authoring/SetKeyControls'
 import { toast as authoringToast } from '@/lib/toast/toast'
 import { isScalarNumericTrack } from '@/lib/animation/typedValues'
-import { newTimeline, nextKfId, newTimelineSegment, newMarker } from '@/lib/defaults'
+import { newTimeline, nextEventId, nextKfId, newTimelineSegment, newMarker } from '@/lib/defaults'
 import {
   makeDeleteKfCmd, makeUpdateEasingCmd, makeBulkMoveKfCmd,
   makeUpdateKfValueCmd, makePasteKfCmd,
@@ -67,6 +67,7 @@ import TimelineMinimap         from './timeline/TimelineMinimap'
 import LayerTimelineSection    from './timeline/LayerTimelineSection'
 import SegmentStrip            from './timeline/SegmentStrip'
 import EventStrip              from './timeline/EventStrip'
+import { TimelineEventDialog } from './timeline/TimelineEventDialog'
 import SegmentModal            from './modals/SegmentModal'
 import StaggerKeysModal, { type StaggerPreviewItem } from './modals/StaggerKeysModal'
 import { useTimelineKeyScale } from './timeline/hooks/useTimelineKeyScale'
@@ -74,10 +75,8 @@ import ScaleHandlesOverlay     from './timeline/ScaleHandlesOverlay'
 import KeyframeSpreadsheet, { type KeyframeSheetRow } from './timeline/KeyframeSpreadsheet'
 import MarkerOverlay              from './timeline/MarkerOverlay'
 import WorkAreaOverlay            from './timeline/WorkAreaOverlay'
-import type { TimelineEvent } from '@/lib/types'
 import { modifierParameterChannels } from '@/lib/modifiers/parameterAnimation'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
-import { nextEventId } from '@/lib/defaults'
 import { makeAddAnimationCmd } from '@/lib/timeline/addAnimationCommand'
 import { toast } from '@/lib/toast/toast'
 import { makeMoveAudioClipCmd, makePatchAudioClipCmd, makeTrimAudioClipCmd, makeSplitAudioClipCmd } from '@/lib/editor/commands-audio'
@@ -238,6 +237,41 @@ export default function TimelinePanel({
     mode:    'create' | 'edit'
     segment: TimelineSegment
   } | null>(null)
+  const [eventDialog, setEventDialog] = useState<{
+    timelineId: string
+    name: string
+    timeMs: number
+    eventId?: string
+  }>()
+
+  /** Capture a clicked time or the playhead in the active Timeline's units. */
+  function openTimelineEventAt(timeMs: number) {
+    if (timeline) setEventDialog({ timelineId: timeline.id, name: 'event',
+      timeMs: Math.max(0, Math.min(timeline.durationMs, Math.round(timeMs))) })
+  }
+
+  /** Apply one undoable event command against the current timeline. Renaming
+   * keeps the event identity, timing and any authored payload. */
+  function applyTimelineEvent(name?: string): string | undefined {
+    if (!eventDialog) return
+    if (editor.isTransactionActive()) return 'Finish the current edit before changing this event.'
+    const target = scene.timelines.find(item => item.id === eventDialog.timelineId)
+    if (!target) return 'The timeline is no longer available.'
+    const event = target.events?.find(item => item.id === eventDialog.eventId)
+    if (eventDialog.eventId && !event) return 'The timeline event is no longer available.'
+    try {
+      if (event) {
+        if (name === undefined) dispatchCommand(makeDeleteEventCmd(target.id, event))
+        else if (name !== event.name) dispatchCommand(makeUpdateEventCmd(target.id, event.id, event, { ...event, name }))
+      } else if (name !== undefined) {
+        if (eventDialog.timeMs > target.durationMs) return 'The timeline is now shorter than the selected event time.'
+        dispatchCommand(makeAddEventCmd(target.id, { id: nextEventId(), name, timeMs: eventDialog.timeMs }))
+      }
+      setEventDialog(undefined)
+    } catch (error) {
+      return error instanceof Error ? error.message : 'The timeline event could not be saved.'
+    }
+  }
 
   // ── Per-layer expand state (default: all layers expanded) ────────────────
   const localAuthoring = useTimelineAuthoring({ scene, editor, timelineId: selectedTimelineId, selectedId: selectedLayerId,
@@ -1109,6 +1143,11 @@ export default function TimelinePanel({
           <span className="text-[10px] font-mono text-gray-500 shrink-0">
             {layerFilter ? `${visibleLayers.length}/${scene.layers.length}` : scene.layers.length}
           </span>
+          {timeline && <button type="button" aria-label="Add timeline event" aria-haspopup="dialog"
+            title="Add an event at the playhead" onClick={() => openTimelineEventAt(currentTimeMs)}
+            className="shrink-0 rounded border border-gray-600 px-1.5 py-1 text-[10px] text-gray-200 hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
+            + Event
+          </button>}
         </div>
         {layerEditing && addLayerMenu.state && <ContextMenu x={addLayerMenu.state.x} y={addLayerMenu.state.y}
           items={buildAddLayerMenu(layerEditing.add).flatMap(item => item.kind === 'submenu' ? item.items : [item])}
@@ -1226,31 +1265,9 @@ export default function TimelinePanel({
               totalContentPx={vp.totalContentPx}
               msToScreenPx={vp.msToScreenPx}
               clientXToMs={vp.clientXToMs}
-              onCreateAt={(ms) => {
-                if (!selectedTimelineId) return
-                const name = window.prompt('Event name', 'event')
-                if (!name) return
-                const ev: TimelineEvent = {
-                  id: nextEventId(),
-                  timeMs: Math.max(0, Math.min(duration, Math.round(ms))),
-                  name: name.trim() || 'event',
-                }
-                dispatchCommand(makeAddEventCmd(selectedTimelineId, ev))
-              }}
-              onEdit={(ev) => {
-                if (!selectedTimelineId) return
-                const nextName = window.prompt('Rename event', ev.name)
-                if (nextName == null) return
-                dispatchCommand(makeUpdateEventCmd(
-                  selectedTimelineId, ev.id,
-                  { name: ev.name,         timeMs: ev.timeMs, payload: ev.payload },
-                  { name: nextName.trim(), timeMs: ev.timeMs, payload: ev.payload },
-                ))
-              }}
-              onDelete={(ev) => {
-                if (!selectedTimelineId) return
-                dispatchCommand(makeDeleteEventCmd(selectedTimelineId, ev))
-              }}
+              onCreateAt={openTimelineEventAt}
+              onEdit={event => setEventDialog({ timelineId: timeline.id, eventId: event.id, name: event.name, timeMs: event.timeMs })}
+              onDelete={event => dispatchCommand(makeDeleteEventCmd(timeline.id, event))}
             />
           )}
         </div>
@@ -1434,6 +1451,8 @@ export default function TimelinePanel({
             : undefined}
         />
       )}
+      {eventDialog && <TimelineEventDialog name={eventDialog.name} timeMs={eventDialog.timeMs} onSave={applyTimelineEvent}
+        onDelete={eventDialog.eventId ? () => applyTimelineEvent() : undefined} onClose={() => setEventDialog(undefined)} />}
 
       {/* ── Stagger Keys modal (BL-07) ───────────────────────────────────── */}
       {staggerModalOpen && (

@@ -3,11 +3,11 @@ import { validateSceneJsonValue } from '../../format/scene/SceneJsonConverter'
 import { decodeHistory, encodeHistory, type HistoryGraph } from '../history/HistoryGraph'
 import type { SceneHistory } from '../history'
 import { HistorySourceView } from '../history/HistorySourceView'
-import { MAX_PROJECT_2D_SCENES, type Project2DWorkspace, type Project2DPlayhead } from './Project2DWorkspace'
+import { MAX_PROJECT_2D_SCENES, type Project2DWorkspace, type Project2DScene } from './Project2DWorkspace'
 
 export interface Project2DWorkspaceData {
   activeId: string
-  scenes: ({ id: string } & { present?: ChronoScene; history?: HistoryGraph; playhead?: Project2DPlayhead })[]
+  scenes: (Omit<Project2DScene, 'history'> & { present?: ChronoScene; history?: HistoryGraph })[]
 }
 
 // Inactive histories keep the same identity while the active scene changes.
@@ -21,8 +21,8 @@ export function encodeProject2DWorkspace(workspace: Project2DWorkspace, view?: (
   if (cached) return cached
   const sources = new HistorySourceView()
   const source = view ?? (scene => sources.get(scene))
-  const data = { activeId: workspace.activeId, scenes: workspace.scenes.map(({ id, history, playhead }) => {
-    const entry = playhead ? { id, playhead } : { id }
+  const data = { activeId: workspace.activeId, scenes: workspace.scenes.map(({ id, history, playhead, externalFileName }) => {
+    const entry = { id, ...(playhead && { playhead }), ...(externalFileName && { externalFileName }) }
     if (!history) return entry
     const mapped = { present: source(history.present), past: history.past.map(source), future: history.future.map(source) }
     return { ...entry, present: mapped.present, history: encodeCompleteHistory(mapped) }
@@ -59,8 +59,14 @@ export function decodeProject2DWorkspace(value: unknown): Project2DWorkspace {
       || (playhead.timelineId !== undefined && typeof playhead.timelineId !== 'string'))) {
       throw new Error('Invalid project 2D scene playhead.')
     }
-    const metadata = playhead ? { id: entry.id, playhead: { timeMs: playhead.timeMs, timelineId: playhead.timelineId } }
-      : { id: entry.id }
+    const { externalFileName } = entry
+    if (externalFileName !== undefined && (typeof externalFileName !== 'string' || !externalFileName
+      || externalFileName.length > 255 || /[/\\\u0000-\u001f\u007f]/.test(externalFileName))) {
+      throw new Error('Invalid imported composition filename.')
+    }
+    const metadata = { id: entry.id,
+      ...(playhead && { playhead: { timeMs: playhead.timeMs, timelineId: playhead.timelineId } }),
+      ...(externalFileName && { externalFileName }) }
     if (entry.id === input.activeId) {
       if (entry.present !== undefined || entry.history !== undefined) throw new Error('The active 2D scene has duplicate source.')
       return metadata

@@ -33,7 +33,13 @@ export type RecentViewport = {
 export type RecentProjectViewports = { '2d': RecentViewport[]; '3d': RecentViewport[] }
 export type ProjectOpenTarget = { kind: keyof RecentProjectViewports; sceneId?: string }
 
-export interface OpenedDesktopProject { project: DesktopProject; scene: string }
+export interface OpenedDesktopProject { project: DesktopProject; scene: string; diskRevision: string }
+
+/** Native save compares the byte revision returned by the open or previous
+ * save. Both expected conflicts leave the editor's unsaved source available. */
+export type DesktopProjectSaveResult =
+  | { ok: true; diskRevision: string; checkpointSaved?: boolean; mirrorsSaved?: false }
+  | { ok: false; code: 'REVISION_CONFLICT' | 'PROJECT_BUSY' }
 
 /** Profile-owned schedule for portable backups of active desktop folder projects. */
 export interface ProjectBackupPreferences {
@@ -69,7 +75,7 @@ export interface DesktopProjects {
   readRecentPreview(key: string, path: string): Promise<Uint8Array>
   removeRecent(key: string): Promise<void>
   activate(key: string | null): Promise<void>
-  save(key: string, scene: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<void>
+  save(key: string, scene: string, diskRevision: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<DesktopProjectSaveResult>
   backupPreferences(): Promise<ProjectBackupPreferences>
   setBackupPreferences(value: Partial<ProjectBackupPreferences>): Promise<ProjectBackupPreferences>
   saveAutomaticBackup(key: string, scene: string, historyHashes: string[]): Promise<{ savedAt: string; warning?: string } | null>
@@ -82,7 +88,7 @@ export interface DesktopProjects {
   changeAssetFolder(key: string, operation: AssetFolderOperation): Promise<void>
   importAssetFiles(key: string, destination: string, files: File[]): Promise<void>
   readVersion(key: string, path: string): Promise<string>
-  readAsset(key: string, path: string): Promise<Uint8Array>
+  readAsset(key: string, path: string, maxBytes?: number): Promise<Uint8Array>
   reveal(key: string, path: string): Promise<void>
   onFilesChanged(callback: (error?: string) => void): () => void
 }

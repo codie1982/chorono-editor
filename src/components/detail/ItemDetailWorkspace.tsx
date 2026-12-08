@@ -70,6 +70,7 @@ function StaticDetailWorkspace({ session, editor: main, timeMs, onClose, desktop
 export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & {
   projectKey?: string
   onApplied?(image: string | undefined): void
+  initialModelSelection?: Parameters<typeof ModelDetailWorkspace>[0]['initialModelSelection']
   onLinkedTextureChange?(editor?: ReactElement): void
   onModelWorkspaceChange?(workspace: ModelWorkspace): void
 }) {

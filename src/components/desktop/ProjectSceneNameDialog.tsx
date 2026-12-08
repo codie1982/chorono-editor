@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClose, onSubmit }: {
   initialName: string
   rename: boolean
-  kind?: '2D' | '3D' | 'project' | 'image'
+  kind?: '2D' | '3D' | 'project' | 'game-level' | 'game-object' | 'game-definition' | 'game-prefab' | 'game-behavior' | 'game-code' | 'game-setup-flow' | 'image'
   onClose(): void
   onSubmit(value: string): string | undefined
 }) {
@@ -31,21 +31,24 @@ export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClo
     if (failure) { setError(failure); input.current?.focus() }
     else onClose()
   }
-  const title = kind === 'project' || kind === 'image' ? `Rename ${kind}` : `${rename ? 'Rename' : 'New'} ${kind} scene`
-  const contextName = kind === 'project' ? 'Project name' : kind === 'image' ? 'Document name' : 'Scene name'
+  const subject = { '2D': 'scene', '3D': 'scene', project: 'project', image: 'image', 'game-level': 'level',
+    'game-object': 'object', 'game-definition': 'object definition', 'game-behavior': 'behavior graph', 'game-code': 'code component',
+    'game-setup-flow': 'setup flow', 'game-prefab': 'prefab' }[kind]
+  const renameAction = rename || kind === 'project' || kind === 'image'
+  const title = `${renameAction ? 'Rename' : 'New'} ${subject === 'scene' ? `${kind} scene` : subject}`
   return <dialog ref={dialog} className="desktop-project-center desktop-scene-name" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>
       <h2>{title}</h2>
       <label>
-        {contextName}
+        {subject[0].toUpperCase() + subject.slice(1)} name
         <input ref={input} value={name} onChange={event => { setName(event.currentTarget.value); setError('') }}
           maxLength={80} aria-invalid={!!error} aria-describedby={error ? 'scene-name-error' : undefined} />
       </label>
       {error && <p id="scene-name-error" role="alert">{error}</p>}
       <footer>
         <button className="desktop-project-button" type="button" onClick={onClose}>Cancel</button>
-        <button className="desktop-primary desktop-project-submit" type="submit">{kind === 'project' || kind === 'image' ? title : rename ? 'Rename scene' : 'Create scene'}</button>
+        <button className="desktop-primary desktop-project-submit" type="submit">{renameAction ? 'Rename' : 'Create'} {subject}</button>
       </footer>
     </form>
   </dialog>

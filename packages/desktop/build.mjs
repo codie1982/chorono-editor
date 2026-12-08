@@ -30,8 +30,11 @@ function buildMacApp() {
   return runDesktopBuild(buildRenderer)
 }
 
-/** Build the standalone renderer before packaging under the desktop build lock. */
+/** Build the Game player and standalone renderer under the desktop build lock. */
 function buildRenderer() {
+  const game = spawnSync(process.execPath, [join(root, 'scripts', 'build-game-runtime.mjs')], { cwd: root, stdio: 'inherit' })
+  if (game.error) throw game.error
+  if (game.status !== 0) throw new Error(`Desktop Game player build failed (${game.status ?? game.signal}).`)
   const next = spawnSync(process.execPath, [require.resolve('next/dist/bin/next'), 'build'], {
     cwd: root,
     env: {
@@ -78,7 +81,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
       electronVersion: require('electron/package.json').version,
       electronDist: join(dirname(require.resolve('electron')), 'dist'),
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'updates/*.cjs', ...updateResources, 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', ...updateResources, 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.

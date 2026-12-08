@@ -1,0 +1,27 @@
+.dialog { inline-size: min(540px, calc(100vw - 24px)); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); gap: 6px; }
+.field { display: grid; gap: 4px; min-inline-size: 0; margin-block: 8px; }
+.field > input { box-sizing: border-box; min-block-size: 27px; inline-size: 100%; }
+.field > input[type='text'] {
+  padding-inline: 6px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 4px;
+  background: var(--desktop-bg);
+  color: inherit;
+  font: inherit;
+}
+.preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr)); align-items: start; justify-items: center; gap: 8px; }
+.sheet, .cell {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--desktop-line);
+  background-color: var(--desktop-bg);
+  background-image: conic-gradient(var(--desktop-raised) 25%, transparent 0 50%, var(--desktop-raised) 0 75%, transparent 0);
+  background-size: 12px 12px;
+}
+.sheet img, .cell img { position: absolute; top: 0; left: 0; max-inline-size: none; inline-size: 100%; block-size: 100%; image-rendering: pixelated; }
+.grid { position: absolute; inset: 0; background-image: linear-gradient(to right, rgb(255 255 255 / 38%) 1px, transparent 1px), linear-gradient(to bottom, rgb(255 255 255 / 38%) 1px, transparent 1px); }
+.selection { position: absolute; box-sizing: border-box; border: 2px solid var(--desktop-focus); }
+.cellPreview { inline-size: 100%; display: grid; justify-items: start; }
+.cellPreview > .field { inline-size: 100%; }
+.summary { color: var(--desktop-muted); overflow-wrap: anywhere; }
