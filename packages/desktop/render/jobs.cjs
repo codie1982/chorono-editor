@@ -16,6 +16,9 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
  * persists its captured settings and verified frame list in the owning scope. */
 class RenderJobs {
   #active = new Map()
+
+  /** Whether a native render is still receiving, processing, or delivering frames. */
+  get busy() { return this.#active.size > 0 }
   #queue = Promise.resolve()
   #removing = new Set()
 

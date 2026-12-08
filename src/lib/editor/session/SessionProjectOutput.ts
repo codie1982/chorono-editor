@@ -1,7 +1,8 @@
 import type { HistoryState } from '../history'
 import { HistorySourceView } from '../history/HistorySourceView'
-import { encodeCompleteHistory, encodeProject2DWorkspace } from './Project2DWorkspaceData'
-import { historyAssets, type SessionMedia, type SessionProject } from './SessionProject'
+import { encodeCompleteHistory } from './Project2DWorkspaceData'
+import { encodeSessionFormat, historyAssets, type SessionMedia, type SessionProject } from './SessionProject'
+import { measureJson } from '../../format/json'
 import { portableSceneInScope } from '../../export/portable/PortableSceneOutput'
 import type { OutputScope } from '../../export/resources'
 import type { ChronoScene } from '../../types'
@@ -36,9 +37,11 @@ export async function sessionProjectInScope(history: HistoryState, sessionId: st
     return index >= 0 ? { key: tokens.get(asset.url)!, presentAssetIndex: index } : { key: tokens.get(asset.url)!, dataUrl: converted.get(asset.url)! }
   })
   const graph = encodeCompleteHistory(tokenHistory)
-  const format = history.workspace2D
-    ? { version: 2 as const, workspace2D: encodeProject2DWorkspace(history.workspace2D, view) }
-    : { version: 1 as const }
+  const format = encodeSessionFormat(history, view)
+  if (format.version === 3) {
+    const size = measureJson(format.gameWorkspace)
+    scope.own(size.chars * 2 + size.nodes * 64, () => format.gameWorkspace)
+  }
   const present = { ...source, assets: source.assets.map((asset, index) => tokens.has(current.assets[index].url) ? { ...asset, url: converted.get(current.assets[index].url)! } : asset) }
   scope.check(signal)
   return { ...present, editorSession: { ...format, sessionId, history: graph, ...(media.length ? { media } : {}) } }

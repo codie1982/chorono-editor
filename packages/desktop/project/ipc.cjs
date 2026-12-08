@@ -35,7 +35,7 @@ function registerProjects({ window, origin, profile, documents }) {
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
+    save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
     backupPreferences: () => store.backups.preferences(),
     setBackupPreferences: value => store.backups.setPreferences(value),
     saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
@@ -55,7 +55,7 @@ function registerProjects({ window, origin, profile, documents }) {
     changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
     importAssetFiles: (key, destination, paths) => store.importAssetFiles(key, destination, paths),
     readVersion: (key, relative) => store.readVersion(key, relative),
-    readAsset: (key, relative) => store.readAsset(key, relative),
+    readAsset: (key, relative, maxBytes) => store.readAsset(key, relative, maxBytes),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),
   }
 

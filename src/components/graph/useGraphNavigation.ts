@@ -105,18 +105,18 @@ export function useGraphNavigation(memory: Map<string, GraphCamera>, key: string
   /** Restore the automatic origin and readable 100% scale. */
   const reset = () => { if (!gesture.current) change(initialCamera) }
   /** Nudge the camera in viewport pixels for focused graph keyboard navigation. */
-  const pan = (dx: number, dy: number) => {
+  const pan = useCallback((dx: number, dy: number) => {
     const before = current.current
     if (!gesture.current) change({ ...before, x: before.x + dx, y: before.y + dy })
-  }
+  }, [change])
   /** Reveal keyboard-focused graph controls even when the transformed canvas is clipped. */
-  const reveal = (target: HTMLElement) => {
+  const reveal = useCallback((target: HTMLElement) => {
     const host = viewport.current
     if (!host || target === host || !target.matches(':focus-visible')) return
     const bounds = host.getBoundingClientRect(), rect = target.getBoundingClientRect()
     const dx = rect.left < bounds.left + 6 ? bounds.left + 6 - rect.left : Math.min(0, bounds.right - 6 - rect.right)
     const dy = rect.top < bounds.top + 6 ? bounds.top + 6 - rect.top : Math.min(0, bounds.bottom - 6 - rect.bottom)
     if (dx || dy) pan(dx, dy)
-  }
+  }, [pan])
   return { viewport, camera, current, panning, start, startPan, fit, reset, pan, zoom, reveal }
 }

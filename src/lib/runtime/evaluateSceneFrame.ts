@@ -1,7 +1,7 @@
 import { createEvaluatedWorldMatrixResolver } from '../geometry/evaluatedWorldMatrix'
 import { evaluateStrands } from '../rig2d/strand2d/frame'
-import { applyPivotLinks } from '../rig2d/frame'
-import { evaluateRigFrame } from '../rig2d/evaluateRigFrame'
+import { applyPivotLinks, type RigGoalOverrides } from '../rig2d/frame'
+import { evaluateRigFrame, localizeRigGoals } from '../rig2d/evaluateRigFrame'
 import type { IKDiagnostics } from '../rig2d/diagnostics'
 import type { ChronoScene } from '../types'
 import { evaluateTimelines, mergeOverrides, type OverrideMap } from '../evaluator'
@@ -16,6 +16,8 @@ export interface SceneFrameOptions extends Omit<ExpressionClock, 'globalTimeMs'>
   readonly baseOverrides?: OverrideMap
   /** Transient authored drag channels take precedence over animation before IK. */
   readonly rigDragOverrides?: Map<string, number>
+  /** Actor-local goals consumed by the solver, separate from authored layer properties. */
+  readonly rigGoalOverrides?: RigGoalOverrides
   /** Host-resolved parameter frame. Defaults are used only when absent. */
   readonly paramValues?: ParamValueMap
 }
@@ -46,7 +48,7 @@ function evaluateAuthoredFrame(scene: ChronoScene, timeMs: number, options: Scen
   const evaluated = propertyExpressionEvaluator.evaluate(scene, bindings, paramValues, { ...options, globalTimeMs: timeMs })
   const source = modelParameterFrame(scene, evaluated.overrides)
   const rigSourceOverrides = options.rigDragOverrides?.size ? mergeOverrides(source, options.rigDragOverrides) : source
-  const rig = evaluateRigFrame(scene, timeMs, rigSourceOverrides)
+  const rig = evaluateRigFrame(scene, timeMs, rigSourceOverrides, options.rigGoalOverrides)
   return { ...evaluated, ...rig, rigSourceOverrides,
     wireSourceOverrides: bindings, paramValues }
 }
@@ -61,6 +63,7 @@ export function evaluateSceneFrame(scene:ChronoScene,timeMs:number,options:Scene
   const input=new Map(frame.rigConstraintOverrides)
   for(const id of Array.from(secondary.fixed))for(const field of ['x','y','rotationDeg']){const key='layers.'+id+'.transform.'+field;input.set(key,secondary.overrides.get(key)!)}
   const world=createEvaluatedWorldMatrixResolver(scene,timeMs,frame.overrides)
-  return {...frame,overrides:secondary.fixed.size?applyPivotLinks(scene.layers,input,undefined,id=>{const parent=scene.layers.find(l=>l.id===id);return !!parent&&Math.abs(world(parent).determinant())<1e-9},secondary.fixed):frame.overrides,
+  return {...frame,overrides:secondary.fixed.size?applyPivotLinks(scene.layers,input,undefined,id=>{const parent=scene.layers.find(l=>l.id===id);return !!parent&&Math.abs(world(parent).determinant())<1e-9},secondary.fixed,
+    localizeRigGoals(scene,timeMs,input,options.rigGoalOverrides)):frame.overrides,
     strandPoses:secondary.poses,strandIssues:secondary.issues}
 }

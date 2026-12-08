@@ -1,0 +1,28 @@
+.gizmo {
+  position: absolute;
+  z-index: 7;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.rotationRing, .rotationHandle { position: absolute; border-radius: 50%; }
+.rotationRing {
+  inline-size: 102px;
+  block-size: 102px;
+  inset: -51px auto auto -51px;
+  border: 2px dashed var(--desktop-focus);
+  box-shadow: 0 0 0 1px var(--desktop-bg);
+}
+.rotationHandle {
+  inline-size: 22px;
+  block-size: 22px;
+  inset: -61px auto auto -11px;
+  border: 2px solid var(--desktop-focus);
+  background: var(--desktop-raised);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.rotationHandle:active { cursor: grabbing; }
+.gizmo button:disabled { opacity: .55; cursor: default; }

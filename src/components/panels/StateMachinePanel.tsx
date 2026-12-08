@@ -15,7 +15,7 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 //   • Test Mode drives the live runtime: per-trigger dispatch buttons, the
 //     active state lights up, and an in-flight blend shows a progress bar.
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useId } from 'react'
 import type {
   ChronoScene, StateMachineDefinition, ChronoSMState, BaseSMTransition, SMGuard,
 } from '@/lib/types'
@@ -37,6 +37,7 @@ interface Props {
   scene: ChronoScene
   editor: EditorStateReturn
   runtime: InteractiveRuntimeReturn
+  initialMachineId?: string
 }
 
 type Selection =
@@ -44,11 +45,11 @@ type Selection =
   | { kind: 'transition'; id: string }
   | null
 
-const GUARD_OPS: SMGuard['op'][] = ['>', '<', '==', '!=']
+const GUARD_OPS: SMGuard['op'][] = ['>', '>=', '<', '<=', '==', '!=']
 
-export default function StateMachinePanel({ scene, editor, runtime }: Props) {
+export default function StateMachinePanel({ scene, editor, runtime, initialMachineId }: Props) {
   const machines = scene.stateMachines ?? []
-  const [selectedSMId, setSelectedSMId] = useState<string | null>(null)
+  const [selectedSMId, setSelectedSMId] = useState<string | null>(initialMachineId ?? null)
   const sm = machines.find((m) => m.id === selectedSMId) ?? machines[0] ?? null
 
   // Keep the selected id valid as machines come and go.
@@ -92,6 +93,7 @@ function Header({
       <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">SM</span>
       {machines.length > 0 && (
         <select
+          aria-label="State Machine"
           value={sm?.id ?? ''}
           onChange={(e) => onSelectSM(e.target.value)}
           className="bg-gray-800 border border-gray-700 rounded px-1.5 py-0.5 text-gray-200 max-w-[160px]"
@@ -317,7 +319,7 @@ function Editor({
               />
             ) : (
               <TransitionDetail
-                sm={sm} editor={editor}
+                sm={sm} scene={scene} editor={editor}
                 transition={sm.transitions.find((t) => t.id === selection.id) ?? null}
                 onDeleted={() => setSelection(null)}
               />
@@ -486,13 +488,15 @@ function StateDetail({
 // ── Transition detail editor ─────────────────────────────────────────────────────
 
 function TransitionDetail({
-  sm, editor, transition, onDeleted,
+  sm, scene, editor, transition, onDeleted,
 }: {
   sm: StateMachineDefinition
+  scene: ChronoScene
   editor: EditorStateReturn
   transition: BaseSMTransition | null
   onDeleted: () => void
 }) {
+  const parameters = useId()
   if (!transition) return null
   const t = transition
   const nameOf = (id: string) => id === '*' ? '∗ (any)' : (sm.states.find((s) => s.id === id)?.name ?? id)
@@ -531,11 +535,17 @@ function TransitionDetail({
       {guard && (
         <div className="flex gap-1">
           <input
+            aria-label="Guard parameter"
+            list={parameters}
             value={guard.param} placeholder="param"
             onChange={(e) => setGuard({ param: e.target.value })}
             className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded px-1.5 py-0.5 text-gray-200"
           />
+          <datalist id={parameters}>
+            {scene.parameters?.map(parameter => <option key={parameter.id} value={parameter.id}>{parameter.name}</option>)}
+          </datalist>
           <select
+            aria-label="Guard operator"
             value={guard.op}
             onChange={(e) => setGuard({ op: e.target.value as SMGuard['op'] })}
             className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-gray-200"
@@ -543,6 +553,7 @@ function TransitionDetail({
             {GUARD_OPS.map((op) => <option key={op} value={op}>{op}</option>)}
           </select>
           <input
+            aria-label="Guard value"
             value={String(guard.value)}
             onChange={(e) => {
               const raw = e.target.value

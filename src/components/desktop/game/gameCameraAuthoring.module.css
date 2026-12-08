@@ -1,0 +1,8 @@
+.stack, .zoneFields { display: grid; gap: 7px; min-inline-size: 0; }
+.stack { gap: 10px; }
+.select { color: var(--desktop-text); color-scheme: dark; }
+.readout, .issue { margin: 0; font-size: .75rem; overflow-wrap: anywhere; }
+.readout { color: var(--desktop-muted); }
+.issue { color: #ffaaa9; }
+.frameOutline { position: relative; }
+.deadZone { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); border: 1px dashed var(--desktop-focus); }

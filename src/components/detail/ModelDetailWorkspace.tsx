@@ -243,10 +243,11 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange, onModelWorkspaceChange }: {
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange, onModelWorkspaceChange, initialModelSelection }: {
   session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
   onLinkedTextureChange?(editor?: React.ReactElement): void
   onModelWorkspaceChange?(workspace: ModelWorkspace): void
+  initialModelSelection?: { instanceId: string; nodeId?: string }
 }) {
   const content = session.animation!
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
@@ -300,7 +301,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   })
   const { handlePause: pauseModel } = model.playback
   useEffect(() => { if (workspace === 'rig') pauseModel() }, [workspace, pauseModel])
-  const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
+  const [selected, setSelected] = useState(() => createLayerSelection(initialModelSelection?.nodeId
+    ? [modelSelectionKey({ instanceId: initialModelSelection.instanceId, nodeId: initialModelSelection.nodeId })] : []))
+  const [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
   const [sceneTargetKey, setSceneTargetKey] = useState<string>()
   const [menu, setMenu] = useState<({ x: number; y: number; anchor?: HTMLElement; actions?: ModelViewportContextActions } & (
     | { kind: 'scene'; keys: readonly string[]; target?: ModelSelection; visibility?: ModelTreeVisibility; rename?: { id: string; name: string } }
@@ -454,6 +457,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     return particleBake.frame ? [...frames, particleBake.frame] : frames
   }, [bakePreviewInstanceId, simulation.frames, particleBake.frame])
   const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: particleFrames }), [assets, particleFrames])
+  const initialInstance = useRef(initialModelSelection?.nodeId ? undefined : initialModelSelection?.instanceId)
+  useEffect(() => {
+    const instanceId = initialInstance.current
+    if (!instanceId) return
+    const resource = lookup(data.content?.instances[instanceId]?.assetId ?? data.assetId)
+    if (!resource) return
+    initialInstance.current = undefined
+    const node = resource.inventory?.nodes[0]
+    if (node) setSelected(selection => selection.primaryId ? selection : createLayerSelection([modelSelectionKey({ instanceId, nodeId: node.id })]))
+  }, [data, lookup])
   const primary = lookup(data.assetId)
   /** Prepare a solver-free Render reader from one committed draft and retain its cache until output completes. */
   const prepareRenderCapture = async (startMs: number, fps: number, frameCount: number, signal: AbortSignal, target?: ModelRenderTarget) => {

@@ -8,9 +8,10 @@ import { historyAssets } from '../../session/SessionProject'
 import { HistorySourceView } from '../../history/HistorySourceView'
 import { SESSION_INDEX_PREFIX } from '../../session/sessionIdentity'
 import { encodeProject2DWorkspace, type Project2DWorkspaceData } from '../../session/Project2DWorkspaceData'
+import { decodeGameWorkspace, type GameWorkspace } from '../../session/GameWorkspace'
 
 export interface SessionCheckpoint {
-  version: 1 | 2
+  version: 1 | 2 | 3
   id: string
   sequence: number
   savedAt: number
@@ -20,6 +21,7 @@ export interface SessionCheckpoint {
   slotId?: string
   history?: HistoryGraph
   workspace2D?: Project2DWorkspaceData
+  gameWorkspace?: GameWorkspace
 }
 export const JOURNAL_PREFIX = 'chorono.editor-recovery.v1.'
 export const LATEST_KEY = `${JOURNAL_PREFIX}latest`
@@ -39,7 +41,8 @@ export function writeSessionManifest(storage: Pick<Storage, 'setItem'> | null, r
 export function decodeCheckpoint(value: unknown): SessionCheckpoint | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Partial<SessionCheckpoint>
-  if (![1, 2].includes(record.version!) || typeof record.id !== 'string' || record.id.length > 220
+  if (![1, 2, 3].includes(record.version!) || typeof record.id !== 'string' || record.id.length > 220
+    || (record.version === 3 && (!record.gameWorkspace || typeof record.gameWorkspace !== 'object'))
     || !Number.isSafeInteger(record.sequence) || record.sequence! < 1 || !Number.isFinite(record.savedAt)
     || typeof record.json !== 'string' || record.json.length > 32 * 1024 ** 2
     || !Array.isArray(record.assetUrls) || record.assetUrls.length > 500
@@ -47,6 +50,7 @@ export function decodeCheckpoint(value: unknown): SessionCheckpoint | null {
   parseSceneJson(record.json, true)
   if (record.history) measureJson(record.history, { maxBytes: 16 * 1024 ** 2, maxChars: 16 * 1024 ** 2, maxNodes: 1000000 })
   if (record.workspace2D) measureJson(record.workspace2D, { maxBytes: 32 * 1024 ** 2, maxChars: 32 * 1024 ** 2, maxNodes: 1000000 })
+  if (record.version === 3) decodeGameWorkspace(record.gameWorkspace)
   return record as SessionCheckpoint
 }
 
@@ -63,11 +67,12 @@ export function writeSessionJournal(storage: Pick<Storage, 'setItem'> | null, re
   try {
     graph = history ? encodeHistory(history, JOURNAL_CHARS / 4) : undefined
     workspace2D = history?.workspace2D && encodeProject2DWorkspace(history.workspace2D)
-    measureJson({ source: view, history: graph, workspace2D }, { maxChars: JOURNAL_CHARS, maxBytes: JOURNAL_CHARS * 3 })
+    measureJson({ source: view, history: graph, workspace2D, gameWorkspace: history?.gameWorkspace }, { maxChars: JOURNAL_CHARS, maxBytes: JOURNAL_CHARS * 3 })
   }
   catch (error) { if (error instanceof RangeError) return false; throw error }
   if (workspace2D && (graph!.past.length !== history!.past.length || graph!.future.length !== history!.future.length)) return false
-  storage.setItem(JOURNAL_PREFIX + record.id, JSON.stringify({ ...record, ...(graph ? { version: 2, history: graph } : {}), ...(workspace2D ? { workspace2D } : {}), json: JSON.stringify(view), assetUrls: [] }))
+  const workspace = history?.gameWorkspace ? { version: 3, gameWorkspace: history.gameWorkspace } : {}
+  storage.setItem(JOURNAL_PREFIX + record.id, JSON.stringify({ ...record, ...(graph ? { version: 2, history: graph } : {}), ...workspace, ...(workspace2D ? { workspace2D } : {}), json: JSON.stringify(view), assetUrls: [] }))
   writeSessionManifest(storage, record)
   return !history || graph!.past.length === history.past.length && graph!.future.length === history.future.length
 }

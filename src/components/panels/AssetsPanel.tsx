@@ -1,5 +1,6 @@
 'use client'
 import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
+import { gameImageAssetIds } from '@/lib/game/sprite/gameSpriteSource'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
 import { assetToLayer } from '@/lib/asset/assetToLayer'
@@ -100,8 +101,12 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   const assetIndex = useMemo(() => { const index = new AssetIndex(); index.build(scene.layers, scene.composition, scene.assets); return index }, [scene.layers, scene.composition, scene.assets])
   const layersByAsset = useMemo(() => new Map(scene.assets.map(asset => [asset.id, assetIndex.getLayerIds(asset.id)])), [scene.assets, assetIndex])
 
-  const projectAssetIds = useMemo(() => new Set(scene.projectModelScenes?.flatMap(model =>
-    (['models', 'textures', 'images'] as const).flatMap(group => projectModelGroupAssets(model, group)))), [scene.projectModelScenes])
+  const gameSource = editor.committedHistory.gameWorkspace?.present
+  const projectAssetIds = useMemo(() => new Set([
+    ...(scene.projectModelScenes ?? []).flatMap(model =>
+      (['models', 'textures', 'images'] as const).flatMap(group => projectModelGroupAssets(model, group))),
+    ...Array.from(gameImageAssetIds(gameSource)),
+  ]), [scene.projectModelScenes, gameSource])
 
   // Inventory summary: total bytes + count of assets no layer references.
   const inventory = useMemo(() => {
@@ -147,6 +152,10 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
       toast.warning('This asset is used in a project 3D scene.')
       return
     }
+    if (gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present).has(a.id)) {
+      toast.warning('This asset is used by a Game sprite or tile atlas.')
+      return
+    }
     const refLayerIds = layersByAsset.get(a.id) ?? []
     const refLayers   = scene.layers.filter(l => refLayerIds.includes(l.id))
     const layerCount  = refLayers.length
@@ -165,6 +174,9 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
         label: `Delete asset ${a.name}`,
         execute: (s: ChronoScene) => {
           if (isProjectModelAsset(s, a.id)) throw new Error('This asset is used in a project 3D scene.')
+          if (gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present).has(a.id)) {
+            throw new Error('This asset is used by a Game sprite or tile atlas.')
+          }
           return { ...s, assets: s.assets.filter(x => x.id !== a.id) }
         },
         undo:    (s: ChronoScene) => ({ ...s, assets: [...s.assets, a] }),
@@ -180,7 +192,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
 
   // ── Discovery: remove all unused (orphan) assets in one undo step ────────
   const cleanupUnused = () => {
-    const orphans = scene.assets.filter(a => assetIndex.isOrphan(a.id))
+    const orphans = scene.assets.filter(a => assetIndex.isOrphan(a.id) && !projectAssetIds.has(a.id))
     if (orphans.length === 0) return
     const ok = confirm(
       `Remove ${orphans.length} unused asset${orphans.length === 1 ? '' : 's'}?\n\n` +
@@ -192,7 +204,13 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
     editor.dispatchCommand(makeBatchCmd(`Clean up ${orphans.length} unused asset${orphans.length === 1 ? '' : 's'}`, [
       {
         label: 'Remove unused assets',
-        execute: (s: ChronoScene) => ({ ...s, assets: s.assets.filter(x => !orphanIds.has(x.id)) }),
+        execute: (s: ChronoScene) => {
+          const gameIds = gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present)
+          if (orphans.some(asset => isProjectModelAsset(s, asset.id) || gameIds.has(asset.id))) {
+            throw new Error('An asset is now used by the project. Refresh the asset list and try again.')
+          }
+          return { ...s, assets: s.assets.filter(x => !orphanIds.has(x.id)) }
+        },
         undo:    (s: ChronoScene) => ({ ...s, assets: [...s.assets, ...orphans.filter(o => !s.assets.some(x => x.id === o.id))] }),
       },
     ]))

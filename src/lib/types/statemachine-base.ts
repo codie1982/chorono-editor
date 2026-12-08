@@ -59,7 +59,7 @@ export interface BaseSMTransition {
 /** A single comparison over one runtime parameter. */
 export interface SMGuard {
   param: string
-  op: '>' | '<' | '==' | '!='
+  op: '>' | '>=' | '<' | '<=' | '==' | '!='
   value: number | string | boolean
 }
 

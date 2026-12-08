@@ -9,13 +9,17 @@ type PlaybackRequirement = { version: number; features: PlaybackFeature[] }
 type CurvePlaybackScene = Pick<ChronoScene, 'layers'> & Partial<Pick<ChronoScene, 'timelines'>>
 
 const runtime: { current: string; releases: Readonly<Record<string, Readonly<Record<string, string>>>> } = manifest.targets.runtime
+const inclusiveGuards = 'state-machine-inclusive-guards' satisfies PlaybackFeature
 export const playbackRuntimeVersion = runtime.current
 
 /** Add the playback contract to portable web exports. HDR is a display option,
  * so the same exported scene can still play on an SDR display. */
-export function webPlaybackRequirements(scene: CurvePlaybackScene & Partial<Pick<ChronoScene, 'composition' | 'parameterWires'>>): PlaybackRequirement {
+export function webPlaybackRequirements(scene: CurvePlaybackScene & Partial<Pick<ChronoScene, 'composition' | 'parameterWires' | 'stateMachines'>>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.parameterWires?.some(needsTypedWirePlayback)) features.push('typed-wire-properties-v1')
+  if (scene.stateMachines?.some(machine => machine.transitions.some(({ guard }) => guard?.op === '>=' || guard?.op === '<='))) {
+    features.push(inclusiveGuards)
+  }
   if (scene.layers.some(layer => layer.particleEmitter?.mode === 'simulation')) features.push('particle-simulation-v1')
   if (scene.layers.some(layer => layer.fluidPlayback)) features.push('liquid-playback-2d-v1')
   if (scene.layers.some(layer => layer.gasPlayback?.solverVersion === 2)) features.push('flame-playback-2d-v2')
@@ -79,6 +83,9 @@ export function assertPlaybackCompatibility(scene: { playbackRequirements?: unkn
   }
   const support = runtime.releases[playbackRuntimeVersion]
   const unavailable = requirement.features.filter(feature => {
+    // This source build owns the shared guard evaluator. The compatibility
+    // matrix separately tracks support in published sibling runtime versions.
+    if (feature === inclusiveGuards) return false
     if (!Object.prototype.hasOwnProperty.call(support, feature)) return true
     const state = support[feature]
     return state !== 'supported' && state !== 'conditional'

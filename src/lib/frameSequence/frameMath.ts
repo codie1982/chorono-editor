@@ -19,7 +19,8 @@ export interface FrameRect {
 }
 
 /**
- * Resolve the active frame index at a given global time.
+ * Resolve the active frame index at a given global time. Static crops keep
+ * their authored ordinal at every preview and playback time.
  *
  * @param timeMs   Global playhead time (ms).
  * @param startMs  When this layer becomes active (ms). Default 0.
@@ -28,6 +29,9 @@ export interface FrameRect {
  */
 export function frameAtTime(timeMs: number, startMs: number, cfg: FrameSequenceData): number {
   const count = Math.max(1, Math.floor(cfg.frameCount))
+  if (cfg.fixedFrame !== undefined && Number.isFinite(cfg.fixedFrame)) {
+    return Math.max(0, Math.min(Math.floor(cfg.fixedFrame), count - 1))
+  }
   const fps   = cfg.fps > 0 ? cfg.fps : 1
   const rel   = timeMs - startMs
   if (rel <= 0) return 0

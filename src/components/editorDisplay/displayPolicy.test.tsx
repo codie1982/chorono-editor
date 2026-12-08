@@ -20,6 +20,12 @@ describe('editor display capability policy', () => {
     expect(editorDisplayState(compact)).toBe('too-small')
     expect(editorDisplayState({ ...compact, height: 559 }, true)).toBe('too-small')
   })
+  it('keeps the native minimum available at 200% UI zoom', () => {
+    const zoomed = { width: 410, height: 280, finePointer: true, nativeZoom: 2 }
+    expect(editorDisplayState(zoomed, true)).toBe('supported')
+    expect(editorDisplayState({ ...zoomed, width: 409 }, true)).toBe('too-small')
+    expect(editorDisplayState(zoomed)).toBe('too-small')
+  })
   it('uses pointer capabilities instead of user-agent names or screen width alone', () => {
     expect(editorDisplayState({ width: 1920, height: 1080, finePointer: false })).toBe('pointer-required')
     expect(editorDisplayState({ width: 1024, height: 768, finePointer: false })).toBe('too-small')

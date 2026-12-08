@@ -69,11 +69,17 @@ export default function DockLeafComponent({
   const activeDef = activePanelId ? registry.get(activePanelId) : null
   const dropZoneStyle = getEdgeOverlayStyle(localEdge)
 
-  // Keep the active tab reachable after selecting a panel from a menu or a
-  // keyboard shortcut, even when the tab strip is narrower than its contents.
+  // Reveal the active tab inside its horizontal strip. Scrolling outer
+  // ancestors here would pull keyboard focus out of a compact workbench.
   useEffect(() => {
-    const tab = tabsRef.current?.querySelector<HTMLElement>(`[data-dock-tab="${activePanelId}"]`)
-    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const strip = tabsRef.current
+    const tab = strip?.querySelector<HTMLElement>(`[data-dock-tab="${activePanelId}"]`)
+    if (!strip || !tab) return
+    const stripBounds = strip.getBoundingClientRect()
+    const tabBounds = tab.getBoundingClientRect()
+    const start = tabBounds.left - stripBounds.left
+    const end = tabBounds.right - stripBounds.right
+    strip.scrollLeft += start < 0 ? start : Math.max(0, end)
   }, [activePanelId, leaf.panels, leaf.collapsed])
 
   // ── Collapsed rail — thin strip with just an expand arrow ────────────────
@@ -241,8 +247,13 @@ export default function DockLeafComponent({
       {/* Panel body — flex container so children using flex-1 / h-full
           / w-full all fill the available area regardless of style choice. */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {leaf.panels.map(id => {
+          const definition = registry.get(id)
+          return definition?.keepMounted && <div key={id} hidden={id !== activePanelId}
+            style={id === activePanelId ? { display: 'contents' } : undefined}>{definition.render()}</div>
+        })}
         {activeDef
-          ? activeDef.render()
+          ? !activeDef.keepMounted && activeDef.render()
           : <div className="p-6 text-xs text-gray-600 text-center">Empty panel</div>}
       </div>
 

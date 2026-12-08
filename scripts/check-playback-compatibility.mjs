@@ -89,8 +89,13 @@ async function sceneFeatures(file) {
   if (!requirements && !file.endsWith('.web-player.json')) {
     throw new Error('Scene has no playback requirements. Export Web Player Scene JSON or check explicit features with --require.')
   }
-  const features = requirements?.features ?? ['web-player-json']
-  return scene.layers.some(layer => layer?.type === 'model3d') ? [...features, 'boxed-3d'] : features
+  const features = [...(requirements?.features ?? ['web-player-json'])]
+  if (scene.layers.some(layer => layer?.type === 'model3d')) features.push('boxed-3d')
+  if (Array.isArray(scene.stateMachines) && scene.stateMachines.some(machine =>
+    Array.isArray(machine?.transitions) && machine.transitions.some(transition => ['>=', '<='].includes(transition?.guard?.op)))) {
+    features.push('state-machine-inclusive-guards')
+  }
+  return features
 }
 
 try {

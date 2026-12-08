@@ -12,6 +12,7 @@ import { encodeHistory, decodeHistory } from '../../history/HistoryGraph'
 import { HistorySourceView } from '../../history/HistorySourceView'
 import { historyAssets } from '../../session/SessionProject'
 import { decodeProject2DWorkspace, encodeCompleteHistory, encodeProject2DWorkspace } from '../../session/Project2DWorkspaceData'
+import { decodeGameWorkspace } from '../../session/GameWorkspace'
 
 /** Count cached and new encoded media together; a saved checkpoint must also
  * fit the restore policy. Empty files are valid source bytes, not image quality. */
@@ -41,6 +42,11 @@ export async function saveSessionCheckpoint(scene: ChronoScene, metadata: Omit<S
         const size = measureJson(workspace2D, { maxChars: 32 * 1024 ** 2, maxBytes: 32 * 1024 ** 2, maxNodes: 1000000 })
         scope.own(size.chars * 2 + size.nodes * 64, () => workspace2D)
       }
+      const gameWorkspace = history?.gameWorkspace
+      if (gameWorkspace) {
+        const size = measureJson(gameWorkspace)
+        scope.own(size.chars * 2 + size.nodes * 64, () => gameWorkspace)
+      }
       const urls = Array.from(new Set(allAssets.map(asset => asset.url).filter(url => url.startsWith('blob:'))))
       const blobs = new Map<string, Blob>(), reader = new BoundedBinaryReader({ maxBytes: 64 * 1024 ** 2, budget: scope.budget })
       let bytes = 0
@@ -59,7 +65,8 @@ export async function saveSessionCheckpoint(scene: ChronoScene, metadata: Omit<S
         } finally { input.release() }
       }
       scope.check(active)
-      await store.write({ ...metadata, ...(graph ? { version: 2, history: graph } : {}), ...(workspace2D ? { workspace2D } : {}), json: text.value, assetUrls: urls }, blobs, active)
+      await store.write({ ...metadata, ...(graph ? { version: 2, history: graph } : {}), ...(workspace2D ? { workspace2D } : {}),
+        ...(gameWorkspace ? { version: 3, gameWorkspace } : {}), json: text.value, assetUrls: urls }, blobs, active)
     }, { signal })
     result.release()
   })
@@ -75,6 +82,7 @@ export async function restoreSessionCheckpoint(record: SessionCheckpoint, store:
   let history = initHistory(scene), warning: string | undefined
   if (record.history) try { history = decodeHistory(scene, record.history) } catch (error) { warning = `History could not be restored: ${(error as Error).message}` }
   if (record.workspace2D) history.workspace2D = decodeProject2DWorkspace(record.workspace2D)
+  if (record.version === 3) history.gameWorkspace = decodeGameWorkspace(record.gameWorkspace)
   let bytes = 0
   try {
     const assets = historyAssets(history), originals = assets.map(asset => ({ asset, url: asset.url }))

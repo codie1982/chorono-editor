@@ -66,16 +66,26 @@ export default function DropdownButton({ label, sections, status, primaryAction,
   useEffect(() => { if (primaryAction?.disabled) { cancelHold(); setOpen(false) } }, [primaryAction?.disabled])
   useLayoutEffect(() => {
     if (!open || !viewport || !trigger.current || !menu.current) return
-    const anchor = trigger.current.getBoundingClientRect(), bounds = menu.current.getBoundingClientRect()
+    const menuElement = menu.current
+    const anchor = trigger.current.getBoundingClientRect(), bounds = menuElement.getBoundingClientRect()
     const side = appearance === 'desktop-tool' ? toolDockEdge ?? 'right' : undefined
     const start = side === 'left' ? anchor.right + 6
       : side === 'right' ? anchor.left - bounds.width - 6 : side || appearance === 'desktop-menu' ? anchor.left : anchor.right - bounds.width
     const left = Math.max(8, Math.min(start, viewport.innerWidth - bounds.width - 8))
-    const top = side === 'top' || appearance === 'desktop-menu' ? anchor.bottom + 4
+    const below = anchor.bottom + 4
+    const above = Math.min(anchor.top - 4, viewport.innerHeight - 8)
+    const roomBelow = Math.max(0, viewport.innerHeight - below - 8)
+    const roomAbove = Math.max(0, above - 8)
+    // scrollHeight includes items constrained by the previous opening's maxHeight.
+    const desiredHeight = menuElement.scrollHeight + bounds.height - menuElement.clientHeight
+    const flipDesktopMenu = appearance === 'desktop-menu' && desiredHeight > roomBelow && roomAbove > roomBelow
+    const top = flipDesktopMenu ? Math.max(8, above - desiredHeight)
+      : side === 'top' || appearance === 'desktop-menu' ? below
       : side === 'bottom' ? Math.max(8, anchor.top - bounds.height - 4)
       : side ? Math.max(8, Math.min(anchor.top, viewport.innerHeight - bounds.height - 8))
       : anchor.bottom + bounds.height + 4 <= viewport.innerHeight - 8 ? anchor.bottom + 4 : Math.max(8, anchor.top - bounds.height - 4)
-    setPosition({ left, top, maxHeight: appearance ? Math.max(0, viewport.innerHeight - top - 8) : undefined })
+    const maxHeight = flipDesktopMenu ? above - top : Math.max(0, viewport.innerHeight - top - 8)
+    setPosition({ left, top, maxHeight: appearance ? maxHeight : undefined })
   }, [open, appearance, toolDockEdge, viewport])
   useEffect(() => {
     if (!open || !doc || !viewport) return

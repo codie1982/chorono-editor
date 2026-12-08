@@ -1,5 +1,6 @@
 'use client'
 import { createContext, useContext, useEffect, useState } from 'react'
+import { desktopEditorZoom } from '@/components/desktop/desktopEnvironment'
 import type { EditorDisplaySnapshot } from './displayPolicy'
 
 /** Outside a guarded workspace, standalone panels/QA retain their old behavior. */
@@ -17,8 +18,9 @@ export function useEditorDisplay() {
     let frame: number | null = null
     const read = () => {
       frame = null
-      const next = { width: window.innerWidth, height: window.innerHeight, finePointer: pointer.matches }
-      setSnapshot(previous => previous?.width === next.width && previous.height === next.height && previous.finePointer === next.finePointer ? previous : next)
+      const next = { width: window.innerWidth, height: window.innerHeight, finePointer: pointer.matches, nativeZoom: desktopEditorZoom() }
+      setSnapshot(previous => previous?.width === next.width && previous.height === next.height
+        && previous.finePointer === next.finePointer && previous.nativeZoom === next.nativeZoom ? previous : next)
     }
     const schedule = () => { if (frame == null) frame = requestAnimationFrame(read) }
     read(); window.addEventListener('resize', schedule); pointer.addEventListener('change', schedule)

@@ -1,0 +1,43 @@
+.guides,
+.markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.guides { z-index: 4; }
+.guides circle { fill: none; stroke: #ffd389; stroke-width: 1.25px; stroke-dasharray: 5 3; }
+.markers { z-index: 5; }
+
+.cluster {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  transform: translate(var(--marker-x, -50%), var(--marker-y, calc(-100% - 6px)));
+}
+.cluster[data-below='true'] { --marker-y: 6px; }
+.cluster[data-edge='left'] { --marker-x: 0; }
+.cluster[data-edge='right'] { --marker-x: -100%; }
+
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  max-inline-size: 146px;
+  padding: 3px 6px;
+  background: var(--desktop-bg);
+  color: var(--desktop-text);
+  font-size: 11px;
+  pointer-events: auto;
+  --marker-color: #91c6ff;
+}
+.badge[data-kind='light'] { --marker-color: #ffd389; }
+.badge[data-kind='spawn'] { --marker-color: #b4efdc; }
+.badge[data-kind='trigger'] { --marker-color: #d2b9ff; }
+.badge svg { flex: none; color: var(--marker-color); }
+.badge span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge[aria-pressed='true'] { border-color: var(--marker-color); background: var(--desktop-raised); }
+.badge:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: 1px; }

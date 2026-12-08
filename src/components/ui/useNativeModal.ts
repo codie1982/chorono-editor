@@ -8,10 +8,16 @@ import { useEffect, type RefObject } from 'react'
  * Owns no source/history state. The caller owns cancel/dismiss behavior. */
 export function useNativeModal(dialog: RefObject<HTMLDialogElement>, autofocus?: string): void {
   useEffect(() => {
-    const previous = document.activeElement, element = dialog.current
+    const element = dialog.current
     if (!element) return
+    const { ownerDocument } = element
+    const previous = ownerDocument.activeElement
     element.showModal()
     if (autofocus) element.querySelector<HTMLElement>(autofocus)?.focus()
-    return () => { element.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
+    return () => {
+      element.close()
+      const HTMLElement = ownerDocument.defaultView?.HTMLElement
+      if (HTMLElement && previous instanceof HTMLElement && previous.isConnected) previous.focus()
+    }
   }, [dialog, autofocus])
 }

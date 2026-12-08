@@ -1,0 +1,280 @@
+.gus {
+  display: grid;
+  grid-template-rows: 45px minmax(0, 1fr) 26px;
+  height: 100%;
+  min-height: 560px;
+  background: var(--shell);
+}
+
+.gus :is(h2, h3) { font-size: 12px; font-weight: 650; }
+.gus .control { min-height: 27px; padding-inline: 8px; font-size: 11px; }
+.gus .control:disabled { opacity: .5; cursor: default; }
+.gus-spacer { flex: 1; }
+.gus :is(select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid #3a506c;
+  border-radius: 4px;
+  background: #101b2d;
+}
+.gus input:is([type='checkbox'], [type='radio'], [type='range']) { accent-color: var(--focus); }
+.gus-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: #101b2c;
+}
+.gus-header strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gus-header small { border: 1px solid #416082; border-radius: 4px; padding: 1px 6px; color: #badbfc; white-space: nowrap; }
+.gus-path { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.gus-path span:last-child { padding-inline-end: 9px; border-inline-end: 1px solid var(--line); }
+.gus-workspace {
+  display: grid;
+  grid-template: minmax(0, 1fr) 104px / clamp(150px, 17vw, 221px) minmax(235px, 1fr) clamp(202px, 22vw, 294px);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.gus-panel { min-height: 0; min-width: 0; background: var(--panel); }
+.gus-sources { display: flex; flex-direction: column; border-inline-end: 1px solid var(--line); }
+.gus-inspector { display: flex; flex-direction: column; border-inline-start: 1px solid var(--line); }
+.gus-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 35px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line);
+  background: #142134;
+}
+.gus-heading small { color: #abbdd2; }
+.gus-list { display: grid; gap: 3px; padding: 6px; max-height: 142px; overflow: auto; }
+.gus-tree { flex: 1; align-content: start; max-height: none; }
+.gus-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  min-width: 0;
+  padding: 2px 5px 2px calc(6px + 10px * var(--depth));
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: start;
+}
+.gus-row[aria-pressed='true'] { border-color: #3b5d85; background: var(--selected); color: #eef7ff; }
+.gus-row:hover { border-color: #49739b; }
+.gus-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gus-row-icon { width: 13px; flex-shrink: 0; text-align: center; color: #a9ceea; }
+.gus-order { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.gus-order button:last-child { margin-inline-start: auto; }
+.gus-add { position: relative; z-index: 3; }
+.gus-add summary { list-style: none; cursor: pointer; }
+.gus-add summary::-webkit-details-marker { display: none; }
+.gus-add-menu {
+  position: absolute;
+  inset: calc(100% + 4px) auto auto 0;
+  min-width: 173px;
+  padding: 5px;
+  border: 1px solid #42617f;
+  border-radius: 5px;
+  background: #152539;
+  box-shadow: 0 9px 22px #030810a8;
+}
+.gus-add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 31px;
+  padding-inline: 8px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  text-align: start;
+}
+.gus-add-menu button:hover { border-color: #3f6288; background: #254064; }
+.gus-add-menu button span { min-width: 16px; color: #b2d3ed; text-align: center; }
+
+.gus-center { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.gus-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 5px 9px; border-bottom: 1px solid var(--line); background: #121f31; }
+.gus-toolbar label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #c8d6e8; white-space: nowrap; }
+.gus-segments { display: flex; gap: 3px; }
+.gus-stage {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(#233950 0.85px, transparent 0.9px) 0 0 / 14px 14px, #0b1626;
+}
+.gus-device-frame { position: relative; overflow: hidden; outline: 1px solid #6d8a9a; box-shadow: 0 8px 25px #02060ca8; }
+.gus-artboard {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  transform-origin: top left;
+  background: #111e28;
+}
+.gus-artboard[data-art='true'] {
+  background: linear-gradient(0deg, #07141144, #10212b18 70%), url(game-viewport-side-scroll.jpg) center / cover, #111e28;
+}
+.gus-artboard[data-mode='Preview'][data-role='Pause']::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: #0b14278c;
+  content: '';
+  pointer-events: none;
+}
+.gus-safe { position: absolute; z-index: 2; border: 2px dashed #a7d5d39e; pointer-events: none; }
+.gus-items { position: absolute; z-index: 3; inset: 0; }
+.gus-item { position: absolute; }
+.gus-artwork {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  border: 0;
+  border-radius: var(--item-radius);
+  color: #eef3dc;
+  background: var(--item-color);
+  font-size: var(--font-size);
+}
+.gus-item[data-kind='Container'] > .gus-artwork { box-shadow: inset 0 0 0 2px #d9d6a166, 0 7px 20px #07160c70; opacity: .94; }
+.gus-item[data-kind='Text'] > .gus-artwork { background: none; color: var(--item-color); font-weight: 650; }
+.gus-item[data-kind='Image'] > .gus-artwork { background: url(game-viewport-player.png) center 35% / contain no-repeat, var(--item-color); }
+.gus-item[data-kind='2D Composition'] > [data-source='pulse'] {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffacd 9%, #ffe389 31%, #faae4d 50%, #ff883e00 73%);
+  opacity: var(--pulse, 1);
+  box-shadow: 0 0 14px #fac16a;
+}
+.gus-item[data-kind='2D Composition'] > [data-source='backdrop'] { background: url(game-viewport-world.jpg) center / cover; }
+.gus-item[data-kind='Button'] > .gus-artwork {
+  justify-content: center;
+  border: 2px solid #e1c98283;
+  color: #fff1c1;
+  font-weight: 650;
+}
+.gus-item[data-kind='Button'] > button:focus-visible { outline: 5px solid #84c1ff; outline-offset: 5px; }
+.gus-item[data-kind='Button'] > button:disabled { opacity: .5; cursor: default; }
+.gus-artboard[data-mode='Design'] .gus-item { cursor: move; touch-action: none; }
+.gus-artboard[data-mode='Design'] .gus-item[data-selected='true']::after {
+  position: absolute;
+  z-index: 8;
+  inset: -3px;
+  border: 3px solid #98dbff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #193854;
+  content: '';
+  pointer-events: none;
+}
+.gus-artboard[data-mode='Design'] .gus-item[data-selected='true']::before {
+  position: absolute;
+  z-index: 9;
+  right: -7px;
+  bottom: -7px;
+  inline-size: 11px;
+  block-size: 11px;
+  border-radius: 2px;
+  background: #c5f2ff;
+  content: '';
+  pointer-events: none;
+}
+.gus-artboard[data-mode='Design'] .gus-artwork { user-select: none; }
+.gus-empty {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 9px;
+  padding: 30px;
+  background: #09142073;
+  color: #eff7ff;
+  text-align: center;
+  pointer-events: none;
+}
+.gus-empty strong { font-size: 40px; }
+.gus-empty span { font-size: 27px; }
+.gus-canvas-footer, .gus-status { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 0 9px; color: var(--muted); font-size: 11px; }
+.gus-canvas-footer {
+  min-height: 25px;
+  justify-content: start;
+  flex-wrap: wrap;
+  padding-block: 3px;
+  border-top: 1px solid var(--line);
+  background: #101c2d;
+}
+.gus-flow-test { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
+.gus-flow-test[hidden] { display: none; }
+.gus-status { border-top: 1px solid var(--line); background: #0e1928; }
+
+.gus-inspected { min-height: 36px; padding: 8px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.gus-tabs { display: flex; align-items: stretch; min-height: 32px; border-bottom: 1px solid var(--line); }
+.gus-tabs button { flex: 1; padding: 3px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 11px; }
+.gus-tabs button[aria-pressed='true'] { border-bottom-color: var(--focus); background: #203450; color: #ecf7ff; }
+.gus-properties { overflow: auto; flex: 1; }
+.gus-properties section { display: grid; gap: 6px; padding: 9px; border-bottom: 1px solid var(--line); }
+.gus-properties h3 { color: #dce8f5; }
+.gus-properties label {
+  display: grid;
+  grid-template-columns: minmax(71px, .8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 6px;
+  color: #bfcfe1;
+  font-size: 11px;
+}
+.gus-properties label:has([type='checkbox']) { display: flex; justify-content: space-between; min-height: 20px; }
+.gus-properties :is(select, input) { max-width: 100%; }
+.gus-properties input[type='color'] { width: 100%; padding: 1px 4px; cursor: pointer; }
+.gus-properties :is(p, output) { color: var(--muted); font-size: 11px; }
+.gus-properties output { padding-block: 4px; color: #b9e3e3; }
+
+.gus-bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(202px, 22vw, 294px); border-top: 1px solid var(--line); }
+.gus-timeline { min-width: 0; border-inline-end: 1px solid var(--line); }
+.gus-track { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: start; gap: 8px; padding: 8px 12px; }
+.gus-track > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cbd9eb; font-size: 11px; }
+.gus-track input { width: 100%; margin: 0; }
+.gus-ruler { display: flex; justify-content: space-between; padding-inline: 2px; color: #a5b9d1; font: 10px/1.2 monospace; }
+.gus-sample label { display: flex; align-items: center; gap: 7px; padding: 5px 9px 3px; color: #c3d2e5; font-size: 11px; }
+.gus-sample input { min-width: 0; flex: 1; margin: 0; }
+.gus-sample output { width: 24px; text-align: end; }
+.gus-sample > button { margin-inline-start: 9px; }
+
+.gus-dialog { max-width: min(400px, calc(100vw - 30px)); color: var(--text); background: var(--panel); border: 1px solid #476482; border-radius: 7px; padding: 14px; }
+.gus-dialog::backdrop { background: #050a14ab; }
+.gus-dialog form { display: grid; gap: 12px; }
+.gus-dialog h2 { font-size: 17px; }
+.gus-dialog form > label { display: grid; gap: 5px; color: #d5e3f0; }
+.gus-dialog fieldset { border: 1px solid var(--line); margin: 0; padding: 8px; }
+.gus-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gus-roles label { display: flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid #38506c; border-radius: 4px; }
+.gus-roles label:has(:checked) { border-color: var(--focus); background: #1d3554; }
+.gus-dialog footer { display: flex; justify-content: flex-end; gap: 7px; }
+.gus-source-dialog header span { color: var(--muted); font-size: 11px; }
+.gus-source-art { height: 130px; margin-block: 12px; border: 1px solid #405875; border-radius: 4px; background: #0b1420; }
+.gus-source-art[data-source='pulse'] { background: radial-gradient(circle, #ffffd3 4%, #ffd67e 11%, #cb8240 20%, #0b1420 35%); }
+.gus-source-art[data-source='backdrop'] { background: url(game-viewport-world.jpg) center / cover; }
+.gus-summary { display: grid; grid-template-columns: min-content minmax(0, 1fr); gap: 4px 12px; color: #c9daed; }
+.gus-summary dd { margin: 0; }
+
+@media (max-width: 860px) {
+  .gus-workspace { grid-template-columns: 151px minmax(226px, 1fr) 202px; }
+  .gus-path { display: none; }
+}
+@media (max-width: 630px) {
+  .gus { height: auto; min-height: 100%; grid-template-rows: auto minmax(0, 1fr) 26px; }
+  .gus-header { flex-wrap: wrap; gap: 5px; min-height: 45px; padding-block: 5px; }
+  .gus-workspace { grid-template: auto minmax(330px, 55dvh) auto auto / minmax(0, 1fr); }
+  .gus-tree { max-height: 132px; }
+  .gus-bottom { grid-column: 1; grid-template-columns: minmax(0, 1fr); }
+  .gus-timeline { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .gus-track { grid-template-columns: minmax(75px, 28%) minmax(0, 1fr); }
+  .gus-sample { padding-block-end: 6px; }
+}

@@ -41,5 +41,12 @@ export function useSceneSessionRecovery(editor: EditorStateReturn, session: Brow
     return () => { active = false; unsubscribe(); recovery.dispose(); owner.current = undefined
       window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hidden) }
   }, [editor.subscribeHistory, session, identity?.getId])
-  return { ...status, retry: () => { owner.current?.requestHistory(editor.getCommittedHistory()); owner.current?.flush() } }
+  return {
+    ...status,
+    retry: () => { owner.current?.requestHistory(editor.getCommittedHistory()); owner.current?.flush() },
+    flushForRestart: () => {
+      owner.current?.flush()
+      return owner.current?.safeToLeave === true
+    },
+  }
 }

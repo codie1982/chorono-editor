@@ -6,6 +6,7 @@ import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertSceneRigBones } from '../../rig2d/boneGeometry'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
+import { assertMotionGameInterface } from '../../animation/gameInterface'
 import { assertSceneSurfaceMasks } from '../../mesh2d/surfaceMask/codec'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
@@ -26,18 +27,8 @@ import { assertDepth25DScene } from '../../depth25d'
 import { assertBoneGuide2D } from '../../rig2d/types'
 import { assertSceneFluidBindings } from '../../simulation/fluid/PhysicsFluidAuthoring'
 import { assertSceneGasBindings } from '../../simulation/gas/PhysicsGasAuthoring'
-
-/** Shared recognition for an editable scene source. Merge keeps the historical
- * 1.x/layers/composition minimum; complete document opening additionally requires
- * the arrays consumed unconditionally by editor hooks. This is structural
- * recognition, not deep layer/topology/security validation or normalization. */
-export function isChoronoScene(value: unknown, complete = false): value is ChronoScene {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const scene = value as Record<string, unknown>
-  if (typeof scene.formatVersion !== 'string' || !scene.formatVersion.startsWith('1.') || !Array.isArray(scene.layers)
-    || !scene.composition || typeof scene.composition !== 'object' || Array.isArray(scene.composition)) return false
-  return !complete || ['assets', 'timelines', 'parameters', 'bindings', 'triggers'].every(key => Array.isArray(scene[key]))
-}
+import { isChoronoScene } from './sceneRecognition'
+export { isChoronoScene } from './sceneRecognition'
 
 /** Convert decoded JSON to a scene without cloning, changing IDs, normalizing
  * URLs, or dropping unknown serializable fields. Syntax errors remain SyntaxError;
@@ -68,6 +59,7 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   assertSceneRigBones(scene)
   assertSceneStrands(scene)
   assertSceneSurfaceInk(scene)
+  assertMotionGameInterface(scene.gameInterface)
   assertSceneSurfaceMasks(scene)
   assertSceneFluidBindings(scene)
   assertSceneGasBindings(scene)

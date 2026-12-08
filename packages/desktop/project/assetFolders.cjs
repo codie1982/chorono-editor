@@ -2,6 +2,7 @@ const io = require('node:fs/promises')
 const { constants } = require('node:fs')
 const path = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('./files.cjs')
+const { gameAssetLocation } = require('./gameFolders.cjs')
 
 const MODES = ['2d', '3d']
 const GROUPS = ['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos']
@@ -46,6 +47,7 @@ async function attachModeAssets(root, assets) {
 function assetLocation(relative, directory) {
   if (typeof relative !== 'string') return
   const parts = relative.split('/')
+  if (parts[0] === 'game') return gameAssetLocation(parts, directory)
   const [, group] = parts
   if (parts.length > 8) return
   if (parts[0] === 'assets' && (group === 'raw' || MODES.includes(group))) {
