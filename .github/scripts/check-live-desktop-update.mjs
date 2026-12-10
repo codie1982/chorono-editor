@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -47,6 +47,8 @@ async function unusedPort() {
   })
 }
 
+let installedProfile
+let pendingPath
 const initial = await _electron.launch({ executablePath: executable, args, env: environment, timeout: 90_000 })
 try {
   const page = await initial.firstWindow({ timeout: 60_000 })
@@ -58,31 +60,23 @@ try {
     return state.latest === version && state.phase === 'ready'
   }, expectedVersion, { timeout: 1_200_000 })
   assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
+  const state = await page.evaluate(() => window.choronoUpdates.status())
+  installedProfile = await initial.evaluate(({ app }) => app.getPath('userData'))
+  assert.equal(await realpath(installedProfile), await realpath(profile))
+  pendingPath = join(installedProfile, 'updates', windows ? 'pending.zip' : 'pending.deb')
+  assert.equal((await stat(pendingPath)).size, state.size)
   console.log('Background download verified and staged while the old release stayed open.')
 } finally {
   await initial.close()
 }
 
+assert.ok((await stat(pendingPath)).isFile(), 'The verified package survived a normal quit.')
 const port = await unusedPort()
 const endpoint = 'http://127.0.0.1:' + port
 const reopened = spawn(executable, [...args, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port], {
   env: environment, stdio: 'inherit',
 })
 reopened.on('error', error => { console.error(error.message); process.exitCode = 1 })
-
-if (windows) {
-  const cacheId = createHash('sha256').update(profile.toLowerCase()).digest('hex').slice(0, 16)
-  const receipt = join(environment.LOCALAPPDATA, 'Chorono Editor', 'versions', cacheId, 'active.json')
-  await waitFor('Windows did not activate the updated build from the original entry point.', async () => {
-    const envelope = JSON.parse(await readFile(receipt, 'utf8'))
-    return JSON.parse(envelope.payload).version === expectedVersion
-  }, 420_000)
-} else {
-  await waitFor('Ubuntu did not install the signed update through PolicyKit/dpkg.', async () => {
-    const { stdout } = await run('dpkg-query', ['-W', '-f=${Version}', 'chorono-editor'])
-    return stdout.trim() === expectedVersion.replaceAll('-', '~')
-  }, 420_000)
-}
 
 await waitFor('The updated desktop window did not reopen.', async () => {
   const response = await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(2_000) })
@@ -92,10 +86,36 @@ const browser = await chromium.connectOverCDP(endpoint, { timeout: 30_000 })
 try {
   const page = browser.contexts().flatMap(context => context.pages()).find(candidate => candidate.url().startsWith('http://127.0.0.1:'))
   assert.ok(page, 'The restarted Electron window should display the editor.')
+  await page.locator(modes).waitFor({ timeout: 60_000 })
+  const state = await page.evaluate(() => window.choronoUpdates.status())
+  console.log('Visible application after reopening:', JSON.stringify(state))
+  if (windows && state.version !== expectedVersion) {
+    const cacheId = createHash('sha256').update(installedProfile.toLowerCase()).digest('hex').slice(0, 16)
+    const cache = join(environment.LOCALAPPDATA, 'Chorono Editor', 'versions', cacheId)
+    const entries = await readdir(cache).catch(error => [error.code])
+    const prepared = await readFile(join(cache, 'attempted.json'), 'utf8').catch(() => undefined)
+    console.log('Windows activation entries:', entries)
+    if (prepared) console.log('Attempted version:', JSON.parse(JSON.parse(prepared).payload).version)
+    console.log('Prepared archive still present:', await stat(pendingPath).then(() => true, () => false))
+  }
+  assert.equal(state.version, expectedVersion)
   await page.waitForFunction(version => document.querySelector('.desktop-header-version')?.textContent === 'v' + version,
     expectedVersion, { timeout: 60_000 })
   assert.equal(await page.locator(modes).getByRole('button', { name: 'Game', exact: true }).count(), 0)
   assert.equal((await page.evaluate(() => window.choronoUpdates.status())).version, expectedVersion)
+  if (windows) {
+    const cacheId = createHash('sha256').update(installedProfile.toLowerCase()).digest('hex').slice(0, 16)
+    const receipt = join(environment.LOCALAPPDATA, 'Chorono Editor', 'versions', cacheId, 'active.json')
+    await waitFor('Windows did not activate the updated build from the original entry point.', async () => {
+      const envelope = JSON.parse(await readFile(receipt, 'utf8'))
+      return JSON.parse(envelope.payload).version === expectedVersion
+    }, 420_000)
+  } else {
+    await waitFor('Ubuntu did not install the signed update through PolicyKit/dpkg.', async () => {
+      const { stdout } = await run('dpkg-query', ['-W', '-f=${Version}', 'chorono-editor'])
+      return stdout.trim() === expectedVersion.replaceAll('-', '~')
+    }, 420_000)
+  }
   console.log('The normal restart opened the installed ' + expectedVersion + ' with Game hidden.')
 } finally {
   await browser.close()
