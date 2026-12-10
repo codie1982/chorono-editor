@@ -51,7 +51,10 @@ async function configureTools(archive, extracted) {
     resources = join(extracted, 'Chorono Editor.app', 'Contents', 'Resources')
   } else if (process.platform === 'win32') {
     await mkdir(extracted)
-    execFileSync('tar', ['-xf', archive, '-C', extracted])
+    const systemRoot = process.env.SystemRoot
+    if (!systemRoot) throw new Error('Windows system directory is unavailable.')
+    // Git Bash's GNU tar treats the drive prefix as a remote host and cannot read ZIP.
+    execFileSync(join(systemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', extracted])
     resources = join(extracted, 'resources')
   } else {
     execFileSync('dpkg-deb', ['-x', archive, extracted])
