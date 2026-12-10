@@ -101,9 +101,18 @@ jobs:
           : "${CSC_LINK:?Configure the Developer ID certificate}"
           : "${APPLE_TEAM_ID:?Configure notarization}"
           npm run desktop:build -- --release
-      - name: Build the platform package
-        if: inputs.mode == 'review' || runner.os != 'macOS'
+      - name: Build the review package
+        if: inputs.mode == 'review'
         run: npm run desktop:build -- --release
+      - name: Build the Windows or Ubuntu release package
+        if: inputs.mode == 'signed' && runner.os != 'macOS'
+        env:
+          CHORONO_UPDATE_PUBLIC_KEYS: ${{ vars.CHORONO_UPDATE_PUBLIC_KEY }}
+          CHORONO_UPDATE_ARTIFACT_BASE_URLS: https://cdn.chorono.com/releases/
+          CHORONO_UPDATE_CHANNEL: ${{ inputs.channel }}
+        run: |
+          : "${CHORONO_UPDATE_PUBLIC_KEYS:?Configure the Ed25519 public key}"
+          npm run desktop:build -- --release
       - name: Verify the packaged macOS startup
         if: runner.os == 'macOS'
         run: |

@@ -11,6 +11,7 @@ import { buildUpdateResources } from './updates/buildResources.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const require = createRequire(import.meta.url)
+const { updateTarget } = require('./updates/targets.cjs')
 const releaseTargets = {
   'darwin-arm64': [Platform.MAC, Arch.arm64, 'dir'],
   'darwin-x64': [Platform.MAC, Arch.x64, 'dir'],
@@ -65,11 +66,12 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const signingIdentity = process.env.CHORONO_DESKTOP_SIGNING_IDENTITY
   const signed = platform === Platform.MAC && Boolean(signingIdentity && signingIdentity !== '-')
-  const updateResources = platform === Platform.MAC
-    ? await buildUpdateResources(root, output, signed, arch === Arch.arm64 ? 'mac-arm64' : 'mac-x64')
-    : []
+  const updateResources = await buildUpdateResources(root, output, {
+    signedMac: signed, target: updateTarget(platform.nodeName, arch === Arch.arm64 ? 'arm64' : 'x64'),
+    version: require('./package.json').version,
+  })
   const reviewRender = process.env.CHORONO_REVIEW_RENDER_RUNTIME
-  if (reviewRender && signed) throw new Error('Signed packages must build the pinned Render source.')
+  if (reviewRender && (signed || updateResources.files.length)) throw new Error('Release packages with update trust must build the pinned Render source.')
   const render = reviewRender ? resolve(reviewRender) : await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
 
@@ -82,7 +84,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
       productName: 'Chorono Editor',
       electronVersion: require('electron/package.json').version,
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', ...updateResources, 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', ...updateResources.files, 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.
@@ -91,12 +93,18 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
         { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
         { from: join(root, 'public'), to: 'editor/public' },
         { from: render, to: 'chorono-render' },
+        ...updateResources.extraResources,
       ],
       mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: signed ? signingIdentity : '-', timestamp: signed ? undefined : 'none', hardenedRuntime: signed, notarize: signed },
       win: { target: 'zip', artifactName: 'Chorono-Editor-${version}-windows-x64.${ext}', signAndEditExecutable: false },
       linux: { target: 'deb', artifactName: 'Chorono-Editor-${version}-ubuntu-x64.${ext}', category: 'Graphics',
         maintainer: 'Chorono <support@chorono.com>', synopsis: 'Chorono Editor', executableName: 'chorono-editor' },
-      deb: { packageName: 'chorono-editor' },
+      deb: {
+        packageName: 'chorono-editor',
+        ...(platform === Platform.LINUX && updateResources.files.length ? {
+          fpm: ['--depends', 'pkexec | policykit-1', '--depends', 'openssl (>= 3)', '--depends', 'python3'],
+        } : {}),
+      },
       extraMetadata: { homepage: 'https://chorono.com', description: 'Chorono Editor', author: 'Chorono <support@chorono.com>' },
     },
   })

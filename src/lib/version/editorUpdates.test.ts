@@ -1,10 +1,11 @@
 import { generateKeyPairSync, createHash, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once, EventEmitter } from 'node:events'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeUpdateTrust, readUpdateManifest } from '../../../packages/desktop/updates/manifest'
 
@@ -12,6 +13,7 @@ const require = createRequire(import.meta.url)
 const { UpdateArtifact } = require('../../../packages/desktop/updates/artifact.cjs')
 const { UpdateController } = require('../../../packages/desktop/updates/controller.cjs')
 const { installMacUpdate } = require('../../../packages/desktop/updates/installMacUpdate.cjs')
+const { WindowsUpdateStore } = require('../../../packages/desktop/updates/installWindowsUpdate.cjs')
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const trust = normalizeUpdateTrust({
@@ -34,7 +36,7 @@ function signed(change = {}) {
 
 describe('Server editor release contract', () => {
   it('authenticates the exact payload and skips intermediate versions', () => {
-    expect(readUpdateManifest(signed(), trust, '0.6.0')).toEqual(release)
+    expect(readUpdateManifest(signed(), trust, '0.6.0')).toMatchObject({ ...release, envelope: signed() })
     expect(readUpdateManifest(signed(), trust, '0.6.2')).toBeNull()
     expect(readUpdateManifest(signed(), trust, '0.6.3')).toBeNull()
     const envelope = signed()
@@ -49,9 +51,97 @@ describe('Server editor release contract', () => {
       'https://other.example.test/releases/editor.zip', artifact.url + '?redirect=1'])
       expect(() => readUpdateManifest(signed({ artifact: { ...artifact, url } }), trust, '0.6.0')).toThrow()
   })
+  it.each([['windows-x64', 'zip', 'deb'], ['linux-x64', 'deb', 'zip']] as const)(
+    'matches %s offers to the signed native package format', (target, extension, wrongExtension) => {
+      const platformTrust = normalizeUpdateTrust({ ...trust, target })
+      const url = 'https://cdn.example.test/releases/0.6.2/editor.' + extension
+      const offer = signed({ target, artifact: { ...artifact, url } })
+      expect(readUpdateManifest(offer, platformTrust, '0.6.1')).toMatchObject({ version: '0.6.2', artifact: { url } })
+      expect(readUpdateManifest(offer, platformTrust, '0.6.2')).toBeNull()
+      expect(() => readUpdateManifest(
+        signed({ target, artifact: { ...artifact, url: url.replace(extension, wrongExtension) } }), platformTrust, '0.6.1',
+      )).toThrow('format')
+      expect(() => readUpdateManifest(signed(), platformTrust, '0.6.1')).toThrow('match')
+    })
 })
 
-describe('update ZIP lifetime', () => {
+/** Generate an inert flat Windows package with the same layout as the release ZIP. */
+function portablePackage(version: string) {
+  const bytes = Buffer.from(zipSync({
+    'Chorono Editor.exe': strToU8('test executable'),
+    'resources/app.asar': strToU8('test bundle'),
+    'resources/update-assets/windows-release.json': strToU8(JSON.stringify({ target: 'windows-x64', version })),
+  }))
+  const envelope = signed({ target: 'windows-x64', version, artifact: {
+    ...artifact, sha512: createHash('sha512').update(bytes).digest('base64'), size: bytes.length,
+  } })
+  const platformTrust = normalizeUpdateTrust({ ...trust, target: 'windows-x64' })
+  const verify = (candidate: unknown, installed: string) => readUpdateManifest(candidate, platformTrust, installed)
+  const offer = verify(envelope, '0.6.1')!
+  const file = { read: async (buffer: Buffer, offset: number, length: number, position: number) =>
+    ({ bytesRead: bytes.copy(buffer, offset, position, Math.min(position + length, bytes.length)) }) }
+  return { offer, file, verify }
+}
+
+/** Use Windows system tar on its native runner. Other hosts exercise the real
+ * cache and activation with the same small ZIP through an in-process extractor. */
+function portableStore(root: string, verify: ReturnType<typeof portablePackage>['verify']) {
+  if (process.platform === 'win32') return new WindowsUpdateStore(root, verify)
+  return new WindowsUpdateStore(root, verify, async (chunks: AsyncIterable<Buffer>, folder: string) => {
+    const parts = []
+    for await (const chunk of chunks) parts.push(chunk)
+    for (const [name, bytes] of Object.entries(unzipSync(Buffer.concat(parts)))) {
+      const path = join(folder, name)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, bytes)
+    }
+  })
+}
+
+describe('Windows portable update activation', () => {
+  it('keeps the original entry point and forwards only after a matching successful launch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chorono-portable-'))
+    const currentExe = join(root, 'original', 'Chorono Editor.exe')
+    const directory = join(root, 'versions')
+    const { offer, file, verify } = portablePackage('0.6.2')
+    try {
+      await mkdir(dirname(currentExe))
+      await writeFile(currentExe, 'original')
+      const store = portableStore(directory, verify)
+      const next = await store.prepare(file, offer, signal)
+      expect(await store.activatedExecutable('0.6.1')).toBeUndefined()
+      await store.confirmStartup(currentExe, '0.6.2')
+      await store.confirmStartup(next, '0.6.1')
+      expect(await store.activatedExecutable('0.6.1')).toBeUndefined()
+      await store.confirmStartup(next, '0.6.2')
+      const reopened = portableStore(directory, verify)
+      expect(await reopened.activatedExecutable('0.6.1')).toBe(next)
+      expect(await reopened.activatedExecutable('0.6.2')).toBeUndefined()
+      expect((await stat(currentExe)).isFile()).toBe(true)
+      await rm(next)
+      expect(await reopened.activatedExecutable('0.6.1')).toBeUndefined()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the last working version after an unsuccessful later launch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chorono-portable-'))
+    const first = portablePackage('0.6.2'), second = portablePackage('0.6.3')
+    try {
+      const store = portableStore(root, first.verify)
+      const previous = await store.prepare(first.file, first.offer, signal)
+      await store.confirmStartup(previous, '0.6.2')
+      await store.prepare(second.file, second.offer, signal)
+      expect(await store.activatedExecutable('0.6.1')).toBe(previous)
+      await expect(store.prepare(second.file, second.offer, signal)).rejects.toThrow('previous attempt')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('update package lifetime', () => {
   it('resumes a truncated CDN transfer, verifies it and reuses the pending package after reopening', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'chorono-update-test-'))
     const ranges: Array<string | undefined> = []
