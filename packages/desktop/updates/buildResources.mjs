@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdtemp, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { build } from 'esbuild'
@@ -12,6 +12,7 @@ export async function buildUpdateResources(root, workDir, { signedMac, target, v
   const extraResources = []
   if (!publicKeys.length && !artifactBases.length) return { files: [], extraResources }
   if (target?.startsWith('mac-') && !signedMac) throw new Error('Mac update trust requires a Developer ID release build.')
+  await mkdir(workDir, { recursive: true })
   const from = await mkdtemp(join(workDir, 'update-config-'))
   const bundle = join(from, 'manifest.cjs')
   await build({
