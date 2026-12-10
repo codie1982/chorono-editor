@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { chromium, _electron } from 'playwright'
+
+const bootstrapVersion = '0.6.1-beta.1'
+const expectedVersion = '0.6.1-beta.2'
+const windows = process.platform === 'win32'
+const run = promisify(execFile)
+const profile = await mkdtemp(join(tmpdir(), 'chorono-live-update-'))
+const executable = resolve(process.argv[2])
+const environment = { ...process.env, CHORONO_ANALYTICS_DISABLED: '1' }
+delete environment.CHORONO_DESKTOP_SMOKE_PORT
+delete environment.CHORONO_DEV_MODE
+const args = ['--user-data-dir=' + profile, ...(windows ? [] : ['--no-sandbox'])]
+const modes = 'nav[aria-label="Editor mode"]'
+
+/** Wait for a condition that may be unavailable during a native restart. */
+async function waitFor(label, predicate, maxWaitMs = 180_000) {
+  const deadline = Date.now() + maxWaitMs
+  let last
+  while (Date.now() < deadline) {
+    try {
+      const result = await predicate()
+      if (result) return result
+    } catch (error) { last = error }
+    await delay(1_500)
+  }
+  throw new Error(label, { cause: last })
+}
+
+/** Select a loopback debugging port on the isolated test runner. */
+async function unusedPort() {
+  const listener = createServer()
+  return new Promise((done, fail) => {
+    listener.on('error', fail)
+    listener.listen(0, '127.0.0.1', () => {
+      const { port } = listener.address()
+      listener.close(error => error ? fail(error) : done(port))
+    })
+  })
+}
+
+const initial = await _electron.launch({ executablePath: executable, args, env: environment, timeout: 90_000 })
+try {
+  const page = await initial.firstWindow({ timeout: 60_000 })
+  await page.locator(modes).waitFor()
+  assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
+  await page.waitForFunction(async version => {
+    const state = await window.choronoUpdates.status()
+    return state.latest === version && state.phase === 'ready'
+  }, expectedVersion, { timeout: 510_000 })
+  assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
+  console.log('Background download verified and staged while the old release stayed open.')
+} finally {
+  await initial.close()
+}
+
+const port = await unusedPort()
+const endpoint = 'http://127.0.0.1:' + port
+const reopened = spawn(executable, [...args, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port], {
+  env: environment, stdio: 'inherit',
+})
+reopened.on('error', error => { console.error(error.message); process.exitCode = 1 })
+
+if (windows) {
+  const cacheId = createHash('sha256').update(profile.toLowerCase()).digest('hex').slice(0, 16)
+  const receipt = join(environment.LOCALAPPDATA, 'Chorono Editor', 'versions', cacheId, 'active.json')
+  await waitFor('Windows did not activate the updated build from the original entry point.', async () => {
+    const envelope = JSON.parse(await readFile(receipt, 'utf8'))
+    return JSON.parse(envelope.payload).version === expectedVersion
+  }, 420_000)
+} else {
+  await waitFor('Ubuntu did not install the signed update through PolicyKit/dpkg.', async () => {
+    const { stdout } = await run('dpkg-query', ['-W', '-f=${Version}', 'chorono-editor'])
+    return stdout.trim() === expectedVersion
+  }, 420_000)
+}
+
+await waitFor('The updated desktop window did not reopen.', async () => {
+  const response = await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(2_000) })
+  return (await response.json()).some(target => target.type === 'page' && target.url.startsWith('http://127.0.0.1:'))
+})
+const browser = await chromium.connectOverCDP(endpoint, { timeout: 30_000 })
+try {
+  const page = browser.contexts().flatMap(context => context.pages()).find(candidate => candidate.url().startsWith('http://127.0.0.1:'))
+  assert.ok(page, 'The restarted Electron window should display the editor.')
+  await page.waitForFunction(version => document.querySelector('.desktop-header-version')?.textContent === 'v' + version,
+    expectedVersion, { timeout: 60_000 })
+  assert.equal(await page.locator(modes).getByRole('button', { name: 'Game', exact: true }).count(), 0)
+  assert.equal((await page.evaluate(() => window.choronoUpdates.status())).version, expectedVersion)
+  console.log('The normal restart opened the installed ' + expectedVersion + ' with Game hidden.')
+} finally {
+  await browser.close()
+}
+process.exit(process.exitCode ?? 0)

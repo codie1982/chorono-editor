@@ -6,6 +6,10 @@ on:
   push:
     branches: [main, 'codex/editor-v*', 'codex/v*/**']
   workflow_dispatch:
+    inputs:
+      verify_live_update:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +20,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ !inputs.verify_live_update }}
     name: Tests and builds
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -59,6 +64,7 @@ jobs:
         run: npm run build
 
   native-updates:
+    if: ${{ !inputs.verify_live_update }}
     name: Desktop updater (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -89,3 +95,48 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl sudo libstdc++6 >/dev/null
               node packages/desktop/updates/acceptUbuntuUpdate.mjs
             '
+
+  live-update:
+    name: Live update (${{ matrix.runner }})
+    if: inputs.verify_live_update
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 32
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: windows-x64
+            run_id: 48619936327
+          - runner: ubuntu-24.04
+            target: linux-x64
+            run_id: 48619944053
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Retrieve the signed bootstrap distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download ${{ matrix.run_id }} --name chorono-editor-0.6.1-beta.1-${{ matrix.target }}-signed --dir live-bootstrap
+      - name: Exercise the official Windows beta feed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path live-editor | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf live-bootstrap/Chorono-Editor-0.6.1-beta.1-windows-x64.zip -C live-editor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node .github/scripts/check-live-desktop-update.mjs "live-editor/Chorono Editor.exe"
+      - name: Exercise the official Ubuntu beta feed
+        if: runner.os == 'Linux'
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          docker run --rm --workdir /workspace --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$node_binary:/usr/local/bin/node:ro" ubuntu:24.04 bash .github/scripts/check-live-ubuntu-update.sh
