@@ -116,10 +116,10 @@ jobs:
         include:
           - runner: windows-2025
             target: windows-x64
-            run_id: 48625095653
+            run_id: 48628137281
           - runner: ubuntu-24.04
             target: linux-x64
-            run_id: 48625101924
+            run_id: 48628141849
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -161,7 +161,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_RUN: ${{ inputs.release_artifact_run }}
           RELEASE_TARGET: ${{ inputs.release_artifact_target }}
-          RELEASE_SHA: d60b66a89d449d4631225f7c7372aaebbd00e3c1
+          RELEASE_SHA: 88dc1ef2dea73be99728825e641b9ab072e3960c
         run: |
           set -euo pipefail
           [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
