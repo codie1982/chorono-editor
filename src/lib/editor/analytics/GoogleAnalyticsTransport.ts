@@ -1,9 +1,9 @@
 import type { AnalyticsTransport } from './EditorAnalytics'
-import { EDITOR_MEASUREMENT_ID } from './policy'
+import { ANALYTICS_DISABLE_FLAG, EDITOR_MEASUREMENT_ID } from './policy'
 
 type AnalyticsWindow = Window & {
   choronoEditorDataLayer?: unknown[]
-  'ga-disable-G-XGVK2MVVP2'?: boolean
+  [ANALYTICS_DISABLE_FLAG]?: boolean
 }
 
 /** Browser-only Google tag adapter. Owns one script and a dedicated data layer.
@@ -20,10 +20,13 @@ export class GoogleAnalyticsTransport implements AnalyticsTransport {
   constructor(private readonly host: AnalyticsWindow, private readonly document: Document,
     private readonly appVersion: string, private readonly platform: 'desktop' | 'web') {}
 
-  /** Configure before loading; automatic page views and advertising signals are off. */
+  /** Apply the persisted analytics grant before loading. Advertising consent and automatic page views stay off. */
   start(ready: () => void, failed: () => void): void {
-    this.host['ga-disable-G-XGVK2MVVP2'] = false
+    this.host[ANALYTICS_DISABLE_FLAG] = false
     this.host.choronoEditorDataLayer ??= []
+    this.command('consent', 'default', {
+      analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+    })
     this.command('js', new Date())
     this.command('config', EDITOR_MEASUREMENT_ID, {
       send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
@@ -45,7 +48,7 @@ export class GoogleAnalyticsTransport implements AnalyticsTransport {
 
   /** Every explicit event routes only to the separate Editor property. */
   send(name: string, parameters: Readonly<Record<string, string | number>>): void {
-    if (!this.loaded || this.host['ga-disable-G-XGVK2MVVP2']) return
+    if (!this.loaded || this.host[ANALYTICS_DISABLE_FLAG]) return
     this.command('event', name, { ...parameters, send_to: EDITOR_MEASUREMENT_ID })
   }
 
@@ -53,7 +56,7 @@ export class GoogleAnalyticsTransport implements AnalyticsTransport {
    * reload preserve returning-user recognition while consent remains allowed.
    * It does not try to retract events already delivered. */
   stop(clearCookies = false): void {
-    this.host['ga-disable-G-XGVK2MVVP2'] = true
+    this.host[ANALYTICS_DISABLE_FLAG] = true
     this.loaded = false
     if (this.script) { this.script.onload = null; this.script.onerror = null; this.script.remove(); this.script = undefined }
     if (this.host.choronoEditorDataLayer) this.host.choronoEditorDataLayer.length = 0
