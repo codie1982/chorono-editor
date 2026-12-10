@@ -111,7 +111,7 @@ def install_deb(package, version):
         ["/usr/bin/dpkg", "--compare-versions", fields["Version"], "gt", installed], env=ENV
     ).returncode != 0:
         raise ValueError("Install only a newer version of the system Chorono Editor package.")
-    subprocess.run(["/usr/bin/dpkg", "--install", str(package)], env=ENV, check=True)
+    subprocess.run(["/usr/bin/dpkg", "--refuse-downgrade", "--install", str(package)], env=ENV, check=True)
 
 
 def main():
