@@ -65,10 +65,12 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const signingIdentity = process.env.CHORONO_DESKTOP_SIGNING_IDENTITY
   const signed = platform === Platform.MAC && Boolean(signingIdentity && signingIdentity !== '-')
-  const updateResources = platform === Platform.MAC && arch === Arch.arm64
-    ? await buildUpdateResources(root, output, signed)
+  const updateResources = platform === Platform.MAC
+    ? await buildUpdateResources(root, output, signed, arch === Arch.arm64 ? 'mac-arm64' : 'mac-x64')
     : []
-  const render = await buildIntegratedRender(root)
+  const reviewRender = process.env.CHORONO_REVIEW_RENDER_RUNTIME
+  if (reviewRender && signed) throw new Error('Signed packages must build the pinned Render source.')
+  const render = reviewRender ? resolve(reviewRender) : await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
 
   await build({
@@ -106,7 +108,7 @@ async function buildRelease() {
   const target = releaseTargets[`${process.platform}-${process.arch}`]
   if (!target || !process.env.CHORONO_DESKTOP_OUTPUT_ROOT) throw new Error('Use a supported native host and set CHORONO_DESKTOP_OUTPUT_ROOT.')
   if (process.platform !== 'darwin') process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-  delete process.env.CSC_LINK
+  if (process.platform !== 'darwin') delete process.env.CSC_LINK
   delete process.env.WIN_CSC_LINK
   buildRenderer()
   const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT)

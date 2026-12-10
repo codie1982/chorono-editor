@@ -17,6 +17,7 @@ interface DesktopUpdateBridge {
   status(): Promise<DesktopUpdateState>
   check(): Promise<void>
   install(version: string): Promise<void>
+  onManualCheck(callback: () => void): () => void
   onState(callback: (state: DesktopUpdateState) => void): () => void
 }
 
@@ -38,8 +39,9 @@ export function useDesktopUpdates(version: string) {
       received = true
       if (current) setState(next)
     })
+    const unsubscribeManual = api.onManualCheck?.(() => setManual(value => value + 1))
     void api.status().then(next => { if (current && !received) setState(next) }).catch(() => undefined)
-    return () => { current = false; unsubscribe() }
+    return () => { current = false; unsubscribe(); unsubscribeManual?.() }
   }, [])
 
   return {
@@ -76,7 +78,7 @@ export function DesktopUpdateNotice({ state, manual, prepare }: {
   const [dismissed, dismiss] = useState<{ version: string; manual: number }>()
   const [review, openReview] = useState<string>()
   const ready = state.phase === 'ready' && state.latest
-  const visible = ready && !(dismissed?.version === ready && dismissed.manual === manual)
+  const visible = ready && manual > 0 && !(dismissed?.version === ready && dismissed.manual === manual)
   if (review) return <UpdateReview key={review} state={state} version={review} prepare={prepare}
     onClose={() => { dismiss({ version: review, manual }); openReview(undefined) }} />
   if (!visible) return null

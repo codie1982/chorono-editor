@@ -10,8 +10,11 @@ const { installMacUpdate } = require('./installMacUpdate.cjs')
 function registerUpdates({ window, origin, profile, renderBusy }) {
   const contents = window.webContents
   let trust
-  if (app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64' && !process.env.CHORONO_DESKTOP_SMOKE_PORT) {
-    try { trust = require('./trust.json') }
+  if (app.isPackaged && process.platform === 'darwin' && !process.env.CHORONO_DESKTOP_SMOKE_PORT && process.env.CHORONO_DEV_MODE !== '1') {
+    try {
+      const config = require('./trust.json')
+      if (config.target === 'mac-' + process.arch) trust = config
+    }
     catch (error) { if (error.code !== 'MODULE_NOT_FOUND') console.error('Could not load release trust:', error.message) }
   }
   const feed = trust && ((signal) => require('./manifest.cjs').fetchUpdateManifest(
@@ -38,18 +41,28 @@ function registerUpdates({ window, origin, profile, renderBusy }) {
       throw new Error('Unknown update command.')
     return handlers[command](value)
   })
-  const first = setTimeout(() => void controller.check(), 30_000)
-  const interval = setInterval(() => void controller.check(), 4 * 60 * 60_000)
-  first.unref()
-  interval.unref()
+  let interval
   window.once('closed', () => {
     controller.dispose()
     if (feed) autoUpdater.removeListener('error', logError)
-    clearTimeout(first)
     clearInterval(interval)
     ipcMain.removeHandler('chorono:updates')
   })
-  return () => { void controller.check() }
+  return {
+    async installPendingOnLaunch() {
+      try { return await controller.installPendingOnLaunch() }
+      catch (error) { logError(error); return false }
+    },
+    startBackgroundChecks() {
+      void controller.check()
+      interval = setInterval(() => void controller.check(), 4 * 60 * 60_000)
+      interval.unref()
+    },
+    checkFromMenu() {
+      contents.send('chorono:updates-manual')
+      void controller.check()
+    },
+  }
 }
 
 module.exports = { registerUpdates }

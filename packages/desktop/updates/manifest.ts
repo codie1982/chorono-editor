@@ -5,7 +5,7 @@ export type ReleaseChannel = 'stable' | 'beta'
 
 interface UpdateTrust {
   channel: ReleaseChannel
-  target: 'mac-arm64'
+  target: 'mac-arm64' | 'mac-x64'
   publicKeys: string[]
   artifactBases: string[]
 }
@@ -34,7 +34,8 @@ function staticUrl(value: string): URL {
 
 /** Normalize and validate trusted build inputs before composing the installer. */
 export function normalizeUpdateTrust(trust: UpdateTrust): UpdateTrust {
-  if (!['stable', 'beta'].includes(trust.channel) || trust.target !== 'mac-arm64' || !trust.publicKeys.length || !trust.artifactBases.length)
+  if (!['stable', 'beta'].includes(trust.channel) || !['mac-arm64', 'mac-x64'].includes(trust.target) ||
+      !trust.publicKeys.length || !trust.artifactBases.length)
     throw new Error('Configure the update channel, Ed25519 public keys and CDN base paths.')
   for (const encoded of trust.publicKeys) {
     if (createPublicKey({ key: base64(encoded), format: 'der', type: 'spki' }).asymmetricKeyType !== 'ed25519')

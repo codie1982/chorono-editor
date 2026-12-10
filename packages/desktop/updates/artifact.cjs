@@ -1,5 +1,5 @@
 const { constants } = require('node:fs')
-const { mkdir, open, rename, rm, statfs } = require('node:fs/promises')
+const { lstat, mkdir, open, rename, rm, statfs } = require('node:fs/promises')
 const { createHash } = require('node:crypto')
 const { join } = require('node:path')
 const { readBounded, writeAtomic } = require('../project/files.cjs')
@@ -31,6 +31,14 @@ class UpdateArtifact {
     this.#partial = join(root, 'download.partial')
     this.#pending = join(root, 'pending.zip')
     this.#resume = join(root, 'download.json')
+  }
+
+  /** Check whether startup can try a prepared ZIP without starting a download. */
+  async hasPending() {
+    const entry = await lstat(this.#pending).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    return entry?.isFile() === true
   }
 
   /** Open and hash the exact file descriptor passed to the native installer.
