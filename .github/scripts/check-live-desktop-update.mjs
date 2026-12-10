@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { mkdtemp, open, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -110,7 +110,18 @@ try {
     const prepared = await readFile(join(cache, 'attempted.json'), 'utf8').catch(() => undefined)
     console.log('Windows activation entries:', entries)
     if (prepared) console.log('Attempted version:', JSON.parse(JSON.parse(prepared).payload).version)
-    console.log('Prepared archive still present:', await stat(pendingPath).then(() => true, () => false))
+    const pending = await open(pendingPath, 'r').catch(() => undefined)
+    if (pending) {
+      const { WindowsUpdateStore } = (await import('../../packages/desktop/updates/installWindowsUpdate.cjs')).default
+      const receipt = await (await fetch('https://api.chorono.com/api/v1/editor/updates/beta/windows-x64')).json()
+      const payload = JSON.parse(receipt.payload)
+      const store = new WindowsUpdateStore(cache + '-diagnostic', () => undefined)
+      try {
+        const staged = await store.prepare(pending, { ...payload, envelope: receipt }, AbortSignal.timeout(60_000))
+        console.log('Independent native extraction succeeded:', staged)
+      } catch (error) { console.error('Independent native extraction failed:', error) }
+      finally { await pending.close() }
+    }
   }
   assert.equal(state.version, expectedVersion)
   await page.waitForFunction(version => document.querySelector('.desktop-header-version')?.textContent === 'v' + version,

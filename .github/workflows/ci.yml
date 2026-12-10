@@ -142,8 +142,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           node_binary=$(readlink -f "$(command -v node)")
-          docker run --rm --workdir /workspace --volume "$GITHUB_WORKSPACE:/workspace:ro" \
-            --volume "$node_binary:/usr/local/bin/node:ro" ubuntu:24.04 bash .github/scripts/check-live-ubuntu-update.sh
+          sudo bash .github/scripts/check-live-ubuntu-update.sh "$GITHUB_WORKSPACE" "$node_binary"
 
   attach-release-artifact:
     name: Attach a verified package to the v0.6.1 draft
