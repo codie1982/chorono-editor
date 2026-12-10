@@ -15,6 +15,12 @@ on:
         type: choice
         options: [windows-x64, linux-x64]
         default: windows-x64
+      windows_bootstrap_run:
+        description: Signed Windows beta.3 packaging run ID
+        type: string
+      release_commit:
+        description: Verified main commit for packages attached to the draft
+        type: string
       release_artifact_run:
         description: Successful stable packaging run ID
         type: string
@@ -126,16 +132,17 @@ jobs:
       - name: Retrieve the signed bootstrap distribution
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_BOOTSTRAP_RUN: ${{ fromJSON('{"windows-x64":"48628137281","linux-x64":"48628141849"}')[inputs.live_platform] }}
+          RELEASE_BOOTSTRAP_RUN: ${{ inputs.live_platform == 'windows-x64' && inputs.windows_bootstrap_run || '48628141849' }}
+          RELEASE_BOOTSTRAP_VERSION: ${{ inputs.live_platform == 'windows-x64' && '0.6.1-beta.3' || '0.6.1-beta.1' }}
           RELEASE_PLATFORM: ${{ inputs.live_platform }}
-        run: gh run download "$env:RELEASE_BOOTSTRAP_RUN" --name "chorono-editor-0.6.1-beta.1-$env:RELEASE_PLATFORM-signed" --dir live-bootstrap
+        run: gh run download "$env:RELEASE_BOOTSTRAP_RUN" --name "chorono-editor-$env:RELEASE_BOOTSTRAP_VERSION-$env:RELEASE_PLATFORM-signed" --dir live-bootstrap
         shell: pwsh
       - name: Exercise the official Windows beta feed
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path live-editor | Out-Null
-          & "$env:SystemRoot\System32\tar.exe" -xf live-bootstrap/Chorono-Editor-0.6.1-beta.1-windows-x64.zip -C live-editor
+          & "$env:SystemRoot\System32\tar.exe" -xf live-bootstrap/Chorono-Editor-0.6.1-beta.3-windows-x64.zip -C live-editor
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node .github/scripts/check-live-desktop-update.mjs "live-editor/Chorono Editor.exe"
       - name: Exercise the official Ubuntu beta feed
@@ -158,10 +165,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_RUN: ${{ inputs.release_artifact_run }}
           RELEASE_TARGET: ${{ inputs.release_artifact_target }}
-          RELEASE_SHA: 88dc1ef2dea73be99728825e641b9ab072e3960c
+          RELEASE_SHA: ${{ inputs.release_commit }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ && "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           case "$RELEASE_TARGET" in
             windows-x64) suffix=windows-x64.zip ;;
             linux-x64) suffix=ubuntu-x64.deb ;;

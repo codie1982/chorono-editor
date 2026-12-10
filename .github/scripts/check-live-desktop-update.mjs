@@ -9,9 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { chromium, _electron } from 'playwright'
 
-const bootstrapVersion = '0.6.1-beta.1'
-const expectedVersion = '0.6.1-beta.2'
 const windows = process.platform === 'win32'
+const bootstrapVersion = windows ? '0.6.1-beta.3' : '0.6.1-beta.1'
+const expectedVersion = windows ? '0.6.1-beta.4' : '0.6.1-beta.2'
 const run = promisify(execFile)
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-live-update-')))
 const executable = resolve(process.argv[2])
