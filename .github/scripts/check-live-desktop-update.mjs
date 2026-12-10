@@ -13,7 +13,7 @@ const bootstrapVersion = '0.6.1-beta.1'
 const expectedVersion = '0.6.1-beta.2'
 const windows = process.platform === 'win32'
 const run = promisify(execFile)
-const profile = await mkdtemp(join(tmpdir(), 'chorono-live-update-'))
+const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-live-update-')))
 const executable = resolve(process.argv[2])
 const environment = { ...process.env, CHORONO_ANALYTICS_DISABLED: '1' }
 delete environment.CHORONO_DESKTOP_SMOKE_PORT
@@ -64,7 +64,21 @@ try {
   installedProfile = await initial.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(await realpath(installedProfile), await realpath(profile))
   pendingPath = join(installedProfile, 'updates', windows ? 'pending.zip' : 'pending.deb')
-  assert.equal((await stat(pendingPath)).size, state.size)
+  try { assert.equal((await stat(pendingPath)).size, state.size) }
+  catch (error) {
+    const files = await initial.evaluate(({ app }) => {
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
+      const list = root => {
+        try { return fs.readdirSync(path.join(root, 'updates')) }
+        catch (readError) { return [readError.code] }
+      }
+      return { profile: list(app.getPath('userData')), defaultProfile: list(path.join(app.getPath('appData'), app.getName())) }
+    })
+    console.log('Ready update status:', JSON.stringify(state))
+    console.log('Update files seen by Electron:', JSON.stringify(files))
+    throw error
+  }
   console.log('Background download verified and staged while the old release stayed open.')
 } finally {
   await initial.close()
