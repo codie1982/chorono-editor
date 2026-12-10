@@ -10,6 +10,11 @@ on:
       verify_live_update:
         type: boolean
         default: false
+      live_platform:
+        description: Platform to exercise against the real beta feed
+        type: choice
+        options: [windows-x64, linux-x64]
+        default: windows-x64
       release_artifact_run:
         description: Successful stable packaging run ID
         type: string
@@ -103,23 +108,13 @@ jobs:
             '
 
   live-update:
-    name: Live update (${{ matrix.runner }})
+    name: Live update (${{ inputs.live_platform }})
     if: inputs.verify_live_update
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON('{"windows-x64":"windows-2025","linux-x64":"ubuntu-24.04"}')[inputs.live_platform] }}
     timeout-minutes: 40
     permissions:
       actions: read
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2025
-            target: windows-x64
-            run_id: 48628137281
-          - runner: ubuntu-24.04
-            target: linux-x64
-            run_id: 48628141849
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -131,7 +126,10 @@ jobs:
       - name: Retrieve the signed bootstrap distribution
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download ${{ matrix.run_id }} --name chorono-editor-0.6.1-beta.1-${{ matrix.target }}-signed --dir live-bootstrap
+          RELEASE_BOOTSTRAP_RUN: ${{ fromJSON('{"windows-x64":"48628137281","linux-x64":"48628141849"}')[inputs.live_platform] }}
+          RELEASE_PLATFORM: ${{ inputs.live_platform }}
+        run: gh run download "$env:RELEASE_BOOTSTRAP_RUN" --name "chorono-editor-0.6.1-beta.1-$env:RELEASE_PLATFORM-signed" --dir live-bootstrap
+        shell: pwsh
       - name: Exercise the official Windows beta feed
         if: runner.os == 'Windows'
         shell: pwsh
