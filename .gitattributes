@@ -1,0 +1,2 @@
+# The Game WASM build metadata hashes the exact C++ source bytes.
+src/lib/game/behavior/wasm/behavior_vm.cpp text eol=lf

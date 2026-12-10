@@ -81,7 +81,6 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
       appId: 'com.chorono.editor',
       productName: 'Chorono Editor',
       electronVersion: require('electron/package.json').version,
-      electronDist: join(dirname(require.resolve('electron')), 'dist'),
       directories: { output },
       files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', ...updateResources, 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
