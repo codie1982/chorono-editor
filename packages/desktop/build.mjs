@@ -71,8 +71,11 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
     version: require('./package.json').version,
   })
   const reviewRender = process.env.CHORONO_REVIEW_RENDER_RUNTIME
-  if (reviewRender && (signed || updateResources.files.length)) throw new Error('Release packages with update trust must build the pinned Render source.')
-  const render = reviewRender ? resolve(reviewRender) : await buildIntegratedRender(root)
+  const packagedRender = process.env.CHORONO_PACKAGED_RENDER_RUNTIME
+  if (reviewRender && (signed || updateResources.files.length)) throw new Error('Review runtimes cannot produce update-enabled packages.')
+  if (packagedRender && platform === Platform.MAC) throw new Error('Developer ID packages must build the pinned Render source.')
+  const suppliedRender = packagedRender ?? reviewRender
+  const render = suppliedRender ? resolve(suppliedRender) : await buildIntegratedRender(root)
   const server = await prepareStandaloneResources(root)
 
   await build({
