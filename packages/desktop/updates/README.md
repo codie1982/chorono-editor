@@ -83,7 +83,9 @@ job guard.
 
 The CI **Desktop updater** jobs exercise the Windows system ZIP extractor and
 portable activation with a synthetic next version, and the root Ubuntu helper
-with a disposable, signed DEB and real dpkg upgrade. The Ubuntu test invokes
+with a disposable, signed DEB and real dpkg upgrade inside a stock Ubuntu 24.04
+container. This preserves system ownership of the install path independently
+of the hosted runner's writable tool-cache directories. The Ubuntu test invokes
 the helper through the CI runner's sudo and checks rejection of a foreign
 signer, incomplete bytes, a different package name and a downgrade.
 

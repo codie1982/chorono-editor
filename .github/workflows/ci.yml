@@ -80,4 +80,12 @@ jobs:
           npm test -- src/lib/version/editorUpdates.test.ts
       - name: Verify the Ubuntu signed DEB install
         if: runner.os == 'Linux'
-        run: node packages/desktop/updates/acceptUbuntuUpdate.mjs
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          docker run --rm --env CI=true --workdir /workspace \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$node_binary:/usr/local/bin/node:ro" ubuntu:24.04 bash -euc '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl sudo libstdc++6 >/dev/null
+              node packages/desktop/updates/acceptUbuntuUpdate.mjs
+            '
