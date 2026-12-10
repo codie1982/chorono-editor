@@ -1,6 +1,7 @@
 'use client'
 
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { modeRegistry } from '@/lib/modes/ModeRegistry'
 
 const entries = [
   { id: 'home', label: 'Home', icon: 'home' },
@@ -17,8 +18,9 @@ export type DesktopWorkspaceEntry = (typeof entries)[number]['id']
 export function DesktopModeSelector({ active, detailOpen, onChange }: {
   active: DesktopWorkspaceEntry; detailOpen: boolean; onChange(entry: DesktopWorkspaceEntry): void
 }) {
+  const visibleEntries = entries.filter(({ id }) => id !== 'game' || modeRegistry.has('game-engine'))
   return <nav aria-label="Editor mode" className="desktop-workspaces">
-    {entries.map(({ id, label, icon }) => <button key={id} type="button" aria-pressed={id === active}
+    {visibleEntries.map(({ id, label, icon }) => <button key={id} type="button" aria-pressed={id === active}
       disabled={detailOpen} title={detailOpen ? 'Apply or close the detail editor before switching workspaces.' : label}
       onClick={() => onChange(id)}>
       <WelcomeIcon name={icon} size={14} /><span>{label}</span>

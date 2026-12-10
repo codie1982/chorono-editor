@@ -2759,12 +2759,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={{ ...scenes2D, create: createDesktop2D }} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
     onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} imageEditor={detail.session ? undefined : editor} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined}
-    game={gameWorkspace?.present ?? undefined} onOpenGameLevel={id => {
+    game={gameWorkspace?.present ?? undefined} onOpenGameLevel={modeRegistry.has('game-engine') ? id => {
       if (projectSceneCommandsBlocked || gamePreviewActive || editor.isTransactionActive()) return
       changeDesktopWorkspace('game')
       editor.selectGameLevel(id)
       setShowProjectDrawer(false)
-    }}
+    } : undefined}
     gameCompositionDrag={desktopMode === 'game' && !gamePreviewActive} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
