@@ -54,13 +54,13 @@ try {
   const page = await initial.firstWindow({ timeout: 60_000 })
   await page.locator(modes).waitFor()
   assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
-  await page.waitForFunction(async version => {
-    const state = await window.choronoUpdates.status()
-    if (state.phase === 'error') throw new Error(state.message)
-    return state.latest === version && state.phase === 'ready'
-  }, expectedVersion, { timeout: 1_200_000 })
+  const state = await waitFor('The background update did not become ready.', async () => {
+    const update = await page.evaluate(() => window.choronoUpdates.status())
+    if (update.phase === 'error' || (update.latest === expectedVersion && update.phase === 'ready')) return update
+  }, 1_200_000)
+  assert.equal(state.phase, 'ready', state.message)
+  assert.equal(state.latest, expectedVersion)
   assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
-  const state = await page.evaluate(() => window.choronoUpdates.status())
   installedProfile = await initial.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(await realpath(installedProfile), await realpath(profile))
   pendingPath = join(installedProfile, 'updates', windows ? 'pending.zip' : 'pending.deb')
