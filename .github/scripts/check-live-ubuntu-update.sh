@@ -4,7 +4,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y --no-install-recommends dbus pkexec polkitd xvfb xauth python3 openssl ca-certificates libstdc++6
 apt-get install -y --no-install-recommends /workspace/live-bootstrap/Chorono-Editor-0.6.1-beta.1-ubuntu-x64.deb
-[[ "$(dpkg-query -W -f='${Version}' chorono-editor)" == 0.6.1-beta.1 ]]
+[[ "$(dpkg-query -W -f='${Version}' chorono-editor)" == '0.6.1~beta.1' ]]
 useradd --create-home chorono-live
 install -d -m 0755 /run/dbus
 dbus-daemon --system --fork

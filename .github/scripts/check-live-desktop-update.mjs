@@ -79,7 +79,7 @@ if (windows) {
 } else {
   await waitFor('Ubuntu did not install the signed update through PolicyKit/dpkg.', async () => {
     const { stdout } = await run('dpkg-query', ['-W', '-f=${Version}', 'chorono-editor'])
-    return stdout.trim() === expectedVersion
+    return stdout.trim() === expectedVersion.replaceAll('-', '~')
   }, 420_000)
 }
 
