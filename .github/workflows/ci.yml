@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, 'codex/editor-v*']
+    branches: [main, 'codex/editor-v*', 'codex/v*/**']
   push:
-    branches: [main, 'codex/editor-v*']
+    branches: [main, 'codex/editor-v*', 'codex/v*/**']
   workflow_dispatch:
 
 permissions:

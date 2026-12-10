@@ -1,0 +1,131 @@
+name: Package desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Review artifact or signed CMS candidate
+        required: true
+        type: choice
+        options: [review, signed]
+      version:
+        description: Desktop SemVer
+        required: true
+        type: string
+      channel:
+        description: Release channel
+        required: true
+        type: choice
+        options: [beta, stable]
+      target:
+        description: Native package target
+        required: true
+        type: choice
+        options: [mac-arm64, mac-x64, windows-x64, linux-x64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.mode }}-${{ inputs.target }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: inputs.mode == 'review' || github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON('{"mac-arm64":"macos-15","mac-x64":"macos-15-intel","windows-x64":"windows-2025","linux-x64":"ubuntu-24.04"}')[inputs.target] }}
+    environment: ${{ inputs.mode == 'signed' && 'desktop-release' || 'desktop-review' }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      RELEASE_TARGET: ${{ inputs.target }}
+      RELEASE_MODE: ${{ inputs.mode }}
+      CHORONO_DESKTOP_OUTPUT_ROOT: ${{ github.workspace }}/release-output
+      NODE_OPTIONS: --max-old-space-size=4608
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out the pinned Render source
+        if: inputs.mode == 'signed'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: codie1982/chorono-render
+          ref: a0730fd4b269c17f4dd5240821e43a95452e1305
+          ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
+          path: release-render
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Prepare the native checkout
+        if: inputs.mode == 'signed'
+        run: |
+          mv release-render "$RUNNER_TEMP/release-render"
+          printf 'CHORONO_RENDER_CHECKOUT=%s/release-render\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Install editor dependencies
+        run: npm ci
+      - name: Install Render dependencies
+        if: inputs.mode == 'signed'
+        run: npm ci --prefix "$CHORONO_RENDER_CHECKOUT"
+      - name: Set the requested desktop version
+        run: node packages/desktop/updates/prepareRelease.mjs version "$RELEASE_CHANNEL" "$RELEASE_VERSION" "$RELEASE_TARGET"
+      - name: Build and test the native renderer
+        if: inputs.mode == 'signed'
+        run: |
+          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
+          ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" -C Release --output-on-failure
+          cmake --install "$CHORONO_RENDER_CHECKOUT/build" --config Release --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
+      - name: Restore the verified platform tools
+        run: node packages/desktop/updates/restoreReleaseTools.mjs "$RELEASE_TARGET" "$RELEASE_MODE"
+      - name: Build and notarize the macOS desktop package
+        if: inputs.mode == 'signed' && runner.os == 'macOS'
+        env:
+          CHORONO_UPDATE_PUBLIC_KEYS: ${{ vars.CHORONO_UPDATE_PUBLIC_KEY }}
+          CHORONO_DESKTOP_SIGNING_IDENTITY: ${{ vars.CHORONO_DESKTOP_SIGNING_IDENTITY }}
+          CHORONO_UPDATE_ARTIFACT_BASE_URLS: https://cdn.chorono.com/releases/
+          CHORONO_UPDATE_CHANNEL: ${{ inputs.channel }}
+          CSC_LINK: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${CHORONO_DESKTOP_SIGNING_IDENTITY:?Configure the Developer ID Application identity}"
+          : "${CHORONO_UPDATE_PUBLIC_KEYS:?Configure the Ed25519 public key}"
+          : "${CSC_LINK:?Configure the Developer ID certificate}"
+          : "${APPLE_TEAM_ID:?Configure notarization}"
+          npm run desktop:build -- --release
+      - name: Build the platform package
+        if: inputs.mode == 'review' || runner.os != 'macOS'
+        run: npm run desktop:build -- --release
+      - name: Verify the packaged macOS startup
+        if: runner.os == 'macOS'
+        run: |
+          bundle_dir=mac
+          if [ "$RELEASE_TARGET" = mac-arm64 ]; then bundle_dir=mac-arm64; fi
+          node packages/desktop/releaseSmoke.mjs "$CHORONO_DESKTOP_OUTPUT_ROOT/$bundle_dir/Chorono Editor.app/Contents/MacOS/Chorono Editor"
+      - name: Record the review package
+        id: review
+        if: inputs.mode == 'review'
+        run: node packages/desktop/updates/prepareRelease.mjs package "$RELEASE_CHANNEL" "$RELEASE_VERSION" "$RELEASE_TARGET"
+      - name: Sign the CMS envelope
+        id: delivery
+        if: inputs.mode == 'signed'
+        env:
+          CHORONO_UPDATE_PUBLIC_KEYS: ${{ vars.CHORONO_UPDATE_PUBLIC_KEY }}
+          CHORONO_UPDATE_SIGNING_KEY: ${{ secrets.CHORONO_UPDATE_SIGNING_KEY }}
+        run: node packages/desktop/updates/prepareRelease.mjs manifest "$RELEASE_CHANNEL" "$RELEASE_VERSION" "$RELEASE_TARGET"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: chorono-editor-${{ inputs.version }}-${{ inputs.target }}-${{ inputs.mode }}
+          path: |
+            ${{ steps.review.outputs.package || steps.delivery.outputs.package }}
+            ${{ steps.delivery.outputs.manifest }}
+          if-no-files-found: error
+          compression-level: 0

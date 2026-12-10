@@ -2,7 +2,7 @@
 
 ## Mandatory branch and worktree preflight
 
-- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.0`. An ordinary implementation, fix, documentation or refactor request inherits this target.
+- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `codex/v0.6.1/chorono-update`. An ordinary implementation, fix, documentation or refactor request inherits this target.
 - Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. If the current checkout is `main`, detached or another version, locate the existing target worktree and use that directory for all subsequent commands and edits. Do not switch or reset a different worktree, move its local changes, or create another checkout when the target already exists.
 - In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
 - Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.
@@ -10,12 +10,19 @@
 - For an already authorized release, integration or temporary feature branch, use `CHORONO_ALLOW_BRANCH=<exact-current-branch>` for that command only, after verifying the intended branch/base. This is an explicit exception, not a persistent setting; do not disable hooks. Existing authorization is sufficient and must not trigger a redundant approval question.
 - Finish by reporting the actual branch and commit. When the next version becomes active, update `.development-branch` deliberately and reinstall the hook from its checkout.
 
+## Primary checkout and worktree lifecycle
+
+- **“Main’e al”, “main dalına al”, and “main’e merge et” mean the local `main` branch in the primary working directory. Perform the local integration from that directory.** Verify the primary checkout from the first record of `git worktree list --porcelain` and confirm that `main` is checked out there before integrating. Push, PR creation and merging GitHub's `main` require explicit authorization for those actions.
+- Use named branches other than `main` in linked worktrees. Reserve `main` for the primary checkout. If a linked checkout already holds `main`, verify and preserve any local work there before releasing the checkout, then open `main` in the primary directory. Keep Git's checkout protection enabled.
+- After verified integration into the primary `main`, inspect the source worktree's branch, commit, local changes, untracked files and ignored content. Exclude unused, reproducible dependencies and caches such as `node_modules`, `.next`, and confirmed build-cache subdirectories from its archive. Inspect `build` selectively. Preserve projects, scenes, source assets, requested packages and renders, and files required by active processes.
+- Preserve the source branch name, exact commit, local edits and required artifacts in a restorable archive. Verify the archive before removing the integrated worktree's registration. Verify the remaining worktrees and report the local `main` commit and archive path.
+
 ## Version branches and release flow
 
-- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z`. Work on the target version's branch by default. The v0.6.0 branch is `codex/editor-v0.6.0`.
+- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z` by default. Work on the target version's branch by default. The explicitly selected v0.6.1 branch is `codex/v0.6.1/chorono-update`.
 - Create temporary feature or fix branches from the target version branch when isolation is useful. Merge completed work into that version branch after its checks pass. Use the same version branch as the base for feature PRs.
 - Run the combined regression suite on the integrated version branch and record the acceptance results against its commit. Apply release fixes there and rerun the affected checks on the updated candidate.
-- During the authorized release, merge the accepted version branch into `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
+- During an explicitly authorized GitHub release, merge the accepted version branch into GitHub's `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
 
 ## Software engineering standards
 

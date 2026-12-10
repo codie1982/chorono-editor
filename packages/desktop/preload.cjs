@@ -71,6 +71,11 @@ contextBridge.exposeInMainWorld('choronoUpdates', {
   status: () => ipcRenderer.invoke('chorono:updates', 'status'),
   check: () => ipcRenderer.invoke('chorono:updates', 'check'),
   install: version => ipcRenderer.invoke('chorono:updates', 'install', version),
+  onManualCheck: callback => {
+    const receive = () => callback()
+    ipcRenderer.on('chorono:updates-manual', receive)
+    return () => ipcRenderer.removeListener('chorono:updates-manual', receive)
+  },
   onState: callback => {
     const receive = (_event, value) => callback(value)
     ipcRenderer.on('chorono:updates-state', receive)

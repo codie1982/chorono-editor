@@ -71,7 +71,7 @@ async function launchEditor() {
   if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
-  const checkUpdates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy })
+  const updates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy })
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
@@ -95,7 +95,7 @@ async function launchEditor() {
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Chorono Editor', submenu: [
-      { role: 'about' }, { label: 'Check for Updates…', click: checkUpdates }, { type: 'separator' },
+      { role: 'about' }, { label: 'Check for Updates…', click: updates.checkFromMenu }, { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', click: () => editorWindow?.webContents.send('chorono:open-settings') },
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
       { type: 'separator' }, { role: 'quit' },
@@ -104,7 +104,10 @@ async function launchEditor() {
   ]))
   editorWindow.once('ready-to-show', () => editorWindow?.show())
   editorWindow.once('closed', () => { editorWindow = undefined })
+  // Install a previously downloaded release while no document is open.
+  if (await updates.installPendingOnLaunch() || quitting || !editorWindow) return
   await editorWindow.loadURL(host.origin)
+  updates.startBackgroundChecks()
 }
 
 /** Report a startup or runtime service error before releasing the process. */

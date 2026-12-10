@@ -1,6 +1,6 @@
 /** Own exactly one detection/download or install operation for the app
- * lifetime. The native installer is called only from install(), after the
- * renderer has saved its workspace and the current feed is checked again. */
+ * lifetime. A cold launch may install a previously verified ZIP before a
+ * workspace exists. An open workspace goes through its save-and-restart flow. */
 class UpdateController {
   #feed
   #artifact
@@ -26,17 +26,18 @@ class UpdateController {
 
   /** Coalesce manual and scheduled checks. A transport failure preserves
    * cached bytes for a later retry, while a valid withdrawal clears them. */
-  check() {
+  check({ cachedOnly = false } = {}) {
     if (!this.#feed || this.#status.phase === 'installing' || this.#lifecycle.signal.aborted) return
     if (!this.#checking) {
-      this.#checking = this.#check().catch(error => {
+      this.#checking = this.#check(cachedOnly).catch(error => {
         if (!this.#lifecycle.signal.aborted) this.#publish('error', { message: error.message })
       }).finally(() => { this.#checking = undefined })
     }
     return this.#checking
   }
 
-  async #check() {
+  /** Resolve the current offer. The startup path leaves new downloads to the background. */
+  async #check(cachedOnly) {
     this.#publish('checking')
     const signal = this.#lifecycle.signal
     this.#release = await this.#feed(signal)
@@ -46,11 +47,28 @@ class UpdateController {
       return
     }
     const { version, notes, artifact } = this.#release
+    if (cachedOnly) {
+      const file = await this.#artifact.verified(artifact, signal)
+      if (!file) { this.#publish('idle'); return }
+      await file.close()
+      this.#publish('ready', { latest: version, notes, size: artifact.size })
+      return
+    }
     this.#publish('downloading', { latest: version, notes, received: 0, size: artifact.size })
     await this.#artifact.prepare(artifact, signal, received => {
       this.#publish('downloading', { latest: version, notes, received, size: artifact.size })
     })
     this.#publish('ready', { latest: version, notes, size: artifact.size })
+  }
+
+  /** Install a prepared offer before the first editor window loads. Offline,
+   * withdrawn and failed updates leave the current version free to launch. */
+  async installPendingOnLaunch() {
+    if (!this.#feed || !await this.#artifact.hasPending()) return false
+    await this.check({ cachedOnly: true })
+    if (this.#status.phase !== 'ready') return false
+    await this.install(this.#status.latest)
+    return this.#status.phase === 'installing'
   }
 
   /** Recheck the exact offered version and digest before passing an already

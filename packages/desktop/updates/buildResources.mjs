@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 
 /** Include public trust only in a signed release build. Bundle the shared
  * SemVer comparator into the native shell without a new runtime dependency. */
-export async function buildUpdateResources(root, workDir, signed) {
+export async function buildUpdateResources(root, workDir, signed, target = 'mac-arm64') {
   const publicKeys = (process.env.CHORONO_UPDATE_PUBLIC_KEYS ?? '').split(',').map(value => value.trim()).filter(Boolean)
   const artifactBases = (process.env.CHORONO_UPDATE_ARTIFACT_BASE_URLS ?? '').split(',').map(value => value.trim()).filter(Boolean)
   if (!publicKeys.length && !artifactBases.length) return []
@@ -18,7 +18,7 @@ export async function buildUpdateResources(root, workDir, signed) {
   })
   const { normalizeUpdateTrust } = createRequire(import.meta.url)(bundle)
   const trust = normalizeUpdateTrust({
-    channel: process.env.CHORONO_UPDATE_CHANNEL ?? 'stable', target: 'mac-arm64', publicKeys, artifactBases,
+    channel: process.env.CHORONO_UPDATE_CHANNEL ?? 'stable', target, publicKeys, artifactBases,
   })
   await writeFile(join(from, 'trust.json'), JSON.stringify(trust), { mode: 0o600 })
   return [{ from, to: 'updates', filter: ['manifest.cjs', 'trust.json'] }]

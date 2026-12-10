@@ -120,6 +120,23 @@ describe('update ZIP lifetime', () => {
     } finally { controller.dispose() }
   })
 
+  it('automatically installs a prepared release at launch without downloading inside startup', async () => {
+    const file = { close: vi.fn(async () => undefined) }
+    const artifact = { hasPending: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+      verified: vi.fn(async () => file), prepare: vi.fn() }
+    const feed = vi.fn(async () => release)
+    const install = vi.fn(async () => undefined)
+    const controller = new UpdateController({ version: '0.6.0', feed, artifact, install, guard: vi.fn(), notify: vi.fn() })
+    try {
+      await expect(controller.installPendingOnLaunch()).resolves.toBe(false)
+      expect(feed).not.toHaveBeenCalled()
+      await expect(controller.installPendingOnLaunch()).resolves.toBe(true)
+      expect(install).toHaveBeenCalledWith(file, release, expect.any(AbortSignal))
+      expect(artifact.prepare).not.toHaveBeenCalled()
+      expect(file.close).toHaveBeenCalledTimes(2)
+    } finally { controller.dispose() }
+  })
+
   it('hands the native updater only local ZIP bytes and restarts after the native staging event', async () => {
     let feed: string
     let bytes: string | undefined
