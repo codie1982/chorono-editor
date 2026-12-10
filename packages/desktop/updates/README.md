@@ -15,13 +15,15 @@ follow the [native Render build prerequisites](../render/README.md).
    version such as `0.6.1-beta.1`. Repeat for each platform. **Review** packages
    reuse the checksum-verified native Render runtime from the matching published
    platform and produce artifacts for acceptance without CMS manifests.
-   Run **signed** from `main` to compile the pinned Render core and restore its
-   checksum-pinned Blender, Assimp and FFmpeg tools for publication.
-2. In the `desktop-release` environment, set the read-only Render checkout
-   secret `CHORONO_RENDER_DEPLOY_KEY` and the Ed25519 private PEM secret
+   Run **signed** from `main` to embed update trust and sign the matching
+   manifest. Windows and Ubuntu use the same verified platform runtime and
+   tools as review builds. Developer ID macOS builds compile the pinned
+   Render source with the verified tools.
+2. In the `desktop-release` environment, set the Ed25519 private PEM secret
    `CHORONO_UPDATE_SIGNING_KEY`. Set the matching Base64 DER SPKI variable
    `CHORONO_UPDATE_PUBLIC_KEY` and install the same public key in Server's
-   `UPDATE_PUBLIC_KEYS`. For both macOS targets also set
+   `UPDATE_PUBLIC_KEYS`. For Developer ID macOS builds, also set the read-only
+   Render checkout secret `CHORONO_RENDER_DEPLOY_KEY`, the variable
    `CHORONO_DESKTOP_SIGNING_IDENTITY` and the secrets
    `APPLE_DEVELOPER_ID_P12`, `APPLE_DEVELOPER_ID_PASSWORD`, `APPLE_ID`,
    `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. Use the same Developer
