@@ -1,6 +1,9 @@
 const { execFile } = require('node:child_process')
-const { createWriteStream } = require('node:fs')
-const { lstat, mkdir, mkdtemp, readdir, rename, rm } = require('node:fs/promises')
+// The staged app.asar is a physical file. Electron's patched fs treats it as
+// an archive directory, which also interferes with removing failed stages.
+const nativeFs = process.versions.electron ? require('original-fs') : require('node:fs')
+const { createWriteStream } = nativeFs
+const { lstat, mkdir, mkdtemp, readdir, rename, rm } = nativeFs.promises
 const { dirname, join, resolve } = require('node:path')
 const { pipeline } = require('node:stream/promises')
 const { promisify } = require('node:util')
