@@ -1,5 +1,9 @@
 # Standalone macOS game
 
+Chorono Editor 0.6.1 hides the Game workbench in public desktop packages.
+Project Game data and the existing Player remain available. To run internal Game
+workbench smoke tests, build the editor with `NEXT_PUBLIC_CHORONO_GAME_WORKSPACE=1`.
+
 On Apple silicon macOS, export a Game web package from the editor, extract the ZIP, then run:
 
 ```sh

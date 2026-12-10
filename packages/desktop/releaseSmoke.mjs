@@ -28,6 +28,9 @@ async function smoke(executablePath) {
       [true, version, process.arch])
     await page.waitForFunction(() => window.choronoDesktop === true)
     await page.getByRole('button', { name: 'Open editor', exact: true }).waitFor()
+    const modes = page.getByRole('navigation', { name: 'Editor mode', exact: true })
+    await modes.getByRole('button', { name: '2D Graphics & Animation', exact: true }).waitFor()
+    assert.equal(await modes.getByRole('button', { name: 'Game', exact: true }).count(), 0)
     assert.equal((await fetch(new URL(page.url()).origin)).status, 403)
     console.log(`Chorono Editor ${version} started on ${process.platform} ${process.arch}.`)
   } finally {
