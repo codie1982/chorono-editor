@@ -28,7 +28,7 @@ const trust = { target: 'linux-x64', channel: 'stable', publicKeys: [
 async function buildFixture(version, name = packageName) {
   const stage = join(temp, name + '-' + version)
   const assets = join(stage, systemRoot.slice(1), 'resources', 'update-assets')
-  await mkdir(assets, { recursive: true })
+  await mkdir(assets, { recursive: true, mode: 0o755 })
   await mkdir(join(stage, 'DEBIAN'))
   await writeFile(join(stage, 'DEBIAN', 'control'),
     'Package: ' + name + '\nVersion: ' + version + '\nArchitecture: amd64\nMaintainer: Chorono CI <ci@example.org>\nDescription: Isolated desktop updater acceptance fixture\n')
@@ -63,6 +63,12 @@ try {
   attemptedInstall = true
   execFileSync('/usr/bin/sudo', ['-n', '/usr/bin/dpkg', '--install', base])
   assert.equal(query().stdout, '0.6.1')
+  for (const path of [helper, join(systemRoot, 'resources', 'update-assets', 'trust.json'),
+    join(systemRoot, 'resources', 'update-assets'), join(systemRoot, 'resources'), systemRoot, '/opt', '/']) {
+    const entry = await lstat(path)
+    assert.equal(entry.uid, 0, path + ' must be owned by root.')
+    assert.equal(entry.mode & 0o022, 0, path + ' must not be group or world writable.')
+  }
   const foreignKey = generateKeyPairSync('ed25519').privateKey
   assert.match(install(candidate, '0.6.2', { key: foreignKey }).stderr, /signature could not be verified/)
   assert.match(install(candidate, '0.6.2', { inputBytes: candidate.subarray(0, -1) }).stderr, /Incomplete/)
