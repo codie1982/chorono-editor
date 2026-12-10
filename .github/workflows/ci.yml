@@ -10,6 +10,12 @@ on:
       verify_live_update:
         type: boolean
         default: false
+      release_artifact_run:
+        description: Successful stable packaging run ID
+        type: string
+      release_artifact_target:
+        description: Target of the stable package to attach to the draft
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +26,7 @@ concurrency:
 
 jobs:
   validate:
-    if: ${{ !inputs.verify_live_update }}
+    if: ${{ !inputs.verify_live_update && !inputs.release_artifact_run }}
     name: Tests and builds
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -64,7 +70,7 @@ jobs:
         run: npm run build
 
   native-updates:
-    if: ${{ !inputs.verify_live_update }}
+    if: ${{ !inputs.verify_live_update && !inputs.release_artifact_run }}
     name: Desktop updater (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -140,3 +146,37 @@ jobs:
           node_binary=$(readlink -f "$(command -v node)")
           docker run --rm --workdir /workspace --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             --volume "$node_binary:/usr/local/bin/node:ro" ubuntu:24.04 bash .github/scripts/check-live-ubuntu-update.sh
+
+  attach-release-artifact:
+    name: Attach a verified package to the v0.6.1 draft
+    if: inputs.release_artifact_run && !inputs.verify_live_update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach only the requested artifact to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_artifact_run }}
+          RELEASE_TARGET: ${{ inputs.release_artifact_target }}
+          RELEASE_SHA: d60b66a89d449d4631225f7c7372aaebbd00e3c1
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          case "$RELEASE_TARGET" in
+            windows-x64) suffix=windows-x64.zip ;;
+            linux-x64) suffix=ubuntu-x64.deb ;;
+            *) exit 2 ;;
+          esac
+          gh run view "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha |
+            jq -e --arg sha "$RELEASE_SHA" '.conclusion == "success" and .headSha == $sha' >/dev/null
+          gh release view v0.6.1 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$RELEASE_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name "chorono-editor-0.6.1-$RELEASE_TARGET-signed" --dir delivery
+          file="delivery/Chorono-Editor-0.6.1-$suffix"
+          test -s "$file" && test -s "$file.manifest.json"
+          ascii_hash=$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)
+          jq -e --arg hash "$ascii_hash" --arg target "$RELEASE_TARGET" '.payload|fromjson|.version == "0.6.1" and .channel == "stable" and .target == $target and .artifact.sha512 == $hash' "$file.manifest.json" >/dev/null
+          gh release upload v0.6.1 "$file" "$file.manifest.json" --repo "$GITHUB_REPOSITORY"
