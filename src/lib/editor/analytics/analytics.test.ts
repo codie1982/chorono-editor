@@ -75,6 +75,14 @@ describe('usage analytics consent and lifecycle', () => {
     const h = harness(); h.analytics.start(); h.analytics.setConsent(choice); h.analytics.stop(); h.analytics.start()
     expect(h.analytics.getSnapshot().choice).toBe(choice); expect(h.transport.start).not.toHaveBeenCalled()
   })
+  it('asks for a new decision when an older profile allowed the previous property', () => {
+    const h = harness()
+    h.values.set('chorono.editor.analytics.v1.G-XGVK2MVVP2', 'allowed')
+    h.analytics.start()
+    expect(h.analytics.getSnapshot().choice).toBe('unknown')
+    expect(h.transport.start).not.toHaveBeenCalled()
+  })
+
   it('keeps stored opt-in dormant in development/test and when eligibility changes', () => {
     const h = harness(); h.values.set(ANALYTICS_CONSENT_KEY, 'allowed'); h.eligible(false); h.analytics.start()
     expect(h.transport.start).not.toHaveBeenCalled()

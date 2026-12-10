@@ -1,9 +1,11 @@
 # Chorono Editor kullanım analitiği
 
-27 Kasım 2026. Yalnız editör uygulaması; chorono-web ve chorono-render
-depoları/etiketleri bu entegrasyonun dışında kalır. Ayrı GA4 mülkü
-**Chorono Editor** (`566047002`), Web akışı `16428285834`, ölçüm kimliği
-`G-XGVK2MVVP2` kullanılır. Kimlik herkese açık yapılandırmadır; API secret yoktur.
+10 Aralık 2026. Editör, Firebase `chorono-editor` projesine bağlı GA4 mülkünü
+(`567715380`), **Chorono Editor Desktop** Web akışını (`16495918292`) ve ölçüm
+kimliğini `G-QRZXFTZG10` kullanır. Firebase Remote Config ve Google etiketi ayrı
+görevler yürütür. Editör analitiği için herkese açık ölçüm kimliği yeterlidir.
+[Firebase bağlantısı](https://console.firebase.google.com/project/chorono-editor/settings/integrations/analytics).
+[GA4 akışı](https://analytics.google.com/analytics/web/#/a81292534p567715380/admin/streams/table/16495918292).
 
 ## Çalışma ortamı ve izin
 
@@ -22,12 +24,14 @@ değildir. Test/geliştirme Electron açılışları izin kaydı bulsa bile gön
 Self-hosted HTTPS editör açık build girdisiyle dahil edilebilir; dağıtıcı aynı
 izin ve veri sözleşmesini korumalıdır.
 
-Welcome ve release notes bittikten, ayrı hata paylaşım sorusu çözüldükten
-sonra bir kez kullanım izni sorulur. Varsayılan kapalıdır; Escape/Close
-`dismissed`, Don't share `denied` kaydeder. Karar origin/profile localStorage'ında
-`chorono.editor.analytics.v1.G-XGVK2MVVP2` altında saklanır. Eski diagnostics
-onayı kullanım izni sayılmaz. Resources → Interaction → Editor usage analytics
-tercihi değiştirir. Depolama kullanılamıyorsa gönderim ve izin kontrolü kapalıdır.
+Welcome, release notes ve varsa hata raporu sorusunun ardından ilk uygun
+açılışta kullanım analitiği bildirimi görünür. “Allow usage analytics” tek
+izin düğmesidir. Kapatma veya Escape `dismissed` olarak saklanır ve editör
+analitik kapalı olarak kullanılabilir. Karar origin/profil localStorage'ında
+`chorono.editor.analytics.v1.G-QRZXFTZG10` anahtarına kaydedilir. Önceki mülkün
+izni ve hata raporu izni bu akış için geçerli değildir. İzin Resources →
+Interaction → Editor usage analytics bölümünden değiştirilebilir. Tercih
+kalıcı olarak kaydedilemiyorsa analitik kapalı kalır.
 
 İzin öncesi Google script/istek/olay kuyruğu yoktur. Etiket hazırlanırken
 olaylar tutulmaz. Her gönderim kalıcı izni yeniden okur; diğer sekmenin
@@ -44,7 +48,7 @@ izin devam ediyorsa geri dönen kullanıcıyı tanıyan çerezleri silmez.
 - `policy.ts`: saf ortam kararı ve mülk/tercih anahtarları.
 - `GoogleAnalyticsTransport`: ayrı `choronoEditorDataLayer` ve bir Google tag
   scripti. `send_to` yalnız Editor mülkünü hedefler. Normal sayfa görüntüleme,
-  reklam kişiselleştirme ve Google signals kapalıdır.
+  reklam onayı, reklam kişiselleştirme ve Google signals kapalıdır.
 - `browser.ts`: ref-counted editor lifetime, storage olayları ve platform
   adaptörleri. Dock paneli açmak kolektör başlatmaz.
 - `EditorAnalyticsControls.tsx`: mevcut Resources paneli ve klavye/focus
@@ -74,9 +78,12 @@ ajan olarak işaretlenmiş düzenlemeler gönderilmez. Kayıtlı komutu olmayan
 menüler, salt okunur kontroller, SceneAPI Script ve MCP araç çağrıları bu
 ölçümün kapsamı dışındadır. Sahne, Player ve export formatı değişmez.
 
-GA4 `566047002` mülkündeki Event kapsamlı özel boyutlar `workspace`,
-`previous_workspace` ve `editor_command`. Explore içinde `workspace_changed`
-veya `editor_command_used` olayını filtreleyip Event count ile dağılımı inceleyin.
+GA4 `567715380` mülkündeki etkinlik kapsamlı boyutlar `workspace`,
+`previous_workspace`, `editor_command`, `editor_platform` ve `format`.
+Keşfet'te `editor_open` olayına göre Toplam kullanıcı ile açan profilleri sayın.
+`workspace_changed` ve `editor_command_used` olaylarını çalışma alanı ve komut,
+`asset_imported` ve `export_failed` olaylarını dosya biçimiyle inceleyin. Ülke,
+cihaz ve yeni/geri dönen kullanıcı için GA4'ün toplu boyutlarını kullanın.
 
 Tüm olayların ortak yapılandırması uygulama adı, paket sürümü ve
 `editor_platform` (desktop/web) içerir. Duration monotonic milisaniyedir;
@@ -105,13 +112,12 @@ finish('completed')
 
 ## GA4 işletimi ve doğrulama
 
-GA4'te mevcut bağlantının kesin IPv4/IPv6 adresleri `traffic_type=internal`
-olarak tanımlandı ve Internal Traffic / Exclude filtresi Active yapıldı.
-IP değerleri kaynak koduna konmaz. Dinamik IP değiştiğinde GA4 kuralı
-güncellenmelidir; aynı dış IP'yi paylaşan kullanıcılar da dışlanır. Geniş bir
-localhost hostname filtresi **oluşturulmaz**, çünkü kurulu kullanıcıları siler.
-IP dışlaması Google'ın veri işleme aşamasındadır; bu istemci kuralı istekleri
-ağdan engellemez. İzin/test koruması ise etiketi yüklemeden önce uygulanır.
+Yeni GA4 akışında geliştirilmiş ölçüm kapalıdır. Eski mülk (`566047002`)
+10 Aralık 2026'da çöp kutusuna taşındı. Önceki veriler ve mülke özgü dahili
+trafik ayarları akış değişikliğiyle taşınmaz. İzin ve test koruması etiketi
+yüklemeden önce uygulanır. GA4'te bir ağın dış IP'sini dahili trafik olarak
+tanımlamak o IP'yi paylaşan tüm kullanıcıları etkiler. Kurulu editör loopback
+kullandığı için genel bir localhost filtresi kurulu kullanımı da dışlar.
 
 Saf testler production desktop / dev / smoke / loopback ayrımını, izin ve
 stale-callback sınırlarını, çıktı yaşam döngüsünü, güvenli parametreleri ve
@@ -133,6 +139,21 @@ fixture belleğindeki ortamı** değiştirir; gerçek preload/config/izin deği�
 development/smoke/browser localhost dışlaması ve revoke buradan incelenebilir.
 `npm run desktop:smoke` gerçek paket preload'unun test olarak işaretlendiğini,
 Google scripti ve kullanım izni sorusu açılmadığını ayrıca doğrular.
+
+### Firebase akışına geçiş — 10 Aralık 2026
+
+Firebase bağlantısı ve GA4 akış ayrıntıları aynı mülkü ve akışı gösterdi.
+Beş etkinlik boyutu yeni mülkte kaydedildi. Çöp kutusundaki eski mülk için
+GA4'ün gösterdiği kalıcı silme tarihi 14 Ocak 2027.
+
+Sürüm dalındaki regresyon paketi 951 dosyada 6.390 testle geçti.
+MCP derlemesi mevcut esbuild uyarılarıyla tamamlandı. Yerel Chrome kabulü
+izin öncesi sıfır etiket/olay, Escape ve kapatmadan sonra ölçüm olmadan
+devam, izinle açılış ve dışa aktarma hatası, ham hata içeriğinin dışlanması
+ve izin iptalinden sonra yeni olay üretilmemesi durumlarını doğruladı.
+Test transport'u Google'a bağlanmadı. Mülk değişikliği sahne JSON'u, Inspector,
+Timeline, Wire Parameters, State Machine, MCP, SceneAPI ve Player sözleşmelerini
+etkilemez. Çıktı ölçümü mevcut sabit kategori ve süre sözleşmesini kullanır.
 
 ### Kabul kaydı — 27 Kasım 2026
 

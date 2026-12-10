@@ -1,4 +1,6 @@
-export const EDITOR_MEASUREMENT_ID = 'G-XGVK2MVVP2'
+// Firebase's Chorono Editor Desktop web stream, in GA4 property 567715380.
+export const EDITOR_MEASUREMENT_ID = 'G-QRZXFTZG10'
+export const ANALYTICS_DISABLE_FLAG = `ga-disable-${EDITOR_MEASUREMENT_ID}` as const
 export const ANALYTICS_CONSENT_KEY = `chorono.editor.analytics.v1.${EDITOR_MEASUREMENT_ID}`
 
 export interface AnalyticsEnvironment {

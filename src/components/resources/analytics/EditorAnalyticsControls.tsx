@@ -7,54 +7,53 @@ import styles from '../diagnostics/DiagnosticSharing.module.css'
 
 type Decision = Exclude<AnalyticsChoice, 'unknown'>
 
-/** Reused disclosure states the actual recipient and fixed usage-only scope. */
+/** Describe the fields used for usage reporting and export failure counts. */
 function UsageDisclosure() {
   return <>
-    <p>Share app usage with Google Analytics to help improve Chorono Editor?</p>
-    <p className={styles.muted}>App version, workspace changes, command categories, project actions, import categories and export results and durations are shared. Project content, names, file paths and raw error messages are excluded.</p>
-    <p className={styles.muted}>Google receives your network IP during transfer and uses analytics cookies to recognize this app profile. Usage analytics is separate from error sharing.</p>
+    <p>Help us understand how Chorono Editor is used and how often exports fail by sharing usage data with Google Analytics.</p>
+    <p className={styles.muted}>Shared data includes app version, workspace changes, command categories, project actions, import categories, and export results and durations. Project content, names, file paths and raw error messages stay private.</p>
+    <p className={styles.muted}>Google receives your network IP during transfer and uses analytics cookies to recognize this app profile.</p>
   </>
 }
 
-/** Pure opt-in question for the native modal and static accessibility checks. */
-export function EditorAnalyticsConsentContent({ onChoose, declineRef }: {
-  onChoose: (choice: Decision) => void; declineRef?: Ref<HTMLButtonElement>
+/** First-run disclosure with one grant action. Closing the dialog dismisses without granting. */
+export function EditorAnalyticsConsentContent({ onChoose, dismissRef }: {
+  onChoose: (choice: Decision) => void; dismissRef?: Ref<HTMLButtonElement>
 }) {
   return <>
     <div className={styles.header}>
-      <h2 id="editor-analytics-title" className={styles.title}>Help improve the editor</h2>
-      <button type="button" className={styles.close} aria-label="Close usage analytics question" onClick={() => onChoose('dismissed')}>×</button>
+      <h2 id="editor-analytics-title" className={styles.title}>Editor usage analytics</h2>
+      <button ref={dismissRef} type="button" className={styles.close} aria-label="Continue without usage analytics" onClick={() => onChoose('dismissed')}>×</button>
     </div>
     <div id="editor-analytics-description"><UsageDisclosure /></div>
-    <p className={styles.muted}>Your choice is remembered. Change it in Resources → Interaction.</p>
+    <p className={styles.muted}>Close this message to continue without sharing. You can change your choice in Resources → Interaction.</p>
     <div className={styles.actions}>
-      <button ref={declineRef} type="button" className={styles.action} onClick={() => onChoose('denied')}>Don't share</button>
       <button type="button" className={`${styles.action} ${styles.allow}`} onClick={() => onChoose('allowed')}>Allow usage analytics</button>
     </div>
   </>
 }
 
 /** Ask once after welcome/release notes and the separate diagnostics question.
- * The native modal traps focus; decline has initial focus and Escape dismisses.
+ * The native modal traps focus. The close control has initial focus and Escape follows the same dismissal path.
  * Development/test runtimes never ask or load a Google tag. */
 export function EditorAnalyticsConsentPrompt({ visible }: { visible: boolean }) {
   const snapshot = useSyncExternalStore(editorAnalytics.subscribe, editorAnalytics.getSnapshot, editorAnalytics.getSnapshot)
   const diagnostic = useSyncExternalStore(diagnosticSharing.subscribe, diagnosticSharing.getSnapshot, diagnosticSharing.getSnapshot)
-  const dialog = useRef<HTMLDialogElement>(null), decline = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null), dismiss = useRef<HTMLButtonElement>(null)
   const show = visible && diagnostic.ready && snapshot.ready && snapshot.eligible && snapshot.storageAvailable && snapshot.choice === 'unknown' &&
     !shouldShowDiagnosticPrompt(diagnostic)
   useEffect(() => {
     const element = dialog.current
     if (!show || !element) return
     if (!element.open) element.showModal()
-    decline.current?.focus()
+    dismiss.current?.focus()
     return () => { if (element.open) element.close() }
   }, [show])
   if (!show) return null
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="editor-analytics-title" aria-describedby="editor-analytics-description"
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); editorAnalytics.setConsent('dismissed') }}>
-    <EditorAnalyticsConsentContent onChoose={editorAnalytics.setConsent} declineRef={decline} />
+    <EditorAnalyticsConsentContent onChoose={editorAnalytics.setConsent} dismissRef={dismiss} />
   </dialog>
 }
 
