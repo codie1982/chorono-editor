@@ -42,8 +42,9 @@ try {
 } finally { await rm(archive, { force: true }) }
 
 /** Reuse the pinned converters and encoder from each platform's published
- * package. Signed outputs compile the pinned Render source. Review outputs reuse
- * its already shipped platform runtime after verifying the entire archive. */
+ * package. Review builds and signed Windows/Ubuntu builds use the shipped
+ * runtime after checking the full archive and its Render revision. Developer ID
+ * macOS builds compile the pinned source. */
 async function configureTools(archive, extracted) {
   let resources
   if (process.platform === 'darwin') {
@@ -68,11 +69,12 @@ async function configureTools(archive, extracted) {
     CHORONO_BLENDER_APP: join(root, 'converters', process.platform === 'darwin' ? 'Blender.app' : 'Blender'),
   }
   await Promise.all(Object.values(paths).map(path => access(path)))
-  if (mode === 'review') {
+  if (mode === 'review' || !target.startsWith('mac-')) {
     const revision = (await readFile(join(root, 'revision.txt'), 'utf8')).trim()
     if (revision !== 'a0730fd4b269c17f4dd5240821e43a95452e1305')
       throw new Error('The previous package does not contain the pinned Render revision.')
-    await appendFile(process.env.GITHUB_ENV, 'CHORONO_REVIEW_RENDER_RUNTIME=' + root + '\n')
+    const runtimeVariable = mode === 'review' ? 'CHORONO_REVIEW_RENDER_RUNTIME' : 'CHORONO_PACKAGED_RENDER_RUNTIME'
+    await appendFile(process.env.GITHUB_ENV, runtimeVariable + '=' + root + '\n')
   } else {
     await appendFile(process.env.GITHUB_ENV, Object.entries(paths).map(([key, path]) => key + '=' + path + '\n').join(''))
   }

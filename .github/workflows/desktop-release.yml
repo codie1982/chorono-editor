@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check out the pinned Render source
-        if: inputs.mode == 'signed'
+        if: inputs.mode == 'signed' && runner.os == 'macOS'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: codie1982/chorono-render
@@ -63,19 +63,19 @@ jobs:
         with:
           node-version: '24'
       - name: Prepare the native checkout
-        if: inputs.mode == 'signed'
+        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: |
           mv release-render "$RUNNER_TEMP/release-render"
           printf 'CHORONO_RENDER_CHECKOUT=%s/release-render\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install editor dependencies
         run: npm ci
       - name: Install Render dependencies
-        if: inputs.mode == 'signed'
+        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: npm ci --prefix "$CHORONO_RENDER_CHECKOUT"
       - name: Set the requested desktop version
         run: node packages/desktop/updates/prepareRelease.mjs version "$RELEASE_CHANNEL" "$RELEASE_VERSION" "$RELEASE_TARGET"
       - name: Build and test the native renderer
-        if: inputs.mode == 'signed'
+        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: |
           cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
