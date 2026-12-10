@@ -54,8 +54,9 @@ try {
   assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
   await page.waitForFunction(async version => {
     const state = await window.choronoUpdates.status()
+    if (state.phase === 'error') throw new Error(state.message)
     return state.latest === version && state.phase === 'ready'
-  }, expectedVersion, { timeout: 510_000 })
+  }, expectedVersion, { timeout: 1_200_000 })
   assert.equal(await initial.evaluate(({ app }) => app.getVersion()), bootstrapVersion)
   console.log('Background download verified and staged while the old release stayed open.')
 } finally {

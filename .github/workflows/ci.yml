@@ -106,7 +106,7 @@ jobs:
     name: Live update (${{ matrix.runner }})
     if: inputs.verify_live_update
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 32
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: read
