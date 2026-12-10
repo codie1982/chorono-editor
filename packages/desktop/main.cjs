@@ -7,6 +7,7 @@ const { startEditorHost } = require('./editorHost.cjs')
 const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 const { normalizeUpdateSite } = require('./updateSite.cjs')
 const { registerUpdates } = require('./updates/ipc.cjs')
+const { createUpdateRuntime } = require('./updates/runtime.cjs')
 
 let host
 let editorWindow
@@ -45,6 +46,8 @@ async function launchEditor() {
   const partition = session.fromPartition('persist:chorono-editor')
   const profile = app.getPath('userData')
   const installedProduction = app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT && process.env.CHORONO_DEV_MODE !== '1'
+  const updateRuntime = createUpdateRuntime({ app, profile, enabled: installedProduction })
+  if (await updateRuntime.activateInstalled() || quitting) return
   const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
   host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
@@ -71,7 +74,7 @@ async function launchEditor() {
   if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
-  const updates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy })
+  const updates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy, runtime: updateRuntime })
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
@@ -107,7 +110,8 @@ async function launchEditor() {
   // Install a previously downloaded release while no document is open.
   if (await updates.installPendingOnLaunch() || quitting || !editorWindow) return
   await editorWindow.loadURL(host.origin)
-  updates.startBackgroundChecks()
+  await updateRuntime.confirmStartup()
+  if (!quitting && editorWindow) updates.startBackgroundChecks()
 }
 
 /** Report a startup or runtime service error before releasing the process. */

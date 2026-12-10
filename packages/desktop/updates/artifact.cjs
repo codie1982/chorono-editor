@@ -18,7 +18,7 @@ async function* readArtifact(file, signal) {
   }
 }
 
-/** Keep at most one private update ZIP. Partial downloads resume only with the
+/** Keep at most one private update package. Partial downloads resume only with the
  * same strong CDN ETag and a matching byte range. All reads reject symlinks. */
 class UpdateArtifact {
   #root
@@ -26,14 +26,14 @@ class UpdateArtifact {
   #pending
   #resume
 
-  constructor(root) {
+  constructor(root, extension = 'zip') {
     this.#root = root
     this.#partial = join(root, 'download.partial')
-    this.#pending = join(root, 'pending.zip')
+    this.#pending = join(root, 'pending.' + extension)
     this.#resume = join(root, 'download.json')
   }
 
-  /** Check whether startup can try a prepared ZIP without starting a download. */
+  /** Check whether startup can try a prepared package without starting a download. */
   async hasPending() {
     const entry = await lstat(this.#pending).catch(error => {
       if (error.code !== 'ENOENT') throw error
@@ -60,7 +60,7 @@ class UpdateArtifact {
     } finally { if (!valid) await file.close().catch(() => undefined) }
   }
 
-  /** Reuse a verified ZIP or download it once, publishing only complete,
+  /** Reuse a verified package or download it once, publishing only complete,
    * hash-verified bytes. Interrupted strong-ETag transfers remain resumable. */
   async prepare(artifact, signal, onProgress) {
     await mkdir(this.#root, { recursive: true, mode: 0o700 })
@@ -124,9 +124,9 @@ class UpdateArtifact {
         total = 0
       }
       if (response.status !== (resume ? 206 : 200) || !response.body ||
-          ![null, 'identity'].includes(response.headers.get('content-encoding'))) throw new Error('The update ZIP is not available.')
+          ![null, 'identity'].includes(response.headers.get('content-encoding'))) throw new Error('The update package is not available.')
       const length = response.headers.get('content-length')
-      if (length !== null && Number(length) !== artifact.size - total) throw new Error('The update ZIP has an unexpected size.')
+      if (length !== null && Number(length) !== artifact.size - total) throw new Error('The update package has an unexpected size.')
       const space = await statfs(this.#root, { bigint: true })
       if (space.bavail * space.bsize < BigInt(artifact.size - total)) throw new Error('Free disk space before downloading the update.')
 
@@ -143,11 +143,11 @@ class UpdateArtifact {
         for await (const chunk of response.body) {
           signal.throwIfAborted()
           total += chunk.length
-          if (total > artifact.size) throw new Error('The update ZIP exceeds the published size.')
+          if (total > artifact.size) throw new Error('The update package exceeds the published size.')
           let written = 0
           while (written < chunk.length) {
             const { bytesWritten } = await file.write(chunk, written, chunk.length - written)
-            if (!bytesWritten) throw new Error('The update ZIP could not be written to disk.')
+            if (!bytesWritten) throw new Error('The update package could not be written to disk.')
             written += bytesWritten
           }
           if (Date.now() - last >= 250) { last = Date.now(); onProgress(total) }

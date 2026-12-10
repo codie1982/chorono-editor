@@ -2,16 +2,26 @@ import { createPublicKey, verify } from 'node:crypto'
 import { compareSemanticVersions } from '../../../src/lib/version/compareSemanticVersions'
 
 export type ReleaseChannel = 'stable' | 'beta'
+export type UpdateTarget = 'mac-arm64' | 'mac-x64' | 'windows-x64' | 'linux-x64'
+
+const artifactExtensions: Readonly<Record<UpdateTarget, string>> = {
+  'mac-arm64': '.zip', 'mac-x64': '.zip', 'windows-x64': '.zip', 'linux-x64': '.deb',
+}
 
 interface UpdateTrust {
   channel: ReleaseChannel
-  target: 'mac-arm64' | 'mac-x64'
+  target: UpdateTarget
   publicKeys: string[]
   artifactBases: string[]
 }
 
 interface UpdateArtifact { url: string; sha512: string; size: number }
-interface UpdateManifest { version: string; artifact: UpdateArtifact; notes?: string }
+interface UpdateManifest {
+  version: string
+  artifact: UpdateArtifact
+  notes?: string
+  envelope: { payload: string; signature: string }
+}
 
 const payloadLimit = 12_288
 const envelopeLimit = 96 * 1024
@@ -34,7 +44,7 @@ function staticUrl(value: string): URL {
 
 /** Normalize and validate trusted build inputs before composing the installer. */
 export function normalizeUpdateTrust(trust: UpdateTrust): UpdateTrust {
-  if (!['stable', 'beta'].includes(trust.channel) || !['mac-arm64', 'mac-x64'].includes(trust.target) ||
+  if (!['stable', 'beta'].includes(trust.channel) || !Object.hasOwn(artifactExtensions, trust.target) ||
       !trust.publicKeys.length || !trust.artifactBases.length)
     throw new Error('Configure the update channel, Ed25519 public keys and CDN base paths.')
   for (const encoded of trust.publicKeys) {
@@ -49,8 +59,8 @@ export function normalizeUpdateTrust(trust: UpdateTrust): UpdateTrust {
 }
 
 /** Authenticate the exact UTF-8 payload before decoding the Server v1 contract.
- * Returns only newer releases for this client, with a ZIP from a pinned CDN path.
- * Unknown fields and mismatched signatures, targets, or channels fail closed. */
+ * Returns newer releases with the target's package format from a pinned CDN path.
+ * The original envelope stays in main for portable activation and elevated Ubuntu validation. */
 export function readUpdateManifest(envelope: unknown, trust: UpdateTrust, installed: string): UpdateManifest | null {
   if (!envelope || typeof envelope !== 'object' || !('payload' in envelope) || !('signature' in envelope))
     throw new Error('Invalid release envelope.')
@@ -74,12 +84,12 @@ export function readUpdateManifest(envelope: unknown, trust: UpdateTrust, instal
       base64(artifact.sha512).length !== 64 || !Number.isSafeInteger(artifact.size) || artifact.size <= 0 || artifact.size > 10_000_000_000)
     throw new Error('Invalid release artifact.')
   const url = staticUrl(artifact.url)
-  if (!url.pathname.endsWith('.zip') || !trust.artifactBases.some(value => {
+  if (!url.pathname.endsWith(artifactExtensions[trust.target]) || !trust.artifactBases.some(value => {
     const base = staticUrl(value)
     return base.origin === url.origin && url.pathname.startsWith(base.pathname)
-  })) throw new Error('The release ZIP is outside the configured CDN paths.')
+  })) throw new Error('The release package format or CDN path is not allowed.')
   return compareSemanticVersions(version, installed) > 0
-    ? { version, artifact: { ...artifact, url: url.href }, notes }
+    ? { version, artifact: { ...artifact, url: url.href }, notes, envelope: { payload, signature: proof.toString('base64') } }
     : null
 }
 

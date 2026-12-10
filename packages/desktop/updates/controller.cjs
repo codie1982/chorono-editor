@@ -1,5 +1,5 @@
 /** Own exactly one detection/download or install operation for the app
- * lifetime. A cold launch may install a previously verified ZIP before a
+ * lifetime. A cold launch may install a previously verified package before a
  * workspace exists. An open workspace goes through its save-and-restart flow. */
 class UpdateController {
   #feed
@@ -72,7 +72,7 @@ class UpdateController {
   }
 
   /** Recheck the exact offered version and digest before passing an already
-   * verified ZIP descriptor to the platform. Failed preflight keeps the app open. */
+   * verified package descriptor to the platform. Failed preflight keeps the app open. */
   async install(expectedVersion) {
     if (this.#status.phase !== 'ready' || this.#release?.version !== expectedVersion ||
         this.#checking || this.#lifecycle.signal.aborted) throw new Error('Wait for a verified update before restarting.')

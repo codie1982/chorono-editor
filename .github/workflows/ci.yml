@@ -57,3 +57,35 @@ jobs:
 
       - name: Build editor
         run: npm run build
+
+  native-updates:
+    name: Desktop updater (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Verify Windows portable update staging and activation
+        if: runner.os == 'Windows'
+        run: |
+          npm ci
+          npm test -- src/lib/version/editorUpdates.test.ts
+      - name: Verify the Ubuntu signed DEB install
+        if: runner.os == 'Linux'
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          docker run --rm --env CI=true --workdir /workspace \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$node_binary:/usr/local/bin/node:ro" ubuntu:24.04 bash -euc '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl sudo libstdc++6 >/dev/null
+              node packages/desktop/updates/acceptUbuntuUpdate.mjs
+            '
