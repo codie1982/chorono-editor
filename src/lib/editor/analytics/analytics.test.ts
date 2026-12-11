@@ -91,6 +91,33 @@ describe('usage analytics consent and lifecycle', () => {
     })
   })
 
+  it('reports dedicated creation events for both human commands and MCP commands', () => {
+    const h = harness(); h.allow()
+    h.analytics.command('create_timeline', '2d', 'user')
+    h.analytics.command('create_state_machine', '2d', 'mcp')
+    h.analytics.command('add_parameter_wire', '2d', 'mcp')
+    expect(h.transport.send.mock.calls.slice(1).filter(([name]) => name !== 'editor_command_used')).toEqual([
+      ['timeline_created', { workspace: '2d', editor_mode: '2d', interaction_source: 'user' }],
+      ['state_machine_created', { workspace: '2d', editor_mode: '2d', interaction_source: 'mcp' }],
+      ['parameter_wire_created', { workspace: '2d', editor_mode: '2d', interaction_source: 'mcp' }],
+    ])
+  })
+
+  it('reports fixed project failure categories without leaking error text or unknown events', () => {
+    const h = harness(); h.analytics.start()
+    h.analytics.projectFailed('open', 'scene-json', 'open_error')
+    h.analytics.setConsent('allowed'); h.ready()
+    h.analytics.projectFailed('save', 'folder', 'disk_conflict')
+    h.analytics.projectFailed('save', 'folder', '/private/folder' as never)
+    h.analytics.milestone('private job name' as never, '3d_render')
+    h.analytics.milestone('model_render_submitted', '3d_render')
+    expect(h.transport.send.mock.calls).toEqual([
+      ['editor_open', {}],
+      ['project_save_failed', { source: 'folder', failure_reason: 'disk_conflict', interaction_source: 'user' }],
+      ['model_render_submitted', { workspace: '3d_render', editor_mode: '3d', interaction_source: 'user' }],
+    ])
+  })
+
   it('never starts a tag before durable opt-in and discards unready events', () => {
     const h = harness(); h.analytics.start()
     h.analytics.project('created', 'new'); h.analytics.imported('image/png')

@@ -1,6 +1,7 @@
 import { ANALYTICS_CONSENT_KEY } from './policy'
-import { analyticsCommands, analyticsLocation, analyticsWorkspaces, interactionSources, selectionKinds,
-  type AnalyticsCommand, type AnalyticsWorkspace, type InteractionSource, type SelectionKind } from './events'
+import { analyticsCommands, analyticsLocation, analyticsMilestones, analyticsWorkspaces, commandMilestone,
+  interactionSources, projectFailureReasons, selectionKinds, type AnalyticsCommand, type AnalyticsMilestone,
+  type AnalyticsWorkspace, type InteractionSource, type ProjectFailureReason, type SelectionKind } from './events'
 
 export type AnalyticsChoice = 'unknown' | 'allowed' | 'denied' | 'dismissed'
 const outputFormats = ['editor-json', 'runtime-json', 'legacy-runtime-json', 'web-player-json', 'html', 'clipboard',
@@ -114,6 +115,20 @@ export class EditorAnalytics {
       this.send(`project_${action}`, { source })
   }
 
+  /** Count a failed explicit project action by category. The file name, error
+   * message and revision token remain in the project owner. */
+  projectFailed(action: 'open' | 'save', source: 'folder' | 'scene-json', reason: ProjectFailureReason): void {
+    if (['open', 'save'].includes(action) && ['folder', 'scene-json'].includes(source) && projectFailureReasons.includes(reason))
+      this.send(`project_${action}_failed`, { source, failure_reason: reason, interaction_source: 'user' })
+  }
+
+  /** Record a fixed product event from its owning entry point. The host supplies
+   * the actual workspace and trusted origin without passing target or job data. */
+  milestone(name: AnalyticsMilestone, workspace: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
+    if (analyticsMilestones.includes(name) && analyticsWorkspaces.includes(workspace) && interactionSources.includes(source))
+      this.send(name, { ...analyticsLocation(workspace), interaction_source: source })
+  }
+
   /** Record actual import adoption, reducing MIME types to a bounded format category. */
   imported(format: string, workspace?: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
     if (!interactionSources.includes(source) || (workspace && !analyticsWorkspaces.includes(workspace))) return
@@ -131,10 +146,12 @@ export class EditorAnalytics {
       ...(previous && analyticsWorkspaces.includes(previous) ? { previous_workspace: previous } : {}) })
   }
 
-  /** Record a committed command with catalogued action, workspace and trusted origin. */
+  /** Record a committed command and its dedicated creation event, when defined. */
   command(command: AnalyticsCommand, workspace: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
-    if (analyticsCommands.includes(command) && analyticsWorkspaces.includes(workspace) && interactionSources.includes(source))
-      this.send('editor_command_used', { editor_command: command, ...analyticsLocation(workspace), interaction_source: source })
+    if (!analyticsCommands.includes(command) || !analyticsWorkspaces.includes(workspace) || !interactionSources.includes(source)) return
+    this.send('editor_command_used', { editor_command: command, ...analyticsLocation(workspace), interaction_source: source })
+    const milestone = commandMilestone(command)
+    if (milestone) this.milestone(milestone, workspace, source)
   }
 
   /** Record a changed, nonempty object selection. The caller supplies only the

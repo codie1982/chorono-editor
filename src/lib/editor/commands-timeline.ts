@@ -5,11 +5,11 @@ import { chronoStateTimelineIds } from '../types/statemachine-chorono'
 import type { EditorCommand } from './commands-keyframe'
 import { newTimeline } from '../defaults'
 
-// ── Add timeline ──────────────────────────────────────────────────────────────
-
+/** Append a new timeline in editor history. Undo removes its stable ID. */
 export function makeAddTimelineCmd(tl: Timeline = newTimeline()): EditorCommand {
   return {
     label: 'Add Timeline',
+    analyticsCommand: 'create_timeline',
     execute: (scene) => ({ ...scene, timelines: [...scene.timelines, tl] }),
     undo:    (scene) => ({ ...scene, timelines: scene.timelines.filter((t) => t.id !== tl.id) }),
   }

@@ -280,6 +280,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       })
       if (onEdit('Create level', current => withGameLibraryFolder(addGameLevel(current, created, level?.id, game?.id),
         'level', created.id, folder)) === false) return 'The level could not be created.'
+      editorAnalytics.milestone('game_level_created', 'game')
       setSelection(undefined)
       setDefinitionInspection(undefined)
       setViewportView('scene')
@@ -293,6 +294,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     const starter = createGameStarterLevel(source?.levels.length ?? 0, request)
     const gameId = crypto.randomUUID()
     if (onEdit('Create game', current => createConfiguredGame(current, request, starter, gameId)) === false) return false
+    editorAnalytics.milestone('game_created', 'game')
     setSelection(undefined)
     setDefinitionInspection(undefined)
     setViewportView('scene')

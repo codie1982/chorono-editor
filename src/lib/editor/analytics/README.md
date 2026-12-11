@@ -60,6 +60,12 @@ izin devam ediyorsa geri dönen kullanıcıyı tanıyan çerezleri silmez.
 | --- | --- |
 | `editor_open` | Sayfa ömründe en fazla bir kez, izin ve etiket hazır olduktan sonra |
 | `project_created`, `project_opened`, `project_saved` | Sabit `source` kategorisi: `folder`, `scene-json` veya `new` |
+| `project_open_failed`, `project_save_failed` | Açık proje eylemi başarısız olduğunda `source` ve `failure_reason`. Kategoriler `open_error`, `disk_conflict`, `project_busy`, `write_error`. |
+| `mcp_connected`, `mcp_connection_failed` | Kullanıcının MCP eşleştirme isteği sonuçlandığında. Gerçek ajan işlemleri ayrı olaylarda `interaction_source=mcp` alır. |
+| `timeline_created`, `state_machine_created`, `parameter_wire_created` | Başarılı 2D kaynak komutu ve kaynak atfı. Bir native MCP batch her oluşturma türü için bir olay üretir. |
+| `model_scene_created` | Boş yerel 3D sahnenin başarılı oluşturulması. Kullanıcı ve native MCP komutu ayrı kaynak değerleri alır. |
+| `model_render_submitted`, `model_render_submit_failed` | 3D masaüstü Render kuyruğuna teslim sonucu. Hazırlığı iptal edilen iş olay üretmez. |
+| `game_created`, `game_level_created` | Game ya da ayrı bir Level oluşturma işlemi başarıyla kaydedildiğinde. Game şablonuyla birlikte gelen ilk bölüm ayrıca sayılmaz. |
 | `asset_imported` | Başarılı kaynak eklemede `format`, `workspace`, `editor_mode`, `interaction_source` |
 | `workspace_changed` | Görünen masaüstü geçişinde `workspace`, `previous_workspace`, `editor_mode`, `interaction_source=user` |
 | `object_selected` | Değişen ve boş olmayan seçimde `selection_kind`, `workspace`, `editor_mode`, `interaction_source` |
@@ -73,15 +79,17 @@ ve `mcp` ile sınırlıdır. Kaynak bilgisi gerçek UI girişinde veya yetkilend
 MCP köprüsünde atanır. MCP istemcisi bu değeri bir argüman olarak belirleyemez.
 
 - **2D.** Tuval, Explorer ve Timeline katman seçimi, açık oynatma başlangıcı,
-  State Machine oluşturma, Wire Parameters ekleme ve mevcut komut/çıktı ölçümü.
+  Timeline, State Machine ve Wire Parameters oluşturma ve mevcut komut/çıktı ölçümü.
   `select_layers` aracı aynı `object_selected` olayını `mcp` ile üretir.
 - **3D.** Görünen nesne seçimi, özel klip oynatma, mevcut Model/Texture komutları
-  ve 3D dosya çıktısı. Yerel MCP 3D kaynak komutları 3D kapsamında ölçülür.
+  ve 3D dosya çıktısı, boş sahne oluşturma ve masaüstü Render kuyruğuna teslim.
+  Yerel MCP 3D kaynak komutları 3D kapsamında ölçülür.
 - **Game.** Game çalışma alanı etkin derlemelerde Actor seçimi, kabul edilen
-  kaynak düzenlemesi, açık oyun önizlemesi ve Web Game paketi çıktısı ölçülür.
+  kaynak düzenlemesi, Game ve Level oluşturma, açık oyun önizlemesi ve Web Game paketi çıktısı ölçülür.
 
 MCP kaynak yazımları commit sınırından ölçülür. Native batch, uygulanmış script
-ve uygulanmış plan birer `apply_edit` olayı üretir. Karışık 2D/3D native batch
+ve uygulanmış plan birer `apply_edit` komut değeri üretir. Native batch içindeki
+Timeline, State Machine ve Wire oluşturma ayrıca işlem başına birer olay üretir. Karışık 2D/3D native batch
 ana sahne kapsamında 2D sayılır. Okuma, dry-run, hatalı işlem, değişiklik
 yapmayan seçim, boşaltma, otomatik odak ve kare başına işlemler kapsam dışındadır.
 Game ve yerel 3D alt nesnelerinin MCP ile UI seçimi bu sürümde açık değildir.
@@ -100,7 +108,7 @@ döndürür. Undo, proje verisi ve kaynak revizyonu UI seçiminden bağımsızd�
 GA4 özel boyutlarında var olan `workspace`, `previous_workspace`,
 `editor_command`, `editor_platform` ve `format` alanlarını kullanın. Yeni raporlar
 için `editor_mode`, `interaction_source`, `selection_kind`, `editor_version`,
-`delivered_format`, `delivery_stage` ve `source` olay kapsamlı boyut olarak
+`delivered_format`, `delivery_stage`, `failure_reason` ve `source` olay kapsamlı boyut olarak
 tanımlanabilir. `duration_ms` olay kapsamlı milisaniye metriğidir. Keşfet'te
 `object_selected` olayını `editor_mode` ve `interaction_source` ile kırın.
 Video tesliminde `format=video`, `delivered_format=mp4` ve

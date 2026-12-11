@@ -151,20 +151,33 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     return loaded ? adoptedRevision : undefined
   }
 
-  /** The native target becomes active only after successful scene adoption. */
-  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision(), action: 'created' | 'opened' = 'opened', target?: ProjectOpenTarget) => {
-    if (!api || !opened || documentSignal.aborted || !canSwitch()) return
-    if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
-    const adoptedRevision = await read(opened.scene, opened.project.name + '.chorono.json', expectedRevision, opened.project.id, target)
-    if (adoptedRevision === undefined) return
-    await api.activate(opened.project.key)
-    active.current = opened.project
-    diskRevision.current = opened.diskRevision
-    setDiskConflict(null)
-    setProject(opened.project)
-    setSavedRevision(adoptedRevision)
-    setLocation('')
-    onProjectReady(!target?.sceneId, target)
+  /** The native target becomes active after adoption. Picker cancellation and
+   * refreshing recents after a successful operation do not count as failures. */
+  const open = async (loadTarget: () => Promise<OpenedDesktopProject | null>, expectedRevision: number,
+    action: 'created' | 'opened' = 'opened', target?: ProjectOpenTarget) => {
+    if (!api) return
+    let adoptedRevision: number | undefined
+    try {
+      const opened = await loadTarget()
+      if (!opened || documentSignal.aborted || !canSwitch()) return
+      if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
+      adoptedRevision = await read(opened.scene, opened.project.name + '.chorono.json', expectedRevision, opened.project.id, target)
+      if (adoptedRevision === undefined) return
+      await api.activate(opened.project.key)
+      active.current = opened.project
+      diskRevision.current = opened.diskRevision
+      setDiskConflict(null)
+      setProject(opened.project)
+      setSavedRevision(adoptedRevision)
+      setLocation('')
+      onProjectReady(!target?.sceneId, target)
+    } catch (failure) {
+      if (action === 'opened' && (!documentSignal.aborted || adoptedRevision !== undefined)
+        && !(failure instanceof Error && failure.name === 'AbortError')) {
+        editorAnalytics.projectFailed('open', 'folder', 'open_error')
+      }
+      throw failure
+    }
     editorAnalytics.project(action, 'folder')
     await refreshRecent()
   }
@@ -177,7 +190,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       if (!settings.copy) {
         // The scene factory needs a name before the desktop store names the folder and first scene.
         const initial = createWelcomeProject({ ...settings, name: name.trim() || 'Untitled Project' })
-        await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
+        await open(() => api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
         return
       }
       const previews = getPreviews()
@@ -185,7 +198,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
         async (lease, context) => {
           const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true, previews })
           if (!context.isCurrent()) return
-          await open(created, revision, 'created')
+          await open(async () => created, revision, 'created')
         }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
     })
   }
@@ -196,6 +209,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     if (!api || !project || !canSwitch()) return false
     const expectedDiskRevision = diskRevision.current
     if (!expectedDiskRevision) {
+      editorAnalytics.projectFailed('save', 'folder', 'disk_conflict')
       setDiskConflict(recoveredConflict)
       return false
     }
@@ -209,6 +223,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           if (active.current?.key !== project.key || diskRevision.current !== expectedDiskRevision) return
           if (!result.ok) {
             if (!context.isCurrent()) return
+            editorAnalytics.projectFailed('save', 'folder', result.code === 'REVISION_CONFLICT' ? 'disk_conflict' : 'project_busy')
             if (result.code === 'REVISION_CONFLICT') {
               setDiskConflict('The project changed on disk. Your edits are still open.')
             } else {
@@ -229,7 +244,11 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           const failedOutputs = [result.mirrorsSaved === false && 'scene files', result.checkpointSaved === false && 'project version'].filter(Boolean)
           if (failedOutputs.length) toast.warning('Project source saved', { detail: `Update failed for ${failedOutputs.join(' and ')}.` })
           else toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
-        }, message => { setError(message); toast.error('Could not save project', { detail: message }) })
+        }, message => {
+          if (!saved) editorAnalytics.projectFailed('save', 'folder', 'write_error')
+          setError(message)
+          toast.error('Could not save project', { detail: message })
+        })
     })
     return saved && getRevision() === revision && active.current?.key === project.key
   }
@@ -312,15 +331,15 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     revealProject: (key: string) => { if (api) void run(() => api.revealProject(key)) },
     openFolder: () => {
       const revision = getRevision()
-      if (api && allowReplacement()) void run(async () => open(await api.open(), revision))
+      if (api && allowReplacement()) void run(() => open(() => api.open(), revision))
     },
     openRecent: (key: string, target?: ProjectOpenTarget) => {
       const revision = getRevision()
-      if (api && allowReplacement()) void run(async () => open(await api.openRecent(key), revision, 'opened', target))
+      if (api && allowReplacement()) void run(() => open(() => api.openRecent(key), revision, 'opened', target))
     },
     reload: () => {
       const revision = getRevision()
-      if (api && project && allowReplacement()) void run(async () => open(await api.openRecent(project.key), revision))
+      if (api && project && allowReplacement()) void run(() => open(() => api.openRecent(project.key), revision))
     },
     removeRecent: (key: string) => {
       if (api) void run(async () => { await api.removeRecent(key); await refreshRecent() })

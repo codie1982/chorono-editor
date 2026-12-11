@@ -1,11 +1,15 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { editorAnalytics } from '@/lib/editor/analytics'
+import type { AnalyticsWorkspace } from '@/lib/editor/analytics/events'
 import type { MCPHost } from '@/lib/mcp/editor'
 import {withEditorReply} from '@/lib/mcp/output/EditorReply'
 import type { BridgeJob } from '@/lib/mcp/protocol'
 import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
 
-export function useMCPBridge(host: MCPHost) {
+/** Own a local editor pairing and poll lifetime. Usage events describe the
+ * outcome of the user's pair request and exclude connection credentials. */
+export function useMCPBridge(host: MCPHost, workspace: AnalyticsWorkspace = '2d') {
   const hostRef = useRef(host)
   hostRef.current = host
   const [enabled, setEnabled] = useState(false)
@@ -34,7 +38,10 @@ export function useMCPBridge(host: MCPHost) {
     if (current) await fetch('/api/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${current.token}` }, body: JSON.stringify({ op: 'disconnect', sessionId: current.id }) }).catch(() => {})
   }, [])
 
+  const connecting = useRef(false)
   const connect = useCallback(async () => {
+    if (connecting.current || connectionRef.current) return
+    connecting.current = true
     try {
       setError(''); setStatus('Connecting…')
       const response = await fetch('/api/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'pair', label: hostRef.current.editor.getScene().composition.id || 'Chorono scene' }) })
@@ -42,8 +49,12 @@ export function useMCPBridge(host: MCPHost) {
       if (!response.ok) throw new Error(data.error)
       setConnection(data)
       setStatus('Connected')
-    } catch (error) { setError((error as Error).message); setStatus('Disconnected') }
-  }, [])
+      editorAnalytics.milestone('mcp_connected', workspace)
+    } catch (error) {
+      editorAnalytics.milestone('mcp_connection_failed', workspace)
+      setError((error as Error).message); setStatus('Disconnected')
+    } finally { connecting.current = false }
+  }, [workspace])
 
   useEffect(() => {
     if (!connection) return

@@ -58,7 +58,7 @@ import type { AgentHandoffContext } from '../agentHandoff/prompt'
 import type { LayerSelection } from '../selection/layerSelection'
 import { captureSceneSelection } from './selection/SceneSelection'
 import { SELECT_LAYERS, selectSceneLayers } from './selection/selectLayers'
-import type { AnalyticsCommand } from '../editor/analytics/events'
+import { commandMilestone, type AnalyticsCommand, type AnalyticsMilestone } from '../editor/analytics/events'
 import {
   prepareMCPRigidBake,
   prepareMCPVoronoiBake,
@@ -104,6 +104,8 @@ export interface MCPHost {
   /** Optional usage observer, called only after a changed scene is committed.
    * The bridge supplies bounded metadata; names and tool arguments stay local. */
   onCommandCommitted?: (command: AnalyticsCommand, workspace: '2d' | '3d') => void
+  /** Observe dedicated feature events from committed native batches and scene creation. */
+  onMilestone?: (milestone: AnalyticsMilestone, workspace: '2d' | '3d') => void
   /** Observe successful native imports without receiving names, IDs or bytes. */
   onAssetImported?: (format: string, workspace: '2d' | '3d') => void
 }
@@ -558,7 +560,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           }
           const command = makeImportProjectModelCmd(owner, imported.assets, name)
           const result = commit(command.execute(before), createEmpty ? 'Create 3D scene' : 'Import 3D scene', {}, undefined, 'edit_model', '3d')
-          if (!createEmpty) host.onAssetImported?.(imported.format, '3d')
+          if (createEmpty) host.onMilestone?.('model_scene_created', '3d')
+          else host.onAssetImported?.(imported.format, '3d')
           return result
         }
         const result = commit(new ImportTransactionBuilder().build(imported, { timelineId: args.timelineId ?? host.selectedTimelineId, startMs: args.startMs ?? host.currentTimeMs }).execute(before), 'MCP import asset')
@@ -575,6 +578,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     let viewportProjection: Depth25DView | undefined
     const authoring = new AuthoringHintCollector()
     let analyticsCommand: AnalyticsCommand | undefined
+    const batchMilestones = new Set<AnalyticsMilestone>()
     let includes2D = false, includes3D = false
     for (const call of calls) {
       await validateToolCall(call.name, call.arguments, { withinBatch: true })
@@ -593,6 +597,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         if (next !== working) {
           if (implementation.includes('model3d')) includes3D = true
           else includes2D = true
+          if (method === 'batch_actions') {
+            const milestone = commandMilestone(command.analyticsCommand)
+            if (milestone) batchMilestones.add(milestone)
+          }
           analyticsCommand = method === 'batch_actions' ? 'apply_edit'
             : command.analyticsCommand ?? (includes3D ? 'edit_model' : undefined)
         }
@@ -602,7 +610,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       }
       assertScene(working)
     }
-    return commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints,
-      viewportProjection, analyticsCommand, includes3D && !includes2D ? '3d' : '2d')
+    const workspace = includes3D && !includes2D ? '3d' : '2d'
+    const result = commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints,
+      viewportProjection, analyticsCommand, workspace)
+    if (working !== before) batchMilestones.forEach(milestone => host.onMilestone?.(milestone, workspace))
+    return result
   })
 }

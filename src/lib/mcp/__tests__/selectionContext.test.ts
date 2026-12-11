@@ -195,4 +195,20 @@ describe('MCP explicit UI selection', () => {
       expect(committed).toHaveBeenCalledExactlyOnceWith('delete_layer', '2d')
     } finally { await editor.close() }
   })
+  it('publishes dedicated timeline creation once per committed native batch', async () => {
+    const editor = fakeEditor()
+    try {
+      editor.replaceDocument(fixture())
+      const milestone = vi.fn(), committed = vi.fn()
+      editor.host.onMilestone = milestone
+      editor.host.onCommandCommitted = committed
+      const create = (id: string) => ({ name: 'create_timeline', arguments: { id, durationMs: 1000 } })
+      await editor.call('batch_actions', { actions: [create('new-one'), create('new-two')] })
+      expect(committed).toHaveBeenCalledExactlyOnceWith('apply_edit', '2d')
+      expect(milestone).toHaveBeenCalledExactlyOnceWith('timeline_created', '2d')
+      await expect(editor.call('batch_actions', { actions: [create('not-committed'), create('new-one')] })).rejects.toThrow()
+      expect(milestone).toHaveBeenCalledOnce()
+      expect(editor.host.editor.getScene().timelines.some(timeline => timeline.id === 'not-committed')).toBe(false)
+    } finally { await editor.close() }
+  })
 })

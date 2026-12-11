@@ -819,6 +819,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       setLayerSelection(selection, () => editorAnalytics.selected('layer', '2d', 'mcp'))
     } : undefined,
     onCommandCommitted: (command, workspace) => editorAnalytics.command(command, workspace, 'mcp'),
+    onMilestone: (milestone, workspace) => editorAnalytics.milestone(milestone, workspace, 'mcp'),
     onAssetImported: (format, workspace) => editorAnalytics.imported(format, workspace, 'mcp'),
     getLiveFrame: () => frame,
     getDisplayedRig: () => ({ frame, autoKey: isAutoKeyActive(), clock: expressionAuthoringClock, editingBlocked: isPlaying || manualPreview || !!runtime.segmentState }),
@@ -828,7 +829,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setParameter: runtime.setParamOverride, dispatchEvent: runtime.dispatchSMEvent,
     getAudioState: () => audioTransport.getState(),
     getAgentHandoff: id => agentHandoffStore.get(id),
-  })
+  }, visibleWorkspace)
   const [pendingAgentHandoff, setPendingAgentHandoff] = useState<{
     intent: 'edit' | 'ask'; context: AgentHandoffContext
   } | null>(null)
@@ -2174,7 +2175,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         editorAnalytics.project('opened', 'scene-json')
         welcome.close()
         toast.success(`Loaded scene from ${files[0].name}`)
-      }, error => welcome.setError(`Could not open project: ${error.message}`)) } })
+      }, error => {
+        editorAnalytics.projectFailed('open', 'scene-json', 'open_error')
+        welcome.setError(`Could not open project: ${error.message}`)
+      }) } })
   }
 
   const newScene = useCallback((settings?: WelcomeProjectSettings): boolean => {
@@ -2700,7 +2704,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       const name = validateProjectModelName(scene, resolveDocumentName('', scene.projectModelScenes?.map(model => model.name)))
       setSceneNameDialog(undefined)
       changeDesktopWorkspace('3d')
-      await openDesktopModel(createEmptyModelFile(), name, defaultModelRenderSettings(), gameFolder)
+      if (await openDesktopModel(createEmptyModelFile(), name, defaultModelRenderSettings(), gameFolder))
+        editorAnalytics.milestone('model_scene_created', '3d')
     } catch (error) {
       toast.error('Could not create the 3D scene', { detail: (error as Error).message })
     } finally {
