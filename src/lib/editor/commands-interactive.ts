@@ -141,6 +141,7 @@ export function makeAddParameterWireCmd(wire: ParameterWire, validate = true): E
   let hadCollection = false
   return {
     label: 'Add Parameter Wire',
+    analyticsCommand: 'add_parameter_wire',
     execute: (scene) => {
       if (validate) {
         if (scene.parameterWires?.some(item => item.id === wire.id)) throw new Error('Wire id must be unique.')

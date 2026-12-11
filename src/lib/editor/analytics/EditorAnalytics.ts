@@ -1,9 +1,16 @@
 import { ANALYTICS_CONSENT_KEY } from './policy'
-import { analyticsCommands, analyticsWorkspaces, type AnalyticsCommand, type AnalyticsWorkspace } from './events'
+import { analyticsCommands, analyticsLocation, analyticsWorkspaces, interactionSources, selectionKinds,
+  type AnalyticsCommand, type AnalyticsWorkspace, type InteractionSource, type SelectionKind } from './events'
 
 export type AnalyticsChoice = 'unknown' | 'allowed' | 'denied' | 'dismissed'
-export type OutputFormat = 'editor-json' | 'runtime-json' | 'legacy-runtime-json' | 'web-player-json' | 'html' | 'clipboard' |
-  'png' | 'jpeg' | 'webp' | 'svg' | 'sequence' | 'lottie-json' | 'dotlottie' | 'after-effects' | 'video' | 'audio'
+const outputFormats = ['editor-json', 'runtime-json', 'legacy-runtime-json', 'web-player-json', 'html', 'clipboard',
+  'png', 'jpeg', 'webp', 'svg', 'sequence', 'lottie-json', 'dotlottie', 'after-effects', 'video', 'audio',
+  'glb', 'model-file', 'game-web', 'mp4'] as const
+export type OutputFormat = typeof outputFormats[number]
+export interface OutputDelivery {
+  readonly format: OutputFormat
+  readonly stage: 'download' | 'handoff'
+}
 export type OutputOutcome = 'completed' | 'failed' | 'cancelled'
 export interface AnalyticsSnapshot {
   readonly ready: boolean
@@ -22,8 +29,6 @@ export interface AnalyticsStorage {
   setItem(key: string, value: string): void
 }
 
-const outputFormats: readonly string[] = ['editor-json', 'runtime-json', 'legacy-runtime-json', 'web-player-json', 'html', 'clipboard',
-  'png', 'jpeg', 'webp', 'svg', 'sequence', 'lottie-json', 'dotlottie', 'after-effects', 'video', 'audio']
 const initial: AnalyticsSnapshot = { ready: false, eligible: false, storageAvailable: false, choice: 'unknown', status: 'off' }
 
 /** Owns optional editor usage measurement, independent of scenes and diagnostics.
@@ -110,41 +115,62 @@ export class EditorAnalytics {
   }
 
   /** Record actual import adoption, reducing MIME types to a bounded format category. */
-  imported(format: string): void {
+  imported(format: string, workspace?: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
+    if (!interactionSources.includes(source) || (workspace && !analyticsWorkspaces.includes(workspace))) return
     const known = new Map([['application/lottie+json', 'lottie'], ['application/dotlottie', 'dotlottie'],
       ['application/ae-package', 'after-effects'], ['model/gltf-binary', 'gltf'], ['model/gltf+json', 'gltf'],
       ['application/x-blender', 'blend'], ['image/svg+xml', 'svg']])
     const category = known.get(format) ?? /^(image|audio|video)\//.exec(format)?.[1] ?? 'other'
-    this.send('asset_imported', { format: category })
+    this.send('asset_imported', { format: category, ...(workspace && analyticsLocation(workspace)), ...(workspace && { interaction_source: source }) })
   }
 
   /** Record a visible workspace transition, optionally including its known origin. */
   workspace(mode: AnalyticsWorkspace, previous?: AnalyticsWorkspace): void {
     if (mode === previous || !analyticsWorkspaces.includes(mode)) return
-    this.send('workspace_changed', { workspace: mode,
+    this.send('workspace_changed', { ...analyticsLocation(mode), interaction_source: 'user',
       ...(previous && analyticsWorkspaces.includes(previous) ? { previous_workspace: previous } : {}) })
   }
 
-  /** Accept only catalogued command and workspace IDs, even at JS call sites. */
-  command(command: AnalyticsCommand, workspace: AnalyticsWorkspace): void {
-    if (analyticsCommands.includes(command) && analyticsWorkspaces.includes(workspace))
-      this.send('editor_command_used', { editor_command: command, workspace })
+  /** Record a committed command with catalogued action, workspace and trusted origin. */
+  command(command: AnalyticsCommand, workspace: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
+    if (analyticsCommands.includes(command) && analyticsWorkspaces.includes(workspace) && interactionSources.includes(source))
+      this.send('editor_command_used', { editor_command: command, ...analyticsLocation(workspace), interaction_source: source })
+  }
+
+  /** Record a changed, nonempty object selection. The caller supplies only the
+   * family, workspace and actual interaction origin. Selection IDs stay local. */
+  selected(kind: SelectionKind, workspace: AnalyticsWorkspace, source: InteractionSource): void {
+    if (selectionKinds.includes(kind) && analyticsWorkspaces.includes(workspace) && interactionSources.includes(source))
+      this.send('object_selected', { selection_kind: kind, ...analyticsLocation(workspace), interaction_source: source })
+  }
+
+  /** Record explicit preview playback after the owning player accepts Start. */
+  previewStarted(workspace: AnalyticsWorkspace, source: InteractionSource = 'user'): void {
+    if (analyticsWorkspaces.includes(workspace) && interactionSources.includes(source))
+      this.send('editor_preview_started', { ...analyticsLocation(workspace), interaction_source: source })
   }
 
   /** Start one output measurement. The returned idempotent completion records
    * monotonic elapsed milliseconds, bounded to one day, only in the same consent
    * generation. It retains scalar labels/time only, never a scene/result/error. */
-  beginOutput(format?: OutputFormat): (outcome: OutputOutcome) => void {
-    if (!format || !outputFormats.includes(format) || !this.send('export_started', { format })) return () => {}
+  beginOutput(format?: OutputFormat, workspace?: AnalyticsWorkspace, source: InteractionSource = 'user'):
+    (outcome: OutputOutcome, delivery?: OutputDelivery) => void {
+    if (!format || !outputFormats.includes(format) || !interactionSources.includes(source)
+      || (workspace && !analyticsWorkspaces.includes(workspace))) return () => {}
+    const context = workspace ? { ...analyticsLocation(workspace), interaction_source: source } : undefined
+    if (!this.send('export_started', { format, ...context })) return () => {}
     const generation = this.generation, started = this.clock()
     let finished = false
-    return outcome => {
+    return (outcome, delivery) => {
       if (finished) return
       finished = true
       this.synchronize()
       if (generation !== this.generation || !['completed', 'failed', 'cancelled'].includes(outcome)) return
       const duration_ms = Math.round(Math.min(86_400_000, Math.max(0, this.clock() - started)))
-      this.send(`export_${outcome}`, { format, duration_ms: Number.isFinite(duration_ms) ? duration_ms : 0 })
+      const delivered = outcome === 'completed' && delivery && outputFormats.includes(delivery.format)
+        && ['download', 'handoff'].includes(delivery.stage)
+        ? { delivered_format: delivery.format, delivery_stage: delivery.stage } : undefined
+      this.send(`export_${outcome}`, { format, ...context, ...delivered, duration_ms: Number.isFinite(duration_ms) ? duration_ms : 0 })
     }
   }
 

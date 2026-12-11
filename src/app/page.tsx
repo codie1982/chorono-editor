@@ -52,6 +52,8 @@ import { resolveSelectedKeyframes } from '@/lib/timeline/keyframeSelection'
 import { buildViewportNudgeCommand } from '@/lib/editor/viewportNudge'
 import { makeSelectionSoloCmd } from '@/lib/editor/selectionSolo'
 import { combineLayerSelection, createLayerSelection, retainLayerSelection, toggleLayerSelection } from '@/lib/selection/layerSelection'
+import { useLayerSelectionState } from '@/lib/selection/useLayerSelectionState'
+import type { InteractionSource } from '@/lib/editor/analytics/events'
 import { useSnapSettings }     from './hooks/useSnapSettings'
 import { useKeyframeClipboard } from './hooks/useKeyframeClipboard'
 import { useAssetCache }       from './hooks/useAssetCache'
@@ -399,7 +401,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // ── Central scene state with history + transactions ──────────────────────
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
-  const editor = useEditorState(initialScene, session.history, undefined, desktop ? selectedDesktopMode : undefined)
+  const editor = useEditorState(initialScene, session.history, undefined, desktop ? selectedDesktopMode : '2d')
   const detail = useItemDetail(editor)
   const detailId = detail.session?.id
   const [modelArea, setModelArea] = useState<{ detailId: string; workspace: ModelWorkspace }>()
@@ -477,7 +479,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   })
 
   // ── Local UI selection / modal state (not part of scene history) ─────────
-  const [layerSelection, setLayerSelection] = useState(() => createLayerSelection(scene.layers[0] ? [scene.layers[0].id] : [], scene.layers[0]?.id ?? null))
+  const [layerSelection, setLayerSelection, getLayerSelection] = useLayerSelectionState(() => createLayerSelection(scene.layers[0] ? [scene.layers[0].id] : [], scene.layers[0]?.id ?? null))
   const selectedLayerId = layerSelection.primaryId
   const [textEditRequestId, setTextEditRequestId] = useState<string | null>(null)
   // Legacy panel props accept Set; lend them a copy rather than mutable state.
@@ -734,11 +736,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     restore: { document: layerFocusDocument, timeMs: project2DPlayhead(editor.committedHistory).timeMs },
   })
 
+  /** Attribute explicit starts while autoplay and programmatic pauses remain local. */
+  const togglePreview = useCallback((source: InteractionSource) => {
+    if (handlePlayToggle()) editorAnalytics.previewStarted('2d', source)
+  }, [handlePlayToggle])
+  const toggleUserPreview = useCallback(() => togglePreview('user'), [togglePreview])
+
   const detailHeaderRef = useInactiveDetailSurface<HTMLElement>(!!detail.session)
   const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
   const gameWorkspace = editor.committedHistory.gameWorkspace
   const [gameBuildOutput, setGameBuildOutput] = useState<GameBuildOutput>()
+  const gameBuildInFlight = useRef<AbortSignal>()
   const gameDock = useGameDock(desktop && desktopMode === 'game' && displayAvailable, gamePreviewActive,
     !!gameWorkspace?.present?.levels.length)
   const [floatingPanels, setFloatingPanels] = useState<Record<string, { x: number; y: number } | null>>({})
@@ -801,12 +810,21 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const runtime = useInteractiveRuntime(playbackScene, { playbackDriven: isPlaying })
   const mcp = useMCPBridge({ editor, assets: assetCache, selectedTimelineId: selectedTlId, currentTimeMs, isPlaying,
     simulationFamilyBake: { rope: ropeBake, cloth: clothBake, liquid: liquidBake, smoke: smokeBake },
-    getLayerSelection: () => layerSelection,
+    getLayerSelection,
+    setLayerSelection: (!desktop || graphicsOpen) && !detail.session && !gamePreviewActive ? selection => {
+      if (creatingScene) throw new Error('Finish the scene setup before selecting layers.')
+      const scope = layerIsolation.contentScope
+      if (scope && Array.from(selection.selectedIds).some(id => !scope.has(id))) throw new Error('Select layers within the isolated workspace.')
+      if (!selection.primaryId) setSelectedKfIds(new Set())
+      setLayerSelection(selection, () => editorAnalytics.selected('layer', '2d', 'mcp'))
+    } : undefined,
+    onCommandCommitted: (command, workspace) => editorAnalytics.command(command, workspace, 'mcp'),
+    onAssetImported: (format, workspace) => editorAnalytics.imported(format, workspace, 'mcp'),
     getLiveFrame: () => frame,
     getDisplayedRig: () => ({ frame, autoKey: isAutoKeyActive(), clock: expressionAuthoringClock, editingBlocked: isPlaying || manualPreview || !!runtime.segmentState }),
     getRuntimeState: () => ({ parameters: Object.fromEntries(runtime.paramValues), stateMachines: Array.from(runtime.smRuntimes.values(), rt => ({id:rt.sm.id,stateId:rt.currentStateId,stateName:rt.currentState?.name,timelineId:rt.activeTimelineId})) }),
     setRuntimeTest: runtime.setSMTestActive,
-    selectTimeline, isolateTimelines: setMCPTimelineIds, seek: handleSeek, playToggle: handlePlayToggle, setSpeed: setPlaybackSpeed,
+    selectTimeline, isolateTimelines: setMCPTimelineIds, seek: handleSeek, playToggle: () => togglePreview('mcp'), setSpeed: setPlaybackSpeed,
     setParameter: runtime.setParamOverride, dispatchEvent: runtime.dispatchSMEvent,
     getAudioState: () => audioTransport.getState(),
     getAgentHandoff: id => agentHandoffStore.get(id),
@@ -983,11 +1001,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Replace a bulk selection in one React update; keep its preferred primary
    * only if selected. Copy now so callers cannot mutate queued UI state. */
-  const replaceLayerSelection = useCallback((ids: Iterable<string>, primaryId?: string | null) => {
+  const replaceLayerSelection = useCallback((ids: Iterable<string>, primaryId?: string | null, fromUser = false) => {
     const selected = new Set(ids)
     setLayerSelection(previous => createLayerSelection(selected,
-      primaryId === undefined ? previous.primaryId : primaryId))
-  }, [])
+      primaryId === undefined ? previous.primaryId : primaryId),
+    fromUser ? () => editorAnalytics.selected('layer', '2d', 'user') : undefined)
+  }, [setLayerSelection])
+  const replaceLayerSelectionFromUser = useCallback((ids: Iterable<string>, primaryId?: string | null) =>
+    replaceLayerSelection(ids, primaryId, true), [replaceLayerSelection])
 
   const selectArrayRoots = useCallback((ids: readonly string[]) => replaceLayerSelection(ids, ids[0] ?? null), [replaceLayerSelection])
   const destruction = useDestructionPreview(editor, scene, selectedLayerId, currentTimeMs,
@@ -1007,11 +1028,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Click replaces selection; Shift-click toggles. Primary and membership
    * change atomically, including when the primary or final member is removed. */
-  const selectLayer = useCallback((id: string | null, shiftHeld = false) => {
+  const selectLayer = useCallback((id: string | null, shiftHeld = false, fromUser = false) => {
     if (id == null) setSelectedKfIds(new Set())
     setLayerSelection(previous => id == null ? createLayerSelection([])
-      : shiftHeld ? toggleLayerSelection(previous, id) : createLayerSelection([id], id))
-  }, [])
+      : shiftHeld ? toggleLayerSelection(previous, id) : createLayerSelection([id], id),
+    fromUser ? () => editorAnalytics.selected('layer', '2d', 'user') : undefined)
+  }, [setLayerSelection])
+  const selectLayerFromUser = useCallback((id: string | null, shiftHeld = false) =>
+    selectLayer(id, shiftHeld, true), [selectLayer])
   const pickSplineToAttach = useSplineAttachPicking({ layer: selectedLayer, controller: splineEdit,
     getScene: editor.getScene, dispatch: dispatchCommand, timeMs: currentTimeMs, overrides: frame.overrides, onSelectLayer: selectLayer,
     disabled: isPlaying || manualPreview || !!detail.session, isTransactionActive: editor.isTransactionActive,
@@ -2283,7 +2307,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onTimelineNavigate: timelineAuthoring.navigate,
     onUndo: undo,
     onRedo: redo,
-    onPlayToggle: handlePlayToggle,
+    onPlayToggle: toggleUserPreview,
     onStepBack:    (frames) => handleSeek(Math.max(0, currentTimeMs - (frames * 1000) / frameRate)),
     onStepForward: (frames) => handleSeek(Math.min(maxDuration, currentTimeMs + (frames * 1000) / frameRate)),
     onNudgeSelected: nudgeSelected,
@@ -2620,7 +2644,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const source = editor.getCommittedHistory().gameWorkspace?.present
     if (!source) return
     const signal = editor.getDocumentSignal()
-    if (gameBuildOutput?.document === signal && gameBuildOutput.state === 'building') return
+    if (gameBuildInFlight.current === signal) return
     const game = source.games.find(item => item.id === gameId)
     if (!game) {
       const detail = 'The selected Game is no longer available.'
@@ -2628,18 +2652,25 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       toast.error('Could not export web game', { detail })
       return
     }
+    gameBuildInFlight.current = signal
+    const measured = editorAnalytics.beginOutput('game-web', 'game')
     setGameBuildOutput({ document: signal, state: 'building', message: 'Preparing web game package…' })
     void downloadGameWebPackage(source, { gameId: game.id }, gameVisualSources, signal)
       .then(() => {
         if (signal.aborted) return
+        measured('completed', { format: 'game-web', stage: 'download' })
         setGameBuildOutput({ document: signal, state: 'ready', message: 'Web game package ready.' })
         toast.success('Web game package ready')
       })
       .catch((error: unknown) => {
         if (signal.aborted) return
         const detail = error instanceof Error ? error.message : String(error)
+        measured('failed')
         setGameBuildOutput({ document: signal, state: 'failed', message: detail })
         toast.error('Could not export web game', { detail })
+      }).finally(() => {
+        measured('cancelled')
+        if (gameBuildInFlight.current === signal) gameBuildInFlight.current = undefined
       })
   }
   /** Route stable project scene IDs into Modeling without replacing the active
@@ -2813,7 +2844,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     deleteLayers,
     groupLayers: (ids) => {
       if (ids.length === 0) return
-      replaceLayerSelection(ids, ids[0])
+      replaceLayerSelectionFromUser(ids, ids[0])
       void groupLayers(ids)
     },
     ungroupGroup: ungroupLayer,
@@ -3132,8 +3163,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     layers={scene.layers}
                     selectedId={selectedLayerId}
                     selectedIds={selectedLayerIds}
-                    onSelect={selectLayer}
-                    onSelectLayers={replaceLayerSelection}
+                    onSelect={selectLayerFromUser}
+                    onSelectLayers={replaceLayerSelectionFromUser}
                     onIsolateSelection={() => layerIsolation.enter(Array.from(selectedLayerIds.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : []))}
                     onExitIsolation={layerIsolation.exit} isolationActive={layerIsolation.active}
                     onEditContent={openItemDetail}
@@ -3183,8 +3214,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     timeline={selectedTimelineForGhost}
                     selectedId={selectedLayerId}
                     selectedIds={selectedLayerIds}
-                    onSelect={(id, shift, meta) => selectLayer(id, shift || meta)}
-                    onSelectLayers={replaceLayerSelection}
+                    onSelect={(id, shift, meta) => selectLayerFromUser(id, shift || meta)}
+                    onSelectLayers={replaceLayerSelectionFromUser}
                     onPickLayer={id => pivotPicking.choose(id) || pickSplineToAttach(id)}
                     onRename={renameLayer}
                     onToggleFlag={toggleLayerFlag}
@@ -3317,13 +3348,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onTextEditRequestDone={() => setTextEditRequestId(null)}
                     selectedLayerIds={isolatedSelectedIds}
                     assets={assetCache}
-                    onSelectLayer={selectLayer}
+                    onSelectLayer={selectLayerFromUser}
                     onPickSurfaceSource={surfaceSourcePick?.document === importDocument && surfaceSourcePick.layerId === selectedLayerId ? ids => {
                       const id = ids.find(candidate => candidate !== surfaceSourcePick.layerId && scene.layers.some(layer =>
                         layer.id === candidate && (surfaceSourcePick.particle ? layer.type === 'particleEmitter' : layer.type !== 'audio')))
                       if (id) { setPickedSurfaceSource({ layerId: surfaceSourcePick.layerId, sourceId: id }); setSurfaceSourcePick(undefined) }
                     } : undefined}
-                    onSelectLayers={ids => replaceLayerSelection(ids, ids[0])}
+                    onSelectLayers={ids => replaceLayerSelectionFromUser(ids, ids[0])}
                     onAgentHandoff={handleAgentHandoff}
                     onAgentConnections={openAgentConnections}
                     overrides={frame.overrides}
@@ -3404,7 +3435,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     snap={snap}
                     onSelectByGeometry={(ids, mode) => {
                       const incoming = new Set(ids)
-                      setLayerSelection(previous => combineLayerSelection(previous, incoming, mode))
+                      setLayerSelection(previous => combineLayerSelection(previous, incoming, mode),
+                        () => editorAnalytics.selected('layer', '2d', 'user'))
                     }}
                     selectionContainMode={selectionContainMode}
                     selectionStyle={selectionStyle}
@@ -3642,10 +3674,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                       isPlaying={isPlaying}
                       playbackSpeed={playbackSpeed}
                       onTimeChange={seekAuthoring}
-                      onPlayToggle={handlePlayToggle}
+                      onPlayToggle={toggleUserPreview}
                       onSelectTimeline={id => { setMCPTimelineIds(null); selectTimeline(id) }}
                       onSelectKeyframes={setSelectedKfIds}
-                      onSelectLayer={selectLayer}
+                      onSelectLayer={selectLayerFromUser}
                       onToggleLayerFlag={toggleLayerFlag}
                       onPlaybackSpeedChange={setPlaybackSpeed}
                       onPlaySegment={(tlId, segId, loop) => runtime.playSegment(tlId, segId, loop)}
@@ -3753,7 +3785,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     scene={scene}
                     selectedLayerId={selectedLayerId}
                     onSelectMatched={(ids) => {
-                      replaceLayerSelection(ids, null)
+                      replaceLayerSelectionFromUser(ids, null)
                     }}
                   />
                 ),

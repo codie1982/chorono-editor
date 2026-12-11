@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { emptyScene, newRectLayer } from '../../defaults'
 import { captureAgentHandoffContext } from '../../agentHandoff/prompt'
 import { fakeEditor } from './support/fakeEditor'
@@ -137,5 +137,62 @@ describe('MCP read-time selection context', () => {
       expect((await first.rawCall('get_scene')).selected.layerIds).toEqual(['first'])
       expect((await second.rawCall('get_scene')).selected.layerIds).toEqual(['second'])
     } finally { await first.close(); await second.close() }
+  })
+})
+
+describe('MCP explicit UI selection', () => {
+  it('publishes one changed selection, keeps it outside Undo and reports it to get_scene', async () => {
+    const editor = fakeEditor(), scene = fixture()
+    try {
+      editor.replaceDocument(scene)
+      const publish = vi.fn(selection => editor.setLayerSelection(selection.selectedIds, selection.primaryId))
+      editor.host.setLayerSelection = publish
+      const { documentEpoch, revision } = await editor.rawCall('get_scene')
+      const args = { documentEpoch, expectedRevision: revision, layerIds: ['second', 'first'], primaryLayerId: 'first' }
+      await expect(editor.rawCall('select_layers', args)).resolves.toMatchObject({ changed: true, revision,
+        selected: { primaryLayerId: 'first', layerIds: ['second', 'first'] } })
+      await expect(editor.rawCall('select_layers', args)).resolves.toMatchObject({ changed: false })
+      await expect(editor.rawCall('select_layers', { ...args, layerIds: ['missing'] })).rejects.toThrow('existing layer IDs')
+      const read = await editor.rawCall('get_scene')
+      expect(read.selected.layerIds).toEqual(args.layerIds)
+      expect(read.scene).toEqual(scene)
+      expect(publish).toHaveBeenCalledOnce()
+      expect(editor.historyLength()).toBe(0)
+      await expect(editor.rawCall('select_layers', { documentEpoch, layerIds: [] })).resolves.toMatchObject({ changed: true,
+        selected: { primaryLayerId: null, layerIds: [] }, revision })
+    } finally { await editor.close() }
+  })
+
+  it('rejects stale documents, active drags, forged source and unavailable UI', async () => {
+    const editor = fakeEditor()
+    try {
+      editor.replaceDocument(fixture())
+      const { documentEpoch } = await editor.rawCall('get_scene')
+      const args = { documentEpoch, layerIds: ['first'] }
+      await expect(editor.rawCall('select_layers', { ...args, interaction_source: 'user' })).rejects.toThrow('Invalid arguments')
+      await expect(editor.rawCall('select_layers', args)).rejects.toThrow('does not support layer selection')
+      const publish = vi.fn()
+      editor.host.setLayerSelection = publish
+      editor.setTransactionActive(true)
+      await expect(editor.rawCall('select_layers', args)).rejects.toMatchObject({ code: 'SOURCE_EDITOR_BUSY' })
+      editor.setTransactionActive(false)
+      editor.replaceDocument(fixture())
+      await expect(editor.rawCall('select_layers', args)).rejects.toMatchObject({ code: 'SOURCE_DOCUMENT_CHANGED' })
+      expect(publish).not.toHaveBeenCalled()
+    } finally { await editor.close() }
+  })
+
+  it('observes committed MCP commands once and ignores scene inspection', async () => {
+    const editor = fakeEditor()
+    try {
+      editor.replaceDocument(fixture())
+      const committed = vi.fn()
+      editor.host.onCommandCommitted = committed
+      await editor.rawCall('get_scene')
+      expect(committed).not.toHaveBeenCalled()
+      await editor.call('delete_layer', { layerId: 'first', requestId: 'test-edit' })
+      await editor.call('delete_layer', { layerId: 'first', requestId: 'test-edit' })
+      expect(committed).toHaveBeenCalledExactlyOnceWith('delete_layer', '2d')
+    } finally { await editor.close() }
   })
 })

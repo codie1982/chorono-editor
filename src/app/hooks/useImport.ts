@@ -112,7 +112,7 @@ export function useImport(options: UseImportOptions): UseImportReturn {
         || result.format === 'application/ae-package') && result.timelines[0])
         optionsRef.current.onSelectTimeline?.(result.timelines[0].id)
       if (operation.isCurrent() && sceneName === undefined) reportImportResult(result, label, projectModel)
-      editorAnalytics.imported(result.format)
+      editorAnalytics.imported(result.format, projectModel ? '3d' : '2d')
       return result
     } finally { releaseImportSources(result) }
   }, [])
@@ -190,7 +190,7 @@ export function useImport(options: UseImportOptions): UseImportReturn {
         if (!asset) throw new Error('Choose a single image or model asset.')
         optionsRef.current.dispatchCommand(makeProjectModelAssetCmd(sceneId, group, asset.id, true, asset))
         if (op.isCurrent()) toast.success(`Added ${file.name} to the 3D scene`)
-        if (op.isCurrent()) editorAnalytics.imported(result.format)
+        if (op.isCurrent()) editorAnalytics.imported(result.format, '3d')
         return true
       } finally { releaseImportSources(result) }
     }), [run])

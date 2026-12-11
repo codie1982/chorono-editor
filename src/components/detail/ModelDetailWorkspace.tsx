@@ -63,6 +63,8 @@ import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
 import { readReprojectionSource } from '@/lib/model3d/texture/reproject/readReprojectionSource'
 import type { TextureReprojectionRecord } from '@/lib/model3d/texture/reproject/reprojectionRecords'
+import { editorAnalytics } from '@/lib/editor/analytics'
+import { useLayerSelectionState } from '@/lib/selection/useLayerSelectionState'
 import { IMAGE_DOCUMENT_LIMITS, imageId, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import type { Asset } from '@/lib/asset/types'
 import type { ChronoScene } from '@/lib/types'
@@ -301,7 +303,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   })
   const { handlePause: pauseModel } = model.playback
   useEffect(() => { if (workspace === 'rig') pauseModel() }, [workspace, pauseModel])
-  const [selected, setSelected] = useState(() => createLayerSelection(initialModelSelection?.nodeId
+  const [selected, setSelected] = useLayerSelectionState(() => createLayerSelection(initialModelSelection?.nodeId
     ? [modelSelectionKey({ instanceId: initialModelSelection.instanceId, nodeId: initialModelSelection.nodeId })] : []))
   const [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
   const [sceneTargetKey, setSceneTargetKey] = useState<string>()
@@ -332,16 +334,22 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const selections = useMemo(() => Array.from(selected.selectedIds, modelSelectionFromKey), [selected.selectedIds])
   const isolated = useMemo(() => isolatedKeys?.map(modelSelectionFromKey), [isolatedKeys])
   const isolatedKeySet = useMemo(() => isolatedKeys && new Set(isolatedKeys), [isolatedKeys])
-  const select = (next?: ModelSelection, mode: SelectionMode = 'replace') => {
+  /** Measure changes from explicit 3D picks, independently of automatic creation focus. */
+  const measureSelection = () => editorAnalytics.selected('model_object', `3d_${workspace}`, 'user')
+  const select = (next?: ModelSelection, mode: SelectionMode = 'replace', fromUser = false) => {
     setSceneTargetKey(undefined)
     setScenePlacementSelected(false)
-    setSelected(current => combineLayerSelection(current, next ? [modelSelectionKey(next)] : [], mode))
+    setSelected(current => combineLayerSelection(current, next ? [modelSelectionKey(next)] : [], mode),
+      fromUser ? measureSelection : undefined)
   }
-  const selectMany = (next: readonly ModelSelection[], mode: SelectionMode) => {
+  const selectMany = (next: readonly ModelSelection[], mode: SelectionMode, fromUser = false) => {
     setSceneTargetKey(undefined)
     setScenePlacementSelected(false)
-    setSelected(current => combineLayerSelection(current, next.map(modelSelectionKey), mode))
+    setSelected(current => combineLayerSelection(current, next.map(modelSelectionKey), mode),
+      fromUser ? measureSelection : undefined)
   }
+  const selectFromUser = (target?: ModelSelection, mode: SelectionMode = 'replace') => select(target, mode, true)
+  const selectManyFromUser = (targets: readonly ModelSelection[], mode: SelectionMode) => selectMany(targets, mode, true)
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [panelRequest, setPanelRequest] = useState<ModelPanelRequest & { workspace: ModelWorkspace }>()
   const [duplicationRequest, setDuplicationRequest] = useState<ModelDuplicationRequest & { selection: readonly ModelSelection[] }>()
@@ -1385,7 +1393,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light')
         ? { id: item.id, name: item.name } : undefined })
   }
-  const selectAll = () => selectMany(visibleTargets, 'replace')
+  const selectAll = () => selectMany(visibleTargets, 'replace', true)
   const deleteTargets = (targets: ModelSceneDeletionTargets) => {
     if (draft.isTransactionActive() || stale || !targets.primitiveIds.length && !targets.instanceIds.length && !targets.sceneObjectIds?.length && !targets.shapeIds?.length) return
     const removeFromDraft = (scene: typeof draft.scene) => {
@@ -2500,7 +2508,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onSelect={nodeId => {
           if (manualRig.viewport?.handles.some(handle => handle.boneId === nodeId)) manualRig.select(`${nodeId}:head`)
           else if (nativeRigObject || importedSkin.source?.bones.some(bone => bone.id === nodeId)) setNativeBoneId(nodeId)
-          else select({ instanceId, nodeId })
+          else select({ instanceId, nodeId }, 'replace', true)
         }} />
     </div> },
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
@@ -2515,8 +2523,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onSelect={(target, mode) => {
           if (manualRig.picking) {
             if (target) manualRig.viewport?.linkTarget(target)
-          } else select(target, mode)
-        }} onSelectMany={rigTask && !manualRig.picking ? selectMany : undefined} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
+          } else select(target, mode, true)
+        }} onSelectMany={rigTask && !manualRig.picking ? selectManyFromUser : undefined} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         onOpenContextMenu={(item, x, y, anchor) => openContextMenu(item.selection, item.visibility, x, y, item, anchor)}
         renameRequest={renameRequest} onRename={(target, name) => {
           if (stale) { setRenameRequest(null); return }
@@ -2556,7 +2564,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           editorMenuAction('Object Properties', () => { openPanel('modeling', 'properties'); setPropertiesTab('object') }, menuBlocked || !selection),
           editorMenuAction(isolatedKeys ? 'Exit Isolation' : 'Isolate Selection', toggleIsolation, menuBlocked || !selections.length && !isolatedKeys),
         ] }}
-        onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
+        onSelect={selectFromUser} onSelectMany={selectManyFromUser} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={loopTool.editSelection ?? editSelection ?? undefined}
         softSelection={loopTool.draft ? undefined : softSelection}
         onEditPick={loopTool.draft ? loopTool.pick : selectPoly}
@@ -2792,7 +2800,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     } },
     { id: 'timeline', title: animationLayout === 'combined' ? 'Timeline' : MODEL_ANIMATION_LAYOUTS[animationLayout],
       render: () => <fieldset disabled={stale} className="h-full min-h-0 overflow-hidden bg-[#0b1220]">
-      <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target)}
+      <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target, 'replace', true)}
         viewRequest={activePanelRequest} initialView={animationLayout === 'combined' ? 'timeline' : animationLayout}
         inventory={primary?.isExplicitEmptyScene ? undefined : primary?.inventory} />
     </fieldset> },

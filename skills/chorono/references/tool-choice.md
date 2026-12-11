@@ -12,6 +12,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 
 | Goal | Preferred standard tool | Important distinction |
 | --- | --- | --- |
+| Replace or clear active 2D editor layer selection | `select_layers` | Pass `documentEpoch` and explicit `layerIds` from `get_scene`. `[]` clears. Optional `primaryLayerId` must belong to the new selection. UI focus only, with no source revision, Undo entry or read-token consumption. |
 | Read current editable source and UI selection | `get_scene` | Includes revision, `selected` layer identities, timeline and playhead. Full selected-layer properties stay in `scene.layers`. Legacy `get_scene_json` returns only scene JSON. |
 | List or inspect layers | `list_layers`, `get_layer` | Find ids and read a formatted summary. Legacy inspection is `describe_layer`; neither returns every nested Layer field. |
 | Inspect one timeline | `get_timeline` | Reads its tracks and keys. Legacy name is `describe_timeline`. |

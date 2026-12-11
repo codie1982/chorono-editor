@@ -25,7 +25,7 @@ describe('Google tag transport boundary', () => {
     }])
     expect(config).toEqual(['config', EDITOR_MEASUREMENT_ID, expect.objectContaining({ send_page_view: false,
       page_location: 'https://www.chorono.com/editor', page_title: 'Chorono Editor', page_referrer: '',
-      app_version: '0.6.0', editor_platform: 'desktop', allow_google_signals: false, allow_ad_personalization_signals: false })])
+      app_version: '0.6.0', editor_version: '0.6.0', editor_platform: 'desktop', allow_google_signals: false, allow_ad_personalization_signals: false })])
     h.transport.send('project_created', { source: 'folder' }); expect(h.host.choronoEditorDataLayer).toHaveLength(3)
     h.script.onload?.(); expect(ready).toHaveBeenCalledOnce()
     h.transport.send('project_created', { source: 'folder' })

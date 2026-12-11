@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { editorAnalytics } from '@/lib/editor/analytics'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
 import { downloadBlob } from '@/lib/export/raster/RasterExportEngine'
@@ -52,16 +53,25 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
   const save = async () => {
     if (!resource?.exportGlb || !target || disabled || blocked || inFlight.current) return
     inFlight.current = true; setBusy(true); setStatus('')
+    const outputFormat = !scope || format === 'glb' ? 'glb' : 'model-file'
+    const measured = editorAnalytics.beginOutput(outputFormat, '3d_export')
     try {
       const bytes = await resource.exportGlb(data, outputWidth, outputHeight, lookup)
       if (scope && format !== 'glb') {
         const output = await desktopRender()!.exportScene(...scope, bytes, format, target)
-        if (output) setStatus([`Saved ${output.name}.`, ...output.warnings].join(' '))
+        if (output) {
+          measured('completed')
+          setStatus([`Saved ${output.name}.`, ...output.warnings].join(' '))
+        } else measured('cancelled')
       } else {
         downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }), `${target}.glb`)
+        measured('completed', { format: 'glb', stage: 'download' })
         setStatus('GLB ready to save.')
       }
-    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+    } catch (error) {
+      measured('failed')
+      setStatus(error instanceof Error ? error.message : String(error))
+    }
     finally { inFlight.current = false; setBusy(false) }
   }
   return <section aria-label="3D export" className={styles.panel}>

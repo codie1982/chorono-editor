@@ -28,7 +28,7 @@ export function toolBehavior(implementationName: string, original?: ToolDefiniti
   const readOnly = READERS.has(implementationName)
   const localNonDestructive = NEW_FILES.has(implementationName) || APPEND_ONLY.has(implementationName)
     || RUNTIME_JOB_CONTROLS.has(implementationName) || implementationName === 'list_projects' || implementationName === 'prepare_spline_edit'
-  const transport = implementationName === 'control_playback' || implementationName === 'control_runtime' || implementationName === 'cancel_model3d_render'
+  const transport = implementationName === 'select_layers' || implementationName === 'control_playback' || implementationName === 'control_runtime' || implementationName === 'cancel_model3d_render'
   return {
     ...original,
     readOnlyHint: readOnly,

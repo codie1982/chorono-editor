@@ -161,6 +161,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         onCompleted?.({backend:artifact==='mp4'?'chorono':'builtin',intent,artifact,frameCount,filename},warnings)
         if(artifact==='mp4'||!warnings.length)onClose()
         else setError(warnings.join(' '))
+        return { format: artifact === 'mp4' ? 'mp4' : 'sequence', stage: 'download' }
       },fail,'video')
       return
     }
@@ -186,10 +187,10 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
       const result = await transferToChoronoRender(lease.value.blob, {
         title, fps, intent: toChoronoRenderIntent(intent),
       }, context.signal)
-      if (context.isCurrent()) {
-        onCompleted?.({ backend, intent, artifact, frameCount: result.frameCount }, lease.value.warnings)
-        onClose()
-      }
+      if (!context.isCurrent()) throw new DOMException('Render transfer cancelled', 'AbortError')
+      onCompleted?.({ backend, intent, artifact, frameCount: result.frameCount }, lease.value.warnings)
+      onClose()
+      return { format: 'sequence', stage: 'handoff' }
     }, fail, intent === 'still' ? 'png' : 'video')
   }
 

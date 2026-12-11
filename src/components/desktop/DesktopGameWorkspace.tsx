@@ -43,6 +43,8 @@ import { GameContentLibrary, type GameLibraryHost } from './game/GameContentLibr
 import { gameAnimationLibraryItemId, type GameLibraryItem } from './game/gameLibraryCatalog'
 import { GameDockLayout, type GameEntityCreateAction, type useGameDock } from './game/GameDock'
 import { GameInspector } from './game/GameInspector'
+import { editorAnalytics } from '@/lib/editor/analytics'
+import { sameLayerSelection } from '@/lib/selection/layerSelection'
 import { emptyGameActorSelection, gameActorRows, retainGameSceneSelection, selectGameSceneActor,
   type GameActorSelectionModifiers, type GameDefinitionInspection, type GameInspectionMemory, type GameSceneSelection } from './game/gameInspection'
 import { gameOutputPanels, type GameBuildOutput } from './game/GameOutputPanels'
@@ -344,7 +346,10 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     if (locked) return
     setDefinitionInspection(undefined)
     setFocusActorComponent(false)
-    setSelection(current => selectGameSceneActor(level.id, current, actorOrder, id, modifiers))
+    const next = selectGameSceneActor(level.id, selectionForLevel, actorOrder, id, modifiers)
+    setSelection(next)
+    if (next?.kind === 'entity' && !sameLayerSelection(actorSelection, next.actors))
+      editorAnalytics.selected('game_actor', 'game', 'user')
   }
   /** Inspect the shared source without changing scene selection or issuing an Undo command. */
   const openDefinition = (id: string, componentId?: string, opener?: HTMLButtonElement) => {

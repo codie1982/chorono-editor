@@ -53,14 +53,44 @@ describe('usage analytics consent and lifecycle', () => {
     h.analytics.command('private asset name' as never, '2d')
     expect(h.transport.send.mock.calls).toEqual([
       ['editor_open', {}],
-      ['workspace_changed', { workspace: 'texture', previous_workspace: '3d_uv' }],
-      ['workspace_changed', { workspace: 'game', previous_workspace: 'texture' }],
-      ['editor_command_used', { editor_command: 'move_keyframe', workspace: '3d_animation' }],
+      ['workspace_changed', { workspace: 'texture', previous_workspace: '3d_uv', editor_mode: 'texture', interaction_source: 'user' }],
+      ['workspace_changed', { workspace: 'game', previous_workspace: 'texture', editor_mode: 'game', interaction_source: 'user' }],
+      ['editor_command_used', { editor_command: 'move_keyframe', workspace: '3d_animation', editor_mode: '3d', interaction_source: 'user' }],
     ])
     h.analytics.setConsent('denied')
     h.analytics.command('undo', '2d')
     expect(h.transport.send).toHaveBeenCalledTimes(4)
   })
+  it('separates human and MCP selections without accepting arbitrary origin or target strings', () => {
+    const h = harness(); h.analytics.start()
+    h.analytics.selected('layer', '2d', 'mcp')
+    h.analytics.setConsent('allowed'); h.ready()
+    h.analytics.selected('layer', '2d', 'user')
+    h.analytics.selected('layer', '2d', 'mcp')
+    h.analytics.selected('model_object', '3d_modeling', 'user')
+    h.analytics.selected('game_actor', 'game', 'user')
+    h.analytics.selected('private object id' as never, 'game', 'user')
+    h.analytics.selected('layer', '2d', 'private client name' as never)
+    const layer = { selection_kind: 'layer', workspace: '2d', editor_mode: '2d' }
+    expect(h.transport.send.mock.calls).toEqual([
+      ['editor_open', {}],
+      ['object_selected', { ...layer, interaction_source: 'user' }],
+      ['object_selected', { ...layer, interaction_source: 'mcp' }],
+      ['object_selected', { selection_kind: 'model_object', workspace: '3d_modeling', editor_mode: '3d', interaction_source: 'user' }],
+      ['object_selected', { selection_kind: 'game_actor', workspace: 'game', editor_mode: 'game', interaction_source: 'user' }],
+    ])
+  })
+
+  it('keeps requested video distinct from a sequence fallback or render handoff', () => {
+    const h = harness(); h.allow()
+    const finish = h.analytics.beginOutput('video', '2d')
+    h.time(9); finish('completed', { format: 'sequence', stage: 'handoff' })
+    expect(h.transport.send).toHaveBeenLastCalledWith('export_completed', {
+      format: 'video', delivered_format: 'sequence', delivery_stage: 'handoff',
+      editor_mode: '2d', workspace: '2d', interaction_source: 'user', duration_ms: 9,
+    })
+  })
+
   it('never starts a tag before durable opt-in and discards unready events', () => {
     const h = harness(); h.analytics.start()
     h.analytics.project('created', 'new'); h.analytics.imported('image/png')
