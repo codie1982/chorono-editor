@@ -1,0 +1,89 @@
+const { basename } = require('node:path').posix
+const { desktopAccount, production } = require('./account.cjs')
+const { createExampleCatalog } = require('./catalog.cjs')
+const { selection: validateExample } = require('./catalog-selection.cjs')
+const { createProjectSync, json } = require('./project-sync.cjs')
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+
+/** Attach narrow Hub commands to the existing trusted Editor main frame. */
+function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, projects, installedProduction }) {
+  const contents = window.webContents
+  const send = (...args) => { if (!contents.isDestroyed()) contents.send(...args) }
+  let sync
+  let wasSigningIn = false
+  const account = desktopAccount({
+    profile, safeStorage, openBrowser: url => shell.openExternal(url),
+    focus: () => { if (window.isMinimized()) window.restore(); window.show(); window.focus() },
+    changed: state => {
+      if (wasSigningIn && state.profile) void sync?.bindPending().catch(() => {})
+      wasSigningIn = state.signingIn
+      send('chorono:hub-status', state)
+    },
+    configuration: installedProduction ? production : {
+      issuer: process.env.CHORONO_DEV_OIDC_ISSUER || production.issuer,
+      api: process.env.CHORONO_DEV_HUB_API || production.api,
+      client: process.env.CHORONO_DEV_OIDC_CLIENT || production.client,
+    },
+  })
+  sync = createProjectSync({ profile, projects, account, changed: (key, state) => {
+    send('chorono:hub-sync-status', key, state)
+    if (state.status === 'synced' || state.status === 'conflict' || state.status === 'pending') send('chorono:project-files-changed')
+  } })
+  const catalog = createExampleCatalog()
+  const validatePage = page => {
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new Error('Invalid Hub page.')
+    return page
+  }
+  const commands = {
+    status: async () => { await account.restore(); return account.state() },
+    signIn: account.signIn,
+    signOut: account.signOut,
+    examples: page => catalog.list(validatePage(page)),
+    example: (collection, key) => catalog.inspect(collection, key),
+    loadExample: selection => catalog.load(validateExample(selection)),
+    library: page => account.request('/library?page=' + validatePage(page)).then(json),
+    files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
+    saveExample: input => {
+      const { collection, slug: key, variant } = validateExample(input)
+      return account.request('/library/' + collection + '/' + key, {
+        method: 'PUT', body: JSON.stringify({ variant }), headers: { 'Content-Type': 'application/json' },
+      }).then(json)
+    },
+    refresh: key => sync.refresh(key, true),
+    importFile: async (key, projectId, assetId, folder) => {
+      const owner = account.state().profile?.id
+      if (!owner || !uuid.test(projectId) || !uuid.test(assetId)) throw new Error('Choose an asset from your library.')
+      const project = await account.request('/projects/' + projectId, {}, owner).then(json)
+      const asset = project.assets.find(item => item.id === assetId)
+      if (!asset) throw new Error('The selected file is no longer available.')
+      const bytes = await sync.download(project, asset, owner)
+      return sync.importBytes(key, folder, basename(asset.path), bytes, owner)
+    },
+    importExample: async (key, selection, folder) => {
+      const owner = account.state().profile?.id
+      if (!owner) throw new Error('Sign in to add examples from your library.')
+      const { slug: keyName, variant } = validateExample(selection)
+      const { json: scene } = await catalog.load(selection)
+      return sync.importBytes(key, folder, keyName + '-' + variant + '.chorono.json', Buffer.from(scene), owner)
+    },
+  }
+  ipcMain.handle('chorono:hub', (event, command, ...args) => {
+    if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin || !Object.hasOwn(commands, command)) throw new Error('Unknown Hub command.')
+    return commands[command](...args)
+  })
+  sync.start()
+  void account.restore()
+  window.once('closed', () => {
+    ipcMain.removeHandler('chorono:hub')
+    sync.stop()
+    account.stop()
+  })
+  return {
+    track: project => sync.track(project).catch(() => {}),
+    queue: (key, operation) => operation && ['move', 'rename'].includes(operation.kind)
+      ? sync.relocate(key, operation).catch(() => {}) : sync.queue(key),
+  }
+}
+module.exports = { registerHub }

@@ -143,7 +143,11 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
   return <>
     <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
       onDismissProject={() => setSelectedKey(undefined)} onNewProject={() => setCreating(true)}
-      onOpenMode={onOpenMode}
+      onOpenMode={mode => enter(() => onOpenMode?.(mode))} onOpenFolder={projects.openFolder} onOpenExample={async item => {
+        const opened = await projects.openHubExample(item)
+        if (opened) onClose()
+        return opened
+      }}
       onContinue={() => enter(() => { if (initialKind === '2d' && active2D) graphics.onOpen(active2D.id) })} />
     {menu.state && target && <ContextMenu {...menu.state} items={projectMenuItems(target, projects, false, true)}
       onClose={menu.close} autoFocus />}

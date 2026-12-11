@@ -3,7 +3,7 @@ const { ProjectStore } = require('./store.cjs')
 
 /** The sandbox gets only project commands. File access is brokered through
  * native folder pickers or the app-owned Recent Projects index. */
-function registerProjects({ window, origin, profile, documents }) {
+function registerProjects({ window, origin, profile, documents, onCreated, onAssetsChanged }) {
   const store = new ProjectStore(profile, documents)
   const contents = window.webContents
 
@@ -25,7 +25,11 @@ function registerProjects({ window, origin, profile, documents }) {
       const folder = await pickFolder('Choose a location for the new project', undefined, true)
       return folder ? store.chooseDestination(folder) : null
     },
-    create: input => store.create(input),
+    create: async input => {
+      const result = await store.create(input)
+      await onCreated?.(result.project)
+      return result
+    },
     open: async () => {
       const folder = await pickFolder('Open a Chorono project folder')
       return folder ? store.openFolder(folder) : null
@@ -41,7 +45,11 @@ function registerProjects({ window, origin, profile, documents }) {
     saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
     latestAutomaticBackup: key => store.latestAutomaticBackup(key),
     rename: (key, name) => store.rename(key, name),
-    duplicate: key => store.duplicate(key),
+    duplicate: async key => {
+      const result = await store.duplicate(key)
+      if (result?.project) await onCreated?.(result.project)
+      return result
+    },
     trash: key => store.trash(key, async project => {
       const result = await dialog.showMessageBox(window, {
         type: 'warning', buttons: ['Cancel', 'Move to Trash'], defaultId: 0, cancelId: 0,
@@ -52,8 +60,14 @@ function registerProjects({ window, origin, profile, documents }) {
     }, folder => shell.trashItem(folder)),
     revealProject: async key => shell.showItemInFolder(await store.revealProject(key)),
     tree: key => store.tree(key),
-    changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
-    importAssetFiles: (key, destination, paths) => store.importAssetFiles(key, destination, paths),
+    changeAssetFolder: async (key, operation) => {
+      await store.changeAssetFolder(key, operation)
+      await onAssetsChanged?.(key, operation)
+    },
+    importAssetFiles: async (key, destination, paths) => {
+      await store.importAssetFiles(key, destination, paths)
+      onAssetsChanged?.(key)
+    },
     readVersion: (key, relative) => store.readVersion(key, relative),
     readAsset: (key, relative, maxBytes) => store.readAsset(key, relative, maxBytes),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),

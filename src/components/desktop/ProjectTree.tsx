@@ -13,6 +13,7 @@ import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/Cont
 import { contextMenuAnchor, isContextKey, projectAction, projectMenuItems } from './projectMenus'
 import { filterProjectTree, projectTreeIcon, projectTreeRows, type ProjectTreeRow } from './projectTreeRows'
 import type { useProject2DScenes } from './useProject2DScenes'
+import { HubAssetPicker } from './HubAssetPicker'
 import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
 import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
@@ -332,6 +333,13 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   </ul>
 
   const visibleTree = filterProjectTree(tree, query)
+  const hubDestination = (rows: ProjectTreeRow[]): string | undefined => {
+    for (const row of rows) {
+      if (row.file && row.file.path === selectedPath && row.children && row.file.assetLocation) return row.file.path
+      const found = row.children && hubDestination(row.children)
+      if (found) return found
+    }
+  }
   return <section className="desktop-project-tree" aria-label="Project tree">
     <header className="desktop-project-tree-title" onContextMenu={event => { setMenuRoot(true); menu.open(event) }}>
       <WelcomeIcon name="assets" size={16} />
@@ -341,6 +349,8 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
         onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}
     </header>
+    {projectKey && canManage && <HubAssetPicker projectKey={projectKey}
+      folder={hubDestination(tree) ?? 'assets/raw'} />}
     <div className="desktop-project-filter"><input type="search" aria-label="Filter project assets" placeholder="Filter assets…"
       value={search} onChange={event => setSearch(event.currentTarget.value)} /></div>
     <div className="desktop-project-tree-files">{rows(visibleTree)}

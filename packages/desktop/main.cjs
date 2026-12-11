@@ -1,5 +1,6 @@
 const { join } = require('node:path')
-const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } = require('electron')
+const { registerHub } = require('./hub/ipc.cjs')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
 const { registerGameCheckpoints } = require('./game/checkpointIpc.cjs')
@@ -29,7 +30,7 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }
   }
-  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs\/|\/blog(?:\/|$))/.test(target.pathname)
+  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs\/|\/blog(?:\/|$)|\/animations(?:\/|$)|\/dashboard(?:\/|$))/.test(target.pathname)
   const officialRelease = target.origin === 'https://github.com' &&
     /^\/codie1982\/chorono-editor\/releases\/tag\/v[0-9][a-z0-9.+-]{0,80}$/i.test(target.pathname)
   if (!target.username && !target.password && (officialPage || officialRelease || officialProfiles.has(target.href))) {
@@ -72,7 +73,12 @@ async function launchEditor() {
     },
   })
   if (crashes) registerDesktopCrashes({ app, ipcMain, contents: editorWindow.webContents, origin: host.origin, spool: crashes })
-  const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
+  let hub
+  const projects = registerProjects({
+    window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents'),
+    onCreated: project => hub?.track(project), onAssetsChanged: (key, operation) => hub?.queue(key, operation),
+  })
+  hub = registerHub({ ipcMain, safeStorage, shell, window: editorWindow, origin: host.origin, profile, projects, installedProduction })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const updates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy, runtime: updateRuntime })
   const allowed = url => new URL(url).origin === host.origin

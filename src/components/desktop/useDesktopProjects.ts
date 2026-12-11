@@ -9,6 +9,7 @@ import { toast } from '@/lib/toast/toast'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
 import { desktopProjects, type AssetFolderOperation, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ProjectOpenTarget, type ViewportPreviews } from './desktopProjects'
+import { desktopHub, type HubExample } from './desktopHub'
 import { useProjectAutomaticBackups } from './useProjectAutomaticBackups'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
@@ -285,6 +286,29 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     void api?.activate(null).catch(failure => setError((failure as Error).message))
   }
 
+  /** Open a verified library example through the existing scene replacement guard. */
+  const openHubExample = async (target: HubExample): Promise<boolean> => {
+    const hub = desktopHub()
+    if (!hub || locked.current || !canSwitchNow.current() || !allowReplacement()) return false
+    const revision = getRevision()
+    let opened = false
+    await run(async () => {
+      const { title, json } = await hub.loadExample(target)
+      const ensureCurrent = () => {
+        if (documentSignal.aborted || revision !== getRevision() || !canSwitchNow.current())
+          throw new Error('The workspace changed while opening the example.')
+      }
+      ensureCurrent()
+      const filename = target.slug + '-' + target.variant + '.chorono.json'
+      if (await read(json, filename, revision, crypto.randomUUID(), undefined, ensureCurrent) === undefined) return
+      clear()
+      onProjectReady(false)
+      toast.success(`Opened ${title}`)
+      opened = true
+    })
+    return opened
+  }
+
   /** Project management changes the broker-owned folder registration without
    * replacing the scene except after confirmed removal of the active project. */
   const rename = (value: string) => {
@@ -324,7 +348,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   return {
     project, recent, defaultFolder, location, tree, error, busy, diskConflict, dirty: savedRevision !== getRevision(),
     backupPreferences: backups.preferences, backupStatus: backups.status, setBackupPreferences: backups.updatePreferences,
-    allowReplacement, create, save, restore, clear,
+    allowReplacement, create, save, restore, clear, openHubExample,
     renameTarget, rename, duplicate, trash,
     requestRename: (project: DesktopProject) => { if (!locked.current && canSwitch()) setRenameTarget(project) },
     closeRename: () => setRenameTarget(undefined),

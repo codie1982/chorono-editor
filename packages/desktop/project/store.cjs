@@ -122,6 +122,7 @@ class ProjectStore {
     if (!root) throw new Error('Choose a different project name or location.')
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
     for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
+    await ensureModeFolders(root)
     if (hasGameSource(scene)) await ensureGameFolders(root)
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
     if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
