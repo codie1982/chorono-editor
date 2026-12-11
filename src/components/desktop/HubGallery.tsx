@@ -75,33 +75,33 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   return <section className={styles.gallery} aria-labelledby="hub-gallery-title">
     <div className={styles.galleryHeading}>
       <h2 id="hub-gallery-title">{library ? 'My library' : 'Chorono Web Examples'}</h2>
-      <label><span className={styles.sr}>Search {library ? 'library' : 'examples'}</span>
+      <label className={`desktop-project-filter ${styles.search}`}><span className={styles.sr}>Search {library ? 'library' : 'examples'}</span>
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={library ? 'Search library…' : 'Search examples…'} />
       </label>
-      {!library && <a href="https://www.chorono.com/animations" target="_blank" rel="noreferrer">All examples ↗</a>}
+      {!library && <a className={styles.galleryLink} href="https://www.chorono.com/animations" target="_blank" rel="noreferrer">All examples ↗</a>}
     </div>
     {message && <p role="status" className={styles.status}>{message}</p>}
-    {library ? !owner ? <button type="button" onClick={() => void account.signIn()}>Sign in to open your library</button>
+    {library ? !owner ? <button className="desktop-project-button" type="button" onClick={() => void account.signIn()}>Sign in to open your library</button>
       : <ul className={styles.libraryRows}>{saved.filter(item => matches(item.title)).map(item =>
         <li key={keyOf(item) + '/' + item.variant}><strong>{item.title}</strong><small>{item.variant}</small>
-          <button disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button></li>)}
+          <button className="desktop-project-button" disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button></li>)}
         {!saved.filter(item => matches(item.title)).length && <li>No saved examples match this view.</li>}
       </ul>
       : <>
-        <div className={styles.tabs} role="group" aria-label="Example types">{filters.map(item =>
+        <div className="desktop-viewport-switch" role="group" aria-label="Example types">{filters.map(item =>
           <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>
         {loading ? <p role="status">Loading published examples…</p>
           : <div className={styles.cards}>
             {visible.slice(0, search ? 12 : 3).map(item => {
               const savedItem = saved.find(entry => keyOf(entry) === keyOf(item))
-              return <article key={keyOf(item)}>
+              return <article className="desktop-surface" key={keyOf(item)}>
                 {/* The main process restricts artwork to official Chorono origins. */}
                 {item.cover ? <img src={item.cover} alt="" width={480} height={270} />
                   : <div aria-hidden="true" className={styles.placeholder}><WelcomeIcon name="image" size={38} /></div>}
                 <h3>{item.title}</h3><p>{item.importable ? 'Editable project' : 'Browser demo'} · {group(item)}</p>
-                {savedItem ? <button type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>In my library</button>
-                  : item.importable ? <button type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => importExample(item))}>Add to my library</button>
-                    : <a target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>}
+                {savedItem ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>In my library</button>
+                  : item.importable ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => importExample(item))}>Add to my library</button>
+                    : <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>}
               </article>
             })}
             {!visible.length && <p>No examples match this view.</p>}

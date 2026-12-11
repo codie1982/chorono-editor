@@ -50,19 +50,19 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
   const articles = feed === 'News' ? updates.feed?.news : feed === 'Guides' ? updates.feed?.guides : updates.feed?.blog
   const openTab = (next: string) => { setTab(next); onDismissProject() }
 
-  return <section aria-label="Chorono Home" className={hub.home} onKeyDown={event => {
+  return <section aria-label="Chorono Home" className={`${styles.page} ${hub.home}`} onKeyDown={event => {
     event.stopPropagation()
     if (event.key === 'Escape') setMenu(false)
   }}>
     <header className={hub.topbar}>
-      <nav className={hub.tabs} aria-label="Project center">
+      <nav className={`desktop-workspaces ${hub.navigation}`} aria-label="Project center">
         {['Home', 'My library', 'Recent projects'].map(item =>
           <button type="button" key={item} aria-pressed={tab === item} onClick={() => openTab(item)}>{item}</button>)}
       </nav>
       <div className={hub.actions}>
-        <button type="button" onClick={onOpenFolder} disabled={busy}><WelcomeIcon name="folder" size={17} /> Open folder…</button>
+        <button className="desktop-project-button" type="button" onClick={onOpenFolder} disabled={busy}><WelcomeIcon name="folder" size={17} /> Open folder…</button>
         <div className={hub.menu}>
-          <button ref={newProjectRef} className={hub.accentButton} type="button" aria-expanded={menu} onClick={() => setMenu(!menu)} disabled={busy}>
+          <button ref={newProjectRef} className="desktop-project-submit desktop-primary" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)} disabled={busy}>
             New Project <WelcomeIcon name="chevron" size={15} />
           </button>
           {menu && <div className={hub.dropdown} role="group" aria-label="New Project workspaces">
@@ -74,8 +74,8 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
           </div>}
         </div>
         {account.api && (account.profile
-          ? <button type="button" title={account.profile.email} onClick={() => void account.signOut()}>Sign out</button>
-          : <button type="button" disabled={account.signingIn} onClick={() => void account.signIn()}>
+          ? <button className="desktop-project-button" type="button" title={account.profile.email} onClick={() => void account.signOut()}>Sign out</button>
+          : <button className="desktop-project-button" type="button" disabled={account.signingIn} onClick={() => void account.signIn()}>
               {account.signingIn ? 'Continue in browser…' : 'Sign in'}
             </button>)}
       </div>
@@ -87,21 +87,21 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
       : tab === 'Home' && <div className={hub.lower}>
         <section aria-labelledby="home-editor-news">
           <h2 id="home-editor-news">Latest updates</h2>
-          <div className={hub.tabs} role="group" aria-label="Update category">
+          <div className="desktop-viewport-switch" role="group" aria-label="Update category">
             {(['News', 'Guides', 'Blog', 'Versions'] as const).map(category =>
               <button type="button" key={category} aria-pressed={feed === category} onClick={() => setFeed(category)}>{category}</button>)}
           </div>
           {updates.loading && !updates.feed ? <p className={styles.empty} role="status">Loading published updates…</p>
             : feed === 'Versions' ? <ReleaseList releases={updates.feed?.releases} installed={installed} />
             : <ArticleList articles={articles} />}
-          <button type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
+          <button className={`desktop-project-button ${hub.sectionAction}`} type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
             setFeed('Versions')
             updates.refresh()
             onCheckUpdates?.()
           }}><WelcomeIcon name="refresh" size={17} /> Check for updates</button>
           {updateStatus && <p role="status">{updateStatus}</p>}
         </section>
-        <div>{recent}<button type="button" disabled={busy} onClick={onContinue}>Open editor <WelcomeIcon name="arrow" size={17} /></button></div>
+        <div>{recent}<button className={`desktop-project-button ${hub.sectionAction}`} type="button" disabled={busy} onClick={onContinue}>Open editor <WelcomeIcon name="arrow" size={17} /></button></div>
       </div>}
   </section>
 }

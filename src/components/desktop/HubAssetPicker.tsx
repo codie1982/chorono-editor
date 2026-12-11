@@ -45,10 +45,10 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
   }
   return <section aria-label="Hub assets" className={styles.assetPicker}>
     <div className={styles.actions}>
-      <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); setPage(1) }}>
+      <button className="desktop-project-button" type="button" aria-expanded={open} onClick={() => { setOpen(!open); setPage(1) }}>
         <WelcomeIcon name="plus" size={15} /> Add from Hub
       </button>
-      <button type="button" disabled={!owner || busy} onClick={() => void act(refresh)}>
+      <button className="desktop-project-button" type="button" disabled={!owner || busy} onClick={() => void act(refresh)}>
         <WelcomeIcon name="refresh" size={15} /> Refresh Hub
       </button>
     </div>
@@ -59,25 +59,25 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
     {error && <p role="alert">{error}</p>}
     {open && (owner ? <>
       <p>Destination <strong>{folder}</strong></p>
-      <div className={styles.tabs} role="group" aria-label="Hub content type">
+      <div className="desktop-viewport-switch" role="group" aria-label="Hub content type">
         {['Files', 'Examples'].map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => {
           setKind(value); setPage(1); setMore(false)
         }}>{value}</button>)}
       </div>
       <ul className={styles.ownedAssets}>
         {files.map(({ asset, projectId, projectName }) => <li key={asset.id}>
-          <button type="button" disabled={busy} onClick={() => void act(() => api.importFile(projectKey, projectId, asset.id, folder), true)}>
+          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importFile(projectKey, projectId, asset.id, folder), true)}>
             {asset.path.split('/').at(-1)}<small>{projectName}</small>
           </button></li>)}
         {examples.map(example => <li key={`${example.collection}/${example.slug}/${example.variant}`}>
-          <button type="button" disabled={busy} onClick={() => void act(() => api.importExample(projectKey, example, folder), true)}>
+          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importExample(projectKey, example, folder), true)}>
             {example.title}<small>{example.variant}</small>
           </button></li>)}
         {!files.length && !examples.length && <li>No content on this page.</li>}
       </ul>
-      <div className={styles.actions}>{page > 1 && <button type="button" onClick={() => setPage(page - 1)}>Previous</button>}
-        {more && <button type="button" onClick={() => setPage(page + 1)}>Next</button>}</div>
-    </> : <button type="button" disabled={account.signingIn} onClick={() => void act(async () => { await account.signIn() })}>
+      <div className={styles.actions}>{page > 1 && <button className="desktop-project-button" type="button" onClick={() => setPage(page - 1)}>Previous</button>}
+        {more && <button className="desktop-project-button" type="button" onClick={() => setPage(page + 1)}>Next</button>}</div>
+    </> : <button className="desktop-project-button" type="button" disabled={account.signingIn} onClick={() => void act(async () => { await account.signIn() })}>
       {account.signingIn ? 'Continue in browser…' : 'Sign in to browse your Hub'}
     </button>)}
   </section>
