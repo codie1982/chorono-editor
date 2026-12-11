@@ -66,6 +66,20 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   },
 })
 
+/** Keep the example-launch queue and all public catalog requests in the main process. */
+contextBridge.exposeInMainWorld('choronoExamples', {
+  list: page => ipcRenderer.invoke('chorono:examples', 'list', page),
+  inspect: (collection, slug) => ipcRenderer.invoke('chorono:examples', 'inspect', collection, slug),
+  load: target => ipcRenderer.invoke('chorono:examples', 'load', target),
+  take: () => ipcRenderer.invoke('chorono:examples', 'take'),
+  finish: () => ipcRenderer.invoke('chorono:examples', 'finish'),
+  onAvailable: callback => {
+    const receive = () => callback()
+    ipcRenderer.on('chorono:example-available', receive)
+    return () => ipcRenderer.removeListener('chorono:example-available', receive)
+  },
+})
+
 /** Only expose status and bounded commands for the app-owned update candidate. */
 contextBridge.exposeInMainWorld('choronoUpdates', {
   status: () => ipcRenderer.invoke('chorono:updates', 'status'),

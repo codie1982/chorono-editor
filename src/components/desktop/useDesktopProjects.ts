@@ -10,6 +10,7 @@ import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
 import { desktopProjects, type AssetFolderOperation, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ProjectOpenTarget, type ViewportPreviews } from './desktopProjects'
 import { useProjectAutomaticBackups } from './useProjectAutomaticBackups'
+import { desktopExamples, type ExampleSelection } from './examples/desktopExamples'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
@@ -285,6 +286,35 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     void api?.activate(null).catch(failure => setError((failure as Error).message))
   }
 
+  /** Adopt the published source as a new loose project through the same lock,
+   * replacement prompt and revision checks used by folder projects. */
+  const openExample = async (target: ExampleSelection): Promise<boolean> => {
+    const examples = desktopExamples()
+    if (!examples) return false
+    if (locked.current || !canSwitchNow.current()) {
+      toast.warning('Finish the current project operation before opening an example.')
+      return false
+    }
+    if (!allowReplacement()) return false
+    const revision = getRevision()
+    let opened = false
+    await run(async () => {
+      const { title, json } = await examples.load(target)
+      const ensureCurrent = () => {
+        if (documentSignal.aborted || revision !== getRevision() || !canSwitchNow.current())
+          throw new Error('The workspace changed while opening. Open the example again when ready.')
+      }
+      ensureCurrent()
+      const filename = target.slug + '-' + target.variant + '.chorono.json'
+      if (await read(json, filename, revision, crypto.randomUUID(), undefined, ensureCurrent) === undefined) return
+      clear()
+      onProjectReady(false)
+      toast.success(`Opened ${title}`)
+      opened = true
+    })
+    return opened
+  }
+
   /** Project management changes the broker-owned folder registration without
    * replacing the scene except after confirmed removal of the active project. */
   const rename = (value: string) => {
@@ -324,7 +354,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   return {
     project, recent, defaultFolder, location, tree, error, busy, diskConflict, dirty: savedRevision !== getRevision(),
     backupPreferences: backups.preferences, backupStatus: backups.status, setBackupPreferences: backups.updatePreferences,
-    allowReplacement, create, save, restore, clear,
+    allowReplacement, create, save, restore, clear, openExample,
     renameTarget, rename, duplicate, trash,
     requestRename: (project: DesktopProject) => { if (!locked.current && canSwitch()) setRenameTarget(project) },
     closeRename: () => setRenameTarget(undefined),
