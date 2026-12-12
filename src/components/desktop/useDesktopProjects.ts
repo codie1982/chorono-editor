@@ -11,6 +11,7 @@ import type { ChronoScene } from '@/lib/types'
 import { desktopProjects, type AssetFolderOperation, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ProjectOpenTarget, type ViewportPreviews } from './desktopProjects'
 import { desktopHub, type HubExample } from './desktopHub'
 import { useProjectAutomaticBackups } from './useProjectAutomaticBackups'
+import { desktopExamples, type ExampleSelection } from './examples/desktopExamples'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
@@ -286,14 +287,21 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     void api?.activate(null).catch(failure => setError((failure as Error).message))
   }
 
-  /** Open a verified library example through the existing scene replacement guard. */
-  const openHubExample = async (target: HubExample): Promise<boolean> => {
-    const hub = desktopHub()
-    if (!hub || locked.current || !canSwitchNow.current() || !allowReplacement()) return false
+  /** Open either a private library copy or a public example through the
+   * existing scene replacement guard and portable project loader. */
+  const openExampleScene = async (
+    target: ExampleSelection,
+    loadExample: () => Promise<{ title: string; json: string }>,
+  ): Promise<boolean> => {
+    if (locked.current || !canSwitchNow.current()) {
+      toast.warning('Finish the current project operation before opening an example.')
+      return false
+    }
+    if (!allowReplacement()) return false
     const revision = getRevision()
     let opened = false
     await run(async () => {
-      const { title, json } = await hub.loadExample(target)
+      const { title, json } = await loadExample()
       const ensureCurrent = () => {
         if (documentSignal.aborted || revision !== getRevision() || !canSwitchNow.current())
           throw new Error('The workspace changed while opening the example.')
@@ -307,6 +315,15 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       opened = true
     })
     return opened
+  }
+
+  const openHubExample = async (target: HubExample): Promise<boolean> => {
+    const hub = desktopHub()
+    return hub ? openExampleScene(target, () => hub.loadExample(target)) : false
+  }
+  const openExample = async (target: ExampleSelection): Promise<boolean> => {
+    const examples = desktopExamples()
+    return examples ? openExampleScene(target, () => examples.load(target)) : false
   }
 
   /** Project management changes the broker-owned folder registration without
@@ -348,7 +365,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   return {
     project, recent, defaultFolder, location, tree, error, busy, diskConflict, dirty: savedRevision !== getRevision(),
     backupPreferences: backups.preferences, backupStatus: backups.status, setBackupPreferences: backups.updatePreferences,
-    allowReplacement, create, save, restore, clear, openHubExample,
+    allowReplacement, create, save, restore, clear, openHubExample, openExample,
     renameTarget, rename, duplicate, trash,
     requestRename: (project: DesktopProject) => { if (!locked.current && canSwitch()) setRenameTarget(project) },
     closeRename: () => setRenameTarget(undefined),

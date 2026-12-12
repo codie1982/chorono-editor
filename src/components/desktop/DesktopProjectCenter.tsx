@@ -14,6 +14,8 @@ import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRe
 import { desktopProjects, type DesktopProject, type RecentProjectViewports } from './desktopProjects'
 import type { ViewportKind } from './viewportPreviews'
 import type { DesktopProjectController } from './useDesktopProjects'
+import { ExampleCatalog } from './examples/ExampleCatalog'
+import { desktopExamples } from './examples/desktopExamples'
 
 const defaultCanvas = { width: 1920, height: 1080 }
 const emptyImages = new Map<string, string>()
@@ -40,6 +42,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
   const [target, setTarget] = useState<DesktopProject>()
   const [kind, setKind] = useState(initialKind)
   const [selectedKey, setSelectedKey] = useState<string>()
+  const [showExamples, setShowExamples] = useState(false)
   const [overview, setOverview] = useState<{ key: string; viewports?: RecentProjectViewports; error?: string }>()
   const selected = !copy ? projects.recent.find(project => project.key === selectedKey) : undefined
   const live = !!selected && selected.key === projects.project?.key
@@ -83,6 +86,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
             <button type="button" className="desktop-project-card" disabled={projects.busy} aria-pressed={selected?.key === project.key}
               onClick={() => {
                 setKind(initialKind)
+                setShowExamples(false)
                 setSelectedKey(project.key)
               }} title={project.folder}
               onKeyDown={event => {
@@ -98,8 +102,16 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
           </li>)}
         </ul> : <p className="desktop-empty-projects">Projects you create or open will appear here.</p>}
         <button type="button" className="desktop-menu-trigger desktop-import-legacy" disabled={projects.busy} onClick={onImport}>Open Scene JSON…</button>
+        {desktopExamples() && <button type="button" className="desktop-menu-trigger desktop-import-legacy"
+          aria-pressed={showExamples} disabled={projects.busy} onClick={() => { setSelectedKey(undefined); setShowExamples(true) }}>Examples</button>}
       </section>
-  const detail = selected ? <section className="desktop-home-gallery" aria-labelledby="home-viewports-title">
+  const detail = showExamples
+    ? <ExampleCatalog busy={projects.busy} onBack={() => setShowExamples(false)} onOpen={async item => {
+      const opened = await projects.openExample(item)
+      if (opened) onClose()
+      return opened
+    }} />
+    : selected ? <section className="desktop-home-gallery" aria-labelledby="home-viewports-title">
         <div className="desktop-project-column-title desktop-home-detail-heading">
           <div className="min-w-0">
             <h2 id="home-viewports-title" className="truncate" title={selected.name}>{selected.name}</h2>
@@ -142,7 +154,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
       </section> : undefined
   return <>
     <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
-      onDismissProject={() => setSelectedKey(undefined)} onNewProject={() => setCreating(true)}
+      onDismissProject={() => { setSelectedKey(undefined); setShowExamples(false) }} onNewProject={() => setCreating(true)}
       onOpenMode={mode => enter(() => onOpenMode?.(mode))} onOpenFolder={projects.openFolder} onOpenExample={async item => {
         const opened = await projects.openHubExample(item)
         if (opened) onClose()

@@ -9,10 +9,41 @@ const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrash
 const { normalizeUpdateSite } = require('./updateSite.cjs')
 const { registerUpdates } = require('./updates/ipc.cjs')
 const { createUpdateRuntime } = require('./updates/runtime.cjs')
+const { scheme, exampleArgument } = require('./examples/protocol.cjs')
+const { createExampleCatalog } = require('./examples/catalog.cjs')
+const { createExampleLaunchQueue } = require('./examples/launchQueue.cjs')
+const { registerExamples } = require('./examples/ipc.cjs')
 
 let host
 let editorWindow
 let quitting = false
+let updateInstalling = () => false
+
+const catalog = createExampleCatalog()
+const launches = createExampleLaunchQueue({
+  accept: target => catalog.accept(target),
+  notify: () => {
+    const contents = editorWindow?.webContents
+    if (!contents || contents.isDestroyed()) return
+    try { contents.send('chorono:example-available') }
+    catch { /* A recreated editor will claim the queued request when it starts. */ }
+  },
+  report: reportExampleError,
+})
+
+/** Show structured launch errors without displaying the untrusted link. */
+function reportExampleError(error) {
+  void app.whenReady().then(() => {
+    if (quitting) return
+    const options = { type: 'warning', message: 'Could not open Chorono example', detail: error.message }
+    return editorWindow ? dialog.showMessageBox(editorWindow, options) : dialog.showMessageBox(options)
+  }).catch(() => {})
+}
+
+/** Pass launch inputs to the primary queue even before the renderer exists. */
+function openExampleLink(uri) {
+  if (uri && !quitting && !updateInstalling()) void launches.receive(uri)
+}
 
 const officialProfiles = new Set([
   'https://x.com/chorono82', 'https://www.youtube.com/@chorono-z2y', 'https://www.instagram.com/choronoofficial/',
@@ -48,7 +79,10 @@ async function launchEditor() {
   const profile = app.getPath('userData')
   const installedProduction = app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT && process.env.CHORONO_DEV_MODE !== '1'
   const updateRuntime = createUpdateRuntime({ app, profile, enabled: installedProduction })
-  if (await updateRuntime.activateInstalled() || quitting) return
+  if (await updateRuntime.activateInstalled(() => !launches.busy()) || quitting) return
+  if (installedProduction && process.platform === 'win32' && !app.isDefaultProtocolClient(scheme)) {
+    app.setAsDefaultProtocolClient(scheme)
+  }
   const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
   host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
@@ -80,7 +114,11 @@ async function launchEditor() {
   })
   hub = registerHub({ ipcMain, safeStorage, shell, window: editorWindow, origin: host.origin, profile, projects, installedProduction })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
-  const updates = registerUpdates({ window: editorWindow, origin: host.origin, profile, renderBusy, runtime: updateRuntime })
+  registerExamples({ window: editorWindow, origin: host.origin, catalog, launches })
+  const updates = registerUpdates({
+    window: editorWindow, origin: host.origin, profile, renderBusy, exampleBusy: launches.busy, runtime: updateRuntime,
+  })
+  updateInstalling = updates.isInstalling
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
@@ -114,7 +152,7 @@ async function launchEditor() {
   editorWindow.once('ready-to-show', () => editorWindow?.show())
   editorWindow.once('closed', () => { editorWindow = undefined })
   // Install a previously downloaded release while no document is open.
-  if (await updates.installPendingOnLaunch() || quitting || !editorWindow) return
+  if ((!launches.busy() && await updates.installPendingOnLaunch()) || quitting || !editorWindow) return
   await editorWindow.loadURL(host.origin)
   await updateRuntime.confirmStartup()
   if (!quitting && editorWindow) updates.startBackgroundChecks()
@@ -128,12 +166,25 @@ function fail(error) {
   app.quit()
 }
 
-if (!app.requestSingleInstanceLock()) app.quit()
+let initialLink
+let argumentError
+try { initialLink = exampleArgument(process.argv) } catch (error) { argumentError = error }
+
+if (!app.requestSingleInstanceLock(initialLink ? { exampleLink: initialLink } : {})) app.quit()
 else {
-  app.on('second-instance', () => {
+  app.on('open-url', (event, uri) => {
+    if (typeof uri !== 'string' || !/^chorono:/i.test(uri)) return
+    event.preventDefault()
+    openExampleLink(uri)
+  })
+  app.on('second-instance', (_event, args, _directory, data) => {
     if (editorWindow?.isMinimized()) editorWindow.restore()
     editorWindow?.focus()
+    try { openExampleLink(data?.exampleLink ?? exampleArgument(args)) }
+    catch (error) { reportExampleError(error) }
   })
+  if (argumentError) reportExampleError(argumentError)
+  openExampleLink(initialLink)
   app.on('before-quit', () => { quitting = true; host?.stop() })
   app.on('window-all-closed', () => app.quit())
   app.whenReady().then(() => {

@@ -6,7 +6,7 @@ const { UpdateArtifact } = require('./artifact.cjs')
 /** Wire a signed production build to its public Server feed. Disable checks
  * in development and smoke profiles. Only the main editor frame can invoke
  * these commands, and the renderer never supplies URLs, files or credentials. */
-function registerUpdates({ window, origin, profile, renderBusy, runtime }) {
+function registerUpdates({ window, origin, profile, renderBusy, exampleBusy = () => false, runtime }) {
   const contents = window.webContents
   const logError = error => console.error('Native updater:', error.message)
   if (runtime.mac) autoUpdater.on('error', logError)
@@ -16,6 +16,7 @@ function registerUpdates({ window, origin, profile, renderBusy, runtime }) {
     install: runtime.install,
     guard: () => {
       if (renderBusy()) throw new Error('Finish or cancel the current render or export before restarting.')
+      if (exampleBusy()) throw new Error('Wait for the animation example to open before restarting.')
     },
     notify: state => { if (!contents.isDestroyed()) contents.send('chorono:updates-state', state) },
   })
@@ -38,6 +39,7 @@ function registerUpdates({ window, origin, profile, renderBusy, runtime }) {
     ipcMain.removeHandler('chorono:updates')
   })
   return {
+    isInstalling: () => controller.status.phase === 'installing',
     async installPendingOnLaunch() {
       try { return await controller.installPendingOnLaunch() }
       catch (error) { logError(error); return false }

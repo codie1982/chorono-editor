@@ -40,9 +40,10 @@ function createUpdateRuntime({ app, profile, enabled }) {
 
   return {
     target: trust?.target, mac, feed,
-    async activateInstalled() {
+    async activateInstalled(canRestart = () => true) {
+      if (!canRestart()) return false
       const executable = await windows?.activatedExecutable(version)
-      if (!executable) return false
+      if (!executable || !canRestart()) return false
       restart(executable)
       return true
     },

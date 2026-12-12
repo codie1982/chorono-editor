@@ -140,6 +140,7 @@ import { SettingsShortcuts } from '@/components/desktop/settings/SettingsShortcu
 import type { SettingsSection, SettingsSectionId } from '@/components/desktop/settings/desktopSettingsModel'
 import { DesktopViewportToolDock } from '@/components/desktop/DesktopViewportToolDock'
 import { desktopProjects } from '@/components/desktop/desktopProjects'
+import { useDesktopExampleLaunch } from '@/components/desktop/examples/useDesktopExampleLaunch'
 import { canPlaceProjectMedia, findProjectAsset } from '@/components/desktop/projectAssetDrag'
 import { assignedLayerImageId, canAssignLayerImage, layerImageSize } from '@/lib/paint/layerImage'
 import { imagePaintTargetSignature, makeAssignLayerImageCmd } from '@/lib/editor/commands-image-paint'
@@ -2112,6 +2113,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       if (target?.kind === '3d' && target.sceneId) openItemDetail(target.sceneId)
     },
   })
+
+  useDesktopExampleLaunch(projects.openExample)
 
   /** Use the existing project and recovery owners before restarting the
    * package. Ongoing work or a failed save leaves the editor running. */
