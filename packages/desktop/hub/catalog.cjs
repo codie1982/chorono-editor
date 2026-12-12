@@ -5,6 +5,7 @@ const mediaOrigin = 'https://cdn.chorono.com'
 const catalogPath = '/api/v1/animation-samples'
 const projectLimit = 32 * 1024 * 1024
 const catalogLimit = 2 * 1024 * 1024
+const pageSize = 100
 const mediaId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 /** Read UTF-8 JSON with a decoded byte limit. Cancel over-limit responses
@@ -58,8 +59,21 @@ function card(item) {
     && /\.(?:avif|gif|jpe?g|png|webp)$/i.test(url.pathname) ? url.href : undefined
   const path = typeof item.path === 'string' && /^\/animations\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(item.path)
     ? item.path : '/animations/' + item.collection + '/' + item.slug
+  const secondaryCollections = Array.isArray(item.secondaryCollections)
+    ? [...new Set(item.secondaryCollections.slice(0, 30).filter(slug => slug !== item.collection && key(slug, 100)))] : []
+  const format = typeof item.format === 'string' ? item.format.trim().slice(0, 150) : ''
   return { collection: item.collection, slug: item.slug, title: item.title, description: item.description,
-    cover, path, kind: typeof item.kind === 'string' ? item.kind : '', importable: Boolean(item.hasProject || item.media?.json?.id || item.variants?.some?.(entry => entry?.project?.id)) }
+    secondaryCollections, format, cover, path, kind: typeof item.kind === 'string' ? item.kind : '', importable: Boolean(item.hasProject || item.media?.json?.id || item.variants?.some?.(entry => entry?.project?.id)) }
+}
+
+/** Preserve the order of the published collection navigation. */
+function collection(item) {
+  if (!item || !key(item.slug, 100) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 240
+      || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 240
+      || typeof item.description !== 'string' || item.description.length > 2000) {
+    throw new Error('Invalid Chorono examples collection data.')
+  }
+  return { slug: item.slug, name: item.name, title: item.title, description: item.description }
 }
 
 /** Shared desktop client for the public catalog and launch acceptance.
@@ -99,13 +113,21 @@ function createExampleCatalog(fetcher = globalThis.fetch) {
   }
 
   return {
-    /** Search the published catalog in bounded pages. */
+    async collections() {
+      const data = await catalog('/collections')
+      if (!Array.isArray(data.collections)) throw new Error('Invalid Chorono examples collection data.')
+      const entries = data.collections.map(collection)
+      if (new Set(entries.map(item => item.slug)).size !== entries.length)
+        throw new Error('Invalid Chorono examples collection data.')
+      return entries
+    },
+    /** Read the published catalog in bounded pages. */
     async list(page) {
       if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new Error('Invalid examples page.')
-      const data = await catalog('?page=' + page + '&pageSize=24')
-      if (!Array.isArray(data.items) || data.items.length > 24 || !Number.isSafeInteger(data.total) || data.total < 0)
+      const data = await catalog('?page=' + page + '&pageSize=' + pageSize)
+      if (!Array.isArray(data.items) || data.items.length > pageSize || !Number.isSafeInteger(data.total) || data.total < 0)
         throw new Error('Invalid Chorono examples catalog data.')
-      return { items: data.items.map(card), more: page < 10000 && data.total > page * 24 }
+      return { items: data.items.map(card), more: page < 10000 && data.total > page * pageSize }
     },
     /** Read display metadata and variants without exposing project URLs. */
     async inspect(collection, slug) {

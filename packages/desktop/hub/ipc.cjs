@@ -41,6 +41,7 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     status: async () => { await account.restore(); return account.state() },
     signIn: account.signIn,
     signOut: account.signOut,
+    exampleCollections: catalog.collections,
     examples: page => catalog.list(validatePage(page)),
     example: (collection, key) => catalog.inspect(collection, key),
     loadExample: selection => catalog.load(validateExample(selection)),

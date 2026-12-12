@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import { type ExampleCard, type HubExample, type LibraryExample } from './desktopHub'
+import { type ExampleCard, type ExampleCollection, type HubExample, type LibraryExample } from './desktopHub'
 import { useHubAccount } from './useHubAccount'
 import styles from './DesktopHub.module.css'
 
 const keyOf = (item: { collection: string; slug: string }) => item.collection + '/' + item.slug
-const filters = ['All', 'Animation', 'Interactive', 'Game'] as const
-type Filter = typeof filters[number]
+const libraryUrl = 'https://www.chorono.com/animations'
+const examplesPerPage = 12
 
 /** Show published samples and the signed-in user's saved example variants. */
 export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item: HubExample): Promise<boolean> }) {
@@ -18,7 +18,10 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   const [examples, setExamples] = useState<ExampleCard[]>([])
   const [saved, setSaved] = useState<LibraryExample[]>([])
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('All')
+  const [collections, setCollections] = useState<ExampleCollection[]>([])
+  const [collectionSlug, setCollectionSlug] = useState('')
+  const [page, setPage] = useState(1)
+  const [catalogError, setCatalogError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(true)
@@ -26,15 +29,20 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   useEffect(() => {
     if (!api) { setLoading(false); return }
     let current = true
+    void api.exampleCollections().then(items => {
+      if (current) setCollections(items)
+    }).catch(() => {
+      if (current) setCatalogError('The collection list is temporarily unavailable.')
+    })
     void (async () => {
       const all: ExampleCard[] = []
-      for (let page = 1; page <= 8; page++) {
-        const result = await api.examples(page)
+      for (let next = 1; current; next++) {
+        const result = await api.examples(next)
         all.push(...result.items)
         if (!result.more || !current) break
       }
       if (current) setExamples(all)
-    })().catch(() => { if (current) setMessage('The example catalog is temporarily unavailable.') })
+    })().catch(() => { if (current) setCatalogError('The example catalog is temporarily unavailable.') })
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false }
   }, [api])
@@ -55,9 +63,16 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   }, [api, owner])
   const search = query.toLowerCase().trim()
   const matches = (title: string) => title.toLowerCase().includes(search)
-  const group = (item: ExampleCard) => item.kind === 'game' || /game|valley-gate/.test(item.collection + item.slug) ? 'Game'
-    : /interact/.test(item.collection + item.slug) ? 'Interactive' : 'Animation'
-  const visible = examples.filter(item => (filter === 'All' || group(item) === filter) && matches(item.title))
+  const collection = collections.find(item => item.slug === collectionSlug)
+  const visible = examples.filter(item => (!collectionSlug ||
+    item.collection === collectionSlug || item.secondaryCollections.includes(collectionSlug)) && matches(item.title))
+  const pageCount = Math.max(1, Math.ceil(visible.length / examplesPerPage))
+  const firstExample = (page - 1) * examplesPerPage
+
+  function selectCollection(slug: string) {
+    setCollectionSlug(slug)
+    setPage(1)
+  }
   async function act(key: string, step: () => Promise<unknown>) {
     try { setMessage(''); setBusy(key); await step() }
     catch (error) { setMessage((error as Error).message) }
@@ -92,9 +107,13 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
     <div className={styles.galleryHeading}>
       <h2 id="hub-gallery-title">{library ? 'My library' : 'Chorono Web Examples'}</h2>
       <label className={`desktop-project-filter ${styles.search}`}><span className={styles.sr}>Search {library ? 'library' : 'examples'}</span>
-        <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={library ? 'Search library…' : 'Search examples…'} />
+        <input type="search" value={query} onChange={event => {
+          setQuery(event.target.value)
+          setPage(1)
+        }} placeholder={library ? 'Search library…' : 'Search examples…'} />
       </label>
-      {!library && <a className={styles.galleryLink} href="https://www.chorono.com/animations" target="_blank" rel="noreferrer">All examples ↗</a>}
+      {!library && <a className={styles.galleryLink} href={collection ? libraryUrl + '/' + collection.slug : libraryUrl}
+        target="_blank" rel="noreferrer">{collection ? 'View collection on Web' : 'All examples'} ↗</a>}
     </div>
     {message && <p role="status" className={styles.status}>{message}</p>}
     {library ? !owner ? <button className="desktop-project-button" type="button" onClick={() => void account.signIn()}>Sign in to open your library</button>
@@ -108,26 +127,43 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
         {!saved.filter(item => matches(item.title)).length && <li>No saved examples match this view.</li>}
       </ul>
       : <>
-        <div className="desktop-viewport-switch" role="group" aria-label="Example types">{filters.map(item =>
-          <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>
+        <div className={`desktop-viewport-switch ${styles.collectionTabs}`} role="group" aria-label="Animation collections">
+          <button type="button" aria-pressed={collectionSlug === ''} onClick={() => selectCollection('')}>Overview</button>
+          {collections.map(item => <button type="button" key={item.slug}
+            aria-pressed={collectionSlug === item.slug} onClick={() => selectCollection(item.slug)}>{item.name}</button>)}
+        </div>
+        {collection && <header className={styles.collectionIntro}>
+          <h3>{collection.title}</h3>
+          {collection.description && <p>{collection.description}</p>}
+        </header>}
+        {catalogError && <p role="status" className={styles.status}>{catalogError}</p>}
         {loading ? <p role="status">Loading published examples…</p>
-          : <div className={styles.cards}>
-            {visible.slice(0, search ? 12 : 3).map(item => {
+          : visible.length > 0 ? <div className={styles.cards}>
+            {visible.slice(firstExample, firstExample + examplesPerPage).map(item => {
               const savedItem = saved.find(entry => keyOf(entry) === keyOf(item))
               return <article className="desktop-surface" key={keyOf(item)}>
                 {/* The main process restricts artwork to official Chorono origins. */}
-                {item.cover ? <img src={item.cover} alt="" width={480} height={270} />
+                {item.cover ? <img src={item.cover} alt="" width={480} height={270} loading="lazy" />
                   : <div aria-hidden="true" className={styles.placeholder}><WelcomeIcon name="image" size={38} /></div>}
-                <h3>{item.title}</h3><p>{item.importable ? 'Editable project' : 'Browser demo'} · {group(item)}</p>
-                {savedItem && savedItem.importable !== false
-                  ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>Open in Editor</button>
-                  : <button className="desktop-project-button" type="button" disabled={!!busy || !!savedItem || account.signingIn}
-                      onClick={() => void act(keyOf(item), () => addToLibrary(item))}>{savedItem ? 'In my library' : 'Add to my library'}</button>}
-                <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>
+                <h3>{item.title}</h3>
+                {item.format && <p className={styles.cardFormat}>{item.format}</p>}
+                {item.description && <p className={styles.cardDescription}>{item.description}</p>}
+                <div className={styles.cardActions}>
+                  {savedItem && savedItem.importable !== false
+                    ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>Open in Editor</button>
+                    : <button className="desktop-project-button" type="button" disabled={!!busy || !!savedItem || account.signingIn}
+                        onClick={() => void act(keyOf(item), () => addToLibrary(item))}>{savedItem ? 'In my library' : 'Add to my library'}</button>}
+                  <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>
+                </div>
               </article>
             })}
-            {!visible.length && <p>No examples match this view.</p>}
-          </div>}
+          </div>
+          : !catalogError && <p role="status">{search ? 'No examples match your search.' : 'No published examples in this view.'}</p>}
+        {pageCount > 1 && <nav className={`${styles.actions} ${styles.examplePagination}`} aria-label="Example pages">
+          <button type="button" className="desktop-project-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <span className={styles.status} aria-live="polite">Page {page} of {pageCount}</span>
+          <button type="button" className="desktop-project-button" disabled={page === pageCount} onClick={() => setPage(page + 1)}>Next</button>
+        </nav>}
       </>}
   </section>
 }
