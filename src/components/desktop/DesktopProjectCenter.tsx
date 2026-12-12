@@ -111,7 +111,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
         </div>
         <div className="desktop-home-actions desktop-home-project-actions" aria-label="Selected project actions">
           <button type="button" className="desktop-project-button" disabled={projects.busy}
-            onClick={() => setSelectedKey(undefined)}>Back to Updates</button>
+            onClick={() => setSelectedKey(undefined)}>Back to Recent Projects</button>
           <button type="button" className="desktop-project-button" disabled={projects.busy || !selected.available}
             onClick={() => projects.requestRename(selected)}><WelcomeIcon name="edit" size={14} /> Rename…</button>
           <button type="button" className="desktop-project-button" disabled={projects.busy}

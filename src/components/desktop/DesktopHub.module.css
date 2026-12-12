@@ -24,14 +24,14 @@
 
 .navigation button { min-height: 40px; }
 
-.actions button, .sectionAction {
+.actions button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
 
 .topbar .actions button { min-height: 36px; }
-.sectionAction { margin-top: 8px; }
+.updateActions { margin-top: 8px; }
 
 .menu { position: relative; }
 
@@ -102,15 +102,20 @@
 .cards p { margin-inline: 4px; font-size: 12px; }
 .cards :is(a, button) { display: inline-flex; align-items: center; margin: 6px 4px 0; }
 
-.lower {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+.updates {
   padding-block: 18px;
   border-top: 1px solid var(--desktop-line);
 }
 
-.lower > * { min-width: 0; }
+.projectLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  padding-block: 18px;
+}
+
+.projectLayout[data-detail='true'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.projectLayout > * { min-width: 0; }
 .libraryRows { margin-top: 12px; }
 
 .libraryRows li {
@@ -141,7 +146,7 @@
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 950px) {
-  .lower { grid-template-columns: minmax(0, 1fr); }
+  .projectLayout[data-detail='true'] { grid-template-columns: minmax(0, 1fr); }
   .cards { gap: 9px; }
 }
 

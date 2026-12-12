@@ -13,7 +13,15 @@ import type { HubExample } from './desktopHub'
 import { updateStatusText, type DesktopUpdateState } from './DesktopUpdates'
 
 export type HomeEditorMode = 'graphics' | '3d' | 'texture'
-type Feed = 'Versions' | 'News' | 'Guides' | 'Blog'
+const updateCategories = ['News', 'Guides', 'Blog', 'Versions'] as const
+type Feed = typeof updateCategories[number]
+const updateLimit = 3
+
+function updateUrl(href: string) {
+  const url = new URL(href, 'https://www.chorono.com')
+  url.searchParams.set('utm_source', 'chorono_editor')
+  return url.href
+}
 
 const workspaces = [
   { mode: 'texture', name: 'Image Editor', icon: 'image', description: 'Paint textures, sprites and layered images.' },
@@ -60,6 +68,7 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
           <button type="button" key={item} aria-pressed={tab === item} onClick={() => openTab(item)}>{item}</button>)}
       </nav>
       <div className={hub.actions}>
+        <button className="desktop-project-button" type="button" onClick={onContinue} disabled={busy}>Open editor <WelcomeIcon name="arrow" size={17} /></button>
         <button className="desktop-project-button" type="button" onClick={onOpenFolder} disabled={busy}><WelcomeIcon name="folder" size={17} /> Open folder…</button>
         <div className={hub.menu}>
           <button ref={newProjectRef} className="desktop-project-submit desktop-primary" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)} disabled={busy}>
@@ -82,27 +91,30 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
     </header>
     {account.error && <p role="status" className={hub.status}>{account.error}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {tab !== 'Recent projects' && !detail && <HubGallery library={tab === 'My library'} onOpen={onOpenExample} />}
-    {tab === 'Recent projects' || detail ? <div className={hub.lower}>{recent}{detail}</div>
-      : tab === 'Home' && <div className={hub.lower}>
-        <section aria-labelledby="home-editor-news">
-          <h2 id="home-editor-news">Latest updates</h2>
-          <div className="desktop-viewport-switch" role="group" aria-label="Update category">
-            {(['News', 'Guides', 'Blog', 'Versions'] as const).map(category =>
-              <button type="button" key={category} aria-pressed={feed === category} onClick={() => setFeed(category)}>{category}</button>)}
-          </div>
-          {updates.loading && !updates.feed ? <p className={styles.empty} role="status">Loading published updates…</p>
-            : feed === 'Versions' ? <ReleaseList releases={updates.feed?.releases} installed={installed} />
-            : <ArticleList articles={articles} />}
-          <button className={`desktop-project-button ${hub.sectionAction}`} type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
-            setFeed('Versions')
-            updates.refresh()
-            onCheckUpdates?.()
-          }}><WelcomeIcon name="refresh" size={17} /> Check for updates</button>
-          {updateStatus && <p role="status">{updateStatus}</p>}
-        </section>
-        <div>{recent}<button className={`desktop-project-button ${hub.sectionAction}`} type="button" disabled={busy} onClick={onContinue}>Open editor <WelcomeIcon name="arrow" size={17} /></button></div>
-      </div>}
+    {tab === 'Recent projects' ? <div className={hub.projectLayout} data-detail={detail ? 'true' : undefined}>{recent}{detail}</div>
+      : <HubGallery library={tab === 'My library'} onOpen={onOpenExample} />}
+    {tab === 'Home' && <section className={hub.updates} aria-labelledby="home-editor-news">
+      <h2 id="home-editor-news">Latest updates</h2>
+      <div className="desktop-viewport-switch" role="group" aria-label="Update category">
+        {updateCategories.map(category =>
+          <button type="button" key={category} aria-pressed={feed === category} onClick={() => setFeed(category)}>{category}</button>
+        )}
+      </div>
+      {updates.loading && !updates.feed ? <p className={styles.empty} role="status">Loading published updates…</p>
+        : feed === 'Versions' ? <ReleaseList releases={updates.feed?.releases} installed={installed} />
+        : <ArticleList articles={articles} />}
+      <div className={`${hub.actions} ${hub.updateActions}`}>
+        <button className="desktop-project-button" type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
+          setFeed('Versions')
+          updates.refresh()
+          onCheckUpdates?.()
+        }}><WelcomeIcon name="refresh" size={17} /> Check for updates</button>
+        <a className={hub.galleryLink} href={updateUrl(feed === 'Versions' ? '/docs/troubleshooting' : '/blog')} target="_blank" rel="noreferrer">
+          {feed === 'Versions' ? 'Browse release notes' : 'Read more on the blog'} <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      {updateStatus && <p role="status">{updateStatus}</p>}
+    </section>}
   </section>
 }
 
@@ -119,13 +131,13 @@ function releaseStatus(stable: { status: 'ready' | 'unavailable'; version: strin
 /** Display public versions, separately marking the installed editor build. */
 function ReleaseList({ releases, installed }: { releases?: readonly HomeRelease[] | null; installed?: string }) {
   if (!releases?.length) return <p className={styles.empty}>{releases ? 'No published releases.' : 'Release history is temporarily unavailable.'}</p>
-  return <ul className={styles.feedRows}>{releases.map(item =>
+  return <ul className={styles.feedRows}>{releases.slice(0, updateLimit).map(item =>
     <li key={item.version} className={styles.release}>
       <div className={styles.feedLink}>
         <WelcomeIcon name="layers" size={16} /><strong>v{item.version}</strong>
         <span className={styles.channel} data-preview={item.preview}>{item.preview ? 'Preview' : 'Stable'}</span>
         {installed === item.version && <span className={styles.feedMeta}>Installed</span>}
-        {item.url && <a className={styles.feedMeta} href={item.url} target="_blank" rel="noreferrer" aria-label={`Release notes for v${item.version}`}>Release notes ↗</a>}
+        {item.url && <a className={styles.feedMeta} href={updateUrl(item.url)} target="_blank" rel="noreferrer" aria-label={`Release notes for v${item.version}`}>Release notes ↗</a>}
       </div>
       {item.notes && <p>{item.notes}</p>}
     </li>)}</ul>
@@ -134,8 +146,8 @@ function ReleaseList({ releases, installed }: { releases?: readonly HomeRelease[
 /** Link to published articles using the system browser in Electron. */
 function ArticleList({ articles }: { articles?: readonly HomeArticle[] | null }) {
   if (!articles?.length) return <p className={styles.empty}>{articles ? 'No items have been published.' : 'This feed is temporarily unavailable.'}</p>
-  return <ul className={styles.feedRows}>{articles.map(item =>
-    <li key={item.url}><a className={styles.feedLink} href={item.url} target="_blank" rel="noreferrer">
+  return <ul className={styles.feedRows}>{articles.slice(0, updateLimit).map(item =>
+    <li key={item.url}><a className={styles.feedLink} href={updateUrl(item.url)} target="_blank" rel="noreferrer">
       <WelcomeIcon name="file" size={16} /><strong>{item.title}</strong><span className={styles.feedMeta} aria-hidden="true">↗</span>
     </a></li>)}</ul>
 }
