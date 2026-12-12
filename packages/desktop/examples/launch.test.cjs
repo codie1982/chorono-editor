@@ -115,3 +115,28 @@ test('opens the exact published variant and limits requests to the fixed API and
   assert.equal((await catalog.load({ ...selectionOf, variant: 'landscape' })).json, landscape)
   await assert.rejects(() => catalog.load({ ...selectionOf, variant: 'external' }), /no longer available/)
 })
+
+test('serves Hub collection metadata alongside the public example catalog', async () => {
+  const collection = { slug: 'style-animations', name: 'Style', title: 'Style animations', description: 'Published examples' }
+  const card = {
+    collection: collection.slug, slug: 'small-wins', title: 'Small Wins', description: 'Kinetic typography',
+    cover: { src: '/media/cover.webp' }, secondaryCollections: ['skills', 'skills'], hasProject: true,
+  }
+  const requests = []
+  const fetcher = async url => {
+    requests.push(url)
+    if (url.endsWith('/collections')) return Response.json({ data: { collections: [collection] } })
+    return Response.json({ data: { items: [card], total: 80 } })
+  }
+  const examples = createExampleCatalog(fetcher)
+  const hub = createExampleCatalog(fetcher, { pageSize: 100 })
+  assert.deepEqual(await hub.collections(), [collection])
+  assert.equal((await examples.list(1)).more, true)
+  const result = await hub.list(1)
+  assert.equal(result.more, false)
+  assert.equal(result.items[0].cover, 'https://www.chorono.com/media/cover.webp')
+  assert.equal(result.items[0].path, '/animations/style-animations/small-wins')
+  assert.equal(result.items[0].importable, true)
+  assert.deepEqual(result.items[0].secondaryCollections, ['skills'])
+  assert.deepEqual(requests.map(url => new URL(url).search), ['', '?page=1&pageSize=24', '?page=1&pageSize=100'])
+})

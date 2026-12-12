@@ -1,7 +1,7 @@
 const { basename } = require('node:path').posix
 const { desktopAccount, production } = require('./account.cjs')
-const { createExampleCatalog } = require('./catalog.cjs')
-const { selection: validateExample } = require('./catalog-selection.cjs')
+const { createExampleCatalog } = require('../examples/catalog.cjs')
+const { selection: validateExample } = require('../examples/protocol.cjs')
 const { createProjectSync, json } = require('./project-sync.cjs')
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
@@ -32,7 +32,7 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     send('chorono:hub-sync-status', key, state)
     if (state.status === 'synced' || state.status === 'conflict' || state.status === 'pending') send('chorono:project-files-changed')
   } })
-  const catalog = createExampleCatalog()
+  const catalog = createExampleCatalog(undefined, { pageSize: 100 })
   const validatePage = page => {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new Error('Invalid Hub page.')
     return page

@@ -49,17 +49,44 @@ function publishedProject(asset, collection, slug) {
   if (asset.url === cdn || asset.url === api) return { url: asset.url, size: asset.size }
 }
 
+/** Optional artwork must not prevent opening an otherwise valid project. */
+function publishedCover(value) {
+  if (typeof value !== 'string') return
+  try {
+    const url = new URL(value, 'https://www.chorono.com')
+    if (['https://www.chorono.com', mediaOrigin].includes(url.origin) && !url.username && !url.password
+        && /\.(?:avif|gif|jpe?g|png|webp)$/i.test(url.pathname)) return url.href
+  } catch { /* A malformed cover has no artwork. */ }
+}
+
 /** Validate one public catalog row. Cards intentionally omit media URLs. */
 function card(item) {
   if (!item || !key(item.collection, 100) || !key(item.slug, 100)
       || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 240
       || typeof item.description !== 'string' || item.description.length > 2000) throw new Error('Invalid Chorono examples catalog data.')
-  return { collection: item.collection, slug: item.slug, title: item.title, description: item.description }
+  const cover = publishedCover(item.cover?.src)
+  const path = typeof item.path === 'string' && /^\/animations\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(item.path)
+    ? item.path : '/animations/' + item.collection + '/' + item.slug
+  const secondaryCollections = Array.isArray(item.secondaryCollections)
+    ? [...new Set(item.secondaryCollections.slice(0, 30).filter(slug => slug !== item.collection && key(slug, 100)))] : []
+  const format = typeof item.format === 'string' ? item.format.trim().slice(0, 150) : ''
+  return { collection: item.collection, slug: item.slug, title: item.title, description: item.description,
+    secondaryCollections, format, cover, path, kind: typeof item.kind === 'string' ? item.kind : '', importable: Boolean(item.hasProject || item.media?.json?.id || item.variants?.some?.(entry => entry?.project?.id)) }
+}
+
+/** Preserve the order of the published collection navigation. */
+function collection(item) {
+  if (!item || !key(item.slug, 100) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 240
+      || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 240
+      || typeof item.description !== 'string' || item.description.length > 2000) {
+    throw new Error('Invalid Chorono examples collection data.')
+  }
+  return { slug: item.slug, name: item.name, title: item.title, description: item.description }
 }
 
 /** Shared desktop client for the public catalog and launch acceptance.
  * The optional transport is for local contract tests. Production origins are fixed. */
-function createExampleCatalog(fetcher = globalThis.fetch) {
+function createExampleCatalog(fetcher = globalThis.fetch, { pageSize = 24 } = {}) {
   async function catalog(path) {
     const response = await fetcher(apiOrigin + catalogPath + path, {
       redirect: 'error', signal: AbortSignal.timeout(6000),
@@ -94,13 +121,21 @@ function createExampleCatalog(fetcher = globalThis.fetch) {
   }
 
   return {
-    /** Search the published catalog in bounded pages. */
+    async collections() {
+      const data = await catalog('/collections')
+      if (!Array.isArray(data.collections)) throw new Error('Invalid Chorono examples collection data.')
+      const entries = data.collections.map(collection)
+      if (new Set(entries.map(item => item.slug)).size !== entries.length)
+        throw new Error('Invalid Chorono examples collection data.')
+      return entries
+    },
+    /** Read the published catalog in bounded pages. */
     async list(page) {
       if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new Error('Invalid examples page.')
-      const data = await catalog('?page=' + page + '&pageSize=24')
-      if (!Array.isArray(data.items) || data.items.length > 24 || !Number.isSafeInteger(data.total) || data.total < 0)
+      const data = await catalog('?page=' + page + '&pageSize=' + pageSize)
+      if (!Array.isArray(data.items) || data.items.length > pageSize || !Number.isSafeInteger(data.total) || data.total < 0)
         throw new Error('Invalid Chorono examples catalog data.')
-      return { items: data.items.map(card), more: page < 10000 && data.total > page * 24 }
+      return { items: data.items.map(card), more: page < 10000 && data.total > page * pageSize }
     },
     /** Read display metadata and variants without exposing project URLs. */
     async inspect(collection, slug) {

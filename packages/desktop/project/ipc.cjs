@@ -47,7 +47,7 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
     rename: (key, name) => store.rename(key, name),
     duplicate: async key => {
       const result = await store.duplicate(key)
-      if (result?.project) await onCreated?.(result.project)
+      if (result) await onCreated?.(result)
       return result
     },
     trash: key => store.trash(key, async project => {
