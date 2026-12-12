@@ -4,7 +4,7 @@ export type ExampleCard = Omit<HubExample, 'variant'> & {
   format: string; secondaryCollections: string[]
 }
 export type ExampleCollection = { slug: string; name: string; title: string; description: string }
-export type LibraryExample = HubExample & { title: string; path?: string; importable?: boolean }
+export type LibraryExample = HubExample & { title: string; path?: string; importable?: boolean; projectId?: string }
 export type HubFile = { projectId: string; projectName: string; asset: { id: string; path: string; size: number } }
 export type HubProfile = { id: string; displayName: string; email: string }
 export type HubStatus = { profile: HubProfile | null; signingIn: boolean; error?: string }

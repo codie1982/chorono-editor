@@ -69,6 +69,9 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   const pageCount = Math.max(1, Math.ceil(visible.length / examplesPerPage))
   const firstExample = (page - 1) * examplesPerPage
 
+  const canOpen = (item: LibraryExample) => Boolean(item.projectId || item.importable === true ||
+    item.variant === 'default' && examples.some(example => keyOf(example) === keyOf(item) && example.importable))
+
   function selectCollection(slug: string) {
     setCollectionSlug(slug)
     setPage(1)
@@ -86,7 +89,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
       collection: item.collection, slug: item.slug, variant: variant?.key ?? 'default',
     })
     setSaved(list => [...list.filter(entry => !(keyOf(entry) === keyOf(result) && entry.variant === result.variant)), result])
-    setMessage('Added to your library.')
+    setMessage('Project copied to your library.')
   }, [api, owner])
 
   useEffect(() => {
@@ -120,7 +123,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
       : <ul className={styles.libraryRows}>{saved.filter(item => matches(item.title)).map(item =>
         <li key={keyOf(item) + '/' + item.variant}>
           <strong>{item.title}</strong>
-          {item.importable === false
+          {!canOpen(item)
             ? <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + (item.path ?? '/animations/' + keyOf(item))}>View on Web ↗</a>
             : <button className="desktop-project-button" disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button>}
         </li>)}
@@ -149,10 +152,10 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
                 {item.format && <p className={styles.cardFormat}>{item.format}</p>}
                 {item.description && <p className={styles.cardDescription}>{item.description}</p>}
                 <div className={styles.cardActions}>
-                  {savedItem && savedItem.importable !== false
+                  {savedItem && canOpen(savedItem)
                     ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>Open in Editor</button>
-                    : <button className="desktop-project-button" type="button" disabled={!!busy || !!savedItem || account.signingIn}
-                        onClick={() => void act(keyOf(item), () => addToLibrary(item))}>{savedItem ? 'In my library' : 'Add to my library'}</button>}
+                    : item.importable && <button className="desktop-project-button" type="button" disabled={!!busy || account.signingIn}
+                        onClick={() => void act(keyOf(item), () => addToLibrary(item))}>Add to my library</button>}
                   <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>
                 </div>
               </article>

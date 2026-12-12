@@ -37,6 +37,23 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new Error('Invalid Hub page.')
     return page
   }
+  async function saveExample(input, owner) {
+    if (!owner) throw new Error('Sign in to use your library projects.')
+    const { collection, slug: key, variant } = validateExample(input)
+    return account.request('/library/' + collection + '/' + key, {
+      method: 'PUT', body: JSON.stringify({ variant }), headers: { 'Content-Type': 'application/json' },
+    }, owner).then(json)
+  }
+  async function loadLibraryProject(input, owner) {
+    const entry = await saveExample(input, owner)
+    if (!uuid.test(entry.projectId ?? '')) throw new Error('The library project is not available.')
+    const project = await account.request('/projects/' + entry.projectId, {}, owner).then(json)
+    const asset = project.assets.find(item => item.id === project.exampleAssetId)
+    if (!asset || !uuid.test(asset.id)) throw new Error('The library project has no editable scene.')
+    const bytes = await sync.download(project, asset, owner)
+    return { title: project.name, json: bytes.toString('utf8') }
+  }
+
   const commands = {
     status: async () => { await account.restore(); return account.state() },
     signIn: account.signIn,
@@ -44,15 +61,10 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     exampleCollections: catalog.collections,
     examples: page => catalog.list(validatePage(page)),
     example: (collection, key) => catalog.inspect(collection, key),
-    loadExample: selection => catalog.load(validateExample(selection)),
+    loadExample: selection => loadLibraryProject(selection, account.state().profile?.id),
     library: (page, editable) => account.request('/library?page=' + validatePage(page) + (editable === true ? '&editable=1' : '')).then(json),
     files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
-    saveExample: input => {
-      const { collection, slug: key, variant } = validateExample(input)
-      return account.request('/library/' + collection + '/' + key, {
-        method: 'PUT', body: JSON.stringify({ variant }), headers: { 'Content-Type': 'application/json' },
-      }).then(json)
-    },
+    saveExample: input => saveExample(input, account.state().profile?.id),
     refresh: key => sync.refresh(key, true),
     importFile: async (key, projectId, assetId, folder) => {
       const owner = account.state().profile?.id
@@ -67,7 +79,7 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
       const owner = account.state().profile?.id
       if (!owner) throw new Error('Sign in to add examples from your library.')
       const { slug: keyName, variant } = validateExample(selection)
-      const { json: scene } = await catalog.load(selection)
+      const { json: scene } = await loadLibraryProject(selection, owner)
       return sync.importBytes(key, folder, keyName + '-' + variant + '.chorono.json', Buffer.from(scene), owner)
     },
   }
