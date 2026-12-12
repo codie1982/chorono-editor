@@ -32,7 +32,7 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
     let current = true
     const request = kind === 'Files'
       ? api.files(page).then(result => { if (current) { setFiles(result.items); setMore(result.more) } })
-      : api.library(page).then(result => { if (current) { setExamples(result.items); setMore(result.more) } })
+      : api.library(page, true).then(result => { if (current) { setExamples(result.items); setMore(result.more) } })
     void request.catch(failure => { if (current) setError(failure.message) })
     return () => { current = false }
   }, [api, owner, open, kind, page, reload])

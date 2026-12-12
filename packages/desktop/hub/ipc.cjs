@@ -24,6 +24,8 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
       issuer: process.env.CHORONO_DEV_OIDC_ISSUER || production.issuer,
       api: process.env.CHORONO_DEV_HUB_API || production.api,
       client: process.env.CHORONO_DEV_OIDC_CLIENT || production.client,
+      web: process.env.CHORONO_DEV_HUB_WEB || production.web,
+      auth: process.env.CHORONO_DEV_HUB_AUTH || production.auth,
     },
   })
   sync = createProjectSync({ profile, projects, account, changed: (key, state) => {
@@ -42,7 +44,7 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     examples: page => catalog.list(validatePage(page)),
     example: (collection, key) => catalog.inspect(collection, key),
     loadExample: selection => catalog.load(validateExample(selection)),
-    library: page => account.request('/library?page=' + validatePage(page)).then(json),
+    library: (page, editable) => account.request('/library?page=' + validatePage(page) + (editable === true ? '&editable=1' : '')).then(json),
     files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
     saveExample: input => {
       const { collection, slug: key, variant } = validateExample(input)

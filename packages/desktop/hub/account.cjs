@@ -9,7 +9,11 @@ const production = {
   issuer: 'https://api-auth.tinnten.com/realms/chorono-realm',
   api: 'https://api.chorono.com/api/v1/desktop-hub',
   client: 'chorono-editor-desktop',
+  web: 'https://www.chorono.com',
+  auth: 'https://api.chorono.com/api/v1/desktop-auth',
 }
+const linkKey = /^[A-Za-z0-9_-]{43}$/
+const linked = token => typeof token === 'string' && token.startsWith('er.')
 const random = () => randomBytes(32).toString('base64url')
 const equality = (a, b) => typeof a === 'string' && a.length === b.length &&
   Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
@@ -38,18 +42,31 @@ async function bounded(response, limit) {
 function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = () => {}, configuration = production, fetcher = fetch }) {
   const vault = join(profile, 'chorono-hub-session')
   const config = { ...configuration }
-  let tokens, identity, refresh, pending, generation = 0, lastError, forceAccount = false
+  let tokens, identity, refresh, pending, generation = 0, lastError
   let initialized
   const requests = new AbortController()
   const secureVault = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
   const state = () => ({ profile: identity ?? null, signingIn: Boolean(pending), error: lastError })
   const publish = () => changed(state())
 
-  async function exchange(fields, signal) {
+  /** Profiles made by earlier builds can still refresh their saved token. */
+  async function legacyRefresh(saved) {
     const response = await fetcher(config.issuer + '/protocol/openid-connect/token', {
-      method: 'POST', redirect: 'error', signal: signal ?? AbortSignal.timeout(12000),
-      body: new URLSearchParams({ ...fields, client_id: config.client }),
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: config.client, refresh_token: saved }),
     })
+    return readSession(response)
+  }
+
+  function desktopAuth(path, fields, signal) {
+    return fetcher(config.auth + path, {
+      method: 'POST', redirect: 'error',
+      signal: AbortSignal.any([signal ?? requests.signal, AbortSignal.timeout(12000)]),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+    })
+  }
+
+  async function readSession(response) {
     if (!response.ok) {
       await response.body?.cancel()
       throw Object.assign(new Error('Chorono sign-in could not be verified.'), { invalid: response.status === 400 || response.status === 401 })
@@ -101,7 +118,9 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     const epoch = generation
     const saved = tokens
     const owner = identity?.id ?? saved.user
-    const request = exchange({ grant_type: 'refresh_token', refresh_token: saved.refresh })
+    const request = (linked(saved.refresh)
+      ? desktopAuth('/refresh', { refreshToken: saved.refresh }).then(readSession)
+      : legacyRefresh(saved.refresh))
       .then(session => apply({ ...session, refresh: session.refresh || saved.refresh }, epoch, owner))
       .catch(async error => {
         if (epoch === generation && error.invalid) { tokens = identity = undefined; await rm(vault, { force: true }); publish() }
@@ -127,11 +146,14 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
   async function signIn() {
     await restore()
     if (pending || identity) return state()
+    if (tokens?.refresh) await renew().catch(() => {})
+    if (pending || identity) return state()
     const epoch = ++generation
     const controller = new AbortController()
     const verifier = random()
     const expected = random()
     let redirect
+    let attempt
     let used = false
     let timeout
     const browser = createServer(async (req, res) => {
@@ -145,9 +167,9 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
       used = true
       try {
         const code = target.searchParams.get('code')
-        if (!code || code.length > 4096) throw new Error('Chorono sign-in was cancelled or declined.')
-        const session = await exchange({ grant_type: 'authorization_code', redirect_uri: redirect, code, code_verifier: verifier },
-          AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]))
+        if (!attempt || !linkKey.test(code ?? '')) throw new Error('Chorono sign-in was cancelled or declined.')
+        const session = await desktopAuth('/exchange', { attempt, code, verifier }, controller.signal).then(readSession)
+        if (!linked(session.refresh)) throw new Error('Chorono returned an invalid Editor session.')
         await apply(session, epoch, undefined, controller.signal)
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
           'Referrer-Policy': 'no-referrer' }).end('Signed in to Chorono. You can close this tab and return to the Editor.')
@@ -164,16 +186,22 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     pending = { finish }
     lastError = undefined
     publish()
-    timeout = setTimeout(() => finish(new Error('Chorono sign-in timed out.')), 180000)
+    timeout = setTimeout(() => finish(new Error('Chorono sign-in timed out.')), 5 * 60_000)
     try {
       browser.listen(0, '127.0.0.1')
       await once(browser, 'listening')
       redirect = 'http://127.0.0.1:' + browser.address().port + '/oauth/callback'
-      const url = new URL(config.issuer + '/protocol/openid-connect/auth')
-      url.search = new URLSearchParams({
-        client_id: config.client, response_type: 'code', redirect_uri: redirect, scope: 'openid profile email',
-        ...(forceAccount && { prompt: 'login' }), state: expected, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-      })
+      const start = await desktopAuth('/start', {
+        port: browser.address().port, state: expected, challenge: createHash('sha256').update(verifier).digest('base64url'),
+      }, controller.signal)
+      if (!start.ok) {
+        await start.body?.cancel()
+        throw new Error('Chorono sign-in could not start. Try again.')
+      }
+      attempt = JSON.parse(await bounded(start, 4096)).data?.attempt
+      if (!linkKey.test(attempt ?? '')) throw new Error('Chorono returned an invalid sign-in request.')
+      const url = new URL('/login', config.web)
+      url.searchParams.set('desktop', attempt)
       if (epoch === generation && pending) await openBrowser(url.href)
     } catch (error) { finish(error) }
     return state()
@@ -181,14 +209,14 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
 
   async function signOut() {
     const saved = tokens?.refresh
-    forceAccount = true
     generation++
     pending?.finish()
     pending = tokens = identity = refresh = lastError = undefined
     await rm(vault, { force: true })
     publish()
     if (saved) try {
-      const reply = await fetcher(config.issuer + '/protocol/openid-connect/revoke', {
+      const reply = linked(saved) ? await desktopAuth('/revoke', { refreshToken: saved }, AbortSignal.timeout(4000))
+        : await fetcher(config.issuer + '/protocol/openid-connect/revoke', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000),
         body: new URLSearchParams({ client_id: config.client, token: saved, token_type_hint: 'refresh_token' }),
       })

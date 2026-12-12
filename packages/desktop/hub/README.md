@@ -4,9 +4,21 @@ Home reads the public Editor Home, animation sample and platform update feeds. T
 
 ## Account and Server configuration
 
-Register `chorono-editor-desktop` in the Chorono Keycloak realm as a public OIDC client with standard Authorization Code and S256 PKCE. Allow the loopback callback `http://127.0.0.1/oauth/callback` including the ephemeral port used by the Editor. Add an access-token audience of `chorono-editor-desktop` to this client. Chorono Server verifies its issuer, audience, authorized party and verified profile. The Web proxy remains a separate credential boundary.
+New sign-ins open Chorono Web at `/login`. After the Web session is
+verified, the browser returns a single-use code to the Editor's loopback
+listener. The Editor exchanges it with its private S256 verifier for a
+Hub-only session. Browser cookies and passwords stay with Chorono Web.
 
-The packaged Editor uses the official Chorono origins. Development smoke runs can set `CHORONO_DEV_OIDC_ISSUER`, `CHORONO_DEV_OIDC_CLIENT`, and `CHORONO_DEV_HUB_API`. Use an isolated local Keycloak realm and MongoDB. Remote credentials never cross into the renderer. Electron safeStorage keeps the refresh session across restarts when an OS-backed store is available.
+The native refresh secret is stored with Electron safeStorage when an
+OS-backed store is available. Hub activity renews the backing Web session
+within the existing 90-day idle and 365-day absolute policy for persistent
+sessions. Web logout, password reset and Keycloak session revocation also
+invalidate the linked Editor session. Previously stored desktop OIDC
+sessions can still refresh until their existing credentials expire.
+
+Deploy Server and Web together before releasing this Editor build.
+Development runs can point to isolated environments with
+`CHORONO_DEV_HUB_WEB`, `CHORONO_DEV_HUB_AUTH` and `CHORONO_DEV_HUB_API`.
 
 ## Project synchronization
 
@@ -14,4 +26,4 @@ Creating a project records its native manifest UUID in the local Hub queue. Afte
 
 Use Project → Add from Hub to choose an owned file or a saved example for the selected asset folder. Refresh Hub reads the current Server state and updates the local asset tree. The queue checks linked projects periodically and after local file operations. It persists its owner and last synchronized hashes, so offline work can be retried after restart. Competing edits preserve both copies and report the path in the project panel. Reconciliation does not infer deletes from a missing file or an offline snapshot. It is an asset sync, not a scene/undo/runtime or full project backup.
 
-Local regression checks run with `node --test packages/desktop/hub/tests/*.test.cjs`. End-to-end verification should include a system-browser Keycloak login, an Editor folder project, a Web-to-Editor upload, an Editor-to-Web download, an offline restart and a second account denied access.
+Local regression checks run with `node --test packages/desktop/hub/tests/*.test.cjs`. End-to-end verification should include a system-browser Chorono Web login, an Editor folder project, a Web-to-Editor upload, an Editor-to-Web download, an offline restart and a second account denied access.

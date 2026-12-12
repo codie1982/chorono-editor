@@ -2,7 +2,7 @@ export type HubExample = { collection: string; slug: string; variant: string }
 export type ExampleCard = Omit<HubExample, 'variant'> & {
   title: string; description: string; path: string; kind: string; cover?: string; importable: boolean
 }
-export type LibraryExample = HubExample & { title: string }
+export type LibraryExample = HubExample & { title: string; path?: string; importable?: boolean }
 export type HubFile = { projectId: string; projectName: string; asset: { id: string; path: string; size: number } }
 export type HubProfile = { id: string; displayName: string; email: string }
 export type HubStatus = { profile: HubProfile | null; signingIn: boolean; error?: string }
@@ -16,7 +16,7 @@ type HubBridge = {
   examples(page: number): Promise<Page<ExampleCard>>
   example(collection: string, slug: string): Promise<ExampleCard & { variants: { key: string; label: string }[] }>
   loadExample(value: HubExample): Promise<{ title: string; json: string }>
-  library(page: number): Promise<Page<LibraryExample>>
+  library(page: number, editable?: boolean): Promise<Page<LibraryExample>>
   saveExample(value: HubExample): Promise<LibraryExample>
   files(page: number): Promise<Page<HubFile>>
   refresh(key: string): Promise<SyncStatus>

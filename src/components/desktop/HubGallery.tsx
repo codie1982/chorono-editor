@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { type ExampleCard, type HubExample, type LibraryExample } from './desktopHub'
 import { useHubAccount } from './useHubAccount'
@@ -22,6 +22,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(true)
+  const [pendingSave, setPendingSave] = useState<ExampleCard>()
   useEffect(() => {
     if (!api) { setLoading(false); return }
     let current = true
@@ -48,7 +49,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
         items.push(...result.items)
         if (!result.more) break
       }
-      if (current) setSaved(items)
+      if (current) setSaved(existing => [...items.filter(item => !existing.some(saved => keyOf(saved) === keyOf(item) && saved.variant === item.variant)), ...existing])
     })().catch(() => { if (current) setMessage('The library is temporarily unavailable.') })
     return () => { current = false }
   }, [api, owner])
@@ -62,16 +63,31 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
     catch (error) { setMessage((error as Error).message) }
     finally { setBusy('') }
   }
-  async function importExample(item: ExampleCard) {
-    if (!api) return
-    if (!owner) { await account.signIn(); return }
-    const detail = await api.example(item.collection, item.slug)
-    const variant = detail.variants.find(entry => entry.key === 'default') ?? detail.variants[0]
-    if (!variant) throw new Error('This example can be opened on the Web.')
-    const result = await api.saveExample({ collection: item.collection, slug: item.slug, variant: variant.key })
+  const saveToLibrary = useCallback(async (item: ExampleCard) => {
+    if (!api || !owner) return
+    const detail = item.importable ? await api.example(item.collection, item.slug) : undefined
+    const variant = detail?.variants.find(entry => entry.key === 'default') ?? detail?.variants[0]
+    const result = await api.saveExample({
+      collection: item.collection, slug: item.slug, variant: variant?.key ?? 'default',
+    })
     setSaved(list => [...list.filter(entry => !(keyOf(entry) === keyOf(result) && entry.variant === result.variant)), result])
     setMessage('Added to your library.')
+  }, [api, owner])
+
+  useEffect(() => {
+    if (!owner || !pendingSave) return
+    setPendingSave(undefined)
+    setBusy(keyOf(pendingSave))
+    setMessage('')
+    void saveToLibrary(pendingSave).catch((error: Error) => setMessage(error.message)).finally(() => setBusy(''))
+  }, [owner, pendingSave, saveToLibrary])
+
+  async function addToLibrary(item: ExampleCard) {
+    if (owner) return saveToLibrary(item)
+    setPendingSave(item)
+    await account.signIn()
   }
+
   return <section className={styles.gallery} aria-labelledby="hub-gallery-title">
     <div className={styles.galleryHeading}>
       <h2 id="hub-gallery-title">{library ? 'My library' : 'Chorono Web Examples'}</h2>
@@ -83,8 +99,12 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
     {message && <p role="status" className={styles.status}>{message}</p>}
     {library ? !owner ? <button className="desktop-project-button" type="button" onClick={() => void account.signIn()}>Sign in to open your library</button>
       : <ul className={styles.libraryRows}>{saved.filter(item => matches(item.title)).map(item =>
-        <li key={keyOf(item) + '/' + item.variant}><strong>{item.title}</strong><small>{item.variant}</small>
-          <button className="desktop-project-button" disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button></li>)}
+        <li key={keyOf(item) + '/' + item.variant}>
+          <strong>{item.title}</strong>
+          {item.importable === false
+            ? <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + (item.path ?? '/animations/' + keyOf(item))}>View on Web ↗</a>
+            : <button className="desktop-project-button" disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button>}
+        </li>)}
         {!saved.filter(item => matches(item.title)).length && <li>No saved examples match this view.</li>}
       </ul>
       : <>
@@ -99,9 +119,11 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
                 {item.cover ? <img src={item.cover} alt="" width={480} height={270} />
                   : <div aria-hidden="true" className={styles.placeholder}><WelcomeIcon name="image" size={38} /></div>}
                 <h3>{item.title}</h3><p>{item.importable ? 'Editable project' : 'Browser demo'} · {group(item)}</p>
-                {savedItem ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>In my library</button>
-                  : item.importable ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => importExample(item))}>Add to my library</button>
-                    : <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>}
+                {savedItem && savedItem.importable !== false
+                  ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>Open in Editor</button>
+                  : <button className="desktop-project-button" type="button" disabled={!!busy || !!savedItem || account.signingIn}
+                      onClick={() => void act(keyOf(item), () => addToLibrary(item))}>{savedItem ? 'In my library' : 'Add to my library'}</button>}
+                <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>
               </article>
             })}
             {!visible.length && <p>No examples match this view.</p>}
