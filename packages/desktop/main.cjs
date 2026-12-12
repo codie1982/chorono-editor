@@ -136,5 +136,9 @@ else {
   })
   app.on('before-quit', () => { quitting = true; host?.stop() })
   app.on('window-all-closed', () => app.quit())
-  app.whenReady().then(launchEditor).catch(fail)
+  app.whenReady().then(() => {
+    // The unpackaged Electron shell has no Chorono bundle icon.
+    if (!app.isPackaged && app.dock) app.dock.setIcon(join(__dirname, 'branding', 'chorono-editor.png'))
+    return launchEditor()
+  }).catch(fail)
 }
