@@ -21,7 +21,7 @@ import { HISTORY_POLICY, type HistoryBudgetResult, type HistoryPolicy } from '@/
 import { prepareHistory } from '@/lib/editor/history/HistoryGraph'
 import { assertDepth25DEditView, type Depth25DView } from '@/lib/depth25d/authoringView'
 import { editorAnalytics } from '@/lib/editor/analytics'
-import type { AnalyticsWorkspace } from '@/lib/editor/analytics/events'
+import type { AnalyticsWorkspace, InteractionSource } from '@/lib/editor/analytics/events'
 import { dispatchGameAnimationCommand, dispatchGameCommand, selectGameLevel, stepGameHistory, type GameEditorStartupEdit, type GameWorkspace } from '@/lib/editor/session/GameWorkspace'
 
 // ── Transaction ref ────────────────────────────────────────────────────────────
@@ -75,6 +75,8 @@ export interface EditorStateReturn {
   cancelTransaction: (options?: { preserveScene?: boolean }) => void
   undo: () => void
   redo: () => void
+  /** Undo or redo scene history with a trusted source for usage attribution. */
+  stepSourceHistory?: (direction: 'undo' | 'redo', source: InteractionSource) => void
   /** Replace the entire scene without history (use sparingly — e.g. Clear). */
   resetScene: (scene: ChronoScene) => void
   /** Replace the document with validated saved history; transaction previews are discarded. */
@@ -266,18 +268,15 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   }, [updateHistory])
 
   // ── Undo / Redo ────────────────────────────────────────────────────────────
-  const undo = useCallback(() => {
+  /** Use the same history transition for UI controls and authenticated MCP. */
+  const stepSourceHistory = useCallback((direction: 'undo' | 'redo', source: InteractionSource) => {
     const before = historyRef.current
-    updateHistory(undoHistory)
-    const workspace = workspaceForAnalytics.current
-    if (workspace && !txRef.current && historyRef.current !== before) editorAnalytics.command('undo', workspace)
+    updateHistory(direction === 'undo' ? undoHistory : redoHistory)
+    const workspace = source === 'mcp' ? '2d' : workspaceForAnalytics.current
+    if (workspace && !txRef.current && historyRef.current !== before) editorAnalytics.command(direction, workspace, source)
   }, [updateHistory])
-  const redo = useCallback(() => {
-    const before = historyRef.current
-    updateHistory(redoHistory)
-    const workspace = workspaceForAnalytics.current
-    if (workspace && !txRef.current && historyRef.current !== before) editorAnalytics.command('redo', workspace)
-  }, [updateHistory])
+  const undo = useCallback(() => stepSourceHistory('undo', 'user'), [stepSourceHistory])
+  const redo = useCallback(() => stepSourceHistory('redo', 'user'), [stepSourceHistory])
 
   // ── Hard reset (used by "Clear" — bypasses undo on purpose) ──────────────
   const resetScene = useCallback((next: ChronoScene) => {
@@ -345,14 +344,16 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     getRevision, getDocumentSignal, isTransactionActive,
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
-    undo, redo, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
+    undo, redo, stepSourceHistory, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
     publishExternalComposition(id, fileName, source, target) {
       if (txRef.current) throw new Error('Finish the current gesture first.')
       updateHistory(current => publishExternal2DComposition(current, id, fileName, source, target))
     },
     dispatchGameCommand(command, startup) {
       if (txRef.current) throw new Error('Finish the current gesture first.')
+      const before = historyRef.current.gameWorkspace?.present
       updateHistory(current => dispatchGameCommand(current, command, startup))
+      if (historyRef.current.gameWorkspace?.present !== before) editorAnalytics.command('edit_game', 'game')
     },
     dispatchGameAnimationCommand(compositionId, updateScene, command) {
       if (txRef.current) throw new Error('Finish the current gesture first.')

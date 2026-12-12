@@ -36,6 +36,7 @@ export function makeCreateSMCmd(name?: string): EditorCommand {
   const sm: StateMachineDefinition = newStateMachine(timeline.id, name)
   return {
     label: 'Create State Machine',
+    analyticsCommand: 'create_state_machine',
     execute: (scene) => ({
       ...scene,
       timelines: [...scene.timelines, timeline],
@@ -58,6 +59,7 @@ export function makeCreateSMCmd(name?: string): EditorCommand {
 export function makeAddStateMachineCmd(sm: StateMachineDefinition): EditorCommand {
   return {
     label: 'Add State Machine',
+    analyticsCommand: 'create_state_machine',
     execute: (scene) => ({
       ...scene,
       stateMachines: [...(scene.stateMachines ?? []), sm],

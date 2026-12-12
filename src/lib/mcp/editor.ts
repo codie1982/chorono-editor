@@ -57,6 +57,8 @@ import {nativeToolArguments} from './source/NativeArguments'
 import type { AgentHandoffContext } from '../agentHandoff/prompt'
 import type { LayerSelection } from '../selection/layerSelection'
 import { captureSceneSelection } from './selection/SceneSelection'
+import { SELECT_LAYERS, selectSceneLayers } from './selection/selectLayers'
+import { commandMilestone, type AnalyticsCommand, type AnalyticsMilestone } from '../editor/analytics/events'
 import {
   prepareMCPRigidBake,
   prepareMCPVoronoiBake,
@@ -96,6 +98,16 @@ export interface MCPHost {
   /** Borrow the current UI selection synchronously. Omit for embedded hosts
    * without selection support; their snapshot reports selected:null. */
   getLayerSelection?: () => LayerSelection
+  /** Replace current 2D UI focus synchronously. The host may reject an inactive
+   * or isolated viewport. Source, authoring ledger and revision stay untouched. */
+  setLayerSelection?: (selection: LayerSelection) => void
+  /** Optional usage observer, called only after a changed scene is committed.
+   * The bridge supplies bounded metadata; names and tool arguments stay local. */
+  onCommandCommitted?: (command: AnalyticsCommand, workspace: '2d' | '3d') => void
+  /** Observe dedicated feature events from committed native batches and scene creation. */
+  onMilestone?: (milestone: AnalyticsMilestone, workspace: '2d' | '3d') => void
+  /** Observe successful native imports without receiving names, IDs or bytes. */
+  onAssetImported?: (format: string, workspace: '2d' | '3d') => void
 }
 
 /** Legacy raw portable-scene handoff; construction is bounded, returned source
@@ -135,12 +147,14 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
   if (isSourceMutation(method) || boundParticleRequest) ensureWritable()
   return assetSourcePool.withAssets(before.assets, async () => {
     const snapshot = (): Snapshot => ({ scene: before, revision, documentEpoch, transactionActive, selectedTimelineId: host.selectedTimelineId, currentTimeMs: host.currentTimeMs, selected })
-    const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}, viewportProjection?: Depth25DView) => {
+    const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}, viewportProjection?: Depth25DView,
+      analyticsCommand: AnalyticsCommand = 'apply_edit', workspace = method.includes('model3d') ? '3d' as const : '2d' as const) => {
       ensureWritable()
       if (editor.getRevision() !== revision) throw new Error('Scene changed while preparing the operation; read and retry')
       assertScene(next)
       editor.dispatchCommand({ label, viewportProjection, execute: () => next, undo: () => before, authoring: { ...hints,
         mode: job.sourceAuthorization?.sourceMode ?? hints.mode, stamp: job.sourceAuthorization?.authoring } })
+      if (next !== before) host.onCommandCommitted?.(analyticsCommand, workspace)
       if (!next.timelines.some(t => t.id === host.selectedTimelineId)) host.selectTimeline(next.timelines[0]?.id ?? '')
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next),
         addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id),
@@ -172,6 +186,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     }
     if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
     await validateToolCall(method === 'prepare_model3d_render' ? 'start_model3d_render' : requestedMethod, args)
+    if (method === SELECT_LAYERS) {
+      scope.check(signal)
+      if (editor.isTransactionActive()) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+      if (args.documentEpoch !== editorDocumentEpoch(editor)) throw new SourceAccessError('SOURCE_DOCUMENT_CHANGED')
+      if (args.expectedRevision !== undefined && args.expectedRevision !== editor.getRevision())
+        throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+      if (!host.setLayerSelection || !host.getLayerSelection) throw new Error('This editor host does not support layer selection.')
+      const result = selectSceneLayers(editor.getScene(), host.getLayerSelection(), args.layerIds, args.primaryLayerId, host.setLayerSelection)
+      return { ...result, revision: editor.getRevision(), documentEpoch }
+    }
     if (RIG_WRITE_NAMES.has(method) || method === RIG_DIAGNOSTICS.name) {
       const live = host.getDisplayedRig?.()
       if (!live) throw new Error('This editor host does not expose the displayed Link & IK frame.')
@@ -199,7 +223,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       generationId: args.generationId, offset: args.offset, limit: args.limit,
     }) }
     if (method === 'undo' || method === 'redo') {
-      ensureWritable(); editor[method](); const next = editor.getScene()
+      ensureWritable()
+      if (editor.stepSourceHistory) editor.stepSourceHistory(method, 'mcp')
+      else editor[method]()
+      const next = editor.getScene()
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next) }
     }
     if (method === 'control_playback') {
@@ -532,9 +559,14 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
             } finally { lease.release() }
           }
           const command = makeImportProjectModelCmd(owner, imported.assets, name)
-          return commit(command.execute(before), createEmpty ? 'Create 3D scene' : 'Import 3D scene')
+          const result = commit(command.execute(before), createEmpty ? 'Create 3D scene' : 'Import 3D scene', {}, undefined, 'edit_model', '3d')
+          if (createEmpty) host.onMilestone?.('model_scene_created', '3d')
+          else host.onAssetImported?.(imported.format, '3d')
+          return result
         }
-        return commit(new ImportTransactionBuilder().build(imported, { timelineId: args.timelineId ?? host.selectedTimelineId, startMs: args.startMs ?? host.currentTimeMs }).execute(before), 'MCP import asset')
+        const result = commit(new ImportTransactionBuilder().build(imported, { timelineId: args.timelineId ?? host.selectedTimelineId, startMs: args.startMs ?? host.currentTimeMs }).execute(before), 'MCP import asset')
+        host.onAssetImported?.(imported.format, '2d')
+        return result
       } finally { releaseImportSources(imported) }
     }
     const def = actionRegistry.get(method)
@@ -545,6 +577,9 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     let working = before
     let viewportProjection: Depth25DView | undefined
     const authoring = new AuthoringHintCollector()
+    let analyticsCommand: AnalyticsCommand | undefined
+    const batchMilestones = new Set<AnalyticsMilestone>()
+    let includes2D = false, includes3D = false
     for (const call of calls) {
       await validateToolCall(call.name, call.arguments, { withinBatch: true })
       const implementation = implementationToolName(call.name)
@@ -558,12 +593,27 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const command = action.toCommand(nativeToolArguments(call.arguments), working)
       if (command?.label.startsWith('AI ERROR')) throw new Error(command.label)
       if (command) {
-        working = command.execute(working)
+        const next = command.execute(working)
+        if (next !== working) {
+          if (implementation.includes('model3d')) includes3D = true
+          else includes2D = true
+          if (method === 'batch_actions') {
+            const milestone = commandMilestone(command.analyticsCommand)
+            if (milestone) batchMilestones.add(milestone)
+          }
+          analyticsCommand = method === 'batch_actions' ? 'apply_edit'
+            : command.analyticsCommand ?? (includes3D ? 'edit_model' : undefined)
+        }
+        working = next
         authoring.add(commandAuthoringHints(command))
         viewportProjection = command.viewportProjection ?? viewportProjection
       }
       assertScene(working)
     }
-    return commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints, viewportProjection)
+    const workspace = includes3D && !includes2D ? '3d' : '2d'
+    const result = commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints,
+      viewportProjection, analyticsCommand, workspace)
+    if (working !== before) batchMilestones.forEach(milestone => host.onMilestone?.(milestone, workspace))
+    return result
   })
 }

@@ -66,6 +66,20 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   },
 })
 
+/** Keep the example-launch queue and all public catalog requests in the main process. */
+contextBridge.exposeInMainWorld('choronoExamples', {
+  list: page => ipcRenderer.invoke('chorono:examples', 'list', page),
+  inspect: (collection, slug) => ipcRenderer.invoke('chorono:examples', 'inspect', collection, slug),
+  load: target => ipcRenderer.invoke('chorono:examples', 'load', target),
+  take: () => ipcRenderer.invoke('chorono:examples', 'take'),
+  finish: () => ipcRenderer.invoke('chorono:examples', 'finish'),
+  onAvailable: callback => {
+    const receive = () => callback()
+    ipcRenderer.on('chorono:example-available', receive)
+    return () => ipcRenderer.removeListener('chorono:example-available', receive)
+  },
+})
+
 /** Only expose status and bounded commands for the app-owned update candidate. */
 contextBridge.exposeInMainWorld('choronoUpdates', {
   status: () => ipcRenderer.invoke('chorono:updates', 'status'),
@@ -80,5 +94,21 @@ contextBridge.exposeInMainWorld('choronoUpdates', {
     const receive = (_event, value) => callback(value)
     ipcRenderer.on('chorono:updates-state', receive)
     return () => ipcRenderer.removeListener('chorono:updates-state', receive)
+  },
+})
+
+// Main owns tokens and disk access. Only named Hub commands cross the bridge.
+contextBridge.exposeInMainWorld('choronoHub', {
+  ...Object.fromEntries(['status', 'signIn', 'signOut', 'exampleCollections', 'examples', 'example', 'loadExample', 'library', 'saveExample', 'files', 'refresh', 'importFile', 'importExample']
+    .map(command => [command, (...args) => ipcRenderer.invoke('chorono:hub', command, ...args)])),
+  onStatus: callback => {
+    const receive = (_event, state) => callback(state)
+    ipcRenderer.on('chorono:hub-status', receive)
+    return () => ipcRenderer.removeListener('chorono:hub-status', receive)
+  },
+  onSync: callback => {
+    const receive = (_event, key, state) => callback(key, state)
+    ipcRenderer.on('chorono:hub-sync-status', receive)
+    return () => ipcRenderer.removeListener('chorono:hub-sync-status', receive)
   },
 })

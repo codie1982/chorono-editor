@@ -6,10 +6,22 @@ import type { HomeArticle, HomeRelease } from '@/lib/editor/home/feed'
 import { compareSemanticVersions } from '@/lib/version'
 import { useDesktopHomeFeed } from './useDesktopHomeFeed'
 import styles from './DesktopHome.module.css'
+import hub from './DesktopHub.module.css'
+import { HubGallery } from './HubGallery'
+import { useHubAccount } from './useHubAccount'
+import type { HubExample } from './desktopHub'
 import { updateStatusText, type DesktopUpdateState } from './DesktopUpdates'
 
 export type HomeEditorMode = 'graphics' | '3d' | 'texture'
-type Feed = 'Versions' | 'News' | 'Blog'
+const updateCategories = ['News', 'Guides', 'Blog', 'Versions'] as const
+type Feed = typeof updateCategories[number]
+const updateLimit = 3
+
+function updateUrl(href: string) {
+  const url = new URL(href, 'https://www.chorono.com')
+  url.searchParams.set('utm_source', 'chorono_editor')
+  return url.href
+}
 
 const workspaces = [
   { mode: 'texture', name: 'Image Editor', icon: 'image', description: 'Paint textures, sprites and layered images.' },
@@ -17,25 +29,8 @@ const workspaces = [
   { mode: '3d', name: '3D Modeling & Animation', icon: 'box', description: 'Build, shade and render 3D scenes.' },
 ] as const
 
-const socialLinks = [
-  {
-    title: 'X', handle: '@chorono82', url: 'https://x.com/chorono82',
-    icon: <path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.847h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.153h7.594l5.244 6.932zm-1.29 19.49h2.039L6.488 3.24H4.3z" />,
-  },
-  {
-    title: 'YouTube', handle: '@chorono-z2y', url: 'https://www.youtube.com/@chorono-z2y',
-    icon: <><rect x="1" y="4" width="22" height="16" rx="5" fill="#ff0033" /><path fill="#fff" d="M10 8.5v7l6-3.5z" /></>,
-  },
-  {
-    title: 'Instagram', handle: '@choronoofficial', url: 'https://www.instagram.com/choronoofficial/',
-    icon: <g fill="none" stroke="#ec91cb" strokeWidth="2" strokeLinecap="round">
-      <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.5 6.5h.01" />
-    </g>,
-  },
-] as const
-
 /** Present the native project center, published notices and the platform update check. Navigation remains available without network. */
-export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject }: {
+export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject, onOpenFolder, onOpenExample }: {
   version?: string
   update?: DesktopUpdateState
   onCheckUpdates?(): void
@@ -48,72 +43,78 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
   onContinue(): void
   onOpenMode?(mode: HomeEditorMode): void
   onDismissProject(): void
+  onOpenFolder(): void
+  onOpenExample(item: HubExample): Promise<boolean>
 }) {
-  const [feed, setFeed] = useState<Feed>('Versions')
+  const [feed, setFeed] = useState<Feed>('News')
+  const [tab, setTab] = useState('Home')
+  const [menu, setMenu] = useState(false)
+  const account = useHubAccount()
   const updates = useDesktopHomeFeed()
   const installed = version?.replace(/^v/i, '')
   const updateStatus = updates.checked
     ? update && update.phase !== 'disabled' ? updateStatusText(update) : releaseStatus(updates.failed ? null : updates.feed?.stable, installed)
     : null
-  const articles = feed === 'News' ? updates.feed?.news : updates.feed?.blog?.slice(0, 4)
+  const articles = feed === 'News' ? updates.feed?.news : feed === 'Guides' ? updates.feed?.guides : updates.feed?.blog
+  const openTab = (next: string) => { setTab(next); onDismissProject() }
 
-  return <section aria-label="Chorono Home" className={styles.page} onKeyDown={event => event.stopPropagation()}>
-    <div className={styles.content}>
-      <header className={styles.header}>
-        <h1>Chorono Editor</h1>
-        <div className={styles.headerActions}>
-          <nav aria-label="Chorono social media" className={styles.social}>
-            {socialLinks.map(item => <a href={item.url} key={item.title} target="_blank" rel="noreferrer" aria-label={`${item.title} ${item.handle}`}>
-              <svg className={styles.socialIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{item.icon}</svg>
-            </a>)}
-          </nav>
-          <button type="button" className={styles.tertiary} disabled={busy} onClick={onContinue}>
-            Open editor <WelcomeIcon name="arrow" size={17} />
+  return <section aria-label="Chorono Home" className={`${styles.page} ${hub.home}`} onKeyDown={event => {
+    event.stopPropagation()
+    if (event.key === 'Escape') setMenu(false)
+  }}>
+    <header className={hub.topbar}>
+      <nav className={`desktop-workspaces ${hub.navigation}`} aria-label="Project center">
+        {['Home', 'My library', 'Recent projects'].map(item =>
+          <button type="button" key={item} aria-pressed={tab === item} onClick={() => openTab(item)}>{item}</button>)}
+      </nav>
+      <div className={hub.actions}>
+        <button className="desktop-project-button" type="button" onClick={onContinue} disabled={busy}>Open editor <WelcomeIcon name="arrow" size={17} /></button>
+        <button className="desktop-project-button" type="button" onClick={onOpenFolder} disabled={busy}><WelcomeIcon name="folder" size={17} /> Open folder…</button>
+        <div className={hub.menu}>
+          <button ref={newProjectRef} className="desktop-project-submit desktop-primary" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)} disabled={busy}>
+            New Project <WelcomeIcon name="chevron" size={15} />
           </button>
+          {menu && <div className={hub.dropdown} role="group" aria-label="New Project workspaces">
+            {workspaces.map(item => <button type="button" key={item.mode} disabled={busy} onClick={() => {
+              setMenu(false)
+              if (item.mode === 'graphics' || !onOpenMode) onNewProject()
+              else onOpenMode(item.mode)
+            }}><WelcomeIcon name={item.icon} size={18} /> {item.name}</button>)}
+          </div>}
         </div>
-      </header>
-
-      <section className={styles.cover} aria-label="Project actions">
-        <div className={styles.projectActions}>
-          <button ref={newProjectRef} className="desktop-primary" type="button" onClick={onNewProject} disabled={busy}>
-            <WelcomeIcon name="plus" size={18} /> New Project…
-          </button>
-          <button type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
-            onDismissProject()
-            setFeed('Versions')
-            updates.refresh()
-            onCheckUpdates?.()
-          }}><WelcomeIcon name="refresh" size={17} /> {updates.loading || update?.phase === 'checking' ? 'Checking…' : 'Check for Updates'}</button>
-          {updateStatus && <p className={styles.checked} role="status">{updateStatus}</p>}
-        </div>
-      </section>
-
-      {onOpenMode && <section aria-label="Workspaces" className={styles.workspaces}>
-        {workspaces.map(item => <button type="button" key={item.mode} disabled={busy}
-          aria-label={`Open ${item.name}`} onClick={() => onOpenMode(item.mode)}>
-          <span className={styles.iconTile}><WelcomeIcon name={item.icon} size={23} /></span>
-          <span><strong>{item.name}</strong><small>{item.description}</small></span>
-          <span className={styles.workspaceArrow}><WelcomeIcon name="chevron" size={15} /></span>
-        </button>)}
-      </section>}
-
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      <div className={styles.columns}>
-        <div className={styles.panel}>{recent}</div>
-        <div className={styles.panel}>
-          {detail ?? <section aria-label="Updates" className={styles.feed}>
-            <h2>Updates</h2>
-            <div className={styles.filters} role="group" aria-label="Update category">
-              {(['Versions', 'News', 'Blog'] as const).map(category =>
-                <button type="button" key={category} aria-pressed={feed === category} onClick={() => setFeed(category)}>{category}</button>)}
-            </div>
-            {updates.loading && !updates.feed ? <p className={styles.empty} role="status">Loading published updates…</p>
-              : feed === 'Versions' ? <ReleaseList releases={updates.feed?.releases} installed={installed} />
-              : <ArticleList articles={articles} />}
-          </section>}
-        </div>
+        {account.api && (account.profile
+          ? <button className="desktop-project-button" type="button" title={account.profile.email} onClick={() => void account.signOut()}>Sign out</button>
+          : <button className="desktop-project-button" type="button" disabled={account.signingIn} onClick={() => void account.signIn()}>
+              {account.signingIn ? 'Continue in browser…' : 'Sign in'}
+            </button>)}
       </div>
-    </div>
+    </header>
+    {account.error && <p role="status" className={hub.status}>{account.error}</p>}
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {tab === 'Recent projects' ? <div className={hub.projectLayout} data-detail={detail ? 'true' : undefined}>{recent}{detail}</div>
+      : <HubGallery library={tab === 'My library'} onOpen={onOpenExample} />}
+    {tab === 'Home' && <section className={hub.updates} aria-labelledby="home-editor-news">
+      <h2 id="home-editor-news">Latest updates</h2>
+      <div className="desktop-viewport-switch" role="group" aria-label="Update category">
+        {updateCategories.map(category =>
+          <button type="button" key={category} aria-pressed={feed === category} onClick={() => setFeed(category)}>{category}</button>
+        )}
+      </div>
+      {updates.loading && !updates.feed ? <p className={styles.empty} role="status">Loading published updates…</p>
+        : feed === 'Versions' ? <ReleaseList releases={updates.feed?.releases} installed={installed} />
+        : <ArticleList articles={articles} />}
+      <div className={`${hub.actions} ${hub.updateActions}`}>
+        <button className="desktop-project-button" type="button" disabled={busy || updates.loading || update?.phase === 'checking'} onClick={() => {
+          setFeed('Versions')
+          updates.refresh()
+          onCheckUpdates?.()
+        }}><WelcomeIcon name="refresh" size={17} /> Check for updates</button>
+        <a className={hub.galleryLink} href={updateUrl(feed === 'Versions' ? '/docs/troubleshooting' : '/blog')} target="_blank" rel="noreferrer">
+          {feed === 'Versions' ? 'Browse release notes' : 'Read more on the blog'} <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      {updateStatus && <p role="status">{updateStatus}</p>}
+    </section>}
   </section>
 }
 
@@ -130,13 +131,13 @@ function releaseStatus(stable: { status: 'ready' | 'unavailable'; version: strin
 /** Display public versions, separately marking the installed editor build. */
 function ReleaseList({ releases, installed }: { releases?: readonly HomeRelease[] | null; installed?: string }) {
   if (!releases?.length) return <p className={styles.empty}>{releases ? 'No published releases.' : 'Release history is temporarily unavailable.'}</p>
-  return <ul className={styles.feedRows}>{releases.map(item =>
+  return <ul className={styles.feedRows}>{releases.slice(0, updateLimit).map(item =>
     <li key={item.version} className={styles.release}>
       <div className={styles.feedLink}>
         <WelcomeIcon name="layers" size={16} /><strong>v{item.version}</strong>
         <span className={styles.channel} data-preview={item.preview}>{item.preview ? 'Preview' : 'Stable'}</span>
         {installed === item.version && <span className={styles.feedMeta}>Installed</span>}
-        {item.url && <a className={styles.feedMeta} href={item.url} target="_blank" rel="noreferrer" aria-label={`Release notes for v${item.version}`}>Release notes ↗</a>}
+        {item.url && <a className={styles.feedMeta} href={updateUrl(item.url)} target="_blank" rel="noreferrer" aria-label={`Release notes for v${item.version}`}>Release notes ↗</a>}
       </div>
       {item.notes && <p>{item.notes}</p>}
     </li>)}</ul>
@@ -145,8 +146,8 @@ function ReleaseList({ releases, installed }: { releases?: readonly HomeRelease[
 /** Link to published articles using the system browser in Electron. */
 function ArticleList({ articles }: { articles?: readonly HomeArticle[] | null }) {
   if (!articles?.length) return <p className={styles.empty}>{articles ? 'No items have been published.' : 'This feed is temporarily unavailable.'}</p>
-  return <ul className={styles.feedRows}>{articles.map(item =>
-    <li key={item.url}><a className={styles.feedLink} href={item.url} target="_blank" rel="noreferrer">
+  return <ul className={styles.feedRows}>{articles.slice(0, updateLimit).map(item =>
+    <li key={item.url}><a className={styles.feedLink} href={updateUrl(item.url)} target="_blank" rel="noreferrer">
       <WelcomeIcon name="file" size={16} /><strong>{item.title}</strong><span className={styles.feedMeta} aria-hidden="true">↗</span>
     </a></li>)}</ul>
 }

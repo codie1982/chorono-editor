@@ -1,5 +1,7 @@
 'use client'
 
+import { editorAnalytics } from '@/lib/editor/analytics'
+
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { desktopRender, type DesktopRenderer, type DesktopRenderJob, type RenderScope } from '@/components/desktop/desktopRender'
 import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
@@ -108,7 +110,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const renderBlocker = blocker || scopeError || (cameraSequence ? sequencePlan.error : cameraBlocker || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
-  /** Upload poses individually, then hand the immutable job to the queue. */
+  /** Upload poses individually, then hand the immutable job to the queue.
+   * Measure the submit result once. A successful submission precedes rendering. */
   const produce = async () => {
     if (operation.current || disabled || renderBlocker) return
     const api = desktopRender()!
@@ -119,6 +122,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setStatus('Preparing render…')
     let id: string | undefined
     let capture: ModelRenderCapture | undefined
+    let submitted = false
     try {
       // Pin a single source revision and particle cache before capturing any
       // shot. Cover the source span while delivering only the ordered shots.
@@ -147,13 +151,18 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       }
       controller.signal.throwIfAborted()
       await api.submit(...source.scope, id)
+      submitted = true
+      editorAnalytics.milestone('model_render_submitted', '3d_render')
       source.onReview(id)
       id = undefined
       setStatus('')
     } catch (failure) {
       if (id) await api.cancel(...source.scope, id).catch(() => undefined)
       setStatus(controller.signal.aborted ? 'Preparation cancelled.' : '')
-      if (!controller.signal.aborted) setError((failure as Error).message)
+      if (!controller.signal.aborted) {
+        if (!submitted) editorAnalytics.milestone('model_render_submit_failed', '3d_render')
+        setError((failure as Error).message)
+      }
     } finally { capture?.release(); operation.current = undefined; setBusy(false) }
   }
 

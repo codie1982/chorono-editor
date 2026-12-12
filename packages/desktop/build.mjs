@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const require = createRequire(import.meta.url)
 const { updateTarget } = require('./updates/targets.cjs')
+const { scheme } = require('./examples/protocol.cjs')
 const releaseTargets = {
   'darwin-arm64': [Platform.MAC, Arch.arm64, 'dir'],
   'darwin-x64': [Platform.MAC, Arch.x64, 'dir'],
@@ -85,9 +86,15 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
     config: {
       appId: 'com.chorono.editor',
       productName: 'Chorono Editor',
+      protocols: [{ name: 'Chorono Example', schemes: [scheme] }],
       electronVersion: require('electron/package.json').version,
       directories: { output },
-      files: ['main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', ...updateResources.files, 'package.json', '!**/node_modules/**'],
+      files: [
+        'main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs',
+        'examples/*.cjs', '!examples/*.test.cjs', 'hub/*.cjs', 'project/*.cjs', 'project/game-folders.json',
+        'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs',
+        ...updateResources.files, 'package.json', '!**/node_modules/**',
+      ],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.

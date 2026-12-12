@@ -24,7 +24,9 @@ export function withBridgeParameters(tool: ToolDefinition): ToolDefinition {
     },
     expectedRevision: {
       type: 'integer', minimum: 0,
-      description: guarded
+      description: tool.name === 'select_layers'
+        ? 'Optional revision from get_scene to additionally reject source changes since the read.'
+        : guarded
         ? 'Scene revision from get_scene. Rejects a stale edit or save; on conflict read the scene again before preparing new arguments. Source mutations require this with readToken; apply_script_plan uses its dry-run revision.'
         : 'Not checked by this tool; omit. Use the returned revision, when present, to identify the observed scene.',
     },

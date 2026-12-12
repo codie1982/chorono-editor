@@ -8,7 +8,7 @@ interface UsePlaybackReturn {
   getCurrentTimeMs: () => number
   isPlaying: boolean
   playbackSpeed: number
-  handlePlayToggle: () => void
+  handlePlayToggle: () => boolean
   /** Idempotently pause the live clock, preserving its current playhead. */
   handlePause: () => void
   handleSeek: (ms: number) => void
@@ -97,12 +97,14 @@ export function usePlayback(opts: UsePlaybackOptions): UsePlaybackReturn {
     }
   }, [isPlaying, tick])
 
+  /** Toggle the live clock and report whether this call started playback. */
   const handlePlayToggle = useCallback(() => {
-    if (!enabled.current) return
+    if (!enabled.current) return false
     const current = clock.current!
     if (current.playing) current.pause(performance.now())
     else current.play(performance.now())
     publish()
+    return current.playing
   }, [publish])
 
   const handleSeek = useCallback((ms: number) => {

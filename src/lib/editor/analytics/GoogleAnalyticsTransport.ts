@@ -32,7 +32,7 @@ export class GoogleAnalyticsTransport implements AnalyticsTransport {
       send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
       cookie_prefix: 'chorono_editor', cookie_domain: 'none',
       page_location: 'https://www.chorono.com/editor', page_title: 'Chorono Editor', page_referrer: '',
-      app_name: 'Chorono Editor', app_version: this.appVersion, editor_platform: this.platform,
+      app_name: 'Chorono Editor', app_version: this.appVersion, editor_version: this.appVersion, editor_platform: this.platform,
     })
     // Re-enable an already evaluated tag without installing duplicate listeners.
     if (this.initialized) { this.loaded = true; ready(); return }

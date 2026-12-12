@@ -14,6 +14,7 @@ export interface HomeRelease {
 export interface HomeFeed {
   readonly releases: readonly HomeRelease[] | null
   readonly news: readonly HomeArticle[] | null
+  readonly guides?: readonly HomeArticle[] | null
   readonly blog: readonly HomeArticle[] | null
   readonly stable: { readonly status: 'ready' | 'unavailable'; readonly version: string | null }
 }

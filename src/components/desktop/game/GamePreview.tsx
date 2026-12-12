@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { editorAnalytics } from '@/lib/editor/analytics'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import DropdownButton from '@/components/TopToolbar/DropdownButton'
 import type { GameBehaviorDebugVisit } from '@/lib/game/behavior/debugger'
@@ -183,6 +184,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
       spawnId: snapshot.spawnId, tick: snapshot.tick, consumed: snapshot.consumed,
     }) : enter
     if (preview.start(snapshot?.levelId ?? entryLevelId, prepare, candidate, mainMenuOpen || !!preview.outcome)) {
+      editorAnalytics.previewStarted('game')
       setMainMenuOpen(false)
       viewport.current?.focus({ preventScroll: true })
     }
@@ -352,7 +354,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
           title={active ? undefined : 'Play current level'} onClick={() => {
           if (running) { preview.pause(); return }
           if (active) preview.resume()
-          else preview.start(level.id, prepare)
+          else if (preview.start(level.id, prepare)) editorAnalytics.previewStarted('game')
           viewport.current?.focus({ preventScroll: true })
         }} disabled={inFlow || !active && (!behaviorEngineReady || issues.length > 0)}><WelcomeIcon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : preview.mode === 'paused' ? 'Resume' : 'Play'}</button>
         <button type="button" className="desktop-project-button" disabled={inFlow || preview.mode !== 'paused' || preview.menuOpen}

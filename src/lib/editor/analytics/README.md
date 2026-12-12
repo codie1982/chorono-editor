@@ -54,36 +54,66 @@ izin devam ediyorsa geri dönen kullanıcıyı tanıyan çerezleri silmez.
 - `EditorAnalyticsControls.tsx`: mevcut Resources paneli ve klavye/focus
   kontrollü native consent dialog. Mevcut diagnostic dialog stilleri kullanılır.
 
-Olaylar komut/undo/sahne JSON'una girmez. `page.tsx` yaşam döngüsünü edinir;
-proje işlemleri, başarılı import adoption ve ortak `useOutputOperation`
-işlem sınırları sabit etiketler ile olay yollar. Ek bağımlılık, proxy, gizli
-anahtar, per-frame kolektör, arka plan kuyruk veya yeniden deneme timer'ı yoktur.
+## v0.6.2 olay kapsamı
 
-| Olay | Gönderilen işlem alanları |
+| Olay | Alanlar ve gönderim noktası |
 | --- | --- |
-| `editor_open` | Sayfa ömründe en fazla bir kez, izin ve tag readiness sonrası |
-| `project_created`, `project_opened`, `project_saved` | `source`: folder / scene-json / new |
-| `asset_imported` | Sabit format kategorisi; başarılı adoption sonrası |
-| `workspace_changed` | `workspace` ve `previous_workspace`. Home, Graphics (2d), 3D, Texture Edit, Game ve 3D alt çalışma alanları |
-| `editor_command_used` | `editor_command` ve `workspace`. Kayıtlı katman, zaman çizelgesi, model/texture düzenlemeleri ve Undo/Redo |
-| `export_started` | Sabit çıktı formatı |
-| `export_completed`, `export_failed`, `export_cancelled` | Format ve 0–86.400.000 arası `duration_ms` |
+| `editor_open` | Sayfa ömründe en fazla bir kez, izin ve etiket hazır olduktan sonra |
+| `project_created`, `project_opened`, `project_saved` | Sabit `source` kategorisi: `folder`, `scene-json` veya `new` |
+| `project_open_failed`, `project_save_failed` | Açık proje eylemi başarısız olduğunda `source` ve `failure_reason`. Kategoriler `open_error`, `disk_conflict`, `project_busy`, `write_error`. |
+| `mcp_connected`, `mcp_connection_failed` | Kullanıcının MCP eşleştirme isteği sonuçlandığında. Gerçek ajan işlemleri ayrı olaylarda `interaction_source=mcp` alır. |
+| `timeline_created`, `state_machine_created`, `parameter_wire_created` | Başarılı 2D kaynak komutu ve kaynak atfı. Bir native MCP batch her oluşturma türü için bir olay üretir. |
+| `model_scene_created` | Boş yerel 3D sahnenin başarılı oluşturulması. Kullanıcı ve native MCP komutu ayrı kaynak değerleri alır. |
+| `model_render_submitted`, `model_render_submit_failed` | 3D masaüstü Render kuyruğuna teslim sonucu. Hazırlığı iptal edilen iş olay üretmez. |
+| `game_created`, `game_level_created` | Game ya da ayrı bir Level oluşturma işlemi başarıyla kaydedildiğinde. Game şablonuyla birlikte gelen ilk bölüm ayrıca sayılmaz. |
+| `asset_imported` | Başarılı kaynak eklemede `format`, `workspace`, `editor_mode`, `interaction_source` |
+| `workspace_changed` | Görünen masaüstü geçişinde `workspace`, `previous_workspace`, `editor_mode`, `interaction_source=user` |
+| `object_selected` | Değişen ve boş olmayan seçimde `selection_kind`, `workspace`, `editor_mode`, `interaction_source` |
+| `editor_command_used` | Başarılı komutta `editor_command`, `workspace`, `editor_mode`, `interaction_source` |
+| `editor_preview_started` | Kabul edilen açık oynatma isteğinde `workspace`, `editor_mode`, `interaction_source` |
+| `export_started`, `export_completed`, `export_failed`, `export_cancelled` | İstenen `format`, çalışma alanı, mod ve kaynak. Sonuçta `duration_ms`. Render tesliminde ayrıca `delivered_format` ve `delivery_stage`. |
 
-Masaüstünde görünen çalışma alanı değiştiğinde tek geçiş kaydedilir. İlk
-açılıştaki alan referans alınır. Aynı alanı tekrar seçmek olay üretmez.
-`events.ts` kapalı değer listesini tutar. Komut üreticileri bu listeden
-bir kimlik seçebilir. `useEditorState` değişiklik başarılı olduğunda bu
-kimliği gönderir. Önizleme, iptal, başarısız komut, boş Undo/Redo ve açıkça
-ajan olarak işaretlenmiş düzenlemeler gönderilmez. Kayıtlı komutu olmayan
-menüler, salt okunur kontroller, SceneAPI Script ve MCP araç çağrıları bu
-ölçümün kapsamı dışındadır. Sahne, Player ve export formatı değişmez.
+`editor_mode` değerleri `2d`, `3d`, `game`, `texture`, `home` ve `video` ile
+sınırlıdır. `workspace` 3D alt alanını korur. `interaction_source` değerleri `user`
+ve `mcp` ile sınırlıdır. Kaynak bilgisi gerçek UI girişinde veya yetkilendirilmiş
+MCP köprüsünde atanır. MCP istemcisi bu değeri bir argüman olarak belirleyemez.
 
-GA4 `567715380` mülkündeki etkinlik kapsamlı boyutlar `workspace`,
-`previous_workspace`, `editor_command`, `editor_platform` ve `format`.
-Keşfet'te `editor_open` olayına göre Toplam kullanıcı ile açan profilleri sayın.
-`workspace_changed` ve `editor_command_used` olaylarını çalışma alanı ve komut,
-`asset_imported` ve `export_failed` olaylarını dosya biçimiyle inceleyin. Ülke,
-cihaz ve yeni/geri dönen kullanıcı için GA4'ün toplu boyutlarını kullanın.
+- **2D.** Tuval, Explorer ve Timeline katman seçimi, açık oynatma başlangıcı,
+  Timeline, State Machine ve Wire Parameters oluşturma ve mevcut komut/çıktı ölçümü.
+  `select_layers` aracı aynı `object_selected` olayını `mcp` ile üretir.
+- **3D.** Görünen nesne seçimi, özel klip oynatma, mevcut Model/Texture komutları
+  ve 3D dosya çıktısı, boş sahne oluşturma ve masaüstü Render kuyruğuna teslim.
+  Yerel MCP 3D kaynak komutları 3D kapsamında ölçülür.
+- **Game.** Game çalışma alanı etkin derlemelerde Actor seçimi, kabul edilen
+  kaynak düzenlemesi, Game ve Level oluşturma, açık oyun önizlemesi ve Web Game paketi çıktısı ölçülür.
+
+MCP kaynak yazımları commit sınırından ölçülür. Native batch, uygulanmış script
+ve uygulanmış plan birer `apply_edit` komut değeri üretir. Native batch içindeki
+Timeline, State Machine ve Wire oluşturma ayrıca işlem başına birer olay üretir. Karışık 2D/3D native batch
+ana sahne kapsamında 2D sayılır. Okuma, dry-run, hatalı işlem, değişiklik
+yapmayan seçim, boşaltma, otomatik odak ve kare başına işlemler kapsam dışındadır.
+Game ve yerel 3D alt nesnelerinin MCP ile UI seçimi bu sürümde açık değildir.
+MCP’nin brokere dosya yazdırdığı çıktı işlemleri ayrı bir teslim sınırında kalır.
+SceneAPI, Inspector ve Timeline kaynak şemaları ile Player ve kaydetme biçimleri
+aynı veriyi kullanır. Script ile doldurulan doğrudan çalışma alanı seçimi yoktur.
+
+`select_layers({documentEpoch, layerIds, primaryLayerId?, expectedRevision?})`
+`get_scene` içinden alınan belge kimliğini ve mevcut katman kimliklerini kullanır.
+Örnek olarak `layerIds: [layerId]` seçer, `layerIds: []` temizler. Ana katman
+tercihi seçime üye olmalıdır. Belge değişirse, bir sürükleme işlemi açıksa,
+istenen revizyon tutmuyorsa veya host aktif 2D seçim yüzeyini sunmuyorsa komut
+reddedilir. Başarılı çağrı `selected`, `changed`, `revision` ve `documentEpoch`
+döndürür. Undo, proje verisi ve kaynak revizyonu UI seçiminden bağımsızdır.
+
+GA4 özel boyutlarında var olan `workspace`, `previous_workspace`,
+`editor_command`, `editor_platform` ve `format` alanlarını kullanın. Yeni raporlar
+için `editor_mode`, `interaction_source`, `selection_kind`, `editor_version`,
+`delivered_format`, `delivery_stage`, `failure_reason` ve `source` olay kapsamlı boyut olarak
+tanımlanabilir. `duration_ms` olay kapsamlı milisaniye metriğidir. Keşfet'te
+`object_selected` olayını `editor_mode` ve `interaction_source` ile kırın.
+Video tesliminde `format=video`, `delivered_format=mp4` ve
+`delivery_stage=download` birlikte gerçek MP4 teslimini gösterir. PNG dizisi
+fallback'i `sequence` olarak, harici Render'a devir `handoff` olarak görünür.
 
 Tüm olayların ortak yapılandırması uygulama adı, paket sürümü ve
 `editor_platform` (desktop/web) içerir. Duration monotonic milisaniyedir;

@@ -1,4 +1,5 @@
 'use client'
+import { editorAnalytics } from '@/lib/editor/analytics'
 import { useEffect, useState } from 'react'
 import type { Timeline } from '@/lib/types'
 import { addModelClip, type ModelClipDraft } from '@/lib/editor/detail'
@@ -51,6 +52,10 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
     playback.handlePause()
     model.change('Edit content clip', scene => ({ ...scene, timelines: scene.timelines.map(clip => clip.id === timeline?.id ? { ...clip, ...values } : clip) }))
   }
+  /** Measure only a successful explicit start of the local 3D preview clock. */
+  const togglePreview = () => {
+    if (playback.handlePlayToggle()) editorAnalytics.previewStarted('3d_animation')
+  }
   return <section aria-label="Content Timeline" className="flex h-full min-h-0 flex-col bg-[#0b1423] text-slate-200 text-xs">
     <fieldset disabled={!!model.crossfade} className="flex shrink-0 items-center flex-wrap gap-2 border-b border-slate-700/70 bg-[#101b2d] px-3 py-1">
       <h2 className="mr-1 font-semibold text-cyan-200">3D Animation</h2>
@@ -76,14 +81,14 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
     </fieldset>
     <ModelClipCrossfade model={model} />
     {!timeline && model.previewLayer.model3d?.content && <div className="flex gap-2 items-center px-3 py-2">
-      <button className={detailButton} onClick={playback.handlePlayToggle}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play native preview'}</button>
+      <button className={detailButton} onClick={togglePreview}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play native preview'}</button>
       <input aria-label="Native preview time" className="flex-1" type="range" min={0} max={model.durationMs} value={playback.currentTimeMs} onChange={e => { playback.handlePause(); playback.handleSeek(Number(e.target.value)) }} />
       <span>{playback.currentTimeMs.toFixed(0)} ms</span>
     </div>}
     {model.crossfade ? <p className="px-3 py-2 text-slate-400" role="status">Crossfade preview. Exit to edit either clip.</p>
       : timeline && context ? <>
       <div className="flex shrink-0 items-center flex-wrap gap-2 border-b border-slate-700/70 px-3 py-1">
-        <button className={compactButton} aria-label={playback.isPlaying ? 'Pause content clip' : 'Play content clip'} onClick={playback.handlePlayToggle}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play'}</button>
+        <button className={compactButton} aria-label={playback.isPlaying ? 'Pause content clip' : 'Play content clip'} onClick={togglePreview}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play'}</button>
         <button className={compactButton} aria-label="Content clip start" onClick={() => playback.handleSeek(0)}>│◀</button>
         <button className={compactButton} aria-label="Content clip end" onClick={() => playback.handleSeek(timeline.durationMs)}>▶│</button>
         <span className="w-20"><ScrubInput disableScrub fieldLabel="Content time (ms)" value={playback.currentTimeMs} min={0} max={timeline.durationMs} onChange={playback.handleSeek} /></span>

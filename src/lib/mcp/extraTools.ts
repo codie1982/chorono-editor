@@ -4,6 +4,7 @@ import { RIG_WRITES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { SPLINE_TOOLS } from './spline/tools'
 import { FRACTURE_TOOLS } from './fracture/tools'
 import { extra } from './tools/extraTool'
+import { selectLayersTool } from './selection/selectLayers'
 import { LIMITS, type JsonObject, type ToolDefinition } from './protocol'
 import { MAX_MODEL_BYTES } from '../model3d/source/readModelDocument'
 import { simulationFamilyBakeProperties } from '../editor/physics/SimulationFamilySchema'
@@ -281,6 +282,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('export_audio', 'Mix the selected timeline audio to an actual stereo PCM WAV (up to 120 seconds, 24 MB). Applies gain automation, fades, pan and saved master gain. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 120000, description: 'Export duration in milliseconds; defaults to remaining composition duration capped at 120000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }),
   extra('get_audio_state', 'Read live audio transport, decoded source status, effective source/gain/pan/rate and master meters. Does not mutate playback.', {}, [], true),
   extra('normalize_audio_clip', 'Measure the trimmed source peak and set clip gain to the requested peak dBFS (default -1). Returns actual normalization gain; automation must be removed first.', { layerId: { type: 'string', description: 'Existing audio clip layer id to normalize.' }, targetDbFS: { type: 'number', minimum: -24, maximum: 0, description: 'Target peak in dBFS, from -24 to 0; defaults to -1.' } }, ['layerId']),
+  selectLayersTool,
   extra('control_playback',
     'Play, pause, stop or seek the connected editor viewport and optionally change timeline selection, isolation or speed. Stop pauses and resets the playhead to zero. Does not create keyframes or an undo step. Returns JSON text with revision, action, selectedTimelineId and timeMs. Use render_preview to inspect pixels or get_runtime for live playback state.', {
       action: { type: 'string', enum: ['play', 'pause', 'stop', 'seek'], description: 'Transport operation. seek uses timeMs; with no timeMs it leaves the playhead unchanged.' },

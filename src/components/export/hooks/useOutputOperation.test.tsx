@@ -32,7 +32,7 @@ describe('output analytics at the UI ownership boundary', () => {
     await act(async () => {
       await operation().run(async () => lease, () => { root!.unmount(); root = undefined }, vi.fn(), 'png')
     })
-    expect(measured.begin).toHaveBeenCalledExactlyOnceWith('png')
+    expect(measured.begin).toHaveBeenCalledExactlyOnceWith('png', '2d')
     expect(measured.finish).toHaveBeenCalledExactlyOnceWith('completed'); expect(release).toHaveBeenCalledOnce()
   })
   it('deduplicates active requests and reports cancellation only after producer settlement', async () => {

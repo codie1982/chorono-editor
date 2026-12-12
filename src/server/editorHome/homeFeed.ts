@@ -1,9 +1,21 @@
 import type { HomeFeed } from '@/lib/editor/home/feed'
 import { BoundedBinaryReader } from '@/lib/resources/io'
-import { mergeReleases, officialWebsite, parseBlogArticles, parsePublishedRelease, parseReleaseHistory, parseReleaseNews } from './homeSources'
+import { mergeReleases, officialWebsite, parsePublishedRelease } from './homeSources'
 
-const updateApi = 'https://api.chorono.com/api/v1/editor/updates'
-const releaseApi = 'https://api.github.com/repos/codie1982/chorono-editor/releases?per_page=8'
+const apiOrigin = (process.env.CHORONO_DEV_EDITOR_FEED_ORIGIN || 'https://api.chorono.com').replace(/\/$/, '')
+const updateApi = apiOrigin + '/api/v1/editor/updates'
+const homeApi = apiOrigin + '/api/v1/editor/home'
+
+/** Older Server builds expose the published blog separately. */
+async function editorialFeed() {
+  try { return JSON.parse(await readText(homeApi)).data }
+  catch {
+    const { data } = JSON.parse(await readText(apiOrigin + '/api/v1/blog'))
+    const posts: { title: string; slug: string; category?: string }[] = Array.isArray(data?.posts) ? data.posts : []
+    const copy = (items: typeof posts) => items.slice(0, 8).map(post => ({ title: post.title, url: officialWebsite + '/blog/' + post.slug }))
+    return { blog: copy(posts), news: copy(posts), guides: copy(posts.filter(post => /guide|tutorial|workflow|recipes/i.test(post.category ?? ''))) }
+  }
+}
 const maxAge = 15 * 60 * 1000
 const refreshDelay = 30 * 1000
 let cached: { feed: HomeFeed; loadedAt: number } | undefined
@@ -25,20 +37,26 @@ export async function getHomeFeed(refresh: boolean): Promise<HomeFeed> {
  * content from the other public sources. Platform updates use CMS only. */
 async function readHomeSources(): Promise<HomeFeed> {
   const target = nativeTarget()
-  const results = await Promise.allSettled([
-    activeRelease('stable', target),
-    activeRelease('beta', target),
-    readText(releaseApi).then(text => parseReleaseHistory(JSON.parse(text))),
-    readText(`${officialWebsite}/sitemap-docs-resources.xml`).then(parseReleaseNews),
-    readText(`${officialWebsite}/blog`).then(parseBlogArticles),
+  const [stable, beta, content] = await Promise.allSettled([
+    activeRelease('stable', target), activeRelease('beta', target),
+    editorialFeed(),
   ] as const)
-  const [stable, beta, history, news, blog] = results
   const active = [stable, beta].flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+  const editorial = content.status === 'fulfilled' ? content.value : undefined
+  const articles = (items: unknown) => Array.isArray(items) ? items.slice(0, 8).flatMap(item => {
+    if (typeof item?.title !== 'string' || typeof item?.url !== 'string' ||
+        !item.url.startsWith(officialWebsite + '/blog/') || !/^https:\/\/www\.chorono\.com\/blog\/[a-z0-9-]+$/.test(item.url)) return []
+    return [{ title: item.title.slice(0, 240), url: item.url }]
+  }) : null
+  const history = Array.isArray(editorial?.releases) ? editorial.releases.slice(0, 8).filter((item: {
+    version?: string; preview?: boolean; url?: string;
+  }) => typeof item?.version === 'string' && /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(item.version) &&
+    typeof item.preview === 'boolean').map((item: { version: string; preview: boolean; url?: string }) => ({
+      version: item.version, preview: item.preview, url: articles([{ title: item.version, url: item.url }])?.[0]?.url,
+    })) : []
   return {
-    releases: history.status === 'fulfilled' || active.length || (stable.status === 'fulfilled' && beta.status === 'fulfilled')
-      ? mergeReleases(history.status === 'fulfilled' ? history.value : [], active) : null,
-    news: news.status === 'fulfilled' ? news.value : null,
-    blog: blog.status === 'fulfilled' ? blog.value : null,
+    releases: editorial?.releases || active.length ? mergeReleases(history, active) : null,
+    news: articles(editorial?.news), guides: articles(editorial?.guides), blog: articles(editorial?.blog),
     stable: stable.status === 'fulfilled' ? { status: 'ready', version: stable.value?.version ?? null }
       : { status: 'unavailable', version: null },
   }

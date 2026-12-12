@@ -51,3 +51,10 @@ export function retainLayerSelection(selection: LayerSelection, existingIds: Rea
       && (selection.primaryId === null ? ids.length === 0 : selection.selectedIds.has(selection.primaryId))) return selection
   return createLayerSelection(ids, selection.primaryId)
 }
+
+/** Compare primary and membership irrespective of insertion order. Selection
+ * telemetry treats identical membership as one selection, even after reorder. */
+export function sameLayerSelection(left: LayerSelection, right: LayerSelection): boolean {
+  return left === right || (left.primaryId === right.primaryId && left.selectedIds.size === right.selectedIds.size
+    && Array.from(left.selectedIds).every(id => right.selectedIds.has(id)))
+}

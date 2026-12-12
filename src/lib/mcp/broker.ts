@@ -153,7 +153,7 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
   if (name === 'list_projects') return { projects: await listProjects() }
   const session = chooseSession(args.sessionId)
   const sourceWrite = isSourceMutation(name)
-  if (sourceWrite || name === 'get_scene' || name === 'discard_spline_edit' || name === DISCARD_FRACTURE || name === 'get_handoff_context') clients.verify(client)
+  if (sourceWrite || name === 'get_scene' || name === 'select_layers' || name === 'discard_spline_edit' || name === DISCARD_FRACTURE || name === 'get_handoff_context') clients.verify(client)
   if (BAKE_JOB_TOOLS.has(name)) {
     const identity = clients.verify(client)
     bakeJobs.require(String(args.jobId), identity.id, session.id)
