@@ -1,7 +1,6 @@
 'use client'
 
 import { useRef } from 'react'
-import Image from 'next/image'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import { featuredReleaseNotes } from './releaseNotes'
 
@@ -23,29 +22,26 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
       </header>
       <main className="min-h-0 overflow-y-auto px-5 py-6 sm:px-7 sm:py-7">
         <h2 id="release-notes-title" className="text-2xl font-semibold leading-tight text-white sm:text-3xl">What’s new in Chorono</h2>
-        <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}. A few highlights from early access.</p>
-        <Image src="/desktop/release-v0.6.0.jpg" width={1344} height={448} unoptimized
-          alt="A 2D path turns into a sculpted 3D ribbon"
-          className="mt-5 h-auto w-full rounded-lg border border-gray-700" />
+        <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}.</p>
         <ul className="mt-6 space-y-3">
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Open projects from your desktop</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Create, open, and save local projects in the Electron app.</p>
+            <h3 className="font-semibold text-white">Make an example your own</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Browse collections on Home. Choose Add to my library on an editable example, then open your private copy from My library.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Model, animate, and render in 3D</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Work with meshes, rigs, animation clips, and camera sequences. Bake supported 3D particles and review output with the bundled renderer.</p>
+            <h3 className="font-semibold text-white">Sign in through your browser</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Sign in on the Chorono website and return to the Editor automatically. Find your local work in Recent projects.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Connect an agent to Electron</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Use MCP to create and edit scenes, including supported native 3D modeling and animation operations.</p>
+            <h3 className="font-semibold text-white">Move assets between the Editor and Hub</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Add files to a linked project from either device. Use Refresh Hub to check for updates. Keep saving your scene locally.</p>
           </li>
         </ul>
       </main>
       <footer className="flex shrink-0 flex-col gap-3 border-t border-gray-700 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <a href={featuredReleaseNotes.url} target="_blank" rel="noopener noreferrer"
-            className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Early access release notes</a>
+            className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Read the release notes</a>
           <a href={featuredReleaseNotes.turkishUrl} target="_blank" rel="noopener noreferrer"
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Türkçe</a>
         </div>

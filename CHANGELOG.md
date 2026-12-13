@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.2] — 2026-12-13
+
+- Browse example collections on Home, save a private copy of an editable example, and open it from My library.
+- Sign in through Chorono Web and sync project asset folders and files with Hub.
+- Open published examples from a web link. Usage events respect your analytics preference.
+- Windows x64 ZIP and Ubuntu x64 DEB.
+
+[Release notes](https://www.chorono.com/blog/chorono-editor-0-6-2-release-notes) · [Türkçe](docs/tr/releases/v0.6.2.md)
+
 ## [0.6.0]
 
 - Electron desktop editor for macOS on Apple silicon, with local project files and bundled Chorono Render.

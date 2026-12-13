@@ -3,10 +3,10 @@ import { documentationUrl } from '@/components/help/documentation'
 /** The announcement is deliberately version-pinned. Updating the app without
  * new notes cannot silently replay old release content. */
 export const featuredReleaseNotes = {
-  version: '0.6.0',
-  title: 'The Chorono desktop editor',
-  url: documentationUrl(new URL('https://github.com/codie1982/chorono-editor/releases/tag/v0.6.0')),
-  turkishUrl: documentationUrl(new URL('https://github.com/codie1982/chorono-editor/blob/v0.6.0/docs/tr/releases/v0.6.0.md')),
+  version: '0.6.2',
+  title: 'Start with an example and keep project assets in sync with Chorono Hub',
+  url: documentationUrl(new URL('https://www.chorono.com/blog/chorono-editor-0-6-2-release-notes')),
+  turkishUrl: documentationUrl(new URL('https://github.com/codie1982/chorono-editor/blob/v0.6.2/docs/tr/releases/v0.6.2.md')),
 } as const
 
 export const RELEASE_NOTES_SEEN_KEY = 'chorono.releaseNotes.lastShownVersion'
