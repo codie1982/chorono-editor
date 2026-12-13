@@ -9,6 +9,7 @@
       { "script": "mcp:build" },
       { "script": "build" },
       { "script": "desktop:build", "macArm64": true },
+      { "script": "desktop:regression", "macArm64": true, "requires": "desktop:build" },
       { "script": "desktop:smoke", "args": ["--startup-pages"], "macArm64": true, "requires": "desktop:build" }
     ]
   },

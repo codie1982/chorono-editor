@@ -48,7 +48,10 @@ describe('local MCP HTTP boundary', () => {
       const privateHeaders = { 'x-chorono-desktop-session': desktopToken }
       expect(await (await GET(req(privateHeaders))).json()).toEqual({ enabled: true, version: MCP_VERSION })
       expect((await GET(req())).status).toBe(403)
-      for (const headers of [{ host: '127.0.0.1:2001' }, { host: 'evil.example' }, { origin: 'http://evil.example' }, { 'sec-fetch-site': 'cross-site' }]) {
+      const rejectedHeaders: Record<string, string>[] = [
+        { host: '127.0.0.1:2001' }, { host: 'evil.example' }, { origin: 'http://evil.example' }, { 'sec-fetch-site': 'cross-site' },
+      ]
+      for (const headers of rejectedHeaders) {
         expect((await GET(req({ ...privateHeaders, ...headers }))).status).toBe(403)
       }
       expect((await POST(req({ ...privateHeaders, 'Content-Type': 'application/json' }, { op: 'pair' }))).status).toBe(400)

@@ -10,13 +10,15 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
 import { exerciseStartupPages } from './startup-smoke.mjs'
+import { verifyRenderBridge } from './render/verifyRuntime.mjs'
 import { exerciseViewportHelpers } from './viewport-helpers-smoke.mjs'
 import { armLoopGlb } from './fixtures/arm-loop-glb.mjs'
 import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureNormalBakeFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
-const executablePath = join(desktopOutput, 'mac-arm64/Chorono Editor.app/Contents/MacOS/Chorono Editor')
+const appContents = join(desktopOutput, 'mac-arm64/Chorono Editor.app/Contents')
+const executablePath = join(appContents, 'MacOS/Chorono Editor')
 const fixture = join(root, 'examples/first-animation/first-animation.chorono.json')
 
 /** Open the workspace and reveal its optional advanced texture controls when needed. */
@@ -9505,9 +9507,11 @@ export function smokeProfileArgs(profile, platform = process.platform) {
 }
 
 /** Exercise the packaged executable with an isolated profile and an actual
- * portable project. The smoke test checks both the app and its process cleanup.
+ * portable project. An optional regression callback gets only this test's
+ * application, profile and port. Cleanup also runs when the callback fails.
  */
-async function smoke() {
+export async function smoke(exercise) {
+  await verifyRenderBridge(join(appContents, 'Resources/chorono-render'))
   const profile = await mkdtemp(join(tmpdir(), 'chorono-electron-smoke-'))
   const start = performance.now()
   const launchOptions = { executablePath, timeout: 30_000, args: smokeProfileArgs(profile),
@@ -9517,6 +9521,13 @@ async function smoke() {
   try {
     application = await electron.launch(launchOptions)
     const page = await application.firstWindow({ timeout: 30_000 })
+    const errors = []
+    /** Monitor both the initial renderer and any cold restart in this profile. */
+    const observe = window => {
+      window.on('pageerror', error => errors.push(error.message))
+      window.on('crash', () => errors.push('Renderer crashed'))
+    }
+    if (exercise) observe(page)
     page.setDefaultTimeout(12_000)
     assert.equal(await application.evaluate(({ app }) => app.isPackaged), true)
     assert.equal(await application.evaluate(({ app }) => app.getVersion()), JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version)
@@ -9526,6 +9537,27 @@ async function smoke() {
     assert.equal(await page.evaluate(() => typeof require), 'undefined')
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
+
+    if (exercise) {
+      const context = { application, page, profile, port: launchOptions.env.CHORONO_DESKTOP_SMOKE_PORT }
+      /** Reopen the exact same isolated user data after the old server has stopped. */
+      context.restart = async () => {
+        await application.close()
+        application = undefined
+        await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }), error => error.cause?.code === 'ECONNREFUSED')
+        application = await electron.launch(launchOptions)
+        context.application = application
+        context.page = await application.firstWindow({ timeout: 30_000 })
+        observe(context.page)
+        context.page.setDefaultTimeout(12_000)
+        assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
+        await context.page.waitForFunction(() => window.choronoDesktop === true)
+        assert.equal(new URL(context.page.url()).origin, origin)
+      }
+      await exercise(context)
+      assert.deepEqual(errors, [])
+      return
+    }
 
     if (process.argv.includes('--mcp')) {
       const { exerciseDesktopMCP } = await import('./mcp-smoke.mjs')
@@ -9932,6 +9964,9 @@ async function smoke() {
     finally {
       clearTimeout(cleanup)
       await rm(profile, { recursive: true, force: true })
+    }
+    if (exercise && origin) {
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }), error => error.cause?.code === 'ECONNREFUSED')
     }
   }
   await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))

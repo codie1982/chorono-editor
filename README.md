@@ -422,6 +422,9 @@ src/lib/render/renderMotionBlurAccumulated.ts   # Motion-blur orchestration
 
 ```bash
 npm test                 # Vitest suites under src/
+npm run test:coverage    # Vitest with V8 coverage for selected editor modules
+npm run coverage:check   # Compare coverage/coverage-summary.json with the measured baseline
+node scripts/qa/editor-sensitivity.mjs  # Inject three regressions in isolated Vitest processes
 npm run test:watch       # Rerun affected Vitest suites on changes
 npm run desktop:test     # Node tests for desktop services and project storage
 npm run branch:test      # Git branch guard
@@ -429,7 +432,7 @@ npm run cli:build        # Prepare the bundled CLI skills
 npm run cli:test         # CLI and skill installation
 ```
 
-The desktop service tests use temporary files and a loopback callback. Run the packaged Electron checks separately. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the current coverage limits and the next workflows to automate.
+The desktop service tests use temporary files and a loopback callback. To test a packaged macOS ARM64 editor, build the MCP server and keep the same `CHORONO_DESKTOP_OUTPUT_ROOT` used for the desktop build. Run `npm run desktop:regression -- 01 02` for legacy curves or `npm run desktop:regression` for all 30 workflows. Each case opens its own disposable profile. Reports go to `build/regression` or `CHORONO_QA_REPORT`. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the fixture, CI schedule and coverage limits. The CI-only Render adapter supports editor startup and reports no offline formats. Use the full Render build for release validation.
 
 ## 🛠️ Development
 

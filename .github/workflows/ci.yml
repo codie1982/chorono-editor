@@ -54,6 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -68,8 +69,15 @@ jobs:
       - name: Build bundled CLI skills
         run: npm run cli:build
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit tests and measure critical editor modules
+        run: time npm run test:coverage
+
+      - name: Check branch coverage against the measured baseline
+        env:
+          COVERAGE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --test scripts/qa/editor-coverage.test.mjs
+          npm run coverage:check
 
       - name: Test desktop services and project storage
         run: npm run desktop:test
@@ -87,7 +95,7 @@ jobs:
         run: npm run mcp:build
 
       - name: Build editor
-        run: npm run build
+        run: time npm run build
 
   native-updates:
     if: github.event_name != 'workflow_dispatch' || (inputs.test_062 == 'none' && !inputs.verify_live_update && !inputs.release_artifact_run)

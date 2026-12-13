@@ -1,0 +1,55 @@
+name: Packaged editor regression
+
+on:
+  pull_request:
+    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+  push:
+    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  packaged-editor:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
+      CHORONO_DESKTOP_OUTPUT_ROOT: ${{ github.workspace }}/build/qa-editor
+      CHORONO_REVIEW_RENDER_RUNTIME: ${{ github.workspace }}/packages/desktop/regression/without-render
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Package the editor without the separate offline Render executable
+        run: time npm run desktop:build -- --preserve-other-builds
+      - name: Open a legacy file and edit its curve
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npm run desktop:regression -- 01 02
+      - name: Run full editor regression on schedule or manual dispatch
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          npm run mcp:build
+          node scripts/qa/editor-sensitivity.mjs
+          npm test -- src/lib/editor/__tests__/regression src/lib/resources/budget/mediaOwnership.test.ts
+          npm run desktop:regression
+      - name: Report each attempted workflow
+        if: always()
+        run: |
+          if test -f build/regression/results.json; then
+            echo '### Packaged editor results' >> "$GITHUB_STEP_SUMMARY"
+            node -e 'for (const r of require("./build/regression/results.json")) console.log("-", r.id, r.name, r.passed ? "passed" : "failed", r.elapsedMs, "ms")' >> "$GITHUB_STEP_SUMMARY"
+          fi

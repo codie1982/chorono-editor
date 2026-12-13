@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { useState } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { useEditorState, type EditorStateReturn } from '@/app/hooks/useEditorState'
 import { emptyScene, newRectLayer } from '@/lib/defaults'
 import { makeDeleteKfCmd, makeMoveKfCmd, makeUpdateKfValueCmd } from '@/lib/editor/commands-keyframe'
@@ -31,6 +32,7 @@ function legacyProject(layerCount = 1, keyCount = 3) {
 let tree: ReactTestRenderer | undefined
 afterEach(() => {
   act(() => tree?.unmount())
+  vi.unstubAllGlobals()
   tree = undefined
 })
 
@@ -61,6 +63,81 @@ function draw(editor: EditorStateReturn, timelineId = 'main', selected: string[]
 }
 
 const metadata = { version: 1 as const, id: 'local', sequence: 1, savedAt: 100 }
+
+/** Mount the real toolbar with two imported layers. Selection changes must
+ * rerender the controls without resetting the document or its key IDs. */
+function mountControls() {
+  // Pointer hooks register global listeners even for keyboard and toolbar edits.
+  vi.stubGlobal('window', new EventTarget())
+  const source = legacyProject(2, 6)
+  const owners = new Set(source.layers.map(layer => layer.id))
+  let editor!: EditorStateReturn
+  function Host() {
+    editor = useEditorState(source)
+    const [ids, select] = useState(new Set<string>())
+    return <CurveEditor editor={editor} scene={editor.scene} selectedLayerId="tile0" selectedLayerIds={owners}
+      selectedTimelineId="main" currentTimeMs={0} onTimeChange={() => {}} selectedKfIds={ids} onSelectKeyframes={select} />
+  }
+  act(() => { tree = create(<Host />) })
+  const click = (title: string) => {
+    const button = tree!.root.find(node => node.type === 'button' && node.props.title === title)
+    expect(button.props.disabled).not.toBe(true)
+    act(() => button.props.onClick())
+  }
+  const tracks = () => editor.getCommittedScene().timelines[0].tracks
+  const undo = () => act(() => editor.undo())
+  const redo = () => act(() => editor.redo())
+  return { click, tracks, undo, redo }
+}
+
+it.each([
+  ['Hold (step)', 'hold'], ['Ease In', 'easeIn'], ['Ease Out', 'easeOut'],
+  ['Ease In-Out', 'easeInOut'], ['Custom Bezier', 'customBezier'],
+])('applies %s from the curve toolbar while protecting a frozen channel', (title, type) => {
+  const { click, tracks, undo, redo } = mountControls()
+  const initial = structuredClone(tracks())
+  click('Select all visible keyframes')
+  click('Prevent edits to the chosen curve')
+  click('Set easing to ' + title + ' for selected keyframes')
+  expect(tracks()[0]).toEqual(initial[0])
+  expect(tracks()[1].keyframes.map(key => key.easing?.type)).toEqual([type, type, type])
+  expect(tracks()[1].keyframes.map(key => key.id)).toEqual(initial[1].keyframes.map(key => key.id))
+  const edited = structuredClone(tracks())
+  undo()
+  expect(tracks()).toEqual(initial)
+  redo()
+  expect(tracks()).toEqual(edited)
+})
+
+it('restores the curve buffer as a single change after editing an isolated layer', () => {
+  const { click, tracks, undo, redo } = mountControls()
+  const original = structuredClone(tracks())
+  click('Store the visible editable curves for comparison')
+  click('Focus the chosen curve')
+  click('Select all visible keyframes')
+  click('Set easing to Hold (step) for selected keyframes')
+  expect(tracks()[1]).toEqual(original[1])
+  expect(tracks()[0].keyframes[0].easing?.type).toBe('hold')
+  const edited = structuredClone(tracks())
+  click('Restore the buffered keyframes in one Undo step')
+  expect(tracks()).toEqual(original)
+  undo()
+  expect(tracks()).toEqual(edited)
+  redo()
+  expect(tracks()).toEqual(original)
+})
+
+it('deletes the selected tracks together and restores the exact migrated keys on Undo', () => {
+  const { click, tracks, undo, redo } = mountControls()
+  const before = structuredClone(tracks())
+  click('Select all visible keyframes')
+  click('Delete 6 selected keyframes')
+  expect(tracks().flatMap(t => t.keyframes)).toEqual([])
+  undo()
+  expect(tracks()).toEqual(before)
+  redo()
+  expect(tracks().flatMap(t => t.keyframes)).toEqual([])
+})
 
 it('recovers a 174-layer checkpoint and draws all 1,924 independent keys without a user edit', async () => {
   const scene = legacyProject(174, 1924)
@@ -216,4 +293,46 @@ it('does not include an uncommitted drag preview in a saved project', () => {
   act(() => current().cancelTransaction())
   expect(current().scene.timelines[0].tracks[0].keyframes[1].timeMs).toBe(100)
   expect(draw(current())).toEqual(ids)
+})
+
+it('drops a rejected drag and its preview without losing an existing Redo entry', () => {
+  const current = mount(readSessionProject(legacyProject()).history)
+  const id = draw(current())[1]
+  const command = makeMoveKfCmd('main', 'layers.tile0.transform.x', id, 100, 150)
+  act(() => current().dispatchCommand(command))
+  act(() => current().undo())
+  const before = structuredClone(current().getCommittedHistory())
+  act(() => {
+    current().beginTransaction()
+    current().previewTransaction(command.execute(current().scene))
+  })
+  expect(current().isTransactionActive()).toBe(true)
+  act(() => {
+    expect(() => current().commitTransaction({ ...command, execute: () => { throw Error('Invalid destination') } }))
+      .toThrow('Invalid destination')
+  })
+  expect(current().isTransactionActive()).toBe(false)
+  expect(current().scene).toEqual(before.present)
+  expect(current().getCommittedHistory()).toEqual(before)
+  act(() => current().redo())
+  expect(current().scene.timelines[0].tracks[0].keyframes[1].timeMs).toBe(150)
+})
+
+it('discards pending and late previews on switching history even when layer names match', () => {
+  const current = mount(readSessionProject(legacyProject()).history)
+  const old = current().getDocumentSignal()
+  const preview = structuredClone(current().scene)
+  preview.timelines[0].tracks[0].keyframes[1].timeMs = 137
+  act(() => {
+    current().beginTransaction()
+    current().previewTransaction(preview)
+    current().resetHistory(readSessionProject(legacyProject(1, 4)).history)
+    current().previewTransaction(preview)
+    current().cancelTransaction()
+  })
+  expect(old.aborted).toBe(true)
+  expect(current().isTransactionActive()).toBe(false)
+  expect(current().scene.timelines[0].tracks[0].keyframes.map(k => k.timeMs)).toEqual([0, 100, 200, 300])
+  expect(current().getCommittedHistory().past).toEqual([])
+  expect(draw(current())).toHaveLength(4)
 })

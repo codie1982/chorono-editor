@@ -23,8 +23,10 @@ async function createScene(page) {
 }
 
 /** Exercise only the disposable Electron profile created by smoke.mjs. The client
- * gets no renderer credentials. All pairing and disconnects use the dialog. */
-export async function exerciseDesktopMCP(page, profile, output, port) {
+ * gets no renderer credentials. All pairing and disconnects use the dialog.
+ * A supplied exercise owns its open scene and gets one paired session until
+ * it resolves. Always close the transport, including on assertion failures. */
+export async function exerciseDesktopMCP(page, profile, output, port, exercise) {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const origin = new URL(page.url()).origin
   assert.equal(origin, `http://127.0.0.1:${port}`)
@@ -52,13 +54,22 @@ export async function exerciseDesktopMCP(page, profile, output, port) {
     return sessions[0].id
   }
   try {
-    await createScene(page)
+    if (!exercise) await createScene(page)
     await page.getByRole('button', { name: 'MCP editor connection' }).click()
     await client.connect(transport)
     await call('get_capabilities', { summary: true })
     await client.readResource({ uri: 'chorono://scripting' })
     await assert.rejects(call('get_scene'), /No editor connected|[Pp]air|profile/)
     const first = await pair()
+    if (exercise) {
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await exercise((name, args) => call(name, { ...args, sessionId: first }))
+      await page.getByRole('button', { name: 'MCP editor connection' }).click()
+      await disconnect.click()
+      await connect.waitFor()
+      assert.deepEqual((await call('list_sessions')).sessions, [])
+      return
+    }
     assert.equal(await desktopSessions(root, entry), 1)
     execFileSync(process.execPath, [join(root, 'scripts/mcp-smoke.mjs')], {
       cwd: root, env: { ...process.env, ...entry.env, CHORONO_MCP_SMOKE_OUTPUT: output }, stdio: 'inherit', timeout: 30000,
