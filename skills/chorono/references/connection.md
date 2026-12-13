@@ -1,6 +1,12 @@
-# Connect the local editor
+# Connect Chorono Desktop
 
-The Chorono CLI can install and start the editor; MCP supplies scene tools. No model-provider API key is needed. The model runs in its Claude/Codex client.
+Use the `chorono-setup` skill when available. For desktop MCP, reuse the client entry that points to the matching checkout's `dist/mcp/server.cjs` and the running Electron profile. If configuration is needed, build with `npm run mcp:build` in that checkout. The Node STDIO client uses `CHORONO_EDITOR_URL=http://127.0.0.1:47640` and `CHORONO_MCP_STATE_DIR` set to the private `mcp` directory under the application's user-data directory. Keep credentials private. Avoid creating a duplicate entry.
+
+Connect through **MCP → Connect this editor** in Electron. Reload the client connection if its configuration changed. Verify the intended session with `list_sessions`. Tool discovery alone can succeed offline. For a scene request, follow the main skill's handoff and `get_scene` steps. A reconnect requires a fresh read before editing. Preserve any changes made while disconnected.
+
+## Legacy web releases
+
+The following commands apply only to a specifically requested web workflow in a release that supports it. Do not start a web server as a fallback for a missing desktop session.
 
 From a source checkout with Node.js 20+:
 
@@ -24,4 +30,4 @@ Stop a running Next server before rebuilding: `chorono stop` for a CLI-managed b
 
 Private tokens and configuration backups stay in `.chorono/`; do not print or publish them. `npm run mcp:smoke` checks the protocol without scene mutations. Its `--write` mode edits the scene and exports files, so use it only when that broader test is authorized.
 
-Use the current `get_scene` revision as `expectedRevision` for authored edits and project saves. Audio preview/export also enforce this guard. Other read-only calls, visual/runtime exports and live playback/runtime controls do not enforce it. On conflicts, read again before preparing new arguments. `requestId` is a retry token, not a job id: the same tool with identical arguments reuses its cached result, including failures, within the last 64 ids in that connected session. Disconnect/restart or eviction removes the cache. Inspect the scene after an uncertain timeout before deciding to retry.
+For source changes, project saves and retry handling follow [collaborative editing](collaborative-editing.md) and the connected version's tool schema.

@@ -1,13 +1,13 @@
 ---
 name: chorono-setup
-description: Launch and troubleshoot the native Chorono Editor. Use the web and MCP setup workflow when the user requests a web editor or agent connection.
+description: Launch Chorono Desktop, configure its MCP client, verify the intended editor session and troubleshoot skill installation or connection issues.
 ---
 
 # Chorono setup
 
 ## Launch the desktop editor
 
-For a general request to run or open Chorono, use the native Electron application in the requested branch or worktree.
+For a general launch or MCP connection, use the native Electron application in the requested branch or worktree. Reuse the matching desktop session if it is already available. A launch request alone requires no pairing or scene inspection.
 
 1. On Apple silicon macOS, look for the worktree's packaged app at `build/desktop/mac-arm64/Chorono Editor.app`. Use `CHORONO_DESKTOP_OUTPUT_ROOT` when that build was directed to a different output directory. Check the bundle version in `Contents/Info.plist`. An existing package may predate the worktree's latest source changes.
 2. If the package is missing or the user requests a build of the current sources, stop any running Next development or production server for that checkout before building. Run `npm run desktop:build` from the selected checkout and use the resulting bundle. Report any missing build prerequisites or packaging errors.
@@ -20,11 +20,17 @@ In an MCP-enabled package, click **MCP → Connect this editor** in the shared E
 - `CHORONO_EDITOR_URL=http://127.0.0.1:47640`
 - `CHORONO_MCP_STATE_DIR` set to the `mcp` subdirectory of Electron's user-data directory. Use the app profile for the running package. Keep this directory private.
 
-Use `list_sessions` to verify the Electron session and `get_capabilities({summary:true})` to verify its client tool catalog. `model3dAuthoring` lists the 3D commands from a matching build. The desktop profile owns the token, audit log and portable MCP project exports. Rebuild the app and server together after changing native MCP operations.
+Use `list_sessions` to verify the Electron session and `get_capabilities({summary:true})` to verify its client tool catalog. The catalog can load while the editor is offline. `model3dAuthoring` lists the 3D commands from a matching build. The desktop profile owns the token, audit log and portable MCP project exports. Rebuild the app and server together after changing native MCP operations.
 
-## Set up the web editor and MCP
+### Verify scene access and hand off to authoring
 
-Use this workflow for an explicitly requested web editor or an MCP workflow that calls for the web editor. Reuse an already connected editor when it matches the requested target. Installing a skill does not start a process or register an MCP server in the current chat.
+For a scene task or a requested scene access check, resolve the intended `sessionId`. If an Agent handoff was supplied, read `get_handoff_context` with its exact IDs first. Read `get_scene` in the chosen session and confirm the document and revision. Avoid printing the whole scene, credentials or `readToken`. Do not create a test layer or save the user's project to prove connectivity.
+
+Continue with the `chorono` skill for scene questions, visual suggestions and edits. Each new turn needs the current scene because the user may have changed it. A setup read cannot authorize a later turn or a different connection. Keep the user's current edits and consult `scene.authoring` when available.
+
+## Legacy web setup
+
+Use the following CLI flow only for an explicitly requested older web workflow on a release that supports it. Never fall back to a web connection when desktop pairing fails. Installing a skill alone starts no process and registers no server.
 
 ### Choose an executable
 
