@@ -6,6 +6,12 @@ on:
   push:
     branches: [main, 'codex/editor-v*', 'codex/v*/**']
   workflow_dispatch:
+    inputs:
+      test_062:
+        description: Run Windows and Ubuntu package checks
+        required: true
+        type: choice
+        options: [launch, upgrade]
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ !inputs.test_062 }}
     name: Tests and builds
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -59,6 +66,7 @@ jobs:
         run: npm run build
 
   native-updates:
+    if: ${{ !inputs.test_062 }}
     name: Desktop updater (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -89,3 +97,73 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl sudo libstdc++6 >/dev/null
               node packages/desktop/updates/acceptUbuntuUpdate.mjs
             '
+
+  desktop-062:
+    name: Desktop 0.6.2 ${{ inputs.test_062 }} (${{ matrix.target }})
+    if: inputs.test_062
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x64, runner: windows-2025, suffix: windows-x64.zip, run: '49084826031', sha: 'c5c8388035c9ae384a575d8f891664a6b35cebbc67880871d5a6e522c04e5328'}
+          - {target: linux-x64, runner: ubuntu-24.04, suffix: ubuntu-x64.deb, run: '49084828987', sha: 'd41f919cac4ab1362460c740ea4825602a98c194952701032cbd3ec0ce415bca'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 38
+    env:
+      TEST_MODE: ${{ inputs.test_062 }}
+      TARGET: ${{ matrix.target }}
+      EXT: ${{ matrix.suffix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ matrix.run }}
+          PRIOR_DIGEST: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          mkdir live-bootstrap
+          if [[ "$TEST_MODE" == "upgrade" ]]; then
+            name="Chorono-Editor-0.6.1-$EXT"
+            gh release download v0.6.1 --pattern "$name" --dir live-bootstrap
+            echo "$PRIOR_DIGEST  live-bootstrap/$name" | sha256sum -c -
+          else
+            gh run view "$RUN" --json headSha,conclusion | jq -e '.headSha=="d5234ca32aca5c7421c9c30d7b83fb404780d065" and .conclusion=="success"'
+            gh run download "$RUN" --name "chorono-editor-0.6.2-$TARGET-signed" --dir live-bootstrap
+            node .github/scripts/verify-archive.mjs "$TARGET" live-bootstrap
+          fi
+      - name: Launch on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path live-editor | Out-Null
+          $package = Get-ChildItem live-bootstrap/*.zip | Select-Object -First 1
+          & "$env:SystemRoot\System32\tar.exe" -xf $package.FullName -C live-editor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:TEST_MODE -eq "upgrade") {
+            node .github/scripts/check-live-desktop-update.mjs "live-editor/Chorono Editor.exe"
+          } else {
+            node .github/scripts/open-release.mjs "live-editor/Chorono Editor.exe"
+          }
+      - name: Launch on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          if [[ "$TEST_MODE" == "upgrade" ]]; then
+            sudo bash .github/scripts/check-live-ubuntu-update.sh "$GITHUB_WORKSPACE" "$node_binary"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends dbus pkexec polkitd xvfb xauth python3 openssl libgbm1 ./live-bootstrap/Chorono-Editor-0.6.2-ubuntu-x64.deb
+            test "$(dpkg-query -W -f='${Version}' chorono-editor)" = '0.6.2'
+            dbus-run-session -- xvfb-run -a "$node_binary" .github/scripts/open-release.mjs '/opt/Chorono Editor/chorono-editor'
+          fi
