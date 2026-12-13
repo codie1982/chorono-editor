@@ -160,11 +160,6 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     }
     notify(key, { status: 'syncing' })
     baselines.delete(key)
-    const remember = (revision, blocked) => {
-      if (record.moves.length) return
-      if (baselines.size >= 40) baselines.delete(baselines.keys().next().value)
-      baselines.set(key, { files: local.files, fingerprint: fingerprint(local), revision, blocked })
-    }
     // Avoid creating a cloud project for an initial upload that cannot fit.
     if (first && local.files.size) {
       const quota = await allowance()
@@ -172,7 +167,7 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
       const items = Array.from(local.files.values(), file => ({ file, growth: file.size }))
       const blocked = blockedBatch(quota, items)
       if (blocked) {
-        remember(summary.revision, blocked)
+        remember(record, local, summary, blocked)
         return { status: 'pending', message: blocked.message }
       }
     }
@@ -193,10 +188,20 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     const { state, blocked } = await syncAssets({ record, root, remote, request, allowance, check }, local, download)
     check()
     record.revision = remote.revision
-    // Recheck quota on the next poll even when Web did not edit this project.
-    remember(remote.revision, blocked)
+    remember(record, local, remote, blocked)
     return state
   }
+
+  /** Cache both pending registrations and known projects without persisting
+   * a balance. The next poll still reads Hub before retrying a blocked batch. */
+  function remember(record, local, remote, blocked) {
+    const { key } = record
+    if (!record.moves.length) {
+      if (baselines.size >= 40) baselines.delete(baselines.keys().next().value)
+      baselines.set(key, { files: local.files, fingerprint: fingerprint(local), revision: remote.revision, blocked })
+    }
+  }
+
   function notify(key, state) {
     const record = records.get(key)
     if (record) record.status = state
