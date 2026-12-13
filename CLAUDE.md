@@ -1,6 +1,6 @@
 # Chorono NextJS — Claude Code Guidelines
 
-Before any implementation, follow [AGENTS.md — Mandatory branch and worktree preflight](AGENTS.md#mandatory-branch-and-worktree-preflight). The active version comes from `.development-branch`; use its existing worktree and run `npm run branch:check`. Ordinary development inherits this choice without asking the user again.
+Before any implementation, follow [AGENTS.md — Mandatory branch and worktree preflight](AGENTS.md#mandatory-branch-and-worktree-preflight). Read the active branch from `.development-branch` and run `npm run branch:check` in the selected checkout. For v0.6.3 use the primary directory and follow the in-place branch switch instructions in AGENTS.md. Do not create a linked worktree for this version.
 
 For local `main` integration, linked branches and post-merge archiving, follow [AGENTS.md — Primary checkout and worktree lifecycle](AGENTS.md#primary-checkout-and-worktree-lifecycle).
 
