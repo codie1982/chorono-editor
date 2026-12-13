@@ -1,3 +1,4 @@
+import { recordPreference } from '@/lib/editor/recordPreference'
 import { applicationBuildInfo } from '@/lib/version'
 import { DiagnosticDelivery } from '../delivery'
 import { DiagnosticConsentRepository, DIAGNOSTIC_CONSENT_KEY, type DiagnosticConsentChoice,
@@ -102,6 +103,7 @@ export class BrowserDiagnosticSession {
     try {
       this.repository.write(choice); this.blocked = false; this.blockedGeneration = null; this.choice = choice
       this.channel?.postMessage('changed'); this.refresh()
+      if (this.storageAvailable && this.repository.read().choice === choice) recordPreference('editor-diagnostics', choice)
     } catch {
       this.blocked = true; this.blockedGeneration = this.lastGeneration
       this.choice = 'dismissed'; this.storageAvailable = false

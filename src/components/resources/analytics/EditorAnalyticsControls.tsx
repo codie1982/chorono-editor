@@ -12,6 +12,7 @@ function UsageDisclosure() {
   return <>
     <p>Help us understand how Chorono Editor is used and how often exports fail by sharing usage data with Google Analytics.</p>
     <p className={styles.muted}>Shared data includes app version, workspace changes, selection and command categories, whether an action came from you or a connected MCP client, previews, project and import categories, and results of project, connection, render and export operations. Project content, names, file paths and raw error messages stay private.</p>
+    <p className={styles.muted}>On desktop, Chorono records your choice, including dismissal, with a random installation key, app version, time and your account if signed in. Choice records expire after 90 days. Allowing analytics also shares your operating system family and processor architecture.</p>
     <p className={styles.muted}>Google receives your network IP during transfer and uses analytics cookies to recognize this app profile.</p>
   </>
 }
@@ -28,6 +29,7 @@ export function EditorAnalyticsConsentContent({ onChoose, dismissRef }: {
     <div id="editor-analytics-description"><UsageDisclosure /></div>
     <p className={styles.muted}>Close this message to continue without sharing. You can change your choice in Resources → Interaction.</p>
     <div className={styles.actions}>
+      <button type="button" className={styles.action} onClick={() => onChoose('denied')}>Decline</button>
       <button type="button" className={`${styles.action} ${styles.allow}`} onClick={() => onChoose('allowed')}>Allow usage analytics</button>
     </div>
   </>

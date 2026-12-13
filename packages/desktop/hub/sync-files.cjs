@@ -18,7 +18,7 @@ function assetPath(path) {
 }
 
 /** Enumerate physical writable assets and folders without following symlinks. */
-async function snapshot(root) {
+async function snapshot(root, previous = new Map()) {
   const directories = []
   const files = new Map()
   const ignored = []
@@ -35,10 +35,14 @@ async function snapshot(root) {
       } else if (item.isFile()) {
         if (managed.test(relative) && !/^assets\/scenes\/3d\/[a-f0-9]{24}\/(?:models|textures|images)\//i.test(relative)) continue
         const filename = projectPath(root, relative)
-        const stats = await lstat(filename)
+        const stats = await lstat(filename, { bigint: true })
         if (!stats.isFile() || stats.size < 1 || stats.size > limit) { ignored.push(relative); continue }
+        // In-memory only. Always re-read the bytes before upload or overwrite.
+        const stamp = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join('/')
+        const cached = previous.get(relative)
+        if (cached?.stamp === stamp) { files.set(relative, cached); continue }
         const bytes = await readBounded(filename, limit)
-        files.set(relative, { hash: hash(bytes), size: bytes.length })
+        files.set(relative, { hash: hash(bytes), size: bytes.length, stamp })
       }
     }
   }

@@ -230,7 +230,7 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     stop() { generation++; pending?.finish(); requests.abort() },
     /** Use a fixed API origin and retry one expired bearer request. */
     async request(path, options = {}, expectedUser = identity?.id) {
-      if (!/^\/(?:me|projects-assets|projects|library)(?:[/?]|$)/.test(path)) throw new Error('Invalid Hub resource.')
+      if (!/^\/(?:me|decisions|projects-assets|projects|library)(?:[/?]|$)/.test(path)) throw new Error('Invalid Hub resource.')
       await restore()
       const epoch = generation
       const session = await renew()

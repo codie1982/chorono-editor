@@ -1,3 +1,4 @@
+import { recordPreference } from '../recordPreference'
 import { ANALYTICS_CONSENT_KEY } from './policy'
 import { analyticsCommands, analyticsLocation, analyticsMilestones, analyticsWorkspaces, commandMilestone,
   interactionSources, projectFailureReasons, selectionKinds, type AnalyticsCommand, type AnalyticsMilestone,
@@ -72,6 +73,7 @@ export class EditorAnalytics {
       this.storage.setItem(ANALYTICS_CONSENT_KEY, choice)
       if (this.storage.getItem(ANALYTICS_CONSENT_KEY) !== choice) throw new Error('Preference was not saved.')
       this.synchronize()
+      if (this.snapshot.storageAvailable && this.snapshot.choice === choice) recordPreference('editor-analytics', choice)
     } catch { this.disableStorage() }
   }
 

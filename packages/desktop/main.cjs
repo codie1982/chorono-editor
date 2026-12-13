@@ -112,7 +112,7 @@ async function launchEditor() {
     window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents'),
     onCreated: project => hub?.track(project), onAssetsChanged: (key, operation) => hub?.queue(key, operation),
   })
-  hub = registerHub({ ipcMain, safeStorage, shell, window: editorWindow, origin: host.origin, profile, projects, installedProduction })
+  hub = registerHub({ ipcMain, safeStorage, shell, window: editorWindow, origin: host.origin, profile, projects, installedProduction, appVersion: app.getVersion() })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   registerExamples({ window: editorWindow, origin: host.origin, catalog, launches })
   const updates = registerUpdates({
