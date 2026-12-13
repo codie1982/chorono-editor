@@ -3,12 +3,18 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 workspace=$1
 node_binary=$2
+channel=$3
+case "$channel" in
+  stable) version=0.6.1 ;;
+  beta) version=0.6.1-beta.1 ;;
+  *) echo "Expected a stable or beta update check." >&2; exit 2 ;;
+esac
 test_user=$SUDO_USER
 [[ "$test_user" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
 apt-get update -qq
 apt-get install -y --no-install-recommends dbus pkexec polkitd xvfb xauth python3 openssl ca-certificates libstdc++6 libgbm1
-apt-get install -y --no-install-recommends "$workspace/live-bootstrap/Chorono-Editor-0.6.1-beta.1-ubuntu-x64.deb"
-[[ "$(dpkg-query -W -f='${Version}' chorono-editor)" == '0.6.1~beta.1' ]]
+apt-get install -y --no-install-recommends "$workspace/live-bootstrap/Chorono-Editor-$version-ubuntu-x64.deb"
+[[ "$(dpkg-query -W -f='${Version}' chorono-editor)" == "${version/-/~}" ]]
 # Hosted runners start with /opt mode 0777. Use the stock Ubuntu install root.
 test "$(stat -c %u /opt)" = 0
 chmod 0755 /opt
@@ -25,4 +31,4 @@ polkit.addRule(function(action, subject) {
       subject.user === "$test_user") return polkit.Result.YES;
 });
 RULE
-runuser -u "$test_user" -- dbus-run-session -- xvfb-run -a env DEBUG=pw:browser "$node_binary" "$workspace/.github/scripts/check-live-desktop-update.mjs" '/opt/Chorono Editor/chorono-editor'
+runuser -u "$test_user" -- dbus-run-session -- xvfb-run -a env DEBUG=pw:browser "$node_binary" "$workspace/.github/scripts/check-live-desktop-update.mjs" '/opt/Chorono Editor/chorono-editor' "$channel"

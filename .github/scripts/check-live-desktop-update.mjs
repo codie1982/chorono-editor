@@ -10,8 +10,12 @@ import { promisify } from 'node:util'
 import { chromium, _electron } from 'playwright'
 
 const windows = process.platform === 'win32'
-const bootstrapVersion = windows ? '0.6.1-beta.3' : '0.6.1-beta.1'
-const expectedVersion = windows ? '0.6.1-beta.4' : '0.6.1-beta.2'
+// Match the signed bootstrap package and diagnostic feed to the requested CI run.
+const channel = process.argv[3]
+assert.ok(channel === 'stable' || channel === 'beta', 'Expected a stable or beta update check.')
+const [bootstrapVersion, expectedVersion] = channel === 'stable'
+  ? ['0.6.1', '0.6.2']
+  : windows ? ['0.6.1-beta.3', '0.6.1-beta.4'] : ['0.6.1-beta.1', '0.6.1-beta.2']
 const run = promisify(execFile)
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-live-update-')))
 const executable = resolve(process.argv[2])
@@ -113,7 +117,7 @@ try {
     const pending = await open(pendingPath, 'r').catch(() => undefined)
     if (pending) {
       const { WindowsUpdateStore } = (await import('../../packages/desktop/updates/installWindowsUpdate.cjs')).default
-      const receipt = await (await fetch('https://api.chorono.com/api/v1/editor/updates/beta/windows-x64')).json()
+      const receipt = await (await fetch(`https://api.chorono.com/api/v1/editor/updates/${channel}/windows-x64`)).json()
       const payload = JSON.parse(receipt.payload)
       const store = new WindowsUpdateStore(cache + '-diagnostic', () => undefined)
       try {
