@@ -18,6 +18,7 @@
     "desktop:release:zip": "node packages/desktop/updates/zip.mjs",
     "desktop:build": "node packages/desktop/build.mjs",
     "desktop:build:game": "node packages/desktop/game/build.mjs",
+    "desktop:test": "node --test \"packages/desktop/**/*.test.cjs\" \"packages/desktop/**/*.test.mjs\"",
     "desktop:smoke": "node packages/desktop/smoke.mjs",
     "desktop:smoke:modeling": "node packages/desktop/modeling-smoke.mjs",
     "desktop:smoke:creation": "node packages/desktop/creation-smoke.mjs",

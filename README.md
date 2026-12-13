@@ -421,10 +421,15 @@ src/lib/render/renderMotionBlurAccumulated.ts   # Motion-blur orchestration
 ## 🧪 Testing
 
 ```bash
-npm test                    # Run all tests
-npm test -- --watch       # Watch mode
-npm test -- --coverage    # Coverage report
+npm test                 # Vitest suites under src/
+npm run test:watch       # Rerun affected Vitest suites on changes
+npm run desktop:test     # Node tests for desktop services and project storage
+npm run branch:test      # Git branch guard
+npm run cli:build        # Prepare the bundled CLI skills
+npm run cli:test         # CLI and skill installation
 ```
+
+The desktop service tests use temporary files and a loopback callback. Run the packaged Electron checks separately. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the current coverage limits and the next workflows to automate.
 
 ## 🛠️ Development
 
