@@ -3,6 +3,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto
 import { createReadStream } from 'node:fs'
 import { appendFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { verifyDeveloperId } from './verifyDeveloperId.mjs'
 
 const platforms = {
   'mac-arm64': ['darwin', 'arm64', 'mac-arm64.zip', 'mac-arm64'],
@@ -47,8 +48,7 @@ function verifyMacBundle(bundle) {
   const installed = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString',
     join(bundle, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim()
   if (installed !== version) throw new Error('The app bundle version differs from the requested release.')
-  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R',
-    'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier "com.chorono.editor"', bundle])
+  verifyDeveloperId(bundle, 'com.chorono.editor')
   execFileSync('/usr/bin/xcrun', ['stapler', 'validate', bundle])
 }
 

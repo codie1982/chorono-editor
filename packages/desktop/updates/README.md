@@ -18,7 +18,11 @@ follow the [native Render build prerequisites](../render/README.md).
    Run **signed** from `main` to embed update trust and sign the matching
    manifest. Windows and Ubuntu use the same verified platform runtime and
    tools as review builds. Developer ID macOS builds compile the pinned
-   Render source with the verified tools.
+   Render source with the verified tools. Each signed macOS build also exports
+   `Chorono-Editor-<version>-mac-<arch>.dmg` for direct installation. The DMG is
+   signed and notarized with the configured Developer ID, and the job validates
+   its stapled ticket before uploading the Actions artifact. The same run
+   includes the app's ZIP and manifest for CMS and the built-in updater.
 2. In the `desktop-release` environment, set the Ed25519 private PEM secret
    `CHORONO_UPDATE_SIGNING_KEY`. Set the matching Base64 DER SPKI variable
    `CHORONO_UPDATE_PUBLIC_KEY` and install the same public key in Server's

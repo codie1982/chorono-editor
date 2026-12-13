@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +7,7 @@ import { retainLatestDesktopBuild } from './desktopBuildRetention.mjs'
 import { buildIntegratedRender } from './render/buildRender.mjs'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
 import { buildUpdateResources } from './updates/buildResources.mjs'
+import { verifyDeveloperId } from './updates/verifyDeveloperId.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -60,12 +61,13 @@ function runDesktopBuild(prepare) {
   return retainLatestDesktopBuild(root, output, packageInto, prepare)
 }
 
-/** Assemble the app in the private staging directory. */
-async function packageInto(output, target = releaseTargets['darwin-arm64']) {
+/** Assemble the app in private staging and include a DMG for signed releases. */
+async function packageInto(output, target = releaseTargets['darwin-arm64'], release = false) {
   const [platform, arch, format] = target
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const signingIdentity = process.env.CHORONO_DESKTOP_SIGNING_IDENTITY
   const signed = platform === Platform.MAC && Boolean(signingIdentity && signingIdentity !== '-')
+  const withDmg = release && signed
   const updateResources = await buildUpdateResources(root, output, {
     signedMac: signed, target: updateTarget(platform.nodeName, arch === Arch.arm64 ? 'arm64' : 'x64'),
     version: require('./package.json').version,
@@ -80,7 +82,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
 
   await build({
     projectDir: here,
-    targets: platform.createTarget(format, arch),
+    targets: platform.createTarget(withDmg ? [format, 'dmg'] : format, arch),
     publish: 'never',
     config: {
       appId: 'com.chorono.editor',
@@ -99,6 +101,10 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
         ...updateResources.extraResources,
       ],
       mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: signed ? signingIdentity : '-', timestamp: signed ? undefined : 'none', hardenedRuntime: signed, notarize: signed },
+      ...(withDmg ? {
+        dmg: { artifactName: 'Chorono-Editor-${version}-mac-${arch}.dmg', writeUpdateInfo: false },
+        artifactBuildCompleted: finalizeReleaseDmg,
+      } : {}),
       win: { target: 'zip', artifactName: 'Chorono-Editor-${version}-windows-x64.${ext}', signAndEditExecutable: false },
       linux: { target: 'deb', artifactName: 'Chorono-Editor-${version}-ubuntu-x64.${ext}', category: 'Graphics',
         maintainer: 'Chorono <support@chorono.com>', synopsis: 'Chorono Editor', executableName: 'chorono-editor' },
@@ -113,6 +119,23 @@ async function packageInto(output, target = releaseTargets['darwin-arm64']) {
   })
 }
 
+/**
+ * Sign the completed DMG before electron-builder disposes of its signing keychain.
+ * Reuse the app's Developer ID and notarization credentials. Reject the artifact
+ * if signing, Apple notarization, or validation of the stapled ticket fails.
+ */
+async function finalizeReleaseDmg({ file, target, packager }) {
+  if (target?.name !== 'dmg') return
+  const { keychainFile } = await packager.codeSigningInfo.value
+  const identifier = 'com.chorono.editor.disk-image'
+  const sign = ['--sign', packager.platformSpecificBuildOptions.identity, '--timestamp', '--identifier', identifier]
+  if (keychainFile) sign.push('--keychain', keychainFile)
+  execFileSync('/usr/bin/codesign', [...sign, file], { stdio: 'inherit' })
+  verifyDeveloperId(file, identifier)
+  await packager.helper.notarizeIfProvided(file)
+  execFileSync('/usr/bin/xcrun', ['stapler', 'validate', file], { stdio: 'inherit' })
+}
+
 /** Assemble a distribution on its native OS and CPU after building Next there. */
 async function buildRelease() {
   const target = releaseTargets[`${process.platform}-${process.arch}`]
@@ -122,7 +145,7 @@ async function buildRelease() {
   delete process.env.WIN_CSC_LINK
   buildRenderer()
   const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT)
-  await packageInto(output, target)
+  await packageInto(output, target, true)
   if (process.platform === 'darwin') {
     const archive = join(output, `Chorono-Editor-${require('./package.json').version}-mac-${process.arch}.zip`)
     const bundle = join(output, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Chorono Editor.app')
