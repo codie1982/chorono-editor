@@ -23,8 +23,8 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     setSync(undefined)
-    return api?.onSync((key, next) => { if (key === projectKey) setSync(next) })
-  }, [api, projectKey])
+    if (owner) return api?.onSync((key, next) => { if (key === projectKey) setSync(next) })
+  }, [api, projectKey, owner])
   useEffect(() => {
     setFiles([])
     setExamples([])
@@ -52,10 +52,18 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
         <WelcomeIcon name="refresh" size={15} /> Refresh Hub
       </button>
     </div>
-    {sync && <p role="status">{sync.status === 'synced' ? 'Synced with Hub'
-      : sync.status === 'conflict' ? `Conflicts kept on both devices: ${sync.conflicts?.join(', ')}`
-        : sync.status === 'pending' ? `Sync pending. ${sync.message ?? ''}` : 'Synchronizing…'}
-      {sync.ignored?.length ? ` ${sync.ignored.length} file(s) exceed the sync limits.` : ''}</p>}
+    {sync && <div role="status">
+      {sync.status === 'syncing' && 'Synchronizing…'}
+      {sync.status === 'synced' && !sync.localOnly?.length && 'Synced with Hub'}
+      {sync.status === 'deleted' && sync.message}
+      {sync.status === 'pending' && `Sync pending. ${sync.message ?? ''}`}
+      {sync.conflicts?.length ? ` Conflicts kept on both devices — ${sync.conflicts.join(', ')}` : ''}
+      {sync.localOnly?.length ? <details>
+        <summary>Kept locally after removal or move in Hub ({sync.localOnly.length})</summary>
+        <ul className={styles.ownedAssets}>{sync.localOnly.map(path => <li key={path}>{path}</li>)}</ul>
+      </details> : null}
+      {sync.ignored?.length ? ` ${sync.ignored.length} file(s) exceed the sync limits.` : ''}
+    </div>}
     {error && <p role="alert">{error}</p>}
     {open && (owner ? <>
       <p>Destination <strong>{folder}</strong></p>

@@ -8,7 +8,13 @@ export type LibraryExample = HubExample & { title: string; path?: string; import
 export type HubFile = { projectId: string; projectName: string; asset: { id: string; path: string; size: number } }
 export type HubProfile = { id: string; displayName: string; email: string }
 export type HubStatus = { profile: HubProfile | null; signingIn: boolean; error?: string }
-export type SyncStatus = { status: 'syncing' | 'synced' | 'conflict' | 'pending'; conflicts?: string[]; ignored?: string[]; message?: string }
+export type SyncStatus = {
+  status: 'syncing' | 'synced' | 'conflict' | 'pending' | 'deleted'
+  conflicts?: string[]
+  ignored?: string[]
+  localOnly?: string[]
+  message?: string
+}
 export type Page<T> = { items: T[]; more: boolean }
 
 type HubBridge = {
