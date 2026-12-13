@@ -1,3 +1,4 @@
+const { createLaunchReporter } = require('./launch.cjs')
 const { createChoiceQueue } = require('./choices.cjs')
 const { basename } = require('node:path').posix
 const { desktopAccount, production } = require('./account.cjs')
@@ -11,12 +12,13 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, projects, installedProduction, appVersion }) {
   const contents = window.webContents
   const send = (...args) => { if (!contents.isDestroyed()) contents.send(...args) }
-  let sync, choices
+  let sync, choices, launch
   let wasSigningIn = false
   const account = desktopAccount({
     profile, safeStorage, openBrowser: url => shell.openExternal(url),
     focus: () => { if (window.isMinimized()) window.restore(); window.show(); window.focus() },
     changed: state => {
+      launch?.accountChanged()
       if (state.profile) void choices?.flush()
       if (wasSigningIn && state.profile) void sync?.bindPending().catch(() => {})
       wasSigningIn = state.signingIn
@@ -57,10 +59,12 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
   }
 
   if (installedProduction) {
+    if (process.env.CHORONO_ANALYTICS_DISABLED !== '1') launch = createLaunchReporter(account, appVersion)
     choices = createChoiceQueue({ profile, safeStorage, account, appVersion })
     choices.start()
   }
   const commands = {
+    setLaunchSharing: allowed => launch?.setAllowed(allowed === true),
     recordPreference: (slug, decision) => choices?.record(slug, decision).catch(() => false) ?? false,
     status: async () => { await account.restore(); return account.state() },
     signIn: account.signIn,
@@ -99,6 +103,7 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
   void account.restore()
   window.once('closed', () => {
     ipcMain.removeHandler('chorono:hub')
+    launch?.setAllowed(false)
     choices?.stop()
     sync.stop()
     account.stop()
