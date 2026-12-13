@@ -84,6 +84,7 @@ jobs:
       - name: Restore the verified platform tools
         run: node packages/desktop/updates/restoreReleaseTools.mjs "$RELEASE_TARGET" "$RELEASE_MODE"
       - name: Build and notarize the macOS desktop package
+        id: mac
         if: inputs.mode == 'signed' && runner.os == 'macOS'
         env:
           CHORONO_UPDATE_PUBLIC_KEYS: ${{ vars.CHORONO_UPDATE_PUBLIC_KEY }}
@@ -99,8 +100,13 @@ jobs:
           : "${CHORONO_DESKTOP_SIGNING_IDENTITY:?Configure the Developer ID Application identity}"
           : "${CHORONO_UPDATE_PUBLIC_KEYS:?Configure the Ed25519 public key}"
           : "${CSC_LINK:?Configure the Developer ID certificate}"
+          : "${APPLE_ID:?Configure the Apple Account for notarization}"
+          : "${APPLE_APP_SPECIFIC_PASSWORD:?Configure the app-specific password for notarization}"
           : "${APPLE_TEAM_ID:?Configure notarization}"
           npm run desktop:build -- --release
+          dmg="$CHORONO_DESKTOP_OUTPUT_ROOT/Chorono-Editor-$RELEASE_VERSION-$RELEASE_TARGET.dmg"
+          test -s "$dmg"
+          printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
       - name: Build the review package
         if: inputs.mode == 'review'
         run: npm run desktop:build -- --release
@@ -136,5 +142,6 @@ jobs:
           path: |
             ${{ steps.review.outputs.package || steps.delivery.outputs.package }}
             ${{ steps.delivery.outputs.manifest }}
+            ${{ steps.mac.outputs.dmg }}
           if-no-files-found: error
           compression-level: 0

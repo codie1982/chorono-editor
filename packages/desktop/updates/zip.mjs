@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs'
 import { link, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { verifyDeveloperId } from './verifyDeveloperId.mjs'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -12,8 +13,7 @@ const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'bu
 const app = join(output, 'mac-arm64', 'Chorono Editor.app')
 const appVersion = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', join(app, 'Contents', 'Info.plist')]).trim()
 if (version !== appVersion) throw new Error('Build the current app version before creating a release ZIP.')
-run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R',
-  'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier "com.chorono.editor"', app])
+verifyDeveloperId(app, 'com.chorono.editor')
 run('/usr/bin/xcrun', ['stapler', 'validate', app])
 
 const staging = await mkdtemp(join(output, '.update-zip-'))
