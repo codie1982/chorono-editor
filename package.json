@@ -2,6 +2,7 @@
   "name": "chorono-editor",
   "version": "0.6.3",
   "private": true,
+  "choronoMcpHost": "desktop",
   "workspaces": [
     "packages/*"
   ],
@@ -33,9 +34,6 @@
     "game:smoke:web": "node scripts/smoke-game-web.mjs",
     "build:runtime:render3d": "node scripts/build-runtime-render3d.mjs",
     "compat:check": "node scripts/check-playback-compatibility.mjs",
-    "predev:mcp": "npm run build:game",
-    "dev:mcp": "CHORONO_MCP_ENABLED=1 next dev -H 127.0.0.1 -p 2000",
-    "start:mcp": "CHORONO_MCP_ENABLED=1 next start -H 127.0.0.1 -p 2000",
     "mcp:build": "node scripts/build-mcp.mjs",
     "mcp:setup": "node scripts/setup-mcp.mjs",
     "mcp:smoke": "node scripts/mcp-smoke.mjs",

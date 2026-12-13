@@ -218,15 +218,15 @@ const bakeJobId = {
 export const EXTRA_TOOLS: ToolDefinition[] = [
   ...PARTICLE_TOOLS,
   extra('list_sessions',
-    'Find browser tabs explicitly paired with the running local Chorono server. Returns JSON text with sessions: [{id,label,lastSeenAt}]; an empty list means no connected editor. Use an id as sessionId to select a tab. Does not open or connect tabs; unlike get_scene, no paired tab is required.', {}, [], true),
+    'Find explicitly paired Chorono Desktop sessions. Returns JSON text with sessions: [{id,label,lastSeenAt}]; an empty list means no connected editor. Use an id as sessionId to select a window. This read does not launch or pair the app.', {}, [], true),
   extra('get_capabilities',
-    'Discover supported tools, object kinds/property controls, particle preset ids, limits, exports and the SceneAPI reference. Returns this metadata as JSON text without requiring a running editor. Use get_scene for actual project data; capability discovery does not prove a browser is connected. summary:true omits large schemas; toolName returns one exact callable schema and batch support.', {
+    'Discover supported tools, object kinds/property controls, particle preset ids, limits, exports and the SceneAPI reference. Returns this metadata as JSON text without requiring a running editor. Use get_scene for actual project data; verify pairing with list_sessions. summary:true omits large schemas; toolName returns one exact callable schema and batch support.', {
       summary: { type: 'boolean', description: 'Lightweight discovery without full schemas/property groups/script help. Cannot combine true with toolName.' },
       toolName: { type: 'string', description: 'Exact canonical or historical tool name to inspect; no editor operation runs.' },
     }, [], true),
   extra('get_handoff_context',
-    'Read the selected focus captured by an Agent menu handoff together with the current complete scene and revision. The handoff is tab-local, expires after ten minutes, and fails if the document or selected target changed. This read does not issue a source-edit readToken; call get_scene before every mutation. Inspect render_preview PNGs and validate_scene to verify results.', {
-      handoffId: { type: 'string', minLength: 1, maxLength: 100, description: 'Opaque ID copied by an Agent menu transfer action in this editor tab.' },
+    'Read the selected focus captured by an Agent menu handoff together with the current complete scene and revision. The handoff belongs to one desktop window, expires after ten minutes, and fails if the document or selected target changed. This read does not issue a source-edit readToken; call get_scene before every mutation. Inspect render_preview PNGs and validate_scene to verify results.', {
+      handoffId: { type: 'string', minLength: 1, maxLength: 100, description: 'Opaque ID copied by an Agent menu transfer action in this editor window.' },
     }, ['handoffId'], true),
   extra('get_scene',
     'Read the complete scene, revision, selected UI layers, selectedTimelineId and currentTimeMs from a connected editor as JSON text. selected contains primaryLayerId, layerIds and layer identity metadata (id/name/type/address/parentId); full properties remain in scene.layers. Empty lists mean no selection; null or missing means unavailable. Use selection only when relevant to the user request. Returns a one-use readToken for source edits at this revision in this connection, valid five minutes. Reading does not embed temporary blob media; save_project creates a portable file.', {}, [], true),
@@ -307,18 +307,18 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('redo',
     'Reapply the most recently undone scene transaction in the connected editor. Requires an earlier undo; a new scene edit clears redo history. Empty redo history leaves the scene/revision unchanged. Returns JSON text with revision and scene summaries. Use undo to reverse again; this does not rerun scripts or file exports.'),
   extra('save_project',
-    'Save a portable .chorono.json project from the connected editor, embedding local blob media. Writes under CHORONO_MCP_PROJECT_DIR or <project root>/projects; returns JSON text with path, bytes, sha256 and revision. Existing files fail unless overwrite:true. Media packaging/size failures are reported. Use this for later editing/reopening; export_runtime is a player output, not the source project.', {
+    'Save a portable .chorono.json project from the connected editor, embedding local blob media. Writes under mcp/projects in the desktop profile; returns JSON text with path, bytes, sha256 and revision. Existing files fail unless overwrite:true. Media packaging/size failures are reported. Use this for later editing/reopening; export_runtime is a player output, not the source project.', {
       name: { ...projectName, description: `${projectName.description} Omit to derive the basename from composition.id.` },
       overwrite: { type: 'boolean', description: 'Default false. True atomically replaces an existing regular project file; symlinks and non-regular targets are refused.' },
     }),
   extra('list_projects',
-    'Find saved .chorono.json files under CHORONO_MCP_PROJECT_DIR or <project root>/projects. Returns JSON text with projects: [{name,bytes,modifiedAt}]; an empty directory returns []. Symlinks/non-regular files are excluded. Requires the local editor server but no paired browser. Use load_project with a returned name; this does not list exports.', {}, [], true),
+    'Find saved .chorono.json files under mcp/projects in the desktop profile. Returns JSON text with projects: [{name,bytes,modifiedAt}]; an empty directory returns []. Symlinks/non-regular files are excluded. Requires the local editor server but no paired window. Use load_project with a returned name; this does not list exports.', {}, [], true),
   extra('load_project',
     'Replace the connected editor scene with a saved .chorono.json file from the configured project directory, as one undoable edit. Returns JSON text with revision and scene summaries. Missing, invalid, oversized or symlinked files fail before applying. Use list_projects to find names and save_project to preserve the current scene first; not for importing SVG or runtime JSON.', { name: projectName }, ['name']),
   extra('export_runtime',
     'Export validated, optimized runtime JSON for Chorono players from the connected scene, embedding local blob media. The player payload preserves visual layers/visibility, assets, timelines, parameters, wires, state machines and initial state; editor guides, authoring provenance and physics ownership recipes are omitted because committed physics already plays through ordinary tracks. Writes .runtime.json under the configured project directory/exports. Returns JSON text with path, bytes, sha256, revision and warnings; inspect warnings for conversion loss. Existing filenames fail. Use save_project for editable source, export_svg for a vector frame, or export_sequence for raster frames.', { name: exportName }),
   extra('export_svg',
-    'Export one vector SVG frame from the connected scene. Writes .svg under CHORONO_MCP_PROJECT_DIR/exports or <project root>/projects/exports; never overwrites files. Returns JSON text with path, bytes, sha256, revision and warnings. Unsupported layer kinds may be skipped: inspect warnings. Use render_preview for PNG pixels, export_sequence for animation frames, or save_project for the editable source.', {
+    'Export one vector SVG frame from the connected scene. Writes .svg under mcp/projects/exports in the desktop profile; never overwrites files. Returns JSON text with path, bytes, sha256, revision and warnings. Unsupported layer kinds may be skipped: inspect warnings. Use render_preview for PNG pixels, export_sequence for animation frames, or save_project for the editable source.', {
       name: exportName,
       timeMs: { type: 'number', minimum: 0, description: 'Absolute timeline time in milliseconds for this vector frame. Default 0, independent of the editor playhead.' },
     }),

@@ -137,7 +137,7 @@ function cancelOwnedBakeJobs(owners: readonly MCPBakeJobOwner[]): void {
 function chooseSession(id?: string) {
   cleanup()
   if (id) { const session = state.sessions.get(id); if (!session) throw new Error('Editor session not found'); return session }
-  if (state.sessions.size !== 1) throw new Error(state.sessions.size ? 'Multiple editors connected; choose sessionId using list_sessions' : 'No editor connected. Start npm run dev:mcp, open the editor, then connect MCP in its toolbar.')
+  if (state.sessions.size !== 1) throw new Error(state.sessions.size ? 'Multiple editors connected; choose sessionId using list_sessions' : 'No editor connected. Open Chorono Desktop and choose MCP → Connect this editor.')
   return Array.from(state.sessions.values())[0]
 }
 

@@ -5,7 +5,7 @@ description: Read a live Chorono scene through MCP, review its content and style
 
 # Chorono authoring
 
-Use the real Chorono MCP connection to keep the result editable in the user's editor. Installing this skill alone does not start the editor. If setup or connection is needed, use `chorono-setup` when available or follow [connection.md](references/connection.md). For an already connected editor, continue directly with authoring.
+Use the live Chorono Desktop MCP connection to keep the result editable. From v0.6.3 only the native desktop app supports MCP. Installing this skill alone does not start the editor. If setup or connection is needed, use `chorono-setup` when available or follow [connection.md](references/connection.md). For an already connected editor, continue directly with authoring.
 
 ## Read the live scene before deciding what to do
 

@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from './mcp/isolated-desktop.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises'
@@ -5,11 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
-// Isolated real STDIO + browser authoring acceptance. After READY, change the
+// Isolated real STDIO + Electron authoring acceptance. After READY, change the
 // named clock through UI to 09:05 and create manual-edit.done in the output dir.
 // No model-generated script is evaluated in Node; only the QuickJS bridge runs it.
 const [directory, target] = process.argv.slice(2)
-const root = path.resolve(directory ?? ''), output = path.resolve(target ?? 'artifacts/validation/authoring-provenance-20261110/browser')
+const root = path.resolve(directory ?? ''), output = path.resolve(target ?? 'artifacts/validation/authoring-provenance-20261110/desktop')
 assert(root.startsWith('/private/tmp/chorono-e12-validation-'), 'Isolated source snapshot required')
 await mkdir(output, { recursive: true })
 const client = new Client({ name: 'Hermes acceptance', version: '1.0.0' })
@@ -36,7 +37,7 @@ async function mutate(name, args = {}) {
 try {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'dist/mcp/server.cjs')],
     cwd: root, stderr: 'pipe', env: { ...process.env, CHORONO_PROJECT_ROOT: root,
-      CHORONO_EDITOR_URL: 'http://127.0.0.1:2002', CHORONO_MCP_TOOL_PROFILE: 'standard' } }))
+      CHORONO_EDITOR_URL: isolatedDesktopOrigin(), CHORONO_MCP_TOOL_PROFILE: 'standard' } }))
   const sessions = (await call('list_sessions')).sessions
   assert.equal(sessions.length, 1); scope = { sessionId: sessions[0].id }
   const capability = await call('get_capabilities', { summary: true })
@@ -59,7 +60,7 @@ try {
   assert.equal(field(manual.scene, clock.id, ['text', 'value']).actor.kind, 'human')
   assert.equal(record(manual.scene, clock.id).createdBy.actor.kind, 'agent')
   assert.deepEqual(manual.scene.timelines, stale.scene.timelines)
-  report.checks.push('Browser manual field is human; agent creation, key identities and easing remain intact; stale edit rejected')
+  report.checks.push('Desktop manual field is human; agent creation, key identities and easing remain intact; stale edit rejected')
   await mutate('update_layer', { layerId: clock.id, textColor: '#fbbf24' })
   const after = await call('get_scene')
   assert.equal(field(after.scene, clock.id, ['text', 'value']).actor.kind, 'human')

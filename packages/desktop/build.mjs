@@ -56,10 +56,12 @@ export function packageMacApp() {
   return runDesktopBuild()
 }
 
-/** Route both desktop entry points through the same retention policy. */
+/** A smoke build may opt out of pruning other outputs under the same build lock. */
 function runDesktopBuild(prepare) {
   const output = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop'))
-  return retainLatestDesktopBuild(root, output, packageInto, prepare)
+  const preserveOthers = process.argv.includes('--preserve-other-builds')
+  if (preserveOthers && !process.env.CHORONO_DESKTOP_OUTPUT_ROOT) throw new Error('Set a separate CHORONO_DESKTOP_OUTPUT_ROOT for smoke builds.')
+  return retainLatestDesktopBuild(root, output, packageInto, prepare, { preserveOthers })
 }
 
 /** Assemble the app in private staging and include a DMG for signed releases. */
@@ -90,6 +92,9 @@ async function packageInto(output, target = releaseTargets['darwin-arm64'], rele
       productName: 'Chorono Editor',
       protocols: [{ name: 'Chorono Example', schemes: [scheme] }],
       electronVersion: require('electron/package.json').version,
+      // Local smoke packages can use the installed, pinned Electron binary.
+      // Release builds keep the packager's normal download and verification.
+      ...(reviewRender && !release ? { electronDist: join(dirname(require.resolve('electron/package.json')), 'dist') } : {}),
       directories: { output },
       files: [
         'main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs',

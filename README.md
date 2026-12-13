@@ -356,11 +356,13 @@ player.setPlaybackRate(1.5)
 
 Run `npm run desktop:build` to package the macOS editor. Local build retention keeps the newest successful Electron app across worktrees. A failed build keeps the last successful app available. Project files, test profiles, and smoke reports stay in place, including files next to the app under `CHORONO_DESKTOP_OUTPUT_ROOT`.
 
-For an MCP-enabled Electron package, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
+From v0.6.3, MCP runs exclusively in Chorono Desktop. The browser editor has no MCP controls and returns HTTP 404 for `/api/mcp`. To connect, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
 
 The local MCP server is implemented in this repository. It connects Claude Desktop, Claude Code and Codex to the actual editor, with isolated QuickJS scripting, multi-timeline control, PNG previews, portable project persistence and the native ActionRegistry tools.
 
-Build the local bridge with `npm run mcp:build` and connect it to Electron using the [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron). The [MCP reference](docs/tr/mcp.md) documents the tool contracts and smoke tests.
+Build the local bridge with `npm run mcp:build` and connect it to Electron using the [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron). The [CLI](packages/cli/README.md) creates one `chorono-desktop` entry for a fresh client and reports conflicting entries for review. Check `list_sessions` after pairing. For each scene request, use `get_scene` to see the current document and selection. See [collaborative editing](skills/chorono/references/collaborative-editing.md) for detecting changes across reads.
+
+For isolated testing, set `CHORONO_DESKTOP_OUTPUT_ROOT` to a new absolute directory, then run `npm run desktop:build -- --preserve-other-builds` and `npm run desktop:smoke -- --mcp` with that same environment. The smoke test pairs an isolated profile and checks a disposable scene. Run `node scripts/mcp/web-disabled.mjs` after a web production build or use `--dev` for development. Keep these Next processes and builds sequential.
 
 **Claude Desktop, Cursor, VS Code Copilot integration:**
 

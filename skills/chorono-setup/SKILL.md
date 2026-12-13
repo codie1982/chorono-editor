@@ -28,36 +28,21 @@ For a scene task or a requested scene access check, resolve the intended `sessio
 
 Continue with the `chorono` skill for scene questions, visual suggestions and edits. Each new turn needs the current scene because the user may have changed it. A setup read cannot authorize a later turn or a different connection. Keep the user's current edits and consult `scene.authoring` when available.
 
-## Legacy web setup
+## Configure the desktop client
 
-Use the following CLI flow only for an explicitly requested older web workflow on a release that supports it. Never fall back to a web connection when desktop pairing fails. Installing a skill alone starts no process and registers no server.
+From v0.6.3 MCP is desktop-only. The web editor cannot pair. Installing skills alone starts no process and registers no server.
 
-### Choose an executable
+Use Node.js 20+ and a matching editor checkout. A fresh download also requires Git and a ref with desktop MCP support. In the checkout run `npm run cli:build` to bundle the skills. Use `npm run --silent chorono -- <command>` there, or `chorono <command>` from an installed CLI. Select the requested client and project. For example, for Codex in the current directory with a compatible desktop app already installed, run
 
-The CLI provides `setup`, `start`, `doctor`, `stop` and `skills` commands. Check Node.js 20+; a fresh editor download also needs Git. Report a missing system prerequisite instead of attempting an unrelated privileged OS installation.
+```sh
+chorono setup --agent codex --editor /absolute/path/to/checkout
+chorono start --background --json
+```
 
-- In a source checkout, run `npm ci` and `npm run cli:build` when dependencies/bundled skills are missing, then use `npm run chorono -- <command>`.
-- When parsing JSON through npm scripts, use `npm run --silent chorono -- <command> --json` so npm's own banner does not precede the JSON result.
-- If the CLI is installed, use `chorono <command>`.
-- If the npm version is actually published, `npx --package @codie1982/chorono@VERSION chorono <command>` can run it without a global install. Before publication use an existing checkout or the local tarball; do not promise that an unpublished package can be downloaded.
+Choose **MCP → Connect this editor** in Electron, reload the MCP connection in the client, then run `chorono doctor --agent codex --json` and check `list_sessions` from the intended client. A new chat may be needed to load changed settings.
 
-### Set up, start and verify
-
-1. Choose the user's animation project directory. `setup --project PATH` creates it if needed. With an existing editor, pass `--editor PATH`; otherwise the CLI discovers an ancestor checkout or downloads into the project's `.chorono/editor`. A fresh remote source must contain the MCP/CLI changes. Use `--repo URL --ref BRANCH_OR_TAG` for an explicitly chosen source; the CLI refuses old checkouts without MCP support.
-2. Run `chorono setup --project PATH --json` (plus `--editor` / `--agent` when needed). It installs missing dependencies, builds missing outputs, creates private local bridge credentials, configures selected MCP clients and installs/updates unmodified Chorono skills. It never pulls/resets an existing checkout. Inspect `ok`, client statuses and skill conflicts before proceeding. Existing client entries are preserved; review `stale` or `unverified` entries using the generated snippets, without printing unrelated configuration or backups.
-3. Run `chorono start --project PATH --background --open --json`. It reuses a matching running server, or starts the built editor on loopback. `--port NUMBER` selects another port; the project remembers its editor/port. A busy or mismatched service is never killed automatically. JSON results go to stdout; installation logs go to stderr. Readiness failure returns the actual server-log path.
-4. Open the returned URL and use **MCP → Connect this editor**. If browser-control tools are available and the user's setup request authorizes this connection, the agent can operate that UI. Otherwise tell the user the exact control to click. Do not bypass the visible connection action with a direct pairing request. Reloading the page requires reconnecting.
-5. Reload the model client's MCP connections or start a new agent session when configuration changed. `chorono doctor --project PATH --json` returns installation/build/client checks, server identity and connected editor count. A running HTTP server with zero editor sessions is not ready for scene commands; doctor exits nonzero until ready. It performs read-only checks and does not modify the scene.
-6. Use actual MCP tools `list_sessions`, `get_capabilities`, and `get_scene`. Choose `sessionId` when several tabs are connected. If tools cannot be loaded in this chat, report the client reload/new-session step instead of claiming the agent is connected. Once connected, use `chorono` for scene creation, multiple animations, previews and saves.
-
-For rebuilding, stop the running Next server first. `chorono stop --project PATH` stops only a matching background process created by this CLI. For a manually started process, use its original terminal. Then run `chorono setup --project PATH --rebuild`; add `--reinstall` only when refreshing dependencies is needed. One checkout has one managed server; stop it before switching ports/projects, or use another checkout. `--background` is appropriate for agent sessions; foreground `start` occupies the terminal until stopped.
-
-### Scope and existing content
-
-`--agent codex`, `--agent claude-code`, `--agent claude-desktop` or `all` select client settings; default `all` includes all three. Claude Code gets a project `.mcp.json`; Codex and Claude Desktop use user configuration. Files are backed up before additions, and existing Chorono entries are preserved. For only generated config snippets use `setup --no-clients`. Use `--no-skills` to skip filesystem skill installation.
-
-Filesystem skills install for Codex (`.agents/skills`) and Claude Code (`.claude/skills`) in the project. Claude Desktop MCP support does not imply it loads those skill directories. For other Claude surfaces, verify the supported skill/plugin import method separately. Saved portable projects go to the chosen project's `projects/` directory, while the editor checkout and its runtime files remain separate.
-
-For skill-only installation, use `chorono skills install`, `update`, `check`, or `list`. `--global` selects the user's home, `--agent codex|claude-code|all` selects agents, and repeated `--skill NAME` narrows the set. `--dry-run` writes nothing. `check` compares against this exact package bundle, not npm latest. `update` preserves modified or foreign copies; inspect before choosing `--force`, which backs up replaced directories under `.chorono/skill-backups/`.
-
-Do not display `.chorono/mcp-token`, client-config backups or unrelated credentials. This local MCP workflow needs no model-provider API key. Report the editor URL, project path, readiness, and exact remaining client/browser step.
+- `setup` installs missing checkout dependencies, builds the STDIO adapter, prepares settings and updates the selected project skills. Install or build the native app separately. Use `--project PATH` for another project. Choose `--agent claude-code` or `--agent claude-desktop` for those clients. The default covers all clients. Use `--no-clients` for snippets only and `--no-skills` to skip skill installation.
+- A fresh client gets `chorono-desktop`. Preserve an existing matching alias. If an entry is `duplicate`, `stale` or `unverified`, compare the Node executable, adapter path, URL and profile before any authorized migration. Keep existing projects, settings and private backups intact. Do not add a second server or print credentials.
+- `start` opens or reuses the desktop app. `CHORONO_DESKTOP_EXECUTABLE` can select an absolute executable path. Keep port 47640 fixed. `stop` leaves native windows open to protect unsaved work. It can stop a verified legacy process previously managed by the CLI.
+- `doctor` distinguishes `app-missing`, `offline`, `profile-missing`, `profile-mismatch`, `protocol-mismatch`, `waiting-for-pairing` and `connected`. Check client status too. If another service owns the port, leave it alone. For missing builds, stop the checkout's Next server before `setup --rebuild`. Rebuild a changed desktop app separately.
+- For skill-only requests use `chorono skills list`, `skills check`, `skills install --dry-run` and `skills install` or `skills update` as applicable. Use `--global` only for a requested user-wide install. Review local modifications before replacing any copy.

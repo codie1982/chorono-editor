@@ -4,19 +4,35 @@ import path from 'node:path'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { assertScene, LIMITS } from './protocol'
 
-/** Locate the shared local MCP token and audit log. Desktop app and STDIO
- * client use the same writable profile path. Web checkouts default to .chorono. */
+/** Audit logs for in-process test hosts may use the local checkout. */
 export const stateDirectory = () => path.resolve(process.env.CHORONO_MCP_STATE_DIR ?? path.join(process.cwd(), '.chorono'))
 
+/** Require an explicit, absolute profile. Never provision credentials in cwd. */
+function profileDirectory(): string {
+  const directory = process.env.CHORONO_MCP_STATE_DIR
+  if (!directory || !path.isAbsolute(directory)) throw new Error('Set CHORONO_MCP_STATE_DIR to the Chorono Desktop MCP profile')
+  return directory
+}
+
+/** Provision the profile token only on explicit pairing from the Electron window. */
 export async function getLocalToken(): Promise<string> {
-  const directory = stateDirectory()
+  const directory = profileDirectory()
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const filename = path.join(directory, 'mcp-token')
   try {
     const file = await open(filename, 'wx', 0o600)
     try { await file.writeFile(randomBytes(32).toString('hex')) } finally { await file.close() }
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
-  const stat = await lstat(filename)
+  return readLocalToken()
+}
+
+/** Read an existing credential without creating directories or files on a probe. */
+export async function readLocalToken(): Promise<string> {
+  const filename = path.join(profileDirectory(), 'mcp-token')
+  const stat = await lstat(filename).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('Desktop profile is not paired. Choose MCP → Connect this editor in Chorono Desktop.')
+    throw error
+  })
   if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw new Error('MCP token must be a regular private file (mode 0600)')
   const token = (await readFile(filename, 'utf8')).trim()
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid local MCP token file')

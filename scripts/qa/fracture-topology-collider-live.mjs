@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from '../mcp/isolated-desktop.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -6,13 +7,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const editorUrl = process.env.CHORONO_EDITOR_URL ?? 'http://127.0.0.1:2010'
+const editorUrl = isolatedDesktopOrigin()
 const outputDir = path.join(root, '.chorono/acceptance/fracture-topology-collider-2026-11-21')
 const projectName = 'fracture-topology-collider-acceptance-2026-11-21'
-
-if (!/^http:\/\/(127\.0\.0\.1|localhost):2010\/?$/.test(editorUrl)) {
-  throw new Error('This acceptance harness is intentionally pinned to the isolated editor on port 2010.')
-}
 
 await mkdir(outputDir, { recursive: true })
 const client = new Client({ name: 'fracture-topology-collider-live-acceptance', version: '1.0.0' })
@@ -61,7 +58,7 @@ try {
   assert(scripting.contents.some(item => item.text?.includes('SceneAPI 2.1.0')))
 
   const sessions = (await call('list_sessions')).sessions
-  assert.equal(sessions.length, 1, 'Connect exactly one editor on port 2010.')
+  assert.equal(sessions.length, 1, 'Connect exactly one editor in the isolated desktop profile.')
   const sessionId = sessions[0].id
   const source = await call('get_scene', { sessionId })
   const records = source.scene.physics?.rigidBakes?.filter(record => record.recipe.fractureEvents?.length) ?? []

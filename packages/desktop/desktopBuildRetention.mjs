@@ -63,9 +63,10 @@ async function verifyOldBuild(record, info) {
  * The lock covers packaging and publication across worktrees. A failed build
  * retains the previous app. Only recorded app bundles with intact signatures
  * are removed. Output siblings such as projects, smoke profiles and reports
- * stay in place, including when a custom output directory is used.
+ * stay in place, including when a custom output directory is used. Smoke builds
+ * with preserveOthers refresh their own destination and skip pruning older apps.
  */
-export async function retainLatestDesktopBuild(root, output, buildBundle, prepare = async () => {}) {
+export async function retainLatestDesktopBuild(root, output, buildBundle, prepare = async () => {}, { preserveOthers = false } = {}) {
   const state = retentionDirectory(await realpath(root))
   await mkdir(state, { recursive: true, mode: 0o700 })
   const lock = join(state, 'build.lock')
@@ -115,6 +116,7 @@ export async function retainLatestDesktopBuild(root, output, buildBundle, prepar
 
       const retained = []
       for (const previous of older) {
+        if (preserveOthers) { retained.push(previous); continue }
         try {
           const info = await bundleInfo(previous.path)
           if (!info) continue

@@ -9498,13 +9498,19 @@ async function exerciseRenderProduction(application, page, profile) {
 
 }
 
+/** Playwright skips its default Chromium switches for a packaged executable.
+ * Keep macOS tests on a mock keychain, including the relaunched test window. */
+export function smokeProfileArgs(profile, platform = process.platform) {
+  return [`--user-data-dir=${profile}`, ...(platform === 'darwin' ? ['--use-mock-keychain'] : [])]
+}
+
 /** Exercise the packaged executable with an isolated profile and an actual
  * portable project. The smoke test checks both the app and its process cleanup.
  */
 async function smoke() {
   const profile = await mkdtemp(join(tmpdir(), 'chorono-electron-smoke-'))
   const start = performance.now()
-  const launchOptions = { executablePath, timeout: 30_000, args: [`--user-data-dir=${profile}`],
+  const launchOptions = { executablePath, timeout: 30_000, args: smokeProfileArgs(profile),
     env: { ...process.env, CHORONO_DESKTOP_SMOKE_PORT: await smokePort() } }
   let application
   let origin
@@ -9521,6 +9527,12 @@ async function smoke() {
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
 
+    if (process.argv.includes('--mcp')) {
+      const { exerciseDesktopMCP } = await import('./mcp-smoke.mjs')
+      await exerciseDesktopMCP(page, profile, desktopOutput, launchOptions.env.CHORONO_DESKTOP_SMOKE_PORT)
+      return
+    }
+
     if (process.argv.includes('--startup-pages')) {
       await exerciseStartupPages(application, page, profile, desktopOutput, process.argv.includes('--screenshot'))
       return
@@ -9532,7 +9544,7 @@ async function smoke() {
       application = undefined
       const reopenedProfile = join(profile, 'reopened-profile')
       await mkdir(reopenedProfile)
-      application = await electron.launch({ ...launchOptions, args: [`--user-data-dir=${reopenedProfile}`] })
+      application = await electron.launch({ ...launchOptions, args: smokeProfileArgs(reopenedProfile) })
       const reopened = await application.firstWindow()
       reopened.setDefaultTimeout(12_000)
       await reopenProject2DScenes(application, reopened, fixture)

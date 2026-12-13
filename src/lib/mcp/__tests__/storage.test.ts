@@ -2,13 +2,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm, symlink, writeFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { writeArtifact, loadProject, listProjects } from '../storage'
+import { writeArtifact, loadProject, listProjects, getLocalToken, readLocalToken } from '../storage'
 import { portableScene } from '../editor'
 import { emptyScene } from '../../defaults'
 
 let root: string
 beforeEach(async () => { root = await mkdtemp(path.join(os.tmpdir(), 'chorono-projects-')); vi.stubEnv('CHORONO_MCP_PROJECT_DIR', root) })
 afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }) })
+
+it('only provisions a credential during explicit desktop pairing', async () => {
+  vi.stubEnv('CHORONO_MCP_STATE_DIR', undefined)
+  await expect(readLocalToken()).rejects.toThrow('CHORONO_MCP_STATE_DIR')
+  const state = path.join(root, 'mcp')
+  vi.stubEnv('CHORONO_MCP_STATE_DIR', state)
+  await expect(readLocalToken()).rejects.toThrow('not paired')
+  await expect(realpath(state)).rejects.toMatchObject({ code: 'ENOENT' })
+  const token = await getLocalToken()
+  expect(await readLocalToken()).toBe(token)
+  expect(await getLocalToken()).toBe(token)
+})
 
 describe('portable project persistence', () => {
   it('saves and reloads, rejects traversal and requires explicit overwrite', async () => {

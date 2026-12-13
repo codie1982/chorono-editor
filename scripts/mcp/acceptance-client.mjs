@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from './isolated-desktop.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {mkdir,writeFile} from 'node:fs/promises'
@@ -14,7 +15,7 @@ const [directory,urlArg,target]=process.argv.slice(2)
 assert(directory&&urlArg&&target,'Usage: node scripts/mcp/acceptance-client.mjs isolated-root editor-url output')
 const root=path.resolve(directory),output=path.resolve(target),origin=new URL(urlArg)
 assert(root.startsWith('/private/tmp/chorono-'),'Use a disposable source snapshot')
-assert(origin.protocol==='http:'&&['127.0.0.1','localhost'].includes(origin.hostname),'Use a loopback editor')
+assert.equal(origin.origin, isolatedDesktopOrigin())
 await mkdir(output,{recursive:true})
 const client=new Client({name:'Chorono E17 acceptance',version:'2.1.0'})
 const transport=new StdioClientTransport({command:process.execPath,args:[path.join(root,'dist/mcp/server.cjs')],cwd:root,

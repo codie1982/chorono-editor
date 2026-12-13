@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { desktopMCPEnabled } from './lib/mcp/desktopHost'
 
 /** Limit the packaged editor's fixed loopback origin to its Electron session.
  * A one-way readiness proof lets the launcher distinguish its own server from
@@ -8,6 +9,8 @@ import { NextResponse, type NextRequest } from 'next/server'
  * private bearer credential and reserves pairing and editor replies for Electron.
  */
 export async function middleware(request: NextRequest): Promise<NextResponse> {
+  const mcp = request.nextUrl.pathname === '/api/mcp'
+  if (mcp && !desktopMCPEnabled()) return new NextResponse(null, { status: 404 })
   const token = process.env.CHORONO_DESKTOP_SESSION
   if (!token) return NextResponse.next()
   if (request.headers.get('host') !== process.env.CHORONO_DESKTOP_HOST) {
@@ -20,7 +23,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     return new NextResponse(proof, { headers: { 'Cache-Control': 'no-store' } })
   }
 
-  if (request.nextUrl.pathname === '/api/mcp' && request.method === 'POST'
+  if (mcp && request.method === 'POST'
     && /^Bearer [a-f0-9]{64}$/.test(request.headers.get('authorization') ?? '')) {
     return NextResponse.next()
   }

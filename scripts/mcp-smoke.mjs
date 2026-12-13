@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { desktopEntry } from '../packages/cli/lib/desktop.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const output = path.join(root, '.chorono/smoke')
+const output = process.env.CHORONO_MCP_SMOKE_OUTPUT ?? path.join(root, '.chorono/smoke')
 await mkdir(output, { recursive: true })
 const client = new Client({ name: 'chorono-smoke-test', version: '1.0.0' })
-// The SDK forwards only a small default environment. Pass the selected editor
-// URL explicitly so isolated QA never falls back to the user's port 2000.
-const transportOptions = { command: process.execPath, args: [path.join(root, 'dist/mcp/server.cjs')], cwd: root, env: { ...process.env, CHORONO_PROJECT_ROOT: root } }
+// Preserve the explicit temporary profile when run by the desktop harness.
+const entry = desktopEntry(root)
+const transportOptions = { ...entry, cwd: root, env: { ...entry.env, ...process.env, CHORONO_PROJECT_ROOT: root } }
 const transport = new StdioClientTransport(transportOptions)
 await client.connect(transport)
 const report = {}

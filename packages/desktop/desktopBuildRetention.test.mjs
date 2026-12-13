@@ -49,6 +49,8 @@ test('keeps only successful builds across worktrees and leaves project and test 
 
   await retainLatestDesktopBuild(first, outputA, out => packageFixture(out, 'two'))
   assert.equal(await readFile(asarA, 'utf8'), 'two')
+  await retainLatestDesktopBuild(second, outputB, out => packageFixture(out, 'smoke'), undefined, { preserveOthers: true })
+  assert.equal(await readFile(asarA, 'utf8'), 'two')
   const appB = await retainLatestDesktopBuild(second, outputB, out => packageFixture(out, 'three'))
   await assert.rejects(access(appA), { code: 'ENOENT' })
   assert.equal(await readFile(join(appB, 'Contents', 'Resources', 'app.asar'), 'utf8'), 'three')
