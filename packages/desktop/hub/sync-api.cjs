@@ -37,13 +37,19 @@ async function revisions(account, owner, records) {
  * excludes its open reservations. Retain negative headroom while over quota so
  * shrinking a file only releases usable space after the overage is paid down. */
 async function storage(account, owner) {
-  const data = await account.request('/projects/storage', {}, owner).then(json)
-  const { usedBytes, reservedBytes, limitBytes, availableBytes } = data.storage
-  const { projectBytes, fileBytes } = data.limits
+  const check = () => {
+    if (!owner || account.state().profile?.id !== owner) throw new Error('The account changed.')
+  }
+  check()
+  const data = await account.request('/projects/storage', { cache: 'no-store' }, owner).then(json)
+  check()
+  const { usedBytes, reservedBytes, limitBytes, availableBytes } = data?.storage ?? {}
+  const { projectBytes, fileBytes } = data?.limits ?? {}
   if (![usedBytes, reservedBytes, limitBytes, availableBytes, projectBytes, fileBytes].every(bytes)) {
     throw new Error('Cannot verify cloud storage limits.')
   }
-  return { projectBytes, fileBytes, free: Math.min(availableBytes, limitBytes - usedBytes - reservedBytes) }
+  const free = Math.min(availableBytes, limitBytes - usedBytes - reservedBytes)
+  return { projectBytes, fileBytes, limitBytes, free }
 }
 
 module.exports = { body, id, json, resource, revisions, storage }

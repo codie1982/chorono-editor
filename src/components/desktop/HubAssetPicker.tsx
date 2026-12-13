@@ -8,6 +8,13 @@ import { useHubAccount } from './useHubAccount'
 import styles from './DesktopHub.module.css'
 import searchStyles from './search/CloudSearch.module.css'
 
+// Use the same decimal GB and MB as Hub and the account quota editor.
+function cloudSize(bytes: number) {
+  const scale = bytes ? Math.min(5, Math.floor(Math.log10(bytes) / 3)) : 0
+  const amount = (bytes / 1000 ** scale).toLocaleString('en', { maximumFractionDigits: 2 })
+  return amount + ' ' + ['B', 'KB', 'MB', 'GB', 'TB', 'PB'][scale]
+}
+
 /** Keep the quick list, advanced cloud search and sync action bound to the
  * current project folder. Only an explicit import writes a selected asset. */
 export function HubAssetPicker({ projectKey, folder }: { projectKey: string; folder: string }) {
@@ -24,6 +31,17 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
   const [more, setMore] = useState(false)
   const [reload, setReload] = useState(0)
   const [sync, setSync] = useState<SyncStatus>()
+  const [capacity, setCapacity] = useState<{ owner: string; label: string }>()
+  useEffect(() => {
+    if (!api || !owner || !open || sync?.status === 'syncing') return
+    let current = true
+    void api.storage(owner).then(({ limitBytes, availableBytes }) => {
+      const label = limitBytes ? cloudSize(availableBytes) + ' of ' + cloudSize(limitBytes) + ' available'
+        : 'Uploads disabled'
+      if (current) setCapacity({ owner, label })
+    }, () => { if (current) setCapacity({ owner, label: 'Unavailable' }) })
+    return () => { current = false }
+  }, [api, owner, open, reload, sync])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -72,6 +90,7 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
     </div>}
     {error && <p role="alert">{error}</p>}
     {open && (owner ? <>
+      <p aria-live="polite">Cloud storage · {capacity?.owner === owner ? capacity.label : 'Checking…'}</p>
       <p>Destination <strong>{folder}</strong></p>
       <button type="button" className={`desktop-project-button ${searchStyles.trigger}`} disabled={busy} aria-haspopup="dialog"
         onClick={() => setSearch(true)}><WelcomeIcon name="search" size={15} /> Search cloud</button>

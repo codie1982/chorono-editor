@@ -3,7 +3,7 @@ const { join, posix } = require('node:path')
 const { writeAtomic } = require('../project/files.cjs')
 const { bounded } = require('./account.cjs')
 const { body, id, json, resource, revisions, storage } = require('./sync-api.cjs')
-const { applyMoves, syncFolders, syncAssets } = require('./sync-assets.cjs')
+const { applyMoves, blockedBatch, syncFolders, syncAssets } = require('./sync-assets.cjs')
 const { assetPath, hash, installRemote, limit, snapshot } = require('./sync-files.cjs')
 
 /** Ignore enumeration order when comparing a scan with a completed sync. */
@@ -154,11 +154,28 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
       if (!prior.blocked) return null
       const quota = await allowance()
       check()
-      if (quota.free <= prior.blocked.free && quota.fileBytes <= prior.blocked.fileBytes &&
-          quota.projectBytes <= prior.blocked.projectBytes) return null
+      if (quota.free === prior.blocked.free && quota.limitBytes === prior.blocked.limitBytes &&
+          quota.fileBytes === prior.blocked.fileBytes &&
+          quota.projectBytes === prior.blocked.projectBytes) return null
     }
     notify(key, { status: 'syncing' })
     baselines.delete(key)
+    const remember = (revision, blocked) => {
+      if (record.moves.length) return
+      if (baselines.size >= 40) baselines.delete(baselines.keys().next().value)
+      baselines.set(key, { files: local.files, fingerprint: fingerprint(local), revision, blocked })
+    }
+    // Avoid creating a cloud project for an initial upload that cannot fit.
+    if (first && local.files.size) {
+      const quota = await allowance()
+      check()
+      const items = Array.from(local.files.values(), file => ({ file, growth: file.size }))
+      const blocked = blockedBatch(quota, items)
+      if (blocked) {
+        remember(summary.revision, blocked)
+        return { status: 'pending', message: blocked.message }
+      }
+    }
     const request = async (suffix, options) => {
       check()
       const result = await account.request(resource(record) + suffix, options, owner).then(json)
@@ -177,10 +194,7 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     check()
     record.revision = remote.revision
     // Recheck quota on the next poll even when Web did not edit this project.
-    if (!record.moves.length) {
-      if (baselines.size >= 40) baselines.delete(baselines.keys().next().value)
-      baselines.set(key, { files: local.files, fingerprint: fingerprint(local), revision: remote.revision, blocked })
-    }
+    remember(remote.revision, blocked)
     return state
   }
   function notify(key, state) {

@@ -1,3 +1,4 @@
+const { storage } = require('./sync-api.cjs')
 const { searchHub } = require('./search.cjs')
 const { createLaunchReporter } = require('./launch.cjs')
 const { createChoiceQueue } = require('./choices.cjs')
@@ -76,6 +77,10 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     loadExample: selection => loadLibraryProject(selection, account.state().profile?.id),
     library: (page, editable) => account.request('/library?page=' + validatePage(page) + (editable === true ? '&editable=1' : '')).then(json),
     search: (owner, scope, filters, page) => searchHub(account, owner, scope, filters, page),
+    storage: async owner => {
+      const { limitBytes, free } = await storage(account, owner)
+      return { limitBytes, availableBytes: Math.max(0, free) }
+    },
     files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
     saveExample: input => saveExample(input, account.state().profile?.id),
     refresh: key => sync.refresh(key, true),

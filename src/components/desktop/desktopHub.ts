@@ -36,6 +36,9 @@ export type HubBridge = {
    * Example: search(profile.id, 'assets', { kind: 'images', q: 'logo' }, 1).
    * No scene, timeline, undo state, player, export or script API is involved. */
   search(owner: string, scope: CloudScope, filters: CloudFilters, page: number): Promise<CloudPage>
+  /** Fresh account limits from Hub. The main process verifies the active
+   * identity and accounts for reservations before exposing available bytes. */
+  storage(owner: string): Promise<{ limitBytes: number; availableBytes: number }>
   files(page: number): Promise<Page<HubFile>>
   refresh(key: string): Promise<SyncStatus>
   /** Bind the selected file to its displayed owner. Search selections also

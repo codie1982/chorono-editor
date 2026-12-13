@@ -99,6 +99,54 @@ async function fixture(t) {
     uploads: () => calls.filter(call => call.method === 'PUT' && call.route.endsWith('/assets')) })
 }
 
+test('the entire first batch must fit before registration, then a quota raise resumes it', async t => {
+  const h = await fixture(t)
+  h.limit = 10
+  h.reserved = 2
+  const p = await h.project('123')
+  await io.writeFile(p.filename('two'), '123456')
+  assert.match((await p.refresh()).message, /cloud storage/)
+  assert.equal(p.doc(), undefined)
+  assert.equal(h.calls.some(call => call.method === 'PUT'), false)
+  assert.equal(await io.readFile(p.filename('two'), 'utf8'), '123456')
+  h.limit = 11
+  await h.sync.bindPending()
+  assert.equal(h.states.get(p.key).status, 'synced')
+  assert.equal(p.doc().byteCount, 9)
+})
+
+test('existing projects hold the full group and count only the growth of replacements', async t => {
+  const h = await fixture(t)
+  const p = await h.project('abc')
+  await p.refresh()
+  h.limit = 8
+  h.calls.length = 0
+  await io.writeFile(p.filename('one'), 'abcdef')
+  await io.writeFile(p.filename('two'), '123')
+  assert.equal((await p.refresh()).status, 'pending')
+  assert.equal(h.uploads().length, 0)
+  assert.equal(p.doc().byteCount, 3)
+  h.limit = 9
+  assert.equal((await p.refresh()).status, 'synced')
+  assert.equal(h.uploads().length, 2)
+  assert.equal(p.doc().byteCount, 9)
+})
+
+test('zero and malformed server limits block replacements without touching local files', async t => {
+  const h = await fixture(t)
+  const p = await h.project('abc')
+  await p.refresh()
+  h.limit = 0
+  h.calls.length = 0
+  await io.writeFile(p.filename('one'), 'x')
+  assert.match((await p.refresh()).message, /disabled/)
+  h.intercept = route => route === '/projects/storage' && reply({ storage: {} })
+  assert.match((await p.refresh()).message, /verify cloud storage/)
+  assert.equal(h.uploads().length, 0)
+  assert.equal(p.doc().byteCount, 3)
+  assert.equal(await io.readFile(p.filename('one'), 'utf8'), 'x')
+})
+
 test('one poll and one allowance cover concurrent projects, including held bytes and a quota increase', async t => {
   const h = await fixture(t)
   h.limit = 12

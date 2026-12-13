@@ -57,21 +57,43 @@ async function syncFolders(record, remote, local, root, request, check) {
   return remote
 }
 
-/** Charge only the growth of each replacement against available capacity.
- * Reserve synchronously before the next await across both queue slots. The
- * Server fences concurrent Web edits with both the base hash and revision. */
-async function upload({ record, root, remote, request, allowance, check }, { path, file, asset, base }) {
-  const quota = await allowance()
-  const delta = file.size - (asset?.size ?? 0)
-  const limit = Math.min(remote.storageLimit, quota.projectBytes)
+/**
+ * Check a whole group before transferring any of its files. Never treat a
+ * projected reduction as available until the server confirms the replacement.
+ */
+function blockedBatch(quota, items, remote) {
+  const block = message => ({ ...quota, message })
+  if (!quota.limitBytes) return block('Cloud uploads are disabled for this account.')
+  if (items.some(item => item.file.size > quota.fileBytes)) return block('A file exceeds the Hub upload limit.')
+  const growth = items.reduce((total, item) => total + item.growth, 0)
+  const limit = Math.min(remote?.storageLimit ?? quota.projectBytes, quota.projectBytes)
+  if ((remote?.byteCount ?? 0) + growth > limit) return block('This project has reached its storage limit.')
+  if (growth > 0 && growth > quota.free) return block('Not enough cloud storage. Free up space to resume syncing.')
+}
+
+/** Hold the batch synchronously across both queue slots. Release unused space
+ * if Hub reports a removed path. Other failures are rechecked on a fresh poll. */
+async function uploadBatch(context, items, localOnly, quota) {
+  if (!items.length) return
+  const blocked = blockedBatch(quota, items, context.remote)
+  if (blocked) return blocked
+  for (const item of items) quota.free -= Math.max(0, item.growth)
+  for (const item of items) {
+    try {
+      await upload(context, item)
+      if (item.growth < 0) quota.free -= item.growth
+    } catch (error) {
+      if (error.status !== 409 || !error.message.startsWith('This path was removed in the cloud.')) throw error
+      quota.free += Math.max(0, item.growth)
+      context.record.hashes.set(item.path, { removed: true })
+      localOnly.push(item.path)
+    }
+  }
+}
+
+/** Only publish a replacement against its verified base hash and revision. */
+async function upload({ record, root, remote, request, check }, { path, file, base, growth }) {
   check()
-  // Capture the decision now. Another queue slot can free space before this
-  // project finishes scanning its remaining uploads.
-  const block = message => ({ message, ...quota })
-  if (file.size > quota.fileBytes) return block('This file exceeds the Hub upload limit.')
-  if (remote.byteCount + delta > limit) return block('This project has reached its storage limit.')
-  if (delta > 0 && delta > quota.free) return block('Not enough cloud storage. Free up space to resume syncing.')
-  if (delta > 0) quota.free -= delta
   const bytes = await readLocal(root, path, file.hash)
   const query = new URLSearchParams({ path, hash: file.hash, base, revision: remote.revision })
   const result = await request('/assets?' + query, {
@@ -82,8 +104,7 @@ async function upload({ record, root, remote, request, allowance, check }, { pat
   }
   record.hashes.set(path, { hash: file.hash, id: result.id })
   remote.revision++
-  remote.byteCount += delta
-  if (delta < 0) quota.free -= delta
+  remote.byteCount += growth
 }
 
 /** Reconcile an authoritative Hub listing with a local snapshot. A missing
@@ -122,21 +143,17 @@ async function syncAssets(context, local, download) {
     } else conflicts.push(path)
   }
   let blocked
-  // Reclaim space first, then fit smaller additions even if a larger one cannot fit.
-  for (const item of uploads.sort((a, b) => a.growth - b.growth)) {
-    try {
-      const reason = await upload(context, item)
-      if (reason && (!blocked || reason.free < blocked.free)) blocked = reason
-    } catch (error) {
-      // Older links without a baseline learn about removed paths from the
-      // specific Hub rejection. A generic 409 must retry with fresh metadata.
-      if (error.status !== 409 || !error.message.startsWith('This path was removed in the cloud.')) throw error
-      record.hashes.set(item.path, { removed: true })
-      localOnly.push(item.path)
-    }
+  if (uploads.length) {
+    const quota = await context.allowance()
+    check()
+    // Downloads and space-releasing changes remain possible on a full account.
+    const reductions = uploads.filter(item => item.growth < 0)
+    const additions = uploads.filter(item => item.growth >= 0)
+    blocked = await uploadBatch(context, reductions, localOnly, quota)
+    if (!blocked) blocked = await uploadBatch(context, additions, localOnly, quota)
   }
   const status = blocked ? 'pending' : conflicts.length ? 'conflict' : 'synced'
   return { blocked, state: { status, message: blocked?.message, conflicts, localOnly, ignored: local.ignored } }
 }
 
-module.exports = { applyMoves, syncFolders, syncAssets }
+module.exports = { applyMoves, blockedBatch, syncFolders, syncAssets }
