@@ -13,16 +13,26 @@ function eligible(): boolean {
     hostname: location.hostname, protocol: location.protocol })
 }
 
+/** Relay only the enabled state. Electron main resolves the account and build itself. */
+function setLaunchSharing(allowed: boolean) {
+  const host = window as Window & { choronoHub?: { setLaunchSharing?: (enabled: boolean) => Promise<void> } }
+  void host.choronoHub?.setLaunchSharing?.(allowed).catch(() => {})
+}
+
 /** Lazy platform adapter: importing an editor command starts no network/storage work. */
 const transport = {
   instance: undefined as GoogleAnalyticsTransport | undefined,
   start(ready: () => void, failed: () => void) {
+    setLaunchSharing(true)
     this.instance ??= new GoogleAnalyticsTransport(window, document, applicationBuildInfo.appVersion,
       (window as Window & { choronoDesktop?: boolean }).choronoDesktop ? 'desktop' : 'web')
     this.instance.start(ready, failed)
   },
   send(name: string, parameters: Readonly<Record<string, string | number>>) { this.instance?.send(name, parameters) },
-  stop(clearCookies = false) { this.instance?.stop(clearCookies) },
+  stop(clearCookies = false) {
+    setLaunchSharing(false)
+    this.instance?.stop(clearCookies)
+  },
 }
 
 export const editorAnalytics = new EditorAnalytics({
