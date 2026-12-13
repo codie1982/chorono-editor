@@ -262,4 +262,4 @@ function isSceneAssetPath(relative) {
   return /^scenes\/[a-f0-9]{24}\/(models|textures|images)\/.+/u.test(relative)
 }
 
-module.exports = { prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }
+module.exports = { project2DEntries, prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }

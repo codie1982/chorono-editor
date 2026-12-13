@@ -39,7 +39,11 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
+    save: async (key, scene, diskRevision, checkpoint, previews) => {
+      const result = await store.save(key, scene, diskRevision, checkpoint === true, previews)
+      if (result.ok) onAssetsChanged?.(key)
+      return result
+    },
     backupPreferences: () => store.backups.preferences(),
     setBackupPreferences: value => store.backups.setPreferences(value),
     saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
