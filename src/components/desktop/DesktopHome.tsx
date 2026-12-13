@@ -30,7 +30,7 @@ const workspaces = [
 ] as const
 
 /** Present the native project center, published notices and the platform update check. Navigation remains available without network. */
-export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject, onOpenFolder, onOpenExample }: {
+export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onResume, onOpenMode, onDismissProject, onOpenFolder, onOpenExample }: {
   version?: string
   update?: DesktopUpdateState
   onCheckUpdates?(): void
@@ -41,6 +41,7 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
   newProjectRef: RefObject<HTMLButtonElement>
   onNewProject(): void
   onContinue(): void
+  onResume?(): void
   onOpenMode?(mode: HomeEditorMode): void
   onDismissProject(): void
   onOpenFolder(): void
@@ -68,6 +69,7 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
           <button type="button" key={item} aria-pressed={tab === item} onClick={() => openTab(item)}>{item}</button>)}
       </nav>
       <div className={hub.actions}>
+        {onResume && <button className="desktop-project-button" type="button" onClick={onResume} disabled={busy}>Resume last session</button>}
         <button className="desktop-project-button" type="button" onClick={onContinue} disabled={busy}>Open editor <WelcomeIcon name="arrow" size={17} /></button>
         <button className="desktop-project-button" type="button" onClick={onOpenFolder} disabled={busy}><WelcomeIcon name="folder" size={17} /> Open folder…</button>
         <div className={hub.menu}>

@@ -333,12 +333,25 @@ const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 // Re-enable after the composition silhouette mask acceptance in the production plan.
 const ENABLE_LAYER_MASK_CONTROLS = false
 
+/** Cold desktop launches expose recovery as a Home action. Remounting the
+ * recovery owner first retires the blank workspace and all its subscriptions. */
 export default function BuilderPage() {
-  return <DesktopReleaseGate><EditorDisplayBoundary><EditorSessionBoundary>{session => <SessionOutputProvider sessionId={session.id}><BuilderWorkspace session={session} /></SessionOutputProvider>}</EditorSessionBoundary></EditorDisplayBoundary></DesktopReleaseGate>
+  const [resume, setResume] = useState(false)
+  return <DesktopReleaseGate><EditorDisplayBoundary>
+    <EditorSessionBoundary key={resume ? 'resume' : 'startup'} offerLatest={isDesktopEditor() && !resume}>
+      {session => <SessionOutputProvider sessionId={session.id}>
+        <BuilderWorkspace session={session} resuming={resume} onResume={() => setResume(true)} />
+      </SessionOutputProvider>}
+    </EditorSessionBoundary>
+  </EditorDisplayBoundary></DesktopReleaseGate>
 }
 
 /** Source/editor owners mount only after the local recovery barrier completes. */
-function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
+function BuilderWorkspace({ session, resuming, onResume }: {
+  session: BrowserRecoverySession
+  resuming: boolean
+  onResume(): void
+}) {
   const displayAvailable = useEditorDisplayAvailable()
   // Restore the user's same-tab diagnostic session before any authoring gesture;
   // the adapter owns storage/timer/pagehide cleanup independently of dock panels.
@@ -400,7 +413,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const previews = useViewportPreviews()
 
   // ── Central scene state with history + transactions ──────────────────────
-  const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
+  const [initialScene] = useState(() => session.scene ?? (desktop
+    ? createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 })
+    : createChoronoDemo()))
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history, undefined, desktop ? selectedDesktopMode : '2d')
   const detail = useItemDetail(editor)
@@ -413,7 +428,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const activeLinkedTexture = linkedTexture && linkedTexture.detailId === detailId ? linkedTexture.editor : undefined
   const desktopMode: DesktopMode = activeLinkedTexture ? 'texture' : selectedDesktopMode
   const editing2d = desktopMode === '2d'
-  const welcome = useWelcomeScreen(session.restored, desktop)
+  const welcome = useWelcomeScreen(session.restored, desktop && !(resuming && session.restored))
   const desktopHome = desktop && (!welcome.isReady || welcome.isOpen)
   const visibleModelArea = detail.session?.animation && !activeLinkedTexture
     ? modelArea && modelArea.detailId === detailId ? modelArea.workspace : 'modeling' : null
@@ -733,7 +748,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     workAreaInMs: activeWorkArea.inMs,
     workAreaOutMs: activeWorkArea.outMs,
     range: activeKeyRange,
-    enabled: displayAvailable,
+    enabled: displayAvailable && !desktopHome,
     restore: { document: layerFocusDocument, timeMs: project2DPlayhead(editor.committedHistory).timeMs },
   })
 
@@ -790,12 +805,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     catch (error) { toast.warning('Cannot edit content', { detail: error instanceof Error ? error.message : String(error) }) }
   }, [detail.open, currentTimeMs, handlePause, motionKeyEditing, toolMode, editor.getCommittedScene])
 
-  // ── Autoplay: kick off playback once on first mount if any timeline asks for it.
-  // Subsequent scene edits do NOT restart — toggling autoplay later is metadata
-  // for the runtime export only. Browser autoplay policy may suppress audio.
+  // Desktop authoring always starts paused, including restored documents.
+  // Preserve the authored autoplay flag for standalone players and web startup.
   const autoplayedRef = useRef(false)
   useEffect(() => {
-    if (autoplayedRef.current) return
+    if (desktop || autoplayedRef.current) return
     if (scene.timelines.some((t) => t.autoplay)) {
       autoplayedRef.current = true
       handlePlayToggle()
@@ -3980,7 +3994,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             <DesktopProjectCenter key={`${saveProjectCopy}:${startProjectCreation}`} projects={projects} copy={saveProjectCopy}
               startInCreation={startProjectCreation} version={applicationBuildInfo.appVersion} onOpenMode={openDesktopEntry}
               update={updates.state} onCheckUpdates={updates.check}
-              onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error}
+              onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error ?? (resuming && !session.restored ? session.warning ?? 'No local session could be restored.' : null)}
+              onResume={session.canResume && !projects.project && editor.getRevision() === 0 ? () => {
+                if (editor.getRevision() === 0 && !editor.isTransactionActive() && !projects.busy) onResume()
+              } : undefined}
               initialKind={desktopMode === '3d' ? '3d' : '2d'} graphics={graphicsGallery} modeling={modelingGallery}
               onBrowseActive={kind => openDesktopEntry(kind === '3d' ? '3d' : 'graphics')} />
           </div>}

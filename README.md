@@ -48,6 +48,8 @@ open "build/desktop/mac-arm64/Chorono Editor.app"
 
 Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. On a supported native host, set `CHORONO_DESKTOP_OUTPUT_ROOT` and use `npm run desktop:build -- --release` to create a distribution file. Stop the source checkout’s Next process before building.
 
+In the v0.6.3 desktop build, a fresh launch starts on Home. **Open editor** starts with an empty 2D project. If a local draft exists, choose **Resume last session** to restore it with its undo history. Reloading the same window retains its own draft. Desktop timelines start paused in all three cases. **Play** starts the preview and the saved `autoplay` setting still applies to exported playback.
+
 ## ⚡ Headline Feature: GPU-Accelerated Rendering
 
 **WebGL2-accelerated rendering** (`feature/gpu-particle-renderer-v1`):
@@ -432,7 +434,7 @@ npm run cli:build        # Prepare the bundled CLI skills
 npm run cli:test         # CLI and skill installation
 ```
 
-The desktop service tests use temporary files and a loopback callback. To test a packaged macOS ARM64 editor, build the MCP server and keep the same `CHORONO_DESKTOP_OUTPUT_ROOT` used for the desktop build. Run `npm run desktop:regression -- 01 02` for legacy curves or `npm run desktop:regression` for all 30 workflows. Each case opens its own disposable profile. Reports go to `build/regression` or `CHORONO_QA_REPORT`. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the fixture, CI schedule and coverage limits. The CI-only Render adapter supports editor startup and reports no offline formats. Use the full Render build for release validation.
+The desktop service tests use temporary files and a loopback callback. To test a packaged macOS ARM64 editor, build the MCP server and keep the same `CHORONO_DESKTOP_OUTPUT_ROOT` used for the desktop build. Run `npm run desktop:regression -- 01 02` for legacy curves, `npm run desktop:regression -- 30 31 32` for startup and recovery, or `npm run desktop:regression` for all 32 workflows. Each case opens its own disposable profile. Reports go to `build/regression` or `CHORONO_QA_REPORT`. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the fixture, CI schedule and coverage limits. The CI-only Render adapter supports editor startup and reports no offline formats. Use the full Render build for release validation.
 
 ## 🛠️ Development
 

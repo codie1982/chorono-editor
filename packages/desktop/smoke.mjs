@@ -72,8 +72,24 @@ export async function openGraphicsCanvas(page) {
   await canvas.waitFor()
 }
 
+/** Follow the selected object's material from the modeling inspector. */
+async function openModelMaterial(page) {
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+}
+
+/** Select a format in the single File → Export window at either window width. */
+export async function openExportFormat(page, format) {
+  await chooseCommand(page, 'File', 'Export…')
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true })
+  await dialog.waitFor()
+  const navigation = dialog.getByRole('navigation', { name: 'Output formats' })
+  if (await navigation.isVisible()) await navigation.getByRole('button', { name: format, exact: true }).click()
+  else await dialog.getByLabel('Output format', { exact: true }).selectOption({ label: format })
+  return dialog
+}
+
 /** Resize the real Electron window rather than emulating a browser viewport. */
-async function resizeWindow(application, page, width, height) {
+export async function resizeWindow(application, page, width, height) {
   await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
   await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])
 }
@@ -2072,7 +2088,9 @@ async function exerciseModes(application, page, profile, screenshot) {
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
   await render.waitFor()
   await page.getByRole('tab', { name: 'Render View', exact: true }).click()
-  await page.getByRole('region', { name: 'Live camera preview', exact: true }).waitFor()
+  const renderView = page.getByRole('group', { name: 'Render view', exact: true }).locator('..')
+  await renderView.getByRole('button', { name: 'Scene View', exact: true, pressed: true }).waitFor()
+  await renderView.getByRole('img', { name: 'Render safe frame', exact: true }).first().waitFor()
   await workspace.getByRole('combobox', { name: '3D workspace' }).selectOption('modeling')
   await page.getByRole('tab', { name: '3D Viewport', exact: true }).click()
   const settings = firstViewport.getByRole('button', { name: 'Viewport settings', exact: true })
@@ -9927,7 +9945,7 @@ export async function smoke(exercise) {
 
     application = await electron.launch(launchOptions)
     const restored = await application.firstWindow({ timeout: 30_000 })
-    await restored.getByRole('button', { name: 'Open editor', exact: true }).click()
+    await restored.getByRole('button', { name: 'Resume last session', exact: true }).click()
     await restored.getByRole('tree', { name: 'Timeline layer hierarchy' }).getByRole('treeitem', { name: 'Desktop smoke headline', exact: true }).waitFor()
     const projectName = await exerciseFolderProject(application, restored, profile, screenshot)
     // The startup pages reuse the shell's recovery status while the active

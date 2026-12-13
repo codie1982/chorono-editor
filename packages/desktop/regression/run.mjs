@@ -11,7 +11,7 @@ import { storage } from './storage.mjs'
 import { lifecycle } from './lifecycle.mjs'
 
 const cases = { ...curves, ...recovery, ...editing, ...bridge, ...storage, ...lifecycle }
-const expected = Array.from({ length: 30 }, (_, i) => String(i + 1).padStart(2, '0'))
+const expected = Array.from({ length: 32 }, (_, i) => String(i + 1).padStart(2, '0'))
 assert.deepEqual(Object.keys(cases).sort(), expected)
 
 const output = process.env.CHORONO_QA_REPORT || 'build/regression'

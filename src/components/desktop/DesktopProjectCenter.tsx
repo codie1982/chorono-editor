@@ -31,8 +31,9 @@ const formats = [
 /** Desktop startup and Home share the same profile-backed project list,
  * native destination picker and existing composition presets. */
 export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacyError, graphics, modeling, initialKind, onBrowseActive,
-  onOpenMode, version, update, onCheckUpdates, startInCreation = false }: {
+  onOpenMode, onResume, version, update, onCheckUpdates, startInCreation = false }: {
   projects: DesktopProjectController; legacyError: string | null; copy: boolean; onClose(): void; onImport(): void
+  onResume?(): void
   initialKind: '2d' | '3d'; graphics: ViewportGalleryProps; modeling: ViewportGalleryProps; onBrowseActive(kind: ViewportKind): void
   onOpenMode?(mode: HomeEditorMode): void; version?: string; update?: DesktopUpdateState; onCheckUpdates?(): void; startInCreation?: boolean
 }) {
@@ -153,7 +154,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
         </> : <p className="desktop-empty-projects">The project folder is unavailable.</p>}
       </section> : undefined
   return <>
-    <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
+    <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton} onResume={onResume}
       onDismissProject={() => { setSelectedKey(undefined); setShowExamples(false) }} onNewProject={() => setCreating(true)}
       onOpenMode={mode => enter(() => onOpenMode?.(mode))} onOpenFolder={projects.openFolder} onOpenExample={async item => {
         const opened = await projects.openHubExample(item)
