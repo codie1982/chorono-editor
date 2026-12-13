@@ -1189,13 +1189,14 @@ export default function CurveEditor({
             const color = curveColor(t.target, i)
             const tvp = getTrackViewport(t.target)
             return t.keyframes.map((kf) => {
-              const isDragged = drag.preview?.kfId === kf.id
-              const ms  = isDragged ? drag.preview!.ms    : kf.timeMs
-              const val = isDragged ? drag.preview!.value : (kf.value as number)
+              // A legacy key can lack an ID. An absent preview must never match it.
+              const preview = drag.preview && drag.preview.kfId === kf.id ? drag.preview : null
+              const ms = preview?.ms ?? kf.timeMs
+              const val = preview?.value ?? (kf.value as number)
               const cx = msToX(tvp, ms)
               const cy = valueToY(tvp, val)
               const isSelected = selectedKfIds.has(kf.id)
-              const isHov = hoveredKf?.kfId === kf.id && hoveredKf.trackTarget === t.target
+              const isHov = hoveredKf !== null && hoveredKf.kfId === kf.id && hoveredKf.trackTarget === t.target
               return (
                 <g key={`${t.target}-${kf.id}`} opacity={canEditTrack(t.target) ? 1 : 0.45}
                   pointerEvents={canEditTrack(t.target) ? undefined : 'none'}>

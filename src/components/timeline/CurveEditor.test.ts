@@ -32,6 +32,14 @@ function actions(html: string) {
 }
 
 describe('Curve Editor selection layout', () => {
+  it('renders a legacy key without an id when the drag preview and hover are empty', () => {
+    const track: Track = JSON.parse('{"target":"layers.probe.transform.x","keyframes":[{"timeMs":250,"value":42,"easing":{"type":"linear"}}]}')
+    const html = render([], [track])
+    expect(html).toContain('data-curve-key-target="layers.probe.transform.x"')
+    expect(html).not.toContain('NaN')
+    expect(track.keyframes[0]).not.toHaveProperty('id')
+  })
+
   it('reserves identical fixed-height actions before the first key selection', () => {
     const empty = actions(render([]))
     const selected = actions(render(['middle']))

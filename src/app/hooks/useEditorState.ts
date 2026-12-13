@@ -2,6 +2,7 @@
 import { rememberProject2DPlayhead, type Project2DPlayhead, type Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
 import { publishExternal2DComposition } from '@/lib/editor/session/External2DComposition'
 import { assertSceneModifierStacks, normalizeSceneSplineModifierSources } from '@/lib/modifiers'
+import { createLegacyKeyframeNormalizer } from '@/lib/timeline/legacyKeyframeIds'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react'
 import type { ChronoScene } from '@/lib/types'
@@ -39,11 +40,13 @@ function copiedLayers(command:EditorCommand):ReadonlyMap<string,string> {
   return new Map((commandAuthoringHints(command).copies??[]).flatMap(copy=>copy.from[0]==='layer'&&copy.to[0]==='layer'?[[copy.to[1],copy.from[1]]]:[]))
 }
 
-/** Adopt source geometry in legacy Spline modifier snapshots at document
- * ingress, including restored Undo/Redo items, without creating an edit. */
-function normalizeModifierHistory(history: HistoryState): HistoryState {
-  return { ...history, present: normalizeSceneSplineModifierSources(history.present),
-    past: history.past.map(normalizeSceneSplineModifierSources), future: history.future.map(normalizeSceneSplineModifierSources) }
+/** Adopt legacy modifier sources and missing key IDs on document load,
+ * including restored Undo/Redo items, without creating an edit. */
+function normalizeLoadedHistory(history: HistoryState): HistoryState {
+  const normalizeKeys = createLegacyKeyframeNormalizer()
+  const normalize = (scene: ChronoScene) => normalizeKeys(normalizeSceneSplineModifierSources(scene))
+  return { ...history, present: normalize(history.present),
+    past: history.past.map(normalize), future: history.future.map(normalize) }
 }
 
 export interface EditorStateReturn {
@@ -146,7 +149,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     ? assetSourcePool.getSourceBytes(asset.url) ?? asset.metadata?.filesize ?? HISTORY_POLICY.maxBytes : 0 }
   const budgetRef = useRef<HistoryBudgetResult>()
   const [history, setHistory] = useState<HistoryState>(() => {
-    budgetRef.current = prepareHistory(normalizeModifierHistory(restoredHistory ?? initHistory(initialScene)), policy)
+    budgetRef.current = prepareHistory(normalizeLoadedHistory(restoredHistory ?? initHistory(initialScene)), policy)
     return budgetRef.current.history
   })
   const txRef = useRef<Transaction | null>(null)
@@ -286,7 +289,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     documentRef.current!.replace()
     setViewportProjection(next.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
     txRef.current = null
-    updateHistory(() => initHistory(normalizeSceneSplineModifierSources(next)))
+    updateHistory(() => normalizeLoadedHistory(initHistory(next)))
     setLayerMetaById({})
   }, [updateHistory,setViewportProjection])
 
@@ -296,7 +299,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     for (const value of [next.present, ...next.past, ...next.future]) { assertSceneBooleanOperations(value); assertSceneModifierStacks(value); assertAuthoringData(value.authoring) }
     documentRef.current!.replace(); txRef.current = null
     setViewportProjection(next.present.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
-    updateHistory(() => normalizeModifierHistory(next)); setLayerMetaById({})
+    updateHistory(() => normalizeLoadedHistory(next)); setLayerMetaById({})
   }, [updateHistory,setViewportProjection])
 
   /** Store a validated inactive edit as one project change. The current

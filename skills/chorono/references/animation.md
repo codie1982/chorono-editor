@@ -64,6 +64,7 @@ Boolean/conditional extension: `resultType:'boolean'` supports `text.uppercase`,
 
 ## Tracks and easing
 
+- When the editor opens or recovers an older scene, it supplies missing keyframe IDs in memory. Read `get_scene` after opening and use the current IDs. The original file stays unchanged until saved. A later reopen of an unsaved legacy file may yield different IDs.
 - Exact-time `Layer.key` / `Timeline.key` and native `upsert_keyframes` updates preserve the existing key ID, tangents and segment settings. Omit easing to preserve it; provide easing explicitly to replace it. New keys default to linear. Equality uses a tiny `1e-6 ms` tolerance, not a ±1 ms deletion window: a nearby fractional key stays separate. Ambiguous coincident source keys are rejected; read their IDs and resolve them explicitly. These are source-channel edits, not automatic controller/binding baking.
 - Easing belongs to the **starting** keyframe of a segment. Supported names include `linear`, `hold`, `easeIn`, `easeOut`, `easeInOut`. A custom curve is `{type:'customBezier',bezier:{cx1:0.2,cy1:0,cx2:0.3,cy2:1}}`. Pass `{type:'hold',holdSide:'right'}` to retain the leading value at its exact key time and use the next key's value immediately afterward. Dope Sheet Reverse Time uses this for reflected Hold segments.
 - For `Timeline.key(layer,property,...)` pass a layer-local property such as `transform.x`. Track-editing methods take full targets such as `layers.<id>.transform.x`.
