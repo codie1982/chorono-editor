@@ -1,17 +1,22 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { type HubFile, type LibraryExample, type SyncStatus } from './desktopHub'
+import { CloudSearchDialog } from './search/CloudSearchDialog'
 import { useHubAccount } from './useHubAccount'
 import styles from './DesktopHub.module.css'
+import searchStyles from './search/CloudSearch.module.css'
 
-/** Keep the project folder target next to the cloud chooser and sync action. */
+/** Keep the quick list, advanced cloud search and sync action bound to the
+ * current project folder. Only an explicit import writes a selected asset. */
 export function HubAssetPicker({ projectKey, folder }: { projectKey: string; folder: string }) {
   const account = useHubAccount()
   const { api } = account
   const owner = account.profile?.id
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const [kind, setKind] = useState('Files')
   const [files, setFiles] = useState<HubFile[]>([])
   const [examples, setExamples] = useState<LibraryExample[]>([])
@@ -36,6 +41,7 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
     void request.catch(failure => { if (current) setError(failure.message) })
     return () => { current = false }
   }, [api, owner, open, kind, page, reload])
+  useEffect(() => { setSearch(false); setError('') }, [owner, projectKey])
   if (!api) return null
   const refresh = () => api.refresh(projectKey).then(result => { setSync(result); setReload(value => value + 1) })
   async function act(step: () => Promise<unknown>, close = false) {
@@ -45,7 +51,7 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
   }
   return <section aria-label="Hub assets" className={styles.assetPicker}>
     <div className={styles.actions}>
-      <button className="desktop-project-button" type="button" aria-expanded={open} onClick={() => { setOpen(!open); setPage(1) }}>
+      <button ref={toggle} className="desktop-project-button" type="button" aria-expanded={open} onClick={() => { setOpen(!open); setPage(1) }}>
         <WelcomeIcon name="plus" size={15} /> Add from Hub
       </button>
       <button className="desktop-project-button" type="button" disabled={!owner || busy} onClick={() => void act(refresh)}>
@@ -67,14 +73,24 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
     {error && <p role="alert">{error}</p>}
     {open && (owner ? <>
       <p>Destination <strong>{folder}</strong></p>
+      <button type="button" className={`desktop-project-button ${searchStyles.trigger}`} disabled={busy} aria-haspopup="dialog"
+        onClick={() => setSearch(true)}><WelcomeIcon name="search" size={15} /> Search cloud</button>
+      {search && <CloudSearchDialog key={owner + '/' + projectKey} api={api} owner={owner} folder={folder}
+        projectKey={projectKey} onClose={imported => {
+          setSearch(false)
+          if (imported) {
+            setOpen(false)
+            requestAnimationFrame(() => toggle.current?.focus())
+          }
+        }} />}
       <div className="desktop-viewport-switch" role="group" aria-label="Hub content type">
         {['Files', 'Examples'].map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => {
           setKind(value); setPage(1); setMore(false)
         }}>{value}</button>)}
       </div>
       <ul className={styles.ownedAssets}>
-        {files.map(({ asset, projectId, projectName }) => <li key={asset.id}>
-          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importFile(projectKey, projectId, asset.id, folder), true)}>
+        {files.map(({ asset, projectId, projectName }) => <li key={projectId + '/' + asset.id}>
+          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importFile(projectKey, projectId, asset.id, folder, owner), true)}>
             {asset.path.split('/').at(-1)}<small>{projectName}</small>
           </button></li>)}
         {examples.map(example => <li key={`${example.collection}/${example.slug}/${example.variant}`}>

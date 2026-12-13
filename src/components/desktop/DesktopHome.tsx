@@ -7,6 +7,7 @@ import { compareSemanticVersions } from '@/lib/version'
 import { useDesktopHomeFeed } from './useDesktopHomeFeed'
 import styles from './DesktopHome.module.css'
 import hub from './DesktopHub.module.css'
+import { CloudSearch } from './search/CloudSearch'
 import { HubGallery } from './HubGallery'
 import { useHubAccount } from './useHubAccount'
 import type { HubExample } from './desktopHub'
@@ -29,7 +30,9 @@ const workspaces = [
   { mode: '3d', name: '3D Modeling & Animation', icon: 'box', description: 'Build, shade and render 3D scenes.' },
 ] as const
 
-/** Present the native project center, published notices and the platform update check. Navigation remains available without network. */
+/** Present the native project center and public updates. Cloud search is
+ * available only with a desktop bridge and starts fresh on account change.
+ * Local project navigation remains available without network. */
 export function DesktopHome({ version, update, onCheckUpdates, busy, recent, detail, error, newProjectRef, onNewProject, onContinue, onOpenMode, onDismissProject, onOpenFolder, onOpenExample }: {
   version?: string
   update?: DesktopUpdateState
@@ -64,7 +67,7 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
   }}>
     <header className={hub.topbar}>
       <nav className={`desktop-workspaces ${hub.navigation}`} aria-label="Project center">
-        {['Home', 'My library', 'Recent projects'].map(item =>
+        {['Home', 'My library', 'Recent projects', ...(account.api ? ['Cloud search'] : [])].map(item =>
           <button type="button" key={item} aria-pressed={tab === item} onClick={() => openTab(item)}>{item}</button>)}
       </nav>
       <div className={hub.actions}>
@@ -92,7 +95,14 @@ export function DesktopHome({ version, update, onCheckUpdates, busy, recent, det
     {account.error && <p role="status" className={hub.status}>{account.error}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {tab === 'Recent projects' ? <div className={hub.projectLayout} data-detail={detail ? 'true' : undefined}>{recent}{detail}</div>
-      : <HubGallery library={tab === 'My library'} onOpen={onOpenExample} />}
+      : tab === 'Cloud search' && account.api
+        ? account.profile ? <CloudSearch key={account.profile.id} api={account.api} owner={account.profile.id} />
+          : <section className={hub.gallery}><h2>Cloud search</h2>
+            <p className={hub.status}>Sign in to find your cloud projects and assets.</p>
+            <button type="button" className="desktop-project-button" disabled={account.signingIn} onClick={() => void account.signIn()}>
+              {account.signingIn ? 'Continue in browser…' : 'Sign in to search'}</button>
+          </section>
+        : <HubGallery library={tab === 'My library'} onOpen={onOpenExample} />}
     {tab === 'Home' && <section className={hub.updates} aria-labelledby="home-editor-news">
       <h2 id="home-editor-news">Latest updates</h2>
       <div className="desktop-viewport-switch" role="group" aria-label="Update category">

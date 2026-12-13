@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { saveProject } from './smoke.mjs'
+import { chooseCommand, saveProject } from './smoke.mjs'
 
 const modeNames = ['Home', 'Image Editor', '2D Graphics & Animation', '3D Modeling & Animation']
 const automaticName = /^(?!Untitled\b)\p{L}+(?: \p{L}+)+(?: \d+)?$/iu
@@ -26,9 +26,15 @@ export async function exerciseStartupPages(application, page, profile, output, s
   for (const [index, name] of modeNames.entries()) assert.equal(await buttons.nth(index).and(mode(name)).count(), 1)
   assert.equal(await mode('Home').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('dialog').count(), 0)
-  await home.getByRole('heading', { name: 'Chorono Editor', exact: true, level: 1 }).waitFor()
-  const homeCover = home.getByRole('region', { name: 'Project actions' })
-  assert.match(await homeCover.evaluate(element => getComputedStyle(element).backgroundImage), /home-release-orbit\.jpg/)
+  const center = home.getByRole('navigation', { name: 'Project center' })
+  const tab = name => center.getByRole('button', { name, exact: true })
+  await home.getByRole('heading', { name: 'Chorono Web Examples', exact: true }).waitFor()
+  await home.getByRole('button', { name: 'Open folder…', exact: true }).waitFor()
+  await tab('Cloud search').press('Enter')
+  assert.equal(await tab('Cloud search').getAttribute('aria-pressed'), 'true')
+  await home.getByRole('button', { name: 'Sign in to search', exact: true }).waitFor()
+  assert.equal(await home.getByRole('searchbox', { name: 'Search cloud' }).count(), 0)
+  await assert.rejects(page.evaluate(() => window.choronoHub.search('', 'assets', {}, 1)), /Sign in/)
 
   for (const [width, height] of [[1440, 900], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
@@ -39,38 +45,32 @@ export async function exerciseStartupPages(application, page, profile, output, s
     if (screenshot) await page.screenshot({ path: join(output, `startup-home-${width}.png`) })
   }
 
+  await tab('Home').click()
   // Keep this navigation suite independent of the real publishers' catalog.
   await page.route('**/api/editor/home?refresh=1', route => route.fulfill({ json: {
-    stable: { status: 'ready', version: '0.6.1' },
+    stable: { status: 'ready', version: '0.7.0' },
     releases: [{ version: '0.6.1', preview: false, notes: 'Published release' }],
     news: [{ title: 'Published release notes', url: 'https://www.chorono.com/docs/releases/0.6.1' }],
     blog: Array.from({ length: 5 }, (_, index) => ({
       title: `Published animation guide ${index + 1}`, url: `https://www.chorono.com/blog/guide-${index + 1}`,
     })),
   } }))
-  await home.getByRole('button', { name: 'Check for Updates', exact: true }).click()
-  await home.getByText('Chorono Editor v0.6.1 is available for this platform.', { exact: true }).waitFor()
+  await home.getByRole('button', { name: 'Check for updates', exact: true }).click()
+  await home.getByText('Chorono Editor v0.7.0 is available for this platform.', { exact: true }).waitFor()
   await home.getByRole('button', { name: 'News', exact: true }).click()
   await home.getByRole('link', { name: 'Published release notes', exact: true }).waitFor()
   await home.getByRole('button', { name: 'Blog', exact: true }).click()
-  await home.getByRole('link', { name: 'Published animation guide 4', exact: true }).waitFor()
-  assert.equal(await home.getByRole('region', { name: 'Updates' }).getByRole('link').count(), 4)
-  const social = home.getByRole('navigation', { name: 'Chorono social media' })
-  for (const [name, url] of [
-    ['X @chorono82', 'https://x.com/chorono82'],
-    ['YouTube @chorono-z2y', 'https://www.youtube.com/@chorono-z2y'],
-    ['Instagram @choronoofficial', 'https://www.instagram.com/choronoofficial/'],
-  ]) {
-    const account = social.getByRole('link', { name, exact: true })
-    assert.equal(await account.getAttribute('href'), url)
-    assert.equal(await account.innerText(), '')
-    assert.equal(await account.evaluate(element => getComputedStyle(element).borderTopWidth), '0px')
-    const icon = account.locator('svg[aria-hidden="true"]')
-    assert.ok((await icon.boundingBox()).width >= 24)
-  }
+  const posts = home.getByRole('link', { name: /^Published animation guide/ })
+  await posts.last().waitFor()
+  assert.equal(await posts.count(), 3)
+  assert.equal(await posts.last().getAttribute('href'), 'https://www.chorono.com/blog/guide-3?utm_source=chorono_editor')
+  const blog = home.getByRole('link', { name: 'Read more on the blog' })
+  assert.equal(await blog.getAttribute('href'), 'https://www.chorono.com/blog?utm_source=chorono_editor')
+  assert.equal(await blog.getAttribute('target'), '_blank')
   await page.unroute('**/api/editor/home?refresh=1')
 
-  await home.getByRole('button', { name: 'New Project…', exact: true }).click()
+  await home.getByRole('button', { name: 'New Project', exact: true }).click()
+  await home.getByRole('button', { name: '2D Graphics & Animation', exact: true }).click()
   const folderProject = page.getByRole('region', { name: 'New Project', exact: true })
   await folderProject.getByLabel('Project name', { exact: true }).waitFor()
   assert.equal(await page.getByRole('dialog', { name: 'New Project', exact: true }).count(), 0)
@@ -79,10 +79,12 @@ export async function exerciseStartupPages(application, page, profile, output, s
 
   await mode('2D Graphics & Animation').press('Enter')
   const release = page.getByRole('dialog', { name: 'What’s new in Chorono' })
-  await release.getByText('Chorono · v0.6.0', { exact: true }).waitFor()
-  const cover = release.getByRole('img', { name: 'A 2D path turns into a sculpted 3D ribbon' })
-  await cover.evaluate(image => image.decode())
-  if (screenshot) await release.screenshot({ path: join(output, 'release-notes-v0.6.0.png') })
+  // The test build is newer than the featured notes. Open those notes manually.
+  await page.getByRole('region', { name: '2D Viewports', exact: true }).waitFor()
+  await chooseCommand(page, 'Help', 'What’s New')
+  await release.getByText('Move assets between the Editor and Hub', { exact: true }).waitFor()
+  assert.match(await release.getByRole('link', { name: 'Read the release notes' }).getAttribute('href'), /release-notes/)
+  if (screenshot) await release.screenshot({ path: join(output, 'release-notes.png') })
   await release.getByRole('button', { name: 'Open editor', exact: true }).click()
   await release.waitFor({ state: 'hidden' })
   const graphics = page.getByRole('region', { name: '2D Viewports', exact: true })
@@ -214,7 +216,7 @@ export async function exerciseStartupPages(application, page, profile, output, s
   await images.getByRole('button', { name: 'Actions for Startup image Copy', exact: true }).click()
   await sceneActions('Startup image Copy').getByRole('menuitem', { name: 'Rename…', exact: true }).click()
   const renameImage = page.getByRole('dialog', { name: 'Rename image', exact: true })
-  await renameImage.getByRole('textbox', { name: 'Document name', exact: true }).fill('Edited copy')
+  await renameImage.getByRole('textbox', { name: 'Image name', exact: true }).fill('Edited copy')
   await renameImage.getByRole('button', { name: 'Rename image', exact: true }).click()
   const renamedImage = images.getByRole('button', { name: 'Open texture Edited copy', exact: true })
   await renamedImage.click({ button: 'right' })

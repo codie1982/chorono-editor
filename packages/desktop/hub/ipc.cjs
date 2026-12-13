@@ -1,3 +1,4 @@
+const { searchHub } = require('./search.cjs')
 const { createLaunchReporter } = require('./launch.cjs')
 const { createChoiceQueue } = require('./choices.cjs')
 const { basename } = require('node:path').posix
@@ -74,13 +75,15 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
     example: (collection, key) => catalog.inspect(collection, key),
     loadExample: selection => loadLibraryProject(selection, account.state().profile?.id),
     library: (page, editable) => account.request('/library?page=' + validatePage(page) + (editable === true ? '&editable=1' : '')).then(json),
+    search: (owner, scope, filters, page) => searchHub(account, owner, scope, filters, page),
     files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
     saveExample: input => saveExample(input, account.state().profile?.id),
     refresh: key => sync.refresh(key, true),
-    importFile: async (key, projectId, assetId, folder) => {
+    importFile: async (key, projectId, assetId, folder, expectedOwner, revision) => {
       const owner = account.state().profile?.id
-      if (!owner || !uuid.test(projectId) || !uuid.test(assetId)) throw new Error('Choose an asset from your library.')
+      if (!owner || expectedOwner !== owner || !uuid.test(projectId) || !uuid.test(assetId)) throw new Error('Choose an asset from your library.')
       const project = await account.request('/projects/' + projectId, {}, owner).then(json)
+      if (revision !== undefined && project.revision !== revision) throw new Error('The project changed. Refresh the search before importing.')
       const asset = project.assets.find(item => item.id === assetId)
       if (!asset) throw new Error('The selected file is no longer available.')
       const bytes = await sync.download(project, asset, owner)

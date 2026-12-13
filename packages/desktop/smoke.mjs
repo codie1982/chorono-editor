@@ -9504,7 +9504,9 @@ async function exerciseRenderProduction(application, page, profile) {
 async function smoke() {
   const profile = await mkdtemp(join(tmpdir(), 'chorono-electron-smoke-'))
   const start = performance.now()
-  const launchOptions = { executablePath, timeout: 30_000, args: [`--user-data-dir=${profile}`],
+  const launchOptions = { executablePath, timeout: 30_000, args: [
+    `--user-data-dir=${profile}`, ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+  ],
     env: { ...process.env, CHORONO_DESKTOP_SMOKE_PORT: await smokePort() } }
   let application
   let origin

@@ -1,3 +1,5 @@
+import type { CloudFilters, CloudPage, CloudScope } from './search/model'
+
 export type HubExample = { collection: string; slug: string; variant: string }
 export type ExampleCard = Omit<HubExample, 'variant'> & {
   title: string; description: string; path: string; kind: string; cover?: string; importable: boolean
@@ -17,7 +19,7 @@ export type SyncStatus = {
 }
 export type Page<T> = { items: T[]; more: boolean }
 
-type HubBridge = {
+export type HubBridge = {
   status(): Promise<HubStatus>
   signIn(): Promise<HubStatus>
   signOut(): Promise<HubStatus>
@@ -27,9 +29,18 @@ type HubBridge = {
   loadExample(value: HubExample): Promise<{ title: string; json: string }>
   library(page: number, editable?: boolean): Promise<Page<LibraryExample>>
   saveExample(value: HubExample): Promise<LibraryExample>
+  /** Search the signed-in user's Hub metadata. The main process compares owner
+   * locally and sends only allowlisted fields to /desktop-hub/search/projects
+   * and /desktop-hub/search/assets. Dates are UTC days, sizes are whole bytes.
+   * The combined view returns five rows per group, a single view up to 25.
+   * Example: search(profile.id, 'assets', { kind: 'images', q: 'logo' }, 1).
+   * No scene, timeline, undo state, player, export or script API is involved. */
+  search(owner: string, scope: CloudScope, filters: CloudFilters, page: number): Promise<CloudPage>
   files(page: number): Promise<Page<HubFile>>
   refresh(key: string): Promise<SyncStatus>
-  importFile(key: string, source: string, asset: string, folder: string): Promise<string>
+  /** Bind the selected file to its displayed owner. Search selections also
+   * carry the project revision, so a stale selection fails before download. */
+  importFile(key: string, source: string, asset: string, folder: string, owner: string, revision?: number): Promise<string>
   importExample(key: string, item: HubExample, folder: string): Promise<string>
   onStatus(callback: (state: HubStatus) => void): () => void
   onSync(callback: (key: string, state: SyncStatus) => void): () => void
