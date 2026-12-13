@@ -11,7 +11,7 @@ on:
         description: Run Windows and Ubuntu package checks
         required: true
         type: choice
-        options: [launch, upgrade]
+        options: [launch, upgrade, attach]
 
 permissions:
   contents: read
@@ -100,7 +100,7 @@ jobs:
 
   desktop-062:
     name: Desktop 0.6.2 ${{ inputs.test_062 }} (${{ matrix.target }})
-    if: inputs.test_062
+    if: inputs.test_062 == 'launch' || inputs.test_062 == 'upgrade'
     permissions:
       actions: read
       contents: read
@@ -167,3 +167,35 @@ jobs:
             test "$(dpkg-query -W -f='${Version}' chorono-editor)" = '0.6.2'
             dbus-run-session -- xvfb-run -a "$node_binary" .github/scripts/open-release.mjs '/opt/Chorono Editor/chorono-editor'
           fi
+
+  attach-062:
+    if: inputs.test_062 == 'attach' && github.ref == 'refs/heads/codex/check-editor-062-release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach only the two verified binaries to the 0.6.2 draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: d5234ca32aca5c7421c9c30d7b83fb404780d065
+        run: |
+          set -euo pipefail
+          gh run view 49085661101 -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion | grep -Fx success
+          for target in windows-x64 linux-x64; do
+            case "$target" in
+              windows-x64) run=49084826031; ext=windows-x64.zip; digest=ed91853c2f3a30c5e84fbfa69220f02e99513090fa4967ddab5a7c1eeeb0d2d1 ;;
+              linux-x64) run=49084828987; ext=ubuntu-x64.deb; digest=6bbb147b15ced5af4f9d2faf045d3941c95582a4e99fc8d75ccde35bf9c69ebb ;;
+            esac
+            gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha,conclusion | jq -e --arg sha "$SHA" '.headSha==$sha and .conclusion=="success"'
+            file="Chorono-Editor-0.6.2-$ext"
+            gh run download "$run" -R "$GITHUB_REPOSITORY" --name "chorono-editor-0.6.2-$target-signed" --dir delivery
+            echo "$digest  delivery/$file" | sha256sum -c -
+            manifest_digest="sha256:$(sha256sum "delivery/$file.manifest.json" | cut -d' ' -f1)"
+            release=$(gh release view v0.6.2 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets)
+            jq -e --arg sha "$SHA" --arg file "$file.manifest.json" --arg digest "$manifest_digest" '.isDraft and .targetCommitish==$sha and any(.assets[];.name==$file and .digest==$digest)' <<<"$release"
+            if ! jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[];.name==$file and .digest==$digest)' <<<"$release"; then
+              gh release upload v0.6.2 "delivery/$file" -R "$GITHUB_REPOSITORY"
+            fi
+          done
