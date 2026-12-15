@@ -61,7 +61,7 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }
   }
-  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs\/|\/blog(?:\/|$)|\/animations(?:\/|$)|\/dashboard(?:\/|$))/.test(target.pathname)
+  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs(?:\/|$)|\/blog(?:\/|$)|\/animations(?:\/|$)|\/dashboard(?:\/|$))/.test(target.pathname)
   const officialRelease = target.origin === 'https://github.com' &&
     /^\/codie1982\/chorono-editor\/releases\/tag\/v[0-9][a-z0-9.+-]{0,80}$/i.test(target.pathname)
   if (!target.username && !target.password && (officialPage || officialRelease || officialProfiles.has(target.href))) {
