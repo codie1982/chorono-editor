@@ -59,12 +59,12 @@ function registerHub({ ipcMain, safeStorage, shell, window, origin, profile, pro
   }
 
   if (installedProduction) {
-    if (process.env.CHORONO_ANALYTICS_DISABLED !== '1') launch = createLaunchReporter(account, appVersion)
+    if (process.env.CHORONO_ANALYTICS_DISABLED !== '1') launch = createLaunchReporter(account, appVersion, { profile, openBrowser: url => shell.openExternal(url) })
     choices = createChoiceQueue({ profile, safeStorage, account, appVersion })
     choices.start()
   }
   const commands = {
-    setLaunchSharing: allowed => launch?.setAllowed(allowed === true),
+    setLaunchSharing: (allowed, matching) => launch?.setAllowed(allowed === true, matching === true),
     recordPreference: (slug, decision) => choices?.record(slug, decision).catch(() => false) ?? false,
     status: async () => { await account.restore(); return account.state() },
     signIn: account.signIn,

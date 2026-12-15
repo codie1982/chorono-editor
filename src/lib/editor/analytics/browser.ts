@@ -1,3 +1,4 @@
+import { matchingKey, setLaunchSharing } from './launchMatching'
 import { EditorAnalytics } from './EditorAnalytics'
 import { GoogleAnalyticsTransport } from './GoogleAnalyticsTransport'
 import { ANALYTICS_CONSENT_KEY, analyticsEligible } from './policy'
@@ -11,12 +12,6 @@ function eligible(): boolean {
     enabled: process.env.NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED === '1', automated: navigator.webdriver === true,
     desktop: host.choronoDesktop === true, desktopEnvironment: host.choronoAnalyticsEnvironment,
     hostname: location.hostname, protocol: location.protocol })
-}
-
-/** Relay only the enabled state. Electron main resolves the account and build itself. */
-function setLaunchSharing(allowed: boolean) {
-  const host = window as Window & { choronoHub?: { setLaunchSharing?: (enabled: boolean) => Promise<void> } }
-  void host.choronoHub?.setLaunchSharing?.(allowed).catch(() => {})
 }
 
 /** Lazy platform adapter: importing an editor command starts no network/storage work. */
@@ -43,6 +38,7 @@ export const editorAnalytics = new EditorAnalytics({
 let owners = 0
 /** Stable listener identity survives release of a different acquiring component. */
 function changed(event: StorageEvent): void {
+  if (event.key === matchingKey && editorAnalytics.getSnapshot().choice === 'allowed') setLaunchSharing(true)
   if (event.key === null || event.key === ANALYTICS_CONSENT_KEY) editorAnalytics.synchronize()
 }
 /** Ref-counted editor lifetime, independent of dock mounts. Cross-tab changes and

@@ -1,9 +1,11 @@
+const { createDownloadLaunch } = require('./download-launch.cjs')
 const { updateTarget } = require('../updates/targets.cjs')
 
 /** Report a packaged build once per account while usage sharing is allowed.
  * A restored session and the renderer's preference may arrive in either order. */
-function createLaunchReporter(account, version) {
+function createLaunchReporter(account, version, desktop) {
   const target = updateTarget(process.platform, process.arch)
+  const download = desktop && createDownloadLaunch({ ...desktop, target, version })
   let allowed = false, pending
   const sent = new Set()
 
@@ -33,7 +35,11 @@ function createLaunchReporter(account, version) {
 
   return {
     accountChanged,
-    setAllowed(value) { allowed = value === true; accountChanged() },
+    setAllowed(value, matching = false) {
+      allowed = value === true
+      void download?.setAllowed(allowed && matching === true)
+      accountChanged()
+    },
   }
 }
 
