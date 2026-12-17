@@ -3,9 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { desktopRender, type CompositeDeliveryFormat, type DesktopRenderJob } from '@/components/desktop/desktopRender'
 import {
-  MAX_COMPOSITION_FRAMES, defaultStillHold, renderClipLength, renderCompositionFrame, renderCompositionLength, validateRenderComposition,
+  MAX_COMPOSITION_FRAMES, renderClipLength, renderCompositionFrame, renderCompositionLength, validateRenderComposition,
   type RenderComposition, type RenderCompositionClip,
 } from '@/lib/model3d/render/renderComposition'
+import { compositionRevision, emptyComposition, placeRenderLayers } from '@/lib/model3d/render/renderOutputEdit'
+import { passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { useVideoFields } from '@/components/export/VideoFields'
+import { DeliveryRange,useDeliveryRange } from './DeliveryRange'
+import { deliveryComposition,deliveryKind } from '@/lib/model3d/render/deliverySource'
+import { DeliveryFields } from './DeliveryFields'
 import { ModelNumber } from './ModelNumber'
 import { ModelOutputExport, type ModelOutputSelection } from './ModelOutputExport'
 import { ModelCompositionTimeline } from './ModelCompositionTimeline'
@@ -15,10 +21,7 @@ import { useRenderFrame } from './useRenderFrame'
 import styles from './ModelExportComposition.module.css'
 import render from './ModelRenderWorkspace.module.css'
 
-const emptyComposition: RenderComposition = { version: 1, fps: 30, layers: [
-  { id: 'object', name: 'Object', visible: true, clips: [] },
-  { id: 'base', name: 'Base', visible: true, clips: [] },
-] }
+
 const describe = (failure: unknown) => failure instanceof Error ? failure.message : String(failure)
 const jobLabel = (job: DesktopRenderJob) => job.target?.mode === 'only' ? job.target.name : job.target?.mode === 'exclude'
   ? `Scene without ${job.target.name}` : 'Scene render'
@@ -44,10 +47,18 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
   const [history, setHistory] = useState<RenderComposition[]>([])
   const [future, setFuture] = useState<RenderComposition[]>([])
   const canvas = useRef<HTMLCanvasElement>(null)
+  const saved = useRef<RenderComposition | null>(null)
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
   const operation = useRef<ExportOperation>()
   const sources = useMemo(() => new Map(output.completed.map(job => [job.id, job])), [output.completed])
   const duration = renderCompositionLength(composition, sources)
+  const [directVideo,setDirectVideo]=useState(false)
+  const [source,setSource]=useState<'job'|'layer'|'composition'>('composition')
+  const direct=!duration || source==='job'
+  const snapshot=useMemo(()=>deliveryComposition(composition,source==='layer'?selectedLayer:undefined),[composition,source,selectedLayer])
+  const video=useVideoFields(format)
+  const isVideo=deliveryKind(format)==='video'
+  const range=useDeliveryRange(source==='layer'?selectedLayer:source,duration)
   const currentFrame = Math.min(frame, Math.max(0, duration - 1))
   const firstSource = composition.layers.slice().reverse().flatMap(layer => layer.clips).map(clip => sources.get(clip.jobId)).find(Boolean)
   const width = size?.width ?? firstSource?.settings.width ?? output.job?.settings.width ?? 1080
@@ -61,12 +72,25 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
     let active = true
     desktopRender()!.getComposition(project, scene).then(result => {
       if (!active) return
+      saved.current = result
       const value = result ?? emptyComposition
       setComposition(value)
       selectLayer(value.layers.at(-1)?.id ?? '')
       initialize(true)
     }).catch(failure => { if (active) setError(describe(failure)) })
-    return () => { active = false }
+    /** Native writes are serialized. Pull an external edit into the same Undo
+     * history only if this panel still displays the snapshot that was edited. */
+    const receive = (event: Event) => {
+      const { scope, previous, next } = (event as CustomEvent).detail
+      if (scope[0] !== project || scope[1] !== scene || compositionRevision(saved.current) !== compositionRevision(previous)) return
+      saved.current = next
+      setHistory(history => [...history.slice(-29), previous ?? emptyComposition])
+      setFuture([])
+      setComposition(next)
+      play(false)
+    }
+    window.addEventListener('chorono:render-composition', receive)
+    return () => { active = false; window.removeEventListener('chorono:render-composition', receive) }
   }, [project, scene])
 
   useEffect(() => () => {
@@ -76,15 +100,15 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
   }, [])
 
   useEffect(() => {
-    if (!duration || !canvas.current) return
+    if (direct || !canvas.current) return
     const target = canvas.current
     const controller = new AbortController()
     const scratch = document.createElement('canvas')
     scratch.width = target.width
     scratch.height = target.height
     let timer: ReturnType<typeof setTimeout> | undefined
-    Promise.resolve().then(() => drawRenderComposition(scratch, renderCompositionFrame(composition, sources, currentFrame),
-      (id, i) => desktopRender()!.frame(project, scene, id, i), controller.signal)).then(() => {
+    Promise.resolve().then(() => drawRenderComposition(scratch, renderCompositionFrame(snapshot, sources, currentFrame),
+      (id, i) => desktopRender()!.frame(project, scene, id, i), controller.signal,isVideo)).then(() => {
       if (controller.signal.aborted) return
       const context = target.getContext('2d')
       context?.clearRect(0, 0, target.width, target.height)
@@ -98,14 +122,16 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
       if (!controller.signal.aborted) { setPreviewError(describe(failure)); play(false) }
     })
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [project, scene, composition, sources, duration, currentFrame, playing, width, height])
+  }, [project, scene, composition, snapshot, direct, isVideo, sources, duration, currentFrame, playing, width, height])
 
   /** Publish a local update and persist snapshots in order. Failed saves leave
    * the current edit usable, with the failure visible in the Output panel. */
   const publish = (next: RenderComposition) => {
     setComposition(next)
     setError('')
-    saveQueue.current = saveQueue.current.then(() => desktopRender()!.setComposition(project, scene, next))
+    const expected = saved.current
+    saved.current = next
+    saveQueue.current = saveQueue.current.then(() => desktopRender()!.setComposition(project, scene, next, expected))
       .catch(failure => setError(describe(failure)))
   }
   const edit = (next: RenderComposition) => {
@@ -124,19 +150,17 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
     layers.splice(after, 0, layer)
     edit({ ...composition, layers })
   }
-  const placeOutput = (jobId: string, layerId?: string, start?: number) => {
-    const source = sources.get(jobId)
-    if (!source) return
-    const lane = composition.layers.find(layer => layer.id === layerId)
-      ?? composition.layers.find(layer => layer.id === (source.target?.mode === 'only' ? 'object' : 'base'))
-      ?? composition.layers.at(-1)
-    if (!lane) return
-    const tail = Math.max(0, ...lane.clips.map(clip => clip.start + renderClipLength(clip, sources.get(clip.jobId), composition.fps)))
-    const clip = { id: crypto.randomUUID(), jobId, start: start ?? tail, inFrame: 0, outFrame: source.frameCount,
-      hold: source.frameCount === 1 ? defaultStillHold(composition.fps) : 1 }
-    if (edit({ ...composition, layers: composition.layers.map(layer => layer.id === lane.id ? { ...layer, clips: [...layer.clips, clip] } : layer) })) {
-      selectLayer(lane.id); selectClip(clip.id); setFrame(clip.start)
-    }
+  /** Insert one render selection through a single history entry. */
+  const placeOutput = (jobId: string, layerId?: string, start?: number, passes: RenderPass[] = ['beauty']) => {
+    try {
+      const next = placeRenderLayers(composition, sources, jobId, passes, start, layerId)
+      if (edit(next.composition)) {
+        setSource('composition')
+        selectLayer(next.layerId)
+        selectClip(next.clip.id)
+        setFrame(next.clip.start)
+      }
+    } catch (failure) { setError(describe(failure)) }
   }
   const moveClip = (id: string, layerId: string, start: number) => {
     const clip = composition.layers.flatMap(layer => layer.clips).find(item => item.id === id)
@@ -178,8 +202,8 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
     setBusy(true); play(false); setError(''); setStatus('Choose output location…')
     try {
       validateRenderComposition(composition, sources)
-      const frameCount = format === 'png' ? 1 : duration
-      const token = await api.beginComposite({ width, height, fps: composition.fps, frameCount, format, name })
+      const frameCount = format === 'png' ? 1 : range.count
+      const token = await api.beginComposite({ width, height, fps: composition.fps, frameCount, format, name,...(isVideo?video.options:{}) })
       if (!token) { setStatus(''); return }
       session.token = token
       const staging = document.createElement('canvas')
@@ -187,8 +211,8 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
       for (let index = 0; index < frameCount; index++) {
         signal.throwIfAborted()
         setStatus(`Preparing frame ${index + 1} of ${frameCount}…`)
-        await drawRenderComposition(staging, renderCompositionFrame(composition, sources, format === 'png' ? currentFrame : index), read, signal,
-          format === 'mp4' || format === 'webm')
+        await drawRenderComposition(staging, renderCompositionFrame(snapshot, sources, format === 'png' ? currentFrame : range.from+index), read, signal,
+          isVideo)
         const png = await compositionPng(staging)
         signal.throwIfAborted()
         await api.putComposite(token, index, png)
@@ -211,33 +235,59 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
     current?.controller.abort()
     if (current?.token) void desktopRender()!.cancelExport(current.token).catch(failure => setError(describe(failure)))
   }
-  const oddDimensions = format === 'mp4' && (width % 2 !== 0 || height % 2 !== 0)
+  const oddDimensions = isVideo && (width % 2 !== 0 || height % 2 !== 0)
   const disabled = !initialized || busy
-  const emptyFrame = useRenderFrame(output.scope, duration ? undefined : output.job?.id, Math.max(0, output.frame - 1))
+  const emptyFrame = useRenderFrame(output.scope, !direct ? undefined : output.job?.id, Math.max(0, output.frame - 1))
 
   return <section aria-label="Render export composition" className={styles.workspace}>
-    <ModelRenderOutputLibrary output={output} disabled={disabled} label={jobLabel} onAdd={placeOutput} onRerender={onRerender} />
+    <ModelRenderOutputLibrary output={output} disabled={disabled} label={jobLabel} onAdd={(id, passes) => placeOutput(id, undefined, passes?.includes('beauty') ? undefined : currentFrame, passes)} onRerender={onRerender} />
     <section className={styles.viewer} aria-label="Composition preview">
       <div className={styles.canvas}>
-        {duration ? <canvas ref={canvas} width={width} height={height} aria-label="Composited render frame" role="img" />
-          : emptyFrame?.url ? <img src={emptyFrame.url} alt="Selected render" /> : null}
+        {!direct ? <canvas ref={canvas} width={width} height={height} aria-label="Composited render frame" role="img" />
+          : emptyFrame?.url ? <img src={emptyFrame.url} style={directVideo?{background:'black'}:undefined} alt="Selected render" /> : null}
       </div>
       {previewError && <p role="alert" className={render.warning}>{previewError}</p>}
-      <div className={styles.transport}>
+      {!direct && <div className={styles.transport}>
         <button type="button" className={render.button} disabled={duration < 2 || busy}
           onClick={() => { if (currentFrame === duration - 1 && !playing) setFrame(0); play(!playing) }}>{playing ? 'Pause' : 'Play'}</button>
         <input aria-label="Composition playhead" type="range" min={0} max={Math.max(0, duration - 1)} value={currentFrame}
           disabled={duration < 2} onChange={event => { play(false); setFrame(Number(event.target.value)) }} />
         <span>{duration ? `${currentFrame + 1} / ${duration} frames` : 'Preview'}</span>
-      </div>
+      </div>}
     </section>
     <aside className={`${styles.settings} ${render.panel}`} aria-label="Output settings">
       <h2>Output</h2>
-      {!duration ? <ModelOutputExport output={output} /> : <>
+      {!!duration && <label className={render.field}>Source
+        <select value={source} disabled={disabled} onChange={e=>{
+          setSource(e.target.value as typeof source); play(false); setStatus(''); setPreviewError('')
+        }}>
+          <option value="composition">Visible layers</option>
+          <option value="layer" disabled={!currentLayer?.clips.length}>Selected layer · {currentLayer?.name}</option>
+          <option value="job" disabled={!output.job}>Original render</option>
+        </select>
+      </label>}
+      {direct ? <ModelOutputExport output={output} onBusy={setBusy} onVideo={setDirectVideo} /> : <>
         <fieldset className={render.scroll} disabled={disabled}>
           {currentClip && currentSource && <section className={render.group} aria-label="Clip settings">
-            <h3 className={render.groupTitle}>{jobLabel(currentSource)}</h3>
+            <h3 className={render.groupTitle}>{jobLabel(currentSource)} · {passNames[currentClip.pass ?? 'beauty']}</h3>
             <div className={render.fields}>
+              <ModelNumber label="Opacity (%)" value={Math.round((currentClip.opacity ?? 1) * 100)} min={0} max={100}
+                step={1} integer resetValue={100} onChange={value => changeClip({ opacity: value / 100 })} />
+              <label className={render.field}>Blend
+                <select value={currentClip.blend ?? 'source-over'} onChange={event => changeClip({ blend: event.target.value as RenderCompositionClip['blend'] })}>
+                  <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
+                </select>
+              </label>
+              {(!currentClip.pass || currentClip.pass === 'beauty') && <label className={render.field}>Mask
+                <select value={currentClip.maskClipId ?? ''} onChange={event => changeClip({ maskClipId: event.target.value || undefined, invertMask: false })}>
+                  <option value="">None</option>
+                  {composition.layers.flatMap(layer => layer.clips.filter(clip => clip.jobId !== currentClip.jobId &&
+                    (clip.pass === 'alpha' || clip.pass === 'mask')).map(clip =>
+                    <option value={clip.id} key={clip.id}>{layer.name} · {sources.get(clip.jobId)?.name} · {clip.start}</option>))}
+                </select>
+              </label>}
+              {currentClip.maskClipId && <label className={render.check}><input type="checkbox" checked={!!currentClip.invertMask}
+                onChange={event => changeClip({ invertMask: event.target.checked })} />Invert mask</label>}
               <ModelNumber label="Timeline start" value={currentClip.start} min={0} max={MAX_COMPOSITION_FRAMES - 1} step={1} integer onChange={start => changeClip({ start })} />
               {currentSource.frameCount === 1 ? <ModelNumber label="Still duration (frames)" value={currentClip.hold}
                 min={1} max={MAX_COMPOSITION_FRAMES} step={1} integer onChange={hold => changeClip({ hold })} /> : <div className={render.pair}>
@@ -259,23 +309,21 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
             <h3 className={render.groupTitle}>Delivery</h3>
             <div className={render.fields}>
               <label className={render.field}>File name<input value={name} maxLength={160} onChange={event => setName(event.target.value)} /></label>
-              <label className={render.field}>Composition format<select value={format} onChange={event => setFormat(event.target.value as CompositeDeliveryFormat)}>
-                <option value="mp4">MP4 / H.264</option><option value="webm">WebM / VP9</option>
-                <option value="sequence">PNG sequence · ZIP</option><option value="png">Current frame · PNG</option>
-              </select></label>
+              <DeliveryFields video={video} format={format} change={value=>{setFormat(value as CompositeDeliveryFormat); setStatus('')}} />
               <div className={render.pair}>
                 <ModelNumber layout="column" label="Width (px)" value={width} min={32} max={2048} step={1} integer onChange={value => setSize({ width: value, height })} />
                 <ModelNumber layout="column" label="Height (px)" value={height} min={32} max={2048} step={1} integer onChange={value => setSize({ width, height: value })} />
               </div>
               <ModelNumber label="Composition FPS" value={composition.fps} min={1} max={120} step={1} integer resetValue={30}
                 onChange={fps => edit({ ...composition, fps })} />
-              {oddDimensions && <p className={render.warning}>MP4 requires an even width and height.</p>}
+              {format!=='png' && <DeliveryRange range={range} fps={composition.fps} sequence={deliveryKind(format)==='sequence'} />}
+              {oddDimensions && <p className={render.warning}>Video requires an even width and height.</p>}
             </div>
           </section>
         </fieldset>
         <div className={render.footer}>
           {status && <p role="status" className={render.hint}>{status}</p>}
-          <button type="button" className={render.primary} disabled={disabled || !!oddDimensions} onClick={() => void deliver()}>Export composition…</button>
+          <button type="button" className={render.primary} disabled={disabled || !!oddDimensions || !!(isVideo&&video.error) || !snapshot.layers.some(l=>l.visible && l.clips.length>0)} onClick={() => void deliver()}>Export composition…</button>
           {busy && <button type="button" className={render.button} onClick={cancel}>Cancel export</button>}
         </div>
       </>}

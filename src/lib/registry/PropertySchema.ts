@@ -41,6 +41,8 @@ export interface PropertySchema {
   // ── Select options (when valueType === 'select') ──
   options?: { value: string; label: string }[]
 
+  /** Count fields reject fractional authoring values. Interpolation remains continuous. */
+  integer?: boolean
   /** Default value used when constructing a default layer instance. */
   defaultValue: number | string | boolean
 

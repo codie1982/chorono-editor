@@ -5,10 +5,10 @@ const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
+const { renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const MAX_FRAME_SOURCE = 16 * 1024 ** 2
 const MAX_SOURCE_BYTES = 2 * 1024 ** 3
-const MAX_OUTPUT_BYTES = 4 * 1024 ** 3
 const MAX_ACTIVE_JOBS = 8
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -36,6 +36,8 @@ class RenderJobs {
     this.vendor.frameRate(fps)
     const isLabel = value => typeof value === 'string' && value.length > 0 && value.length <= 512
     if (cameraId !== undefined && !isLabel(cameraId)) throw new Error('Invalid render camera.')
+    if (request.modelSourceHash !== undefined && (typeof request.modelSourceHash !== 'string' || !/^[a-f0-9]{16}$/.test(request.modelSourceHash)))
+      throw new Error('Invalid 3D source fingerprint.')
     if (range !== undefined && (!['frame', 'animation', 'camera-sequence'].includes(range) || range === 'frame' && frameCount !== 1))
       throw new Error('Invalid render range.')
     const sequence = range === 'camera-sequence'
@@ -54,16 +56,17 @@ class RenderJobs {
     if (target?.mode === 'only' && renderer !== 'cpu-embree') throw new Error('Transparent model output requires CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
-    if (settings.width * settings.height * frameCount * (settings.device === 'cpu' ? 20 : 4) > MAX_OUTPUT_BYTES)
+    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu') > MAX_OUTPUT_BYTES)
       throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
-    const state = { version: 1, id, state: 'preparing', createdAt: new Date().toISOString(),
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only')
+    const state = { version: 1, passVersion: 1, passes, id, state: 'preparing', createdAt: new Date().toISOString(),
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
       environment: environment ? this.vendor.validateEnvironment(environment) : null,
       target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,
-      cameraId, range, sceneId: project?.sceneId,
+      cameraId, modelSourceHash: request.modelSourceHash, range, sceneId: project?.sceneId,
       projectOutput: !!project, autoSave: project?.autoSave ?? false,
       name: isLabel(request.name) ? request.name : undefined,
       cameraName: isLabel(request.cameraName) ? request.cameraName : undefined,
@@ -287,6 +290,7 @@ class RenderJobs {
     const directory = projectPath(root, location)
     const state = JSON.parse(await readBounded(projectPath(directory, manifest), 2 * 1024 ** 2))
     if (state.version !== 1 || state.id !== id || !Array.isArray(state.frames) || !Array.isArray(state.sourceHashes)) throw new Error('Invalid render manifest.')
+    deliveredPasses(state)
     const { renderer, ...settings } = state.settings
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })

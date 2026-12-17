@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { NumericStepButtons } from './NumericStepButtons'
 import { NumericRangePopover } from './NumericRangePopover'
 import { formulaControlBlocked, keyedPropertyProps, useNumericPropertyInput } from './expressions/NumericPropertyContext'
 import { CalculationButton } from './expressions/CalculationButton'
 import { PropertyFormulaEditor } from './expressions/PropertyFormulaEditor'
 import { inspectNumericLiteral, numericInputExpression } from '@/lib/editor/inputExpressions/NumericInputExpression'
 import { modifierParameterAddress } from '@/lib/modifiers/parameterAnimation'
-import { numericPropertyConstraints } from '@/lib/expression/properties/NumericPropertyCapability'
+import { propertyExpressionConstraints } from '@/lib/expression/properties/PropertyExpressionCapability'
 
 interface Props {
   /** Associates the native input with an external settings label. */
@@ -88,12 +89,17 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
 export default function ScrubInput({
   id,value, onChange, onValidDraft, resetRevision, sourceRevision, mixed = false, min, max, step = 1,
   sensitivity, className = '',
-  placeholder, disableScrub, commitScrubOnRelease, disabled, title, propertyPath, fieldLabel, resetValue, resetOnContextMenu, integer, clampInput,
+  placeholder, disableScrub, commitScrubOnRelease, disabled, title, propertyPath, fieldLabel, resetValue: authoredReset, resetOnContextMenu, integer: wholeNumber, clampInput,
 }: Props) {
   const candidate = useNumericPropertyInput(propertyPath, fieldLabel)
-  const keyProps = keyedPropertyProps(candidate)
+  const keyProps = keyedPropertyProps(mixed ? null : candidate)
   let property = candidate
-  try { if (candidate?.layer) numericPropertyConstraints(candidate.layer, candidate.path) } catch { property = null }
+  let rule
+  try { if (candidate?.layer) rule = propertyExpressionConstraints(candidate.layer, candidate.path, 'number', 'constant') } catch { property = null }
+  const integer = wholeNumber ?? rule?.integer
+  const resetValue = authoredReset ?? (typeof rule?.defaultValue === 'number' ? rule.defaultValue : undefined)
+  const [focused, setFocused] = useState(false)
+  const [arrowDraft, setArrowDraft] = useState<number>()
   const owner = property?.layer
   const saved = owner && property ? numericInputExpression(owner, property.path) : undefined
   const live = owner && property ? owner.propertyExpressions?.fields[property.path] : undefined
@@ -184,11 +190,11 @@ export default function ScrubInput({
       setError('')
       setRangeAnchor(anchor)
     } else {
-      commitValue(Number.isFinite(resetValue) ? resetValue! : 0)
+      if (Number.isFinite(resetValue)) commitValue(resetValue!)
     }
   }
 
-  const secondaryHint = opensRange ? ' · Right-click to open slider' : ' · Right-click to reset'
+  const secondaryHint = opensRange ? ' · Right-click to open slider' : resetValue !== undefined ? ' · Right-click to reset' : ''
   const hint = 'Drag horizontally to scrub · Shift = 10× · Alt = 0.1×' + (canEdit ? secondaryHint : '')
 
   // Scrubber state
@@ -232,7 +238,8 @@ export default function ScrubInput({
     if (e.altKey)    perPx *= 0.1
 
     let next = dragRef.current.startVal + dx * perPx
-    if (step > 0) next = Math.round(next / step) * step
+    if (integer) next = Math.round(next)
+    else if (step > 0 && !e.altKey) next = Math.round(next / step) * step
     next = bounded(next, min, max)
     if (commitScrubOnRelease) {
       dragRef.current.draft = next
@@ -309,7 +316,9 @@ export default function ScrubInput({
           event.preventDefault(); event.stopPropagation()
           openFormula()
         }}
-        value={text}
+        value={arrowDraft !== undefined ? String(arrowDraft) : focused || dirtyRef.current || mixed || scrubbing || Math.abs(shownValue) < 0.0001
+          ? text : String(Number(shownValue.toFixed(4)))}
+        onFocus={() => setFocused(true)}
         placeholder={mixed ? 'Mixed' : placeholder}
         title={title ?? hint}
         onContextMenu={event => {
@@ -333,7 +342,7 @@ export default function ScrubInput({
           setText(draft)
           setError('')
         }}
-        onBlur={handleBlur}
+        onBlur={() => { setFocused(false); handleBlur() }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
           if (e.nativeEvent.isComposing) return
           if (canEdit && (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10')) {
@@ -365,18 +374,11 @@ export default function ScrubInput({
       {property && <button type="button" aria-label={`Edit expression for ${property.label}`} aria-haspopup="dialog" disabled={formulaDisabled} title={live ? `Live formula: ${live.formula}` : saved ? `Saved formula: ${saved.formula}` : 'Edit a numeric formula'}
         onMouseDown={event => event.preventDefault()} onClick={event => { event.preventDefault(); event.stopPropagation(); openFormula() }}
         className={`absolute right-0 top-0 z-20 h-7 w-8 rounded-r text-xs focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-40 ${saved || live ? 'text-violet-200 bg-violet-900/50' : 'text-gray-400 hover:bg-gray-700'}`}>fx</button>}
-      {standaloneCalculator && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} disabled={disabled} onResult={result => commitValue(result as number)} /></span>}
+      {standaloneCalculator && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} integer={integer} disabled={disabled} onResult={result => commitValue(result as number)} /></span>}
       {canEdit && <span className={`absolute top-px z-20 flex h-[26px] w-4 flex-col rounded border-l border-gray-600 ${hasFormulaControl ? 'right-8' : 'right-px'}`}>
-        {([1, -1] as const).map(direction => {
-          const up = direction === 1
-          const atLimit = !mixed && !dirtyRef.current && (up ? max !== undefined && shownValue >= max : min !== undefined && shownValue <= min)
-          return <button key={direction} type="button" disabled={atLimit}
-            aria-label={(up ? 'Increase ' : 'Decrease ') + inputLabel} title={up ? 'Increase' : 'Decrease'}
-            onMouseDown={event => event.preventDefault()} onClick={() => stepValue(direction)}
-            className="flex min-h-0 flex-1 items-center justify-center text-gray-300 hover:bg-gray-700 focus-visible:outline focus-visible:outline-sky-400 disabled:opacity-30">
-            <svg aria-hidden="true" width="8" height="6" viewBox="0 0 8 6"><path d={up ? 'M1 4.5 4 1.5l3 3' : 'm1 1.5 3 3 3-3'} fill="none" stroke="currentColor" /></svg>
-          </button>
-        })}
+        <NumericStepButtons key={propertyKey} label={inputLabel} value={shownValue} step={increment} min={min}
+          pending={mixed || dirtyRef.current} max={max} reset={resetValue} integer={integer} revision={sourceRevision} preview={setArrowDraft}
+          commit={commitValue} click={stepValue} />
       </span>}
       {rangeAnchor && canEdit && opensRange && <NumericRangePopover anchor={rangeAnchor} label={inputLabel}
         value={shownValue} min={min} max={max} step={step} onCommit={commitValue} onClose={() => setRangeAnchor(undefined)} />}

@@ -9,8 +9,8 @@ type Point = { x: number; y: number }
 type Bounds = Point & { width: number; height: number }
 
 const margin = 8
-const panelWidth = 198
-const panelHeight = 310
+const panelWidth = 288
+const panelHeight = 408
 const dragThreshold = 5
 const directions: Partial<Record<string, Point>> = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
@@ -43,6 +43,7 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
   const session = useRef<PointerGestureSession | null>(null)
   const [position, setPosition] = useState<Point | null>(null)
   const [height, setHeight] = useState(0)
+  const [, setViewportSize] = useState('')
   const area = bounds && viewport.current?.getBoundingClientRect()
   const artboard = bounds && canvas.current?.getBoundingClientRect()
   const host = viewport.current?.closest('[data-fullscreen-canvas], [data-desktop-ui]') ?? viewport.current?.ownerDocument.body
@@ -52,16 +53,23 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
   useLayoutEffect(() => {
     if (!visible || !panel.current) return
     const element = panel.current
-    const measure = () => setHeight(element.getBoundingClientRect().height)
+    const measure = () => {
+      setHeight(element.getBoundingClientRect().height)
+      const box = viewport.current?.getBoundingClientRect()
+      setViewportSize([box?.width, box?.height, box?.x, box?.y, window.innerWidth, window.innerHeight].join('/'))
+    }
     const observer = new ResizeObserver(measure)
     measure()
     observer.observe(element)
+    if (viewport.current) observer.observe(viewport.current)
+    window.addEventListener('resize', measure)
     return () => {
+      window.removeEventListener('resize', measure)
       observer.disconnect()
       session.current?.dispose()
       session.current = null
     }
-  }, [visible, host])
+  }, [visible, host, viewport])
   useLayoutEffect(() => {
     if (closed === previousClosed.current) return
     previousClosed.current = closed
@@ -73,7 +81,7 @@ export function QuickAppearanceWindow({ title, wide, bounds, zoom, viewport, can
 
   const document = host.ownerDocument
   const screen = { x: 0, y: 0, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }
-  const width = Math.min(wide ? 280 : panelWidth, Math.max(0, area.width - 2 * margin))
+  const width = Math.min(wide ? 352 : panelWidth, Math.max(0, Math.min(screen.width, area.width) - 2 * margin))
   const automaticHeight = Math.min(panelHeight, Math.max(32, area.height - 56))
   const maxHeight = position ? Math.min(panelHeight, screen.height - 2 * margin) : automaticHeight
   const measuredHeight = Math.min(height || maxHeight, maxHeight)

@@ -1,5 +1,7 @@
 'use client'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
+import { useHelperSelection } from '@/components/canvas/guides/HelperSelection'
+import { HelperRows } from './HelperRows'
 import { useLayerListSelection } from '@/components/layerHierarchy/useLayerListSelection'
 /**
  * BL-52 — Scene Explorer Panel
@@ -121,6 +123,7 @@ export default function SceneExplorerPanel({
   }, [layers, onSetSubtreeFlag, contextHandlers?.bulkToggleFlag])
   const branches = useLayerBranches({ layers, selectedId, selectedIds, setCollapsedIds, onSetFlag: setBranchFlag })
   const [textFilter, setTextFilter]     = useState('')
+  const helpers = useHelperSelection()
   // BL-57 C-lite — which layers have their info sub-rows expanded inline.
   // Independent of `collapsedIds` so the user can hide group children but
   // still inspect the layer's animation / effect roster.
@@ -535,6 +538,8 @@ export default function SceneExplorerPanel({
         })}
       </div>
 
+      {helpers && helpers.helpers.length > 0 && !visibilityFilters.onlyAnimated && !visibilityFilters.onlyWithEffects &&
+        Object.values(visibilityFilters.types).every(Boolean) && <HelperRows state={helpers} search={textFilter} />}
       {/* Scrollable rows */}
       <div
         ref={scrollRef}
@@ -542,7 +547,7 @@ export default function SceneExplorerPanel({
         role="tree"
         aria-label="Scene Explorer"
       >
-        {rows.length === 0 ? (
+        {rows.length === 0 ? helpers?.helpers.length ? null : (
           <div className="px-4 py-8 text-center text-[11px] text-gray-600">
             {layers.length === 0
               ? 'No layers yet — add one from the toolbar.'

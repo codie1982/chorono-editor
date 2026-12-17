@@ -1,0 +1,45 @@
+import { extra } from '../tools/extraTool'
+import { surfaceFamilies } from '../../model3d/material/toonSurface'
+
+export const materialMethods = {read:'get_model3d_material',edit:'edit_model3d_material'} as const
+const id = {type:'string',minLength:1,maxLength:128}
+const address = {ownerId:{...id,description:'Source 3D layer or project scene.'},
+  instanceId:{...id,description:'Imported instance ID, or @primitive for native objects.'},
+  nodeId:{...id,description:'Native object or direct imported node ID.'},slotId:{...id,description:'Exact slot ID from the material list.'}}
+const unit = {type:'number',minimum:0,maximum:1}
+const color = {type:'string',pattern:'^#[a-fA-F0-9]{6}$'}
+const port = {type:'object',additionalProperties:false,properties:{node:id,port:id},required:['node','port']}
+const toon = {type:'object',additionalProperties:false,minProperties:1,properties:{
+  family:{type:'string',enum:surfaceFamilies},bands:{type:'integer',minimum:2,maximum:5},
+  threshold:{type:'number',minimum:.01,maximum:.99},softness:unit,light:color,shadow:color,ink:color,
+  outline:{type:'number',minimum:0,maximum:16,description:'Width in output pixels.'},specular:unit,rim:unit,
+}}
+const node = {type:'object',additionalProperties:false,required:['id','kind'],properties:{
+  id,kind:{type:'string',enum:['color','number','mix','material','bitmap','checker','noise','normalDecode',
+    'mask','uvTransform','channelExtract','layerStack','projectImage','compositeColor']},
+  color,factor:unit,value:unit,channel:{type:'string',enum:['r','g','b','a','roughness','metalness','specular']},
+  roughness:unit,metalness:unit,specular:unit,image:{type:'integer',minimum:0,maximum:2047},
+  convention:{type:'string',enum:['opengl','directx']},strength:{type:'number',minimum:0,maximum:4},
+  opacity:unit,colorA:color,colorB:color,tilesU:{type:'integer'},tilesV:{type:'integer'},algorithm:{const:1},
+  seed:{type:'integer'},scale:{type:'number'},octaves:{type:'integer'},
+  transform:{type:'object',additionalProperties:false,properties:Object.fromEntries(
+    ['set','offsetU','offsetV','rotation','pivotU','pivotV','scaleU','scaleV'].map(key=>[key,{type:'number'}]))},
+}}
+/** Union branches are closed so mixed assignment and surface edits fail atomically. */
+function variant(kind:string,properties:Record<string,unknown>) {
+  return {type:'object',additionalProperties:false,required:['kind',...Object.keys(properties)],
+    properties:{kind:{type:'string',const:kind},...properties}}
+}
+export const materialTools = [
+  extra(materialMethods.read,'List slots in one instance. Supply nodeId and slotId together for graph, ports, users, textures and effective shader. Identical names do not imply shared identity.',{
+    ...address,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:100},
+  },['ownerId','instanceId'],true),
+  extra(materialMethods.edit,'Edit a revision-bound slot. Assign an existing material in this instance, make it unique, apply Cartoon Film, edit output or graph. Re-read before the next edit.',{
+    ...address,assetRevision:{...id,description:'Asset revision from get_model3d_material. Native slots report native.'},
+    materialId:{...id,description:'Currently bound stable ID from the slot listing.'},
+    edit:{description:'One slot or node operation. Node replacement retains its ID. The native graph validates typed ports, cycles and UV parameters.',
+      oneOf:[variant('assign',{id}),variant('unique',{name:id}),variant('cartoonFilm',{}),variant('surface',{toon}),
+        variant('addNode',{node}),variant('replaceNode',{node}),variant('removeNode',{id}),
+        variant('connect',{from:port,to:port}),variant('disconnect',{to:port})]},
+  },['ownerId','instanceId','nodeId','slotId','assetRevision','materialId','edit']),
+]

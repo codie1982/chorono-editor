@@ -1,8 +1,10 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { AnalyticsWorkspace } from '@/lib/editor/analytics/events'
 import type { MCPHost } from '@/lib/mcp/editor'
+import { SourceDocumentTracker, type SourceDraft } from '@/lib/mcp/source/SourceDocument'
+import { INITIAL_2D_SCENE_ID } from '@/lib/editor/session/Project2DWorkspace'
 import {withEditorReply} from '@/lib/mcp/output/EditorReply'
 import type { BridgeJob } from '@/lib/mcp/protocol'
 import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
@@ -18,9 +20,14 @@ async function release(pair: Pair) {
 
 /** Own one desktop pairing and poll lifetime. Web mounts stay idle. Aborted
  * requests cannot publish an old session or report a failed user action. */
-export function useMCPBridge(host: MCPHost, workspace: AnalyticsWorkspace, desktop: boolean) {
+export function useMCPBridge(host: MCPHost, workspace: AnalyticsWorkspace, desktop: boolean, draft: SourceDraft | null = null) {
   const hostRef = useRef(host)
-  hostRef.current = host
+  const [owner] = useState(() => new SourceDocumentTracker())
+  useLayoutEffect(() => {
+    if (!desktop) return
+    owner.update(host.editor.getCommittedHistory().workspace2D?.activeId ?? INITIAL_2D_SCENE_ID, draft)
+    hostRef.current = { ...host, getSourceDocument: () => owner.read() }
+  }, [desktop, host, draft, owner])
   const [enabled, setEnabled] = useState(false)
   const [connection, setConnection] = useState<Pair | null>(null)
   const [status, setStatus] = useState('Disconnected')

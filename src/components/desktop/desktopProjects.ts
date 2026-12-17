@@ -31,14 +31,14 @@ export type RecentViewport = {
   id: string; name: string; active?: boolean; size?: { width: number; height: number }; preview?: string
 }
 export type RecentProjectViewports = { '2d': RecentViewport[]; '3d': RecentViewport[] }
-export type ProjectOpenTarget = { kind: keyof RecentProjectViewports; sceneId?: string }
+export type ProjectOpenTarget = { kind: keyof RecentProjectViewports | 'image'; sceneId?: string }
 
-export interface OpenedDesktopProject { project: DesktopProject; scene: string; diskRevision: string }
+export interface OpenedDesktopProject { project: DesktopProject; scene: string; diskRevision: string; mirrorsSaved?: false }
 
 /** Native save compares the byte revision returned by the open or previous
  * save. Both expected conflicts leave the editor's unsaved source available. */
 export type DesktopProjectSaveResult =
-  | { ok: true; diskRevision: string; checkpointSaved?: boolean; mirrorsSaved?: false }
+  | { ok: true; diskRevision: string; checkpointSaved?: boolean; mirrorsSaved?: false; durable?: false }
   | { ok: false; code: 'REVISION_CONFLICT' | 'PROJECT_BUSY' }
 
 /** Profile-owned schedule for portable backups of active desktop folder projects. */
@@ -63,6 +63,7 @@ export type AssetFolderOperation = { kind: 'create'; destination: string; name: 
   | { kind: 'rename'; source: string; name: string }
 
 export interface DesktopProjects {
+  saveSceneCopy?(name: string, text: string): Promise<{ durable: boolean } | null>
   list(): Promise<{ defaultFolder: string; projects: DesktopProject[] }>
   chooseDefaultFolder(): Promise<void>
   resetDefaultFolder(): Promise<void>
@@ -70,6 +71,7 @@ export interface DesktopProjects {
   chooseDestination(): Promise<string | null>
   create(input: { name: string; scene: string; custom: boolean; preserveComposition?: boolean; previews?: ViewportPreviews }): Promise<OpenedDesktopProject>
   open(): Promise<OpenedDesktopProject | null>
+  compareSource(key: string): Promise<{ id: string; diskRevision: string; title: string; layers: number; assets: number; timelines: number }>
   openRecent(key: string): Promise<OpenedDesktopProject>
   inspectRecent(key: string): Promise<RecentProjectViewports>
   readRecentPreview(key: string, path: string): Promise<Uint8Array>

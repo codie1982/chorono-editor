@@ -79,7 +79,7 @@ Boolean/conditional extension: `resultType:'boolean'` supports `text.uppercase`,
 
 Use ordinary synchronous loops for repeated objects and staggered keyframe times. `scene.clone` and `scene.array` expose editable cloning and layouts. Both use the timeline selected by `scene.useTimeline(id)`, falling back to the first timeline when none is selected. Explicit selection is `scene.clone(handle,count,{timelineId,...options})` or `scene.array(handle,layout,{timelineId})`. Read schemas for layout patterns and instance modes. Reuse returned handles instead of guessing generated ids.
 
-For path motion, create `scene.addPath(points,{role:'motion',name:...})` or an appropriate spline, then `layer.followPath(path.id,{orientToPath:true})` and key `followPath.progress` from 0 to 1. Use capability definitions for spline parameters, trim and repeater properties.
+For path motion, reuse a Path, Spline or Path Stroke by ID from `get_scene`. If a new guide is needed, use `scene.addPath(points,{role:'motion',name:...})` or an appropriate spline. Bind `layer.followPath(path.id,{orientToPath:true})` and key `followPath.progress` from 0 to 1. Use capability definitions for spline parameters, trim and repeater properties.
 
 Manual viewport edits use object right-click → Edit motion keys and the Motion Keys dock panel. Segment/node menus and control handles edit the same native X/Y keys; preserve optional `motionTangentMode` node linkage when revising existing keys. This is separate from per-segment temporal `tangentMode`. Native easing handles cannot bend an axis whose endpoint values are equal; use an intermediate position key or an explicit spline Follow Path for that case. `Timeline.playKeyRange` is an editor-only playback preference, not an animation/export trim instruction.
 
@@ -124,4 +124,8 @@ Bake numbers/vectors/colors to linear native keys; booleans/strings to hold keys
 
 Use `clone_layers` or `scene.cloneLayers(ids, options)` to copy a selection and its descendants. Pass `layerIds` to `array_layer` or an ID array to `scene.array(ids, layout, options)` for native multi-root layout. `mirror_layers` or `scene.mirror(ids, axes, options)` accept independent origins `{axis:'x'|'y',x,y}` in composition pixels. Use `timelineIds` to limit copied tracks. Default Path Array count gives new copies. Set `orientation` to `fixed`, `tangent` or `normal`. Pin a composition frame through `timeMs` when placement must follow evaluated geometry.
 
-`assign_motion_path` and `layer.followPath` preserve omitted settings and existing progress keys when rebinding a Path or Spline. Pass `seedIfEmpty:true` and the intended timeline ID to create endpoint keys in an empty progress channel.
+`assign_motion_path` and `layer.followPath` attach the follower's pivot to a new guide and preserve omitted settings and existing progress keys. Older bindings without `attachment` keep their original placement when editing the same guide. Pass `seedIfEmpty:true` and the intended timeline ID to create endpoint keys in an empty progress channel.
+
+Use `layer.followPath(path.id,{offsetX:12,offsetY:-4})` to move the follower 12 composition pixels right and 4 up without editing the guide. Both optional numbers default to zero. Animate `followPath.offsetX` and `followPath.offsetY` independently. `perpendicularOffset` adds a separate displacement along the curve normal.
+
+For tangent alignment use `{orientToPath:true,orientToNormal:false}`. Use `{orientToNormal:true}` to align to the normal (tangent minus 90°), then add `rotationOffset` in degrees. `orientToPath:false` clears both alignment flags. Rotation has no effect on the composition axes.

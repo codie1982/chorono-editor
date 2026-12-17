@@ -1,14 +1,16 @@
 import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
-import { useCallback, useRef, type MutableRefObject } from 'react'
+import { useCallback, useRef, useState, useEffect, type MutableRefObject } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ActiveDrag } from '../types/canvasDragTypes'
 import {
-  hitTestPath, hitTestSegment, insertAnchorOnSegment, togglePathClosed,
+  setAnchor, hitTestPath, hitTestSegment, insertAnchorOnSegment, togglePathClosed,
 } from '@/lib/path/pathOps'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import type { OverrideMap } from '@/lib/evaluator'
 import { resolvePathEditGeometry } from '../pathEditGeometry'
+import { snapToGrid } from '@/lib/canvas/math/coordinateMath'
+import { getEditablePath, canEditPathPoints, withEditedPath } from '@/lib/path/editablePath'
 
 export interface UsePathEditOptions {
   editorRef: { current: EditorStateReturn }
@@ -20,9 +22,16 @@ export interface UsePathEditOptions {
   timeMs: number
   overrides?: OverrideMap
   zoom: number
+  selectedId?: string | null
+  gridStep?: number
 }
 
+export type PathAction = 'Draw' | 'Edit' | 'Add Point' | 'Remove Point'
 export interface UsePathEditReturn {
+  mode: PathAction
+  setMode(mode: PathAction): void
+  selected: readonly number[]
+  changePoints(operation: 'Remove' | 'Corner' | 'Smooth' | 'Bézier'): void
   /**
    * Pen / path-edit pointerdown on the selected path layer. Returns true if it
    * handled the event (anchor/handle drag, segment insert, or new-anchor draw);
@@ -37,12 +46,51 @@ export interface UsePathEditReturn {
 }
 
 /**
- * BL-03 / BL-66 Pen tool + path editing: drags anchors / bezier handles,
- * inserts anchors on segments, closes the path on a quick double-click of the
+ * BL-03 / BL-66 Pen tool for paths and Custom strokes. Drags anchors / bezier handles,
+ * inserts anchors on segments, closes a new contour on returning to the
  * first anchor, and appends new anchors (corner → smooth on drag) in pen mode.
  */
 export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
   const { editorRef, sceneRef, dragRef, startDrag, toolMode, timeMs, overrides, zoom } = opts
+
+  const { selectedId, gridStep = 0 } = opts
+  const [mode, setMode] = useState<PathAction>('Draw')
+  const [selected, select] = useState<number[]>([])
+  const drawing = useRef<string | null>(null)
+  useEffect(() => {
+    drawing.current = null
+    closePathClickRef.current = null
+    select([])
+    setMode('Draw')
+  }, [selectedId, toolMode])
+
+  /** One immutable command per selection, with lengths computed in layer pixels. */
+  const changePoints: UsePathEditReturn['changePoints'] = operation => {
+    const editor = editorRef.current
+    const layer = editor.getScene().layers.find(row => row.id === selectedId)
+    if (!layer || editor.isTransactionActive() || !canEditPathPoints(layer, true) || !selected.length) return
+    let path = getEditablePath(layer)!
+    const points = path.anchors
+    if (selected.some(i => !points[i])) return
+    if (operation === 'Remove') {
+      const anchors = points.filter((_, i) => !selected.includes(i))
+      path = { ...path, closed: path.closed && anchors.length >= 2, anchors }
+      select([])
+    } else for (const index of selected) {
+      const point = points[index]
+      if (operation === 'Corner') {
+        path = setAnchor(path, index, { pointType: 'corner', inX: undefined, inY: undefined, outX: undefined, outY: undefined })
+        continue
+      }
+      const before = points[index - 1] ?? (path.closed ? points.at(-1)! : point)
+      const after = points[index + 1] ?? (path.closed ? points[0] : point)
+      const dx = (after.x - before.x) / 6, dy = (after.y - before.y) / 6
+      path = setAnchor(path, index, { pointType: operation === 'Smooth' ? 'smooth' : 'corner',
+        inX: point.inX ?? point.x - dx, inY: point.inY ?? point.y - dy,
+        outX: point.outX ?? point.x + dx, outY: point.outY ?? point.y + dy })
+    }
+    editor.dispatchCommand(makeUpdateLayerCmd(layer.id, withEditedPath(layer, path), layer))
+  }
 
   // Pen-tool close-path double-click detection. First click on the path's first
   // anchor stores the timestamp; a second click within 350ms on the same anchor
@@ -52,33 +100,45 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
   const tryStartPathEdit = useCallback((
     selectedLayer: Layer, cx: number, cy: number, e: React.PointerEvent,
   ): boolean => {
-    if (!selectedLayer.path) return false
     const editor = editorRef.current
     const geometry = resolvePathEditGeometry(selectedLayer, depth25DInspectionScene(editor.getScene(),editor.viewportProjection??(editor.getScene().composition.depth25d?.enabled?'perspective':'flat2d')), timeMs, overrides)
     if (!geometry) return false
-    const { x: lx, y: ly } = geometry.worldToLocal.applyToPoint({ x: cx, y: cy })
+    const path = geometry.localPath
+    const { x: lx, y: ly } = geometry.worldToLocal.applyToPoint({ x: snapToGrid(cx, gridStep), y: snapToGrid(cy, gridStep) })
     const penHit = hitTestPath(geometry.worldPath, cx, cy, 8 / Math.max(zoom, 1e-6))
     if (penHit) {
+      if (toolMode === 'pen' && mode === 'Add Point') return true
+      if (toolMode === 'pen' && mode === 'Remove Point') {
+        if (penHit.type === 'anchor') {
+          const anchors = path.anchors.filter((_, i) => i !== penHit.anchorIndex)
+          editor.dispatchCommand(makeUpdateLayerCmd(selectedLayer.id,
+            withEditedPath(selectedLayer, { ...path, closed: path.closed && anchors.length >= 2, anchors }), selectedLayer))
+          select([])
+        }
+        return true
+      }
       // BL-03: Pen-tool double-click on FIRST anchor of an open path closes it.
       // We detect "quick second click" via the click-time ref so the first
       // click still starts a normal anchor drag — the second-within-350ms
       // upgrades to a close action and bypasses the drag.
       if (
-        toolMode === 'pen' &&
+        toolMode === 'pen' && mode === 'Draw' && !e.shiftKey &&
         penHit.type === 'anchor' &&
         penHit.anchorIndex === 0 &&
-        !selectedLayer.path.closed &&
-        selectedLayer.path.anchors.length >= 2
+        !path.closed &&
+        path.anchors.length >= 2
       ) {
         const now = performance.now()
         const last = closePathClickRef.current
-        if (last && last.layerId === selectedLayer.id && now - last.timeMs <= 350) {
+        if (drawing.current === selectedLayer.id || (last && last.layerId === selectedLayer.id && now - last.timeMs <= 350)) {
+          drawing.current = null
+          select([])
           // Second click → close the path
           closePathClickRef.current = null
-          const closed = togglePathClosed(selectedLayer.path)
+          const closed = togglePathClosed(path)
           editor.dispatchCommand(makeUpdateLayerCmd(
             selectedLayer.id,
-            { ...selectedLayer, path: closed },
+            withEditedPath(selectedLayer, closed),
             selectedLayer,
           ))
           return true
@@ -87,9 +147,13 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
         // Fall through — start the normal anchor drag for the first click
       }
 
+      const index = penHit.anchorIndex
+      const indices = e.shiftKey && !selected.includes(index) ? [...selected, index]
+        : selected.includes(index) ? selected : [index]
+      select(indices)
       editor.beginTransaction()
       dragRef.current = {
-        kind: 'pathPoint',
+        kind: 'pathPoint', anchorIndices: indices,
         layerId: selectedLayer.id,
         originalLayer: selectedLayer,
         startClientX: e.clientX,
@@ -106,31 +170,31 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
     // click point so the curve is unchanged but the user can now grab a
     // new control point. Standard Figma/Illustrator behavior. (BL-03)
     if (toolMode === 'pen') {
+      if (mode === 'Edit' || mode === 'Remove Point') { select([]); return true }
       const segHit = hitTestSegment(geometry.worldPath, cx, cy, 6 / Math.max(zoom, 1e-6))
       if (segHit) {
-        const nextPath = insertAnchorOnSegment(selectedLayer.path, segHit.segmentIndex, segHit.t)
+        select([segHit.segmentIndex + 1])
+        const nextPath = insertAnchorOnSegment(path, segHit.segmentIndex, segHit.t)
         editor.dispatchCommand(makeUpdateLayerCmd(
           selectedLayer.id,
-          { ...selectedLayer, path: nextPath },
+          withEditedPath(selectedLayer, nextPath),
           selectedLayer,
         ))
         return true
       }
 
+      if (mode === 'Add Point' || path.closed) return true
+      drawing.current = selectedLayer.id
+      select([path.anchors.length])
       // BL-66 — Click on empty area: APPEND a provisional corner anchor and
       // start a `newAnchorDraw` drag. If the user drags > 5px before release,
       // we upgrade it to a smooth anchor with bezier handles (outHandle at
       // cursor, inHandle mirrored). Pure-click commits as a corner.
-      const provisional = {
-        ...selectedLayer,
-        path: {
-          ...selectedLayer.path,
-          anchors: [
-            ...selectedLayer.path.anchors,
-            { x: lx, y: ly, pointType: 'corner' as const },
-          ],
-        },
+      const provisionalPath = {
+        ...path,
+        anchors: [...path.anchors, { x: lx, y: ly, pointType: 'corner' as const }],
       }
+      const provisional = withEditedPath(selectedLayer, provisionalPath)
       editor.beginTransaction()
       editor.previewTransaction({
         ...sceneRef.current,
@@ -144,7 +208,7 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
         anchorY: ly,
         startClientX: e.clientX,
         startClientY: e.clientY,
-        anchorIndex: provisional.path.anchors.length - 1,
+        anchorIndex: provisionalPath.anchors.length - 1,
         worldToLocal: geometry.worldToLocal,
       }
       startDrag(e)
@@ -152,7 +216,7 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
     }
 
     return false
-  }, [editorRef, sceneRef, dragRef, startDrag, toolMode, timeMs, overrides, zoom])
+  }, [editorRef, sceneRef, dragRef, startDrag, toolMode, timeMs, overrides, zoom, gridStep, mode, selected])
 
-  return { tryStartPathEdit }
+  return { tryStartPathEdit, mode, setMode, selected, changePoints }
 }

@@ -19,7 +19,7 @@ export type AssetCache = AssetElementMap
  * pins only. Font memory is opaque and its admission charge is a policy estimate.
  * Construction has no native side effects; setup/cleanup supports StrictMode.
  */
-export function useAssetCache(assets: Asset[], options: { managed?: boolean; service?: VisualAssetService; fontService?:FontAssetService; particleFrames?: ParticleFrameBindings; particleRevision?: number } = {}): AssetCache {
+export function useAssetCache(assets: Asset[], options: { managed?: boolean; suspendModels?: boolean; onModelError?: (message: string | null) => void; service?: VisualAssetService; fontService?:FontAssetService; particleFrames?: ParticleFrameBindings; particleRevision?: number } = {}): AssetCache {
   const owner = useRef<VisualMediaSession | null>(null)
   if (!owner.current) owner.current = new VisualMediaSession(options.service,options.fontService)
   const session = owner.current
@@ -33,6 +33,12 @@ export function useAssetCache(assets: Asset[], options: { managed?: boolean; ser
     setCache(session.elements(managed.current, particles.current))
     return () => session.stop()
   }, [session])
+  // The hidden 2D dock must not compete with the foreground 3D document.
+  useEffect(() => {
+    if (!options.suspendModels) return
+    const resume = session.suspendModels()
+    return () => resume()
+  }, [options.suspendModels, session])
   useEffect(() => { setCache(session.elements(managed.current, particles.current)) }, [options.particleFrames, options.particleRevision, session])
   useEffect(() => {
     const source = assetSourcePool.retainAssets(assets)
@@ -43,5 +49,12 @@ export function useAssetCache(assets: Asset[], options: { managed?: boolean; ser
     })))
     return () => source.release()
   }, [assets, options.managed, session])
+  const onModelError = options.onModelError
+  useEffect(() => {
+    if (!onModelError) return
+    const { errors } = session.snapshot()
+    const failed = assets.find(asset => asset.type === 'model3d' && errors[asset.id])
+    onModelError(failed ? errors[failed.id] : null)
+  }, [cache, assets, onModelError, session])
   return cache
 }

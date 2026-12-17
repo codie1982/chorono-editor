@@ -16,7 +16,7 @@ export interface ModelIkEdit extends ModelRigAddress {
 
 /** Resolve the source owner named by the caller and hold its asset lease only
  * during inspection or preparation. The editor owns authorization and commit. */
-async function withModelInventory<T>(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal,
+export async function withModelInventory<T>(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal,
   read: (target: NonNullable<ReturnType<typeof resolveTarget>>, inventory: ModelInventory) => T): Promise<T> {
   const target = resolveTarget(scene, address)
   if (!target) throw new Error('Choose an existing 3D source layer or project 3D scene.')

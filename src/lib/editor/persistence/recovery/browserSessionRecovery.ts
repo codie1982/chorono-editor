@@ -14,6 +14,7 @@ export interface BrowserRecoverySession {
   scene?: ChronoScene
   history?: HistoryState
   restored: boolean
+  folderBase?: SessionCheckpoint['folderBase']
   /** A previous window has a recovery pointer. Its source has not been read or adopted. */
   canResume?: boolean
   sequence: number
@@ -94,13 +95,14 @@ export async function openBrowserRecovery(databaseName?: string, mode: 'automati
     result.scene = restored.scene; result.history = restored.history; result.release = restored.release; result.restored = true
     result.warning = restored.warning ?? result.warning
     result.id = validSessionId(record.sessionId) ? record.sessionId : record.id
+    result.folderBase = record.folderBase
     result.recordId = sessionRecordKey(result.id, slotId)
     result.sequence = result.recordId === record.id ? record.sequence : 0
     if (result.recordId !== record.id || record.version === 1) {
       // A fork needs its own baseline before editing. Following the origin's
       // latest pointer on every reload would make an untouched tab drift when
       // another tab edits. Reuse the same media/budgeted save contract.
-      const metadata = { version: 2 as const, id: result.recordId, sessionId: result.id, slotId, sequence: 1, savedAt: record.savedAt }
+      const metadata = { version: 2 as const, id: result.recordId, sessionId: result.id, slotId, sequence: 1, savedAt: record.savedAt, folderBase: record.folderBase }
       let journalSafe = false
       try { journalSafe = writeSessionJournal(storage, metadata, restored.scene, restored.history) } catch { /* IDB may still succeed. */ }
       try { await saveSessionCheckpoint(restored.scene, metadata, store, undefined, undefined, restored.history) }

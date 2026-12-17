@@ -8,12 +8,32 @@ import type { Model3DResource } from '../types'
 import { MAX_MODEL_BYTES, readModelDocument } from '../source/readModelDocument'
 export type ModelLease = ResourceLease<Model3DResource>
 
+/** Detached last reservation attempt, in estimated bytes. No scene identifiers,
+ * URLs or native handles. A retry counts budget admission, not decoding. */
+interface ModelAdmission {
+  estimatedBytes: number
+  chargedBytes: number
+  protectedBytes: number
+  reason: 'model-budget' | 'shared-budget' | null
+  retry: 'none' | 'waiting' | 'accepted' | 'refused' | 'cancelled'
+}
+
+/** Persistent capacity refusal. A viewport may retry explicitly after freeing
+ * resources, but changing another layer must not cause a retry loop. */
+export class ModelBudgetError extends RangeError {
+  constructor(info: ModelAdmission, limit: number) {
+    const mib = (bytes: number) => (bytes / 1024 ** 2).toFixed(1)
+    super(`3D model preparation exceeds the managed resource budget (${info.reason}). Estimate ${mib(info.estimatedBytes)} MiB, charged ${mib(info.chargedBytes)} MiB, protected ${mib(info.protectedBytes)} MiB, model limit ${mib(limit)} MiB. One retry failed. Close unused views or choose a lower-resolution preview file. The original is unchanged.`)
+  }
+}
+
 /** Parsed model residency over the existing bounded queue/cache/source owners.
  * No scene or React ownership. Source URL identity permits shared immutable
  * model trees; each synchronous draw applies its caller's placement/camera.
  * Decoder imports and WebGL creation are lazy. Cancelled parsing settles before
  * releasing reservations; late results are disposed rather than published. */
 export class ModelAssetService {
+  private admission?: ModelAdmission
   private readonly cache = new ResidentResourceCache<Model3DResource>({ category: 'derived', label: '3D model', maxBytes: 128 * 1024 ** 2, maxEntries: 8, budget: editorResourceBudget, dispose: resource => resource.dispose() })
   private readonly reader = new BoundedBinaryReader({ maxBytes: MAX_MODEL_BYTES, budget: editorResourceBudget })
   private readonly queue = new SharedPreparationQueue<ModelLease>({ concurrency: 1, maxQueued: 32, executor: editorMediaPreparation, label: '3D model preparation', release: lease => lease.release(), discard: (key, lease) => { this.cache.invalidate(key, lease.value); lease.release() } })
@@ -29,9 +49,31 @@ export class ModelAssetService {
       () => { const pin = assetSourcePool.retainUrls([asset.url]); return () => pin.release() })
   }
   /** Readiness inventory only; no decoded objects are exposed to diagnostics. */
-  getSnapshot() { return { residency: this.cache.getSnapshot(), preparation: this.queue.getSnapshot() } }
+  getSnapshot() { return { residency: this.cache.getSnapshot(), preparation: this.queue.getSnapshot(),
+    admission: this.admission && { ...this.admission } } }
   /** Clear only unused cache data; active consumer pins remain valid. */
   clearIdle(): void { this.cache.clearIdle() }
+  /** One serialized producer owns each attempt. Wait at most 300 ms for a
+   * departing view. Cancellation during that handoff never acquires a second
+   * ticket. Native work cancelled upstream still occupies the queue until it
+   * settles. Reclaim only idle entries and never enlarge the 128 MiB budget. */
+  private async reserve(estimatedBytes: number, signal: AbortSignal) {
+    const first = this.cache.tryReserve(estimatedBytes)
+    const { chargedBytes, protectedBytes, maxBytes, entries, maxEntries } = this.cache.getSnapshot()
+    const localPressure = protectedBytes + estimatedBytes > maxBytes || entries >= maxEntries
+    const info: ModelAdmission = { estimatedBytes, chargedBytes, protectedBytes,
+      reason: first ? null : localPressure ? 'model-budget' : 'shared-budget', retry: first ? 'none' : 'waiting' }
+    this.admission = info
+    if (first) return first
+    await this.cache.waitForUnpin(estimatedBytes, 300, signal)
+    if (signal.aborted) { info.retry = 'cancelled'; throw cancelledJobError() }
+    this.cache.clearIdle()
+    const second = this.cache.tryReserve(estimatedBytes)
+    info.retry = second ? 'accepted' : 'refused'
+    if (!second) throw new ModelBudgetError(info, maxBytes)
+    return second
+  }
+
   /** Prepare bounded source, validate workload, then transfer parsed ownership.
    * The loader's own URI resolution is restricted to embedded data/blob images. */
   private async prepare(url: string, signal: AbortSignal): Promise<ModelLease> {
@@ -43,10 +85,12 @@ export class ModelAssetService {
       const digest = await crypto.subtle.digest('SHA-256', input.buffer)
       if (signal.aborted) throw cancelledJobError()
       const revision = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
-      ticket = this.cache.reserve(document.estimatedBytes)
+      ticket = await this.reserve(document.estimatedBytes, signal)
+      if (signal.aborted) throw cancelledJobError()
       const [{ GLTFLoader }, { LoadingManager, Light }, backend] = await Promise.all([
         import('three/addons/loaders/GLTFLoader.js'), import('three'), import('../render/ThreeModelBackend'),
       ])
+      if (signal.aborted) throw cancelledJobError()
       const manager = new LoadingManager()
       let dependencyFailed = false
       // GLTFLoader deliberately substitutes missing textures with null. Import

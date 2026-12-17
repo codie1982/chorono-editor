@@ -174,3 +174,16 @@ it('keeps the latest project-owned 3D source when returning to another scene or 
   expect(undone.present.projectModelScenes).toEqual([model])
   expect(undone.present.assets).toEqual([modelAsset])
 })
+
+it('consumes an internal canvas once, preserves an intentional blank and reopens both scenes', () => {
+  const base = { ...emptyScene(), implicitCanvas: true as const }
+  const seed = initHistory(base)
+  expect(project2DSceneList(seed)).toEqual([])
+  const one = activateProject2DScene(seed, 'one', { name: 'Blank' })
+  expect(project2DSceneList(one).map(item => item.id)).toEqual(['one'])
+  expect(one.present.implicitCanvas).toBeUndefined()
+  const two = activateProject2DScene(one, 'two', { name: 'Second' })
+  const reopened = readSessionProject(makeSessionProject(two, crypto.randomUUID()))
+  expect(project2DSceneList(reopened.history).map(item => item.id)).toEqual(['one', 'two'])
+  expect(seed.present.implicitCanvas).toBe(true)
+})

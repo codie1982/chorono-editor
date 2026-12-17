@@ -38,7 +38,10 @@ function buildSegment(prev: PathAnchor, curr: PathAnchor): NormalizedPathCommand
   return C(c1x, c1y, c2x, c2y, curr.x, curr.y)
 }
 
-export function bezierPathToPathDefinition(bp: BezierPath): PathDefinition {
+/** Normalize local Pen anchors without changing their handles. Legacy callers
+ * close contours with three or more points. SVG point editing also supports
+ * a two-anchor loop, including a curved segment back to the first anchor. */
+export function bezierPathToPathDefinition(bp: BezierPath, minimumClosedAnchors: 2 | 3 = 3): PathDefinition {
   const commands: NormalizedPathCommand[] = []
   if (bp.anchors.length === 0) {
     return { commands, closed: false }
@@ -48,7 +51,7 @@ export function bezierPathToPathDefinition(bp: BezierPath): PathDefinition {
   for (let i = 1; i < bp.anchors.length; i++) {
     commands.push(buildSegment(bp.anchors[i - 1], bp.anchors[i]))
   }
-  if (bp.closed && bp.anchors.length >= 3) {
+  if (bp.closed && bp.anchors.length >= minimumClosedAnchors) {
     const last = bp.anchors[bp.anchors.length - 1]
     commands.push(buildSegment(last, first))
     commands.push(Z())

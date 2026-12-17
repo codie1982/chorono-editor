@@ -4,7 +4,7 @@ import { splinePointTrackLabel } from '@/lib/spline/animation/pointPosition'
 import { handleLayerTreeKey } from '@/components/layerHierarchy/LayerTreeKeyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Asset, Layer, Track, EasingType, AnimatableProperty, ParameterWire } from '@/lib/types'
-import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
+import { addableChannels } from '@/lib/timeline/authoring/keyableChannels'
 import { findWireForProperty } from '@/lib/wiring/helpers'
 import TrackKeyframes from './glyphs/TrackKeyframes'
 import TrackValueGraph  from './TrackValueGraph'
@@ -175,13 +175,7 @@ export default function LayerTimelineSection({
   const animatedPaths = new Set(
     allTracks.map((t) => t.target.replace(`layers.${layer.id}.`, '')),
   )
-  const availableProps = ANIMATABLE_PROPERTIES.filter((p) => {
-    if (animatedPaths.has(p.path)) return false
-    return isPropertyAnimatableOn(p, layer.type)
-  })
-  for (const { path, label } of modifierParameterChannels(layer)) {
-    if (!animatedPaths.has(path)) availableProps.push({ path, label, group: 'Modifiers' })
-  }
+  const availableProps = addableChannels(layer, animatedPaths, audioContext?.scene)
 
   return (
     <div {...attributes} data-layer-depth={depth} data-context-only={contextOnly || undefined} className={`${isInSet && !isPrimary ? 'bg-blue-950/30' : ''}`}>

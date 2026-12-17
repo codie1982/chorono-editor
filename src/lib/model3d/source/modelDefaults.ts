@@ -14,8 +14,7 @@ import { assertModelSimulation } from '../simulation/modelSimulation'
 import { assertModelTextureSets } from '../texture/modelTextureSets'
 import { assertModelRigSkeletons } from '../rig/modelRigSkeletonSource'
 import { assertModelWires } from '../wiring/modelWireSource'
-/** Source box dimensions in composition pixels, independently of GPU surface resolution. */
-export const MAX_MODEL_BOX_SIDE = 4096
+export { MAX_MODEL_BOX_SIDE } from './modelBoxView'
 /** Fresh owned source defaults; camera points at the imported framing center. */
 export function modelDefaults(assetId = ''): Model3DData {
   return { version: 1, assetId, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1,

@@ -1,3 +1,4 @@
+import { applicationBuildInfo } from '../../version/applicationBuildInfo'
 import {StrictMode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
@@ -59,7 +60,7 @@ async function run(){
     for(const kind of ['editor-json','html'] as const){
       const pin=await acquireSceneText(fourSeasons,kind,{}, {resources})
       try{
-        const expected=kind==='editor-json'?JSON.stringify(fourSeasons,null,2):beforeHtml(fourSeasons).html
+        const expected=kind==='editor-json'?JSON.stringify({...fourSeasons,choronoSource:{version:1,kind:'2d',editorVersion:applicationBuildInfo.appVersion,documents:[{kind:'2d',id:'main'}],start:{kind:'2d',id:'main'}}},null,2):beforeHtml(fourSeasons).html
         const heap=browserMemoryReader.getSnapshot().heap
         check(`Four Seasons ${kind} preserves full output under 512 MiB policy`,pin.value.text===expected&&editorResourceBudget.getSnapshot().chargedBytes<=512*1024**2&&(!heap||heap.used<=768*1024**2),{layers:fourSeasons.layers.length,bytes:pin.value.byteLength,policy:editorResourceBudget.getSnapshot().chargedBytes,heap})
       }finally{pin.release()}
@@ -78,7 +79,7 @@ async function run(){
     for(const kind of ['editor-json','html','legacy-runtime-json'] as const){
       const actual=await acquireSceneText(scene,kind,{}, {resources})
       try{
-        const expected=kind==='editor-json'?JSON.stringify(scene,null,2):kind==='html'?beforeHtml(scene).html:beforeRuntime(scene)
+        const expected=kind==='editor-json'?JSON.stringify({...scene,choronoSource:{version:1,kind:'2d',editorVersion:applicationBuildInfo.appVersion,documents:[{kind:'2d',id:'main'}],start:{kind:'2d',id:'main'}}},null,2):kind==='html'?beforeHtml(scene).html:beforeRuntime(scene)
         check(`${kind} exact complete text equals stage-before workflow`,actual.value.text===expected,{bytes:actual.value.byteLength})
       }finally{actual.release()}
     }

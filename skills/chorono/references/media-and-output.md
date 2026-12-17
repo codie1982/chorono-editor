@@ -132,7 +132,21 @@ Each changed edit is one Undo step. The scene source and Animation inspector
 use the same imported-chain validation and 3D pose evaluator. Edit a thin
 layer through its source owner.
 
-For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D frame through its enabled output camera to the local Chorono Render service. Poll `get_model3d_render_job` for the completed image path or failure; `cancel_model3d_render` aborts an active job. This works even when the 2D box is displaying pre-rendered media. These tools do not render the surrounding 2D motion graphics, create a video or add the output as an asset. See `docs/tr/model3d-mcp-render.md` for limits and lifecycle.
+### Desktop render layers
+
+Read the source using `get_scene`. For a 2D box, time is composition milliseconds. A standalone project 3D scene uses its scene ID as `layerId` and model-local milliseconds. For CPU PNG choose an enabled camera without changing the active camera. Supply the complete saved render settings with device `cpu` and format `png`. The Desktop queue uses the panel's environment. Older still requests for other formats or implicit GPU settings use the local Render service.
+
+```js
+const request = { layerId, cameraId, timeMs: 500, settings,
+  background: 'transparent', target: {mode:'only', instanceId},
+  passes: ['beauty','alpha','mask'] }
+```
+
+1. Call `start_model3d_render({...request,checkOnly:true})` to validate and estimate uncompressed bytes. Select an existing instance ID or use `primitiveId` for a native object. Omit target for the entire scene. Only isolated CPU jobs offer Mask. Alpha and Mask use coverage from the verified RGBA frame. For sequences supply fps and frameCount, or replace cameraId, timeMs and frameCount with ordered shots. Both shot endpoints are inclusive. At a shared boundary the incoming shot wins.
+2. Submit `start_model3d_render(request)` and poll `get_model3d_render_job({jobId})` from the same connection and editor. Inspect the saved still or use previewIndex with previewPass for a small Beauty, Alpha or Mask thumbnail. Report missing channels or an interrupted job. Cancel active work with `cancel_model3d_render`. Desktop handles expire after one hour and are limited to 128 per broker.
+3. Read the source again before each `apply_model3d_render` and include expectedRevision and readToken. Use operation `use_render` with a zero-based index to put one frame in the unchanged source box. Use `use_sequence` without an index to bind all 2–1800 frames to the box start. The last frame holds. Optionally select a delivered `maskPass` of alpha or mask. Omit `maskJobId` for the same job. Another owned job needs a matching source, resolution, frame rate and identical camera/time per sample. Re-read before applying. Example QuickJS request `scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})`. Use `live_preview` with the current zero-based index to restore its camera. Standalone scenes have no box. Use portable editor projects or raster outputs for sequences.
+4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` with the chosen ready passes. Data clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. A mask requires another owned maskJobId and maskClipId. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
+5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, status, outputs, preview, composition, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
 
 ## Save and export
 
@@ -141,11 +155,11 @@ For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D fr
 | Editable portable project | `save_project`; local blob media is embedded and the scene remains editable |
 | Reopen existing work | `list_projects`, then `load_project` by project name |
 | Clean frame for inspection | `render_preview`; returns actual PNG image content |
-| Final 3D scene frame | `start_model3d_render`, then `get_model3d_render_job`; PNG/JPEG/WebP from Chorono Render |
+| 3D frames and layers | `start_model3d_render`, `get_model3d_render_job`, then `apply_model3d_render` |
 | Runtime playback data | `export_runtime`; preserves visual layers/visibility, embedded assets, timelines, parameters, wires, state machines and initial state. Physics ownership/recipes stay source-only because committed bake playback is carried by ordinary tracks. Inspect optimization and validation diagnostics. |
 | Vector still | `export_svg`; report unsupported-feature/export warnings |
 | Frame sequence | `export_sequence`; ZIP of images, bounded workload, no audio |
-| Preferred final 2D output | `render_2d` with `backend:'auto'`; writes PNG or integrated MP4 in the installed editor, with PNG-sequence fallback |
+| Preferred final 2D output | `render_2d` with `backend:'auto'`; legacy auto delivery supports ZIP recovery. See [explicit profiles](#delivery-profiles) |
 | Audio preview | `render_audio_preview`; real stereo PCM WAV plus peak/RMS/clipping, up to 10 seconds |
 | Audio mix | `export_audio`; stereo PCM WAV with gain automation, fades, pan and master gain, up to 120 seconds / 24 MB |
 
@@ -160,13 +174,57 @@ quality. Cancellation may keep a non-abortable encoder, renderer or consumer
 active until it actually settles; the resource panel shows pending/protected and
 failed-cleanup state. Legacy raw output helpers do not manage caller retention.
 
-MCP file output is bounded to 300 frames, 4 MP per delivered frame and 24 MiB. A 10-second sequence at 30 FPS reaches 300 frames. `render_2d` uses the bundled macOS encoder for MP4 when available. A rejected encode produces a PNG-sequence ZIP and a warning. Web editors paired with the older companion can transfer PNG frames there for finishing. Use `backend:'builtin'` to request local PNG or ZIP directly. `profile:'final-high'` draws at twice the output width and height before downsampling. For a fixed output from a state-machine scene, select `timelineIds`. Audio mixdown is a separate WAV operation.
+### Portable 3D sequences
+
+After `use_sequence`, use **File → Save Scene JSON** in Desktop to keep the
+editable model, its motion and the indexed PNG data together. A local editor
+save accepts up to 32 MiB per indexed sequence within a 64 MiB JSON file.
+Base64 and edit history count toward the file size. Other imported Blob
+assets keep their 16 MiB limit. Keep an editable source copy before binding
+a long sequence. A large embedded file can exceed the MCP scene limit
+(32 Mi characters) on `get_scene` or `validate_scene`. Report that limitation.
+Never reuse a previous write token. Read-only `render_preview` and explicit
+`render_2d` video delivery can still run without transferring the scene.
+
+### Delivery profiles
+
+MCP file output is bounded to 300 frames, 4,194,304 pixels per frame and 24 MiB.
+Large explicit desktop movies send one PNG at a time to the integrated encoder.
+This does not raise the 24 MiB final movie limit. PNG archives and retained
+render inputs keep their existing archive limits. No transport flag is needed.
+Use an unused basename. The return value includes the exported path. Omitting
+all new fields preserves legacy auto delivery with PNG archive recovery.
+
+```json
+{"intent":"video","container":"mov","codec":"hevc","includeAudio":true,"sampleRate":48000,"startTimeMs":2000,"endTimeMs":5000,"fps":24,"name":"shot-02"}
+```
+
+Send this to `render_2d` for an authored two-channel mix and 72 pictures in
+[2000, 5000) ms. For state machines pass explicit `timelineIds`. MP4 and MOV
+accept `h264` or `hevc` and AAC at 44100 or 48000 Hz. WebM uses `vp9` and
+48 kHz Opus. Select `quality` (compact, balanced, high) or `bitrateKbps`
+(100–100000). Explicit profiles fail if unavailable. Choose
+`container:"png-sequence"` without video or audio options for a ZIP.
+Keep embedded video sound muted and author audio layers separately.
+Silence fails an explicit audio request. `export_audio` still delivers WAV.
+The end time is exclusive. For an exact movie end, choose a duration of
+an integer number of frames. Check `warnings` for extra picture time at
+constant FPS. Audio covers only the requested interval.
+
+To use retained 3D frames, send `intent:"video"`, `renderJobIds` (owned
+job handles, including masks), `expectedOutputRevision` from the most
+recent status read, and `renderSource` set to original, layer or composition.
+For layer delivery set `renderClipId` from the first job. The first job sets
+dimensions. The saved composition sets timing except for original delivery.
+Use output-clock milliseconds starting on a frame boundary. Omit 2D controls
+and audio. A box in a 2D scene can instead be included with the scene mix.
+These are MCP file operations. QuickJS edits clips and cannot run an encoder.
 
 ## Editable audio clips
 
 `import_asset` places audio in the requested/current timeline at `startMs` or the current playhead. `add_audio_clip` reuses an existing audio asset. Keep the returned clip id. An audio layer is one non-destructive clip: layer `startMs/endMs` are placement; `audio.startOffsetMs` is source-in. New clips have `audio.timelineId`; legacy clips without ownership are project audio.
 
-Use `move_audio_clip`, `trim_audio_clip`, `split_audio_clip`, `set_audio_gain`, `set_audio_fades` and `patch_audio_clip`. Discover their exact schemas with `get_capabilities({toolName:...})` and use `batch_actions` in the standard catalog, or direct tools when the legacy profile advertises them. These share native editor commands and undo. Never use generic layer stretching for an audio trim. A left trim advances source-in; move preserves source-in; split shares the asset and preserves gain/fade continuity. Explicit timeline clones share existing objects/clips like visual layers; duplicate a clip for independent settings.
+Use `move_audio_clip`, `trim_audio_clip`, `split_audio_clip`, `set_audio_gain`, `set_audio_fades` and `patch_audio_clip`. Discover their exact schemas with `get_capabilities({toolName:...})` and choose direct calls or one atomic `batch_actions` edit in either profile. These share native editor commands and undo. Never use generic layer stretching for an audio trim. A left trim advances source-in; move preserves source-in; split shares the asset and preserves gain/fade continuity. Explicit timeline clones share existing objects/clips like visual layers; duplicate a clip for independent settings.
 
 Inside a procedural script, `scene.audioClip(assetId,{timelineId,startMs,name})` reuses an imported asset. Layer handles expose `audioGain(gainDb,{timeMs,timelineId})`, `audioFades({fadeInMs,fadeOutMs})`, `moveAudio(startMs,options)`, `trimAudio({startMs,endMs},options)` and `splitAudio(timeMs,options)`. The split returns the right-hand handle; all use the same native audio commands. Read signatures before calling and supply a key time for animated gain. File import and WAV rendering remain separate MCP operations.
 
@@ -174,9 +232,8 @@ Gain is linear in project data (`audio.volume`, 0..4); use `set_audio_gain` for 
 
 `get_audio_state` reports actual live sources, decode failures and meters. `render_audio_preview` creates a playable WAV and measured levels; a PNG or `evaluate_frame` cannot verify sound. Specify `timelineIds` for deterministic state-machine previews. After editing, listen to representative WAVs, check clip timing and measured gain, then save the portable project. `normalize_audio_clip` measures the trimmed source peak (default -1 dBFS) and adjusts static gain; remove gain automation first. `set_audio_master` saves master gain/mute. WAV warnings report output clipping or silence. Runtime JSON is not a mixed soundtrack.
 
-Normalization is a standalone editor measurement, not a batchable native
-mutation: `normalize_audio_clip` reports `callableInBatch:false` and is directly
-advertised only in the legacy catalog. Do not place it inside `batch_actions`
+Both catalogs advertise the standalone measurement `normalize_audio_clip`.
+It reports `callableInBatch:false`. Do not place it inside `batch_actions`
 or invent a script peak-measurement method. Other native clip edits still use
 the discovered batchable commands described above.
 
@@ -382,3 +439,15 @@ native posed geometry and reports that it omits native skeleton/weight/target
 assets. No new keyframe engine, DQ, brush, IK or Player/runtime support is claimed.
 
 The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. Use the direct inspect and set MCP tools described above when authoring this binding with MCP.
+
+## Editable images and 3D surfaces
+
+Use one connection for a private draft. `open_image_document({assetId})` reads a scene image or sheet. Omit assetId to create a new document with optional name, width and height. If the editor has a manual draft, leave it untouched. Keep the returned draftId and draftRevision. Opening, editing, discarding and applying each require fresh source authorization. `get_image_document({draftId,preview:true})` reads layer IDs, frames and PNG bytes. Read and edit previews are limited to 4 MiB.
+
+Send `edit_image_document({draftId,draftRevision,edit})` with a kind from its schema. A mask belongs to the layer ID through a reorder. Fill without selection covers the canvas. Use document pixels from the top left for rectangle corners, lasso points or the Magic Wand seed. Tolerance is 0–255 on the active cel. Empty selections fail. Moves and copies clip at the canvas. Preview a proposed operation with previewOnly before committing it. Undo and redo advance draftRevision. A successful `apply_image_document` closes the draft and creates one scene undo. Use mode save to replace the same asset for all consumers, or saveAs to make a separate asset. A changed source blocks Apply. Use `discard_image_document` to drop the private history. Closing the document or 15 minutes of inactivity also releases it.
+
+Read `get_model3d_uv` with ownerId and native objectId. Inspect page-local face, island, edge and corner IDs. Supply preview for mark, clear, cut, pin, unwrap or relax. Repeat the exact operation as edit in `edit_model3d_uv` with channelId and fingerprint. Changes to the evaluated rest mesh or channel invalidate the preview. Select up to 512 faces per solve. Use UV Editor for imported meshes.
+
+Use `get_model3d_material` with ownerId and instanceId (primary or @primitive). Select the exact nodeId and slotId and read again. Check users, texture IDs, typed graph ports, assetRevision, materialId and shaderReport. Send `edit_model3d_material` with that address, revision, materialId and a closed edit. Use unique before changing one shared slot. Re-read IDs after assigning. Cycle and incompatible port errors leave the graph unchanged. Use kind cartoonFilm for a hard two-band Cel surface. Choose CPU, Toon and PNG in Render Settings. Render Settings shows the selected slot family and the effective output. Edit Material Output returns to this slot. The GPU profile selector does not change CPU bands. The experimental GPU import and ordinary GLB viewers cannot reproduce the CPU override. Check an actual rendered frame. Keep a source Unlit surface unchanged unless the user requests lighting.
+
+QuickJS offers scene.image.open/read/edit/apply/discard, scene.uv.read/edit and scene.material.read/edit. Use one method per script and omit transport fields. Inspect pendingOperation on a dry run and use the plan token to commit. Returned data is available to the caller after the script finishes.

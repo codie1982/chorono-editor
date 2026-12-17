@@ -15,7 +15,7 @@ import {editorOutputResources,type OutputResources,type OutputScope} from '../re
 import type {ResourceLease} from '../../resources/residency'
 import { RASTER_EXTENSION } from '../raster/ImageEncoders'
 import { ZipWriter } from './ZipWriter'
-import { resolveSequenceFramePlan, sequenceFrameTimeMs, type SequenceFrameRange } from './SequenceFramePlan'
+import { resolveSequenceFramePlan, sequenceFrameTimeMs, type SequenceFramePlan, type SequenceFrameRange } from './SequenceFramePlan'
 
 export interface SequenceExportOptions extends SequenceFrameRange, Omit<RasterExportOptions,'timeMs'> {
   /** Frames per second to sample the timeline at. Default = composition.frameRate. */
@@ -55,6 +55,35 @@ export function acquireSequence(scene:ChronoScene,_assets:AssetElementMap,opts:S
     (execution.resources??editorOutputResources).run((scope,signal)=>renderSequenceOutput(scene,opts,scope,signal,onProgress,execution.maxArchiveBytes),execution))
 }
 
+/**
+ * Render an already validated plan on one continuous media clock. A sink
+ * borrows only the current frame and its child scope. Await the sink before
+ * releasing either, including on cancellation. Sequence order is zero based.
+ * ZIP downloads and direct desktop movie transfers share this sampling path.
+ */
+export async function renderSequenceFrames(scene: ChronoScene, opts: SequenceExportOptions, plan: SequenceFramePlan,
+  scope: OutputScope, consume: (index: number, image: Blob, frame: OutputScope) => Promise<void>,
+  signal?: AbortSignal, onProgress?: SequenceProgress): Promise<string[]> {
+  const media = new VisualMediaSession()
+  media.start()
+  let warnings: string[] = []
+  try {
+    for (let i = 0; i < plan.frameCount; i++) {
+      scope.check(signal)
+      const frame = scope.child()
+      try {
+        const result = await renderRasterFrame(scene, { ...opts, timeMs: sequenceFrameTimeMs(plan, i) }, frame, signal, media)
+        if (i === 0) warnings = result.warnings
+        await consume(i, result.blob, frame)
+      } finally { frame.dispose() }
+      scope.check(signal)
+      onProgress?.(i + 1, plan.frameCount)
+    }
+    scope.check(signal)
+    return warnings
+  } finally { media.stop() }
+}
+
 /** Public in-scope step for composed output/transport jobs. Invoke only inside
  * an existing OutputResources job; scope owns the returned Blob through its
  * consumer/transport. This avoids recursive admission to the same output queue.
@@ -68,24 +97,15 @@ export async function renderSequenceOutput(scene:ChronoScene,opts:SequenceExport
   const {frameCount}=plan,pattern=opts.pattern??'frame_####'
   if(pattern.length>256)throw new RangeError('Sequence filename pattern exceeds 256 characters.')
   const ext=RASTER_EXTENSION[opts.format],minPad=String(frameCount).length
-  const zip=new ZipWriter({scope,maxBytes:maxArchiveBytes}),media=new VisualMediaSession();media.start()
-  let warnings:string[]=[]
+  const zip=new ZipWriter({scope,maxBytes:maxArchiveBytes})
   let archive:ResourceLease<Blob>|undefined
   try{
-    for(let i=0;i<frameCount;i++){
-      scope.check(signal)
-      const frame=scope.child()
-      try{
-        const result=await renderRasterFrame(scene,{...opts,timeMs:sequenceFrameTimeMs(plan,i)},frame,signal,media)
-        if(i===0)warnings=result.warnings
-        await zip.addBlob(`${formatFrameName(pattern,i+1,minPad)}.${ext}`,result.blob,signal)
-      }finally{frame.dispose()}
-      onProgress?.(i+1,frameCount);scope.check(signal)
-    }
+    const warnings=await renderSequenceFrames(scene,opts,plan,scope,
+      (index,image)=>zip.addBlob(`${formatFrameName(pattern,index+1,minPad)}.${ext}`,image,signal),signal,onProgress)
     scope.check(signal);archive=zip.finishOwned()
     const held=scope.adopt(archive);archive=undefined
     return {blob:held.value,filename:`${scene.composition.id||'scene'}_sequence_${opts.format}.zip`,frameCount,warnings}
-  }finally{archive?.release();zip.dispose();media.stop()}
+  }finally{archive?.release();zip.dispose()}
 }
 
 /** Legacy raw sequence Blob. Construction/queued work is bounded, but the final

@@ -50,6 +50,17 @@ export function resolveSequenceFramePlan(
   return { fps: resolvedFps, startTimeMs, frameCount }
 }
 
+/** Warn before a constant-rate movie holds its final picture beyond a
+ * half-open range. Ignore less than one nanosecond of floating point noise.
+ * The separate audio mix still uses the selected duration in milliseconds. */
+export function videoDurationWarning(durationMs:number,frameCount:number,fps:number):string|undefined {
+  const excess=frameCount*1000/fps-durationMs
+  if(durationMs>0 && Number.isFinite(excess) && excess>1e-6) {
+    const label=excess<0.01?'<0.01':String(Number(excess.toFixed(2)))
+    return `At constant FPS the final frame extends ${label} ms past the selection. Choose a frame boundary for an exact end.`
+  }
+}
+
 /** Return the global timeline sample time for a zero-based frame index. */
 export function sequenceFrameTimeMs(plan: SequenceFramePlan, index: number): number {
   if (!Number.isSafeInteger(index) || index < 0 || index >= plan.frameCount) {

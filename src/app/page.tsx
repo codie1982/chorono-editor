@@ -69,6 +69,8 @@ import { useInteractiveRuntime } from './hooks/useInteractiveRuntime'
 import { useTimelineGhost }     from '@/components/timeline/hooks/useTimelineGhost'
 import { useFileVersioning } from './hooks/useFileVersioning'
 import { useMCPBridge } from './hooks/useMCPBridge'
+import type { ProjectRef } from '@/lib/mcp/project/documents'
+import type { SourceDraft } from '@/lib/mcp/source/SourceDocument'
 import MCPConnection, { type MCPConnectionHandle } from '@/components/MCPConnection'
 import AgentHandoffDialog from '@/components/agentHandoff/AgentHandoffDialog'
 import { buildAgentHandoffPrompt, captureAgentHandoffContext, type AgentHandoffContext, type AgentHandoffRequest } from '@/lib/agentHandoff/prompt'
@@ -99,6 +101,7 @@ import {
   makeShowAllLayersCmd,
 } from '@/lib/editor/commands-layer'
 import { makeAssignMotionPathCmd } from '@/lib/editor/commands-motion-path'
+import { canEditPathPoints } from '@/lib/path/editablePath'
 import { makeBulkDeleteKfCmd, makeKeyframeLayerSnapshotCmd, type KfDeletion } from '@/lib/editor/commands-keyframe'
 import { buildViewportTransformCommands, type PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
 import { makeAddLayerToTimelineCmd, makeRemoveLayerFromTimelineCmd } from '@/lib/editor/commands-timeline'
@@ -128,14 +131,15 @@ import type { TimelineLayerEditing } from '@/components/timeline/TimelineLayerEd
 import { settings2DSections, settingsTextureSections } from '@/components/desktop/settings/Settings2DSections'
 import { useCanvasViewPreferences } from '@/components/canvas/controls/useCanvasViewPreferences'
 import { useTextureViewSettings } from '@/components/imageEditor/useTextureViewSettings'
-import { defaultViewportCalibration } from '@/lib/geometry/guides/ViewportMeasurement'
-import { makeEditViewportHelperCmd } from '@/lib/editor/guides/measurementCommands'
+import { clearViewportCalibrationCmd } from '@/lib/editor/guides/measurementCommands'
 import { supportsPivotLink } from '@/lib/rig2d/frame'
 import { DesktopSettings } from '@/components/desktop/DesktopSettings'
 import { DRAFT_HISTORY } from '@/components/detail/DetailWorkspaceShell'
 import { HISTORY_POLICY } from '@/lib/editor/history/historyBudget'
 import { DesktopSettingsScopeProvider } from '@/components/desktop/settings/DesktopSettingsScope'
 import { SettingsFiles } from '@/components/desktop/settings/SettingsFiles'
+import { SettingsRow } from '@/components/desktop/settings/SettingsRow'
+import { SelectControl } from '@/components/inputs/NativeFieldControls'
 import { SettingsShortcuts } from '@/components/desktop/settings/SettingsShortcuts'
 import type { SettingsSection, SettingsSectionId } from '@/components/desktop/settings/desktopSettingsModel'
 import { DesktopViewportToolDock } from '@/components/desktop/DesktopViewportToolDock'
@@ -156,6 +160,7 @@ import type { PluginEffectType } from '@/lib/editor/defaultPluginEffect'
 import { makeEditLayerEffectCmd, makeEditLayerMaskCmd, type EffectEdit, type MaskEdit } from '@/lib/editor/appearance/appearanceCommands'
 import PropertiesPanel from '@/components/PropertiesPanel'
 import GeometryEditPanel from '@/components/editorGeometry/GeometryEditPanel'
+import { previewLattice } from '@/components/editorGeometry/latticeDraft'
 import { useModifierStackSession } from '@/components/editorGeometry/useModifierStackSession'
 import { MESH_UV_MAP_TYPE } from '@/lib/modifiers/mesh/MeshUVMapModifier'
 import type { SkinPaintSettings } from '@/components/skin2d/SkinPaintSettings'
@@ -185,8 +190,7 @@ import { useSplineEditSelection, type SplineEditRequest } from '@/components/spl
 import { NumericPropertyProvider } from '@/components/inputs/expressions/NumericPropertyContext'
 import { helperKindForAddItem } from '@/components/layers/add/buildAddLayerMenu'
 import type { HelperPlacementRequest } from '@/components/canvas/guides/useViewportHelpers'
-import { textToSplineData } from '@/lib/text/GlyphOutlineExtractor'
-import { newSplineLayerFromData } from '@/lib/defaults'
+import { prepareTextOutline } from '@/lib/text/prepareTextOutline'
 import TimelinePanel   from '@/components/TimelinePanel'
 import CurveEditor     from '@/components/timeline/CurveEditor'
 import DopeSheetPanel  from '@/components/dope-sheet/DopeSheetPanel'
@@ -220,7 +224,9 @@ import ChronoPlayerPanel from '@/components/panels/ChronoPlayerPanel'
 import AssetsPanel         from '@/components/panels/AssetsPanel'
 import StateMachinePanel       from '@/components/panels/StateMachinePanel'
 import ScriptConsolePanel      from '@/components/panels/ScriptConsolePanel'
-import ParticlePanel       from '@/components/particles/ParticlePanel'
+import { scaleEmitter } from '@/lib/particles/animation/emitterControls'
+import { prepareDynamicEdit } from '@/lib/timeline/authoring/dynamicEdit'
+import ParticlePanel, { ParticleGraphWorkspace } from '@/components/particles/ParticlePanel'
 import { useParticleKeyDraft } from '@/components/particles/useParticleKeyDraft'
 import { useParticleSimulationSession } from '@/components/particles/useParticleSimulationSession'
 import PhysicsSimulationsPanel, { LegacyFractureBakes } from '@/components/physics/PhysicsSimulationsPanel'
@@ -245,6 +251,7 @@ import { AppliedFracturePhysics } from '@/components/destruction/AppliedFracture
 import { DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS } from '@/components/physics/PhysicsViewportOverlayState'
 import JobsBakePanel from '@/components/bake/JobsBakePanel'
 import { GradientPreviewProvider } from '@/components/paint/GradientPreview'
+import { HelperSelectionProvider, type HelperSelection } from '@/components/canvas/guides/HelperSelection'
 import DockLayout       from '@/components/dock/DockLayout'
 import { WorkbenchWindow } from '@/components/dock/WorkbenchWindow'
 import DockOuterEdges, { ROOT_LEAF_ID } from '@/components/dock/DockOuterEdges'
@@ -264,8 +271,6 @@ import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { makeBakeRepeaterCmd } from '@/lib/editor/commands-repeater'
 import { defaultCloneAlignOptions } from '@/lib/clone/CloneAlign'
 import {
-  canCreateShapeBoundaryMesh2D,
-  newShapeBoundaryMesh2DLayer,
   newSplineBoundaryMesh2DLayer,
 } from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
 import { targetsLayer } from '@/lib/timeline/TrackTargetParser'
@@ -282,6 +287,7 @@ import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { DesktopUpdateNotice, useDesktopUpdates } from '@/components/desktop/DesktopUpdates'
 import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
+import { projectAssetUsage } from '@/lib/editor/session/ProjectAssetUsage'
 import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead, withProjectReimportedAssets } from '@/lib/editor/session/Project2DWorkspace'
 import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
 import { importedCompositionSource } from '@/lib/editor/session/External2DComposition'
@@ -304,10 +310,14 @@ import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletio
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { makeDuplicateProjectModelCmd, makeRemoveProjectModelCmd, makeRenameProjectModelCmd, makeProjectModelAssetCmd,
   type ProjectModelFrame } from '@/lib/editor/commands-project-model'
+import { useProjectClose } from '@/components/desktop/ProjectClose'
+import type { ImageProjectSave } from '@/components/imageEditor/ImageProjectSave'
 import { useDesktopProjects } from '@/components/desktop/useDesktopProjects'
 import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
+import { ModelPreviewPanel, useModelPreview, type ModelPreviewControls } from '@/components/canvas/model3d/ModelPreviewPanel'
+import { modelBoxPictureCommand } from '@/components/canvas/model3d/modelBoxPictureCommand'
 import { DesktopSceneCreation } from '@/components/desktop/DesktopSceneCreation'
 import { DesktopReleaseGate } from '@/components/desktop/DesktopReleaseGate'
 import { applicationBuildInfo } from '@/lib/version/applicationBuildInfo'
@@ -326,12 +336,18 @@ const WORKBENCH_PANEL_IDS = [
   'rig',
   'layers', 'sceneExplorer', 'canvas', 'stateMachine', 'properties', 'timeline', 'curveEditor', 'dopeSheet',
   'projectTree', 'curveModifiers', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview', 'assets',
-  'particles', 'physicsSimulations', 'destruction', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'motionKeys', 'layerEffects', 'viewportHelpers',
+  'particles', 'particleGraph', 'physicsSimulations', 'destruction', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'motionKeys', 'layerEffects', 'viewportHelpers',
+  'modelPreview',
 ]
 const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 
 // Re-enable after the composition silhouette mask acceptance in the production plan.
 const ENABLE_LAYER_MASK_CONTROLS = false
+
+/** A fresh desktop workspace has no user-created viewport or folder. */
+function blankDesktopWorkspace(): ChronoScene {
+  return { ...createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 }), implicitCanvas: true }
+}
 
 /** Cold desktop launches expose recovery as a Home action. Remounting the
  * recovery owner first retires the blank workspace and all its subscriptions. */
@@ -375,11 +391,13 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const openDesktopSettings = useCallback((section: SettingsSectionId = 'general') => setSettingsSection(section), [])
   const closeDesktopSettings = useCallback(() => setSettingsSection(undefined), [])
   const [desktopMotionPath, setDesktopMotionPath] = useState(true)
+  const [fullDetail2D, setFullDetail2D] = useState(false)
   const [quickAppearance, setQuickAppearance] = useState(true)
   useEffect(() => {
     if (!desktop) return
     try {
       setDesktopMotionPath(localStorage.getItem('chorono.desktop.motion-path') !== 'off')
+      setFullDetail2D(localStorage.getItem('chorono.desktop.full-detail-2d') === 'on')
       setQuickAppearance(localStorage.getItem('chorono.desktop.quick-appearance') !== 'off')
       setGraphicsViewportLayout(localStorage.getItem('chorono.desktop.viewport-gallery-layout') === 'grid' ? 'grid' : 'mosaic')
       setSelectionContainMode(localStorage.getItem('chorono.desktop.selection-containment') === 'inside' ? 'inside' : 'touching')
@@ -387,13 +405,21 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     catch { /* The session default remains available without storage. */ }
     return desktopProjects()?.onOpenSettings?.(openDesktopSettings)
   }, [desktop, openDesktopSettings])
+  /** Select the local preview LOD policy without changing the scene or export. */
+  const updateFullDetail2D = (full: boolean) => {
+    setFullDetail2D(full)
+    try {
+      if (full) localStorage.setItem('chorono.desktop.full-detail-2d', 'on')
+      else localStorage.removeItem('chorono.desktop.full-detail-2d')
+    } catch { toast.warning('Preference applies only to this session. Local storage is unavailable.') }
+  }
   const updateDesktopMotionPath = (visible?: boolean) => {
     setDesktopMotionPath(visible ?? true)
     try {
       if (visible === undefined) localStorage.removeItem('chorono.desktop.motion-path')
       else localStorage.setItem('chorono.desktop.motion-path', visible ? 'on' : 'off')
     }
-    catch { /* Keep the current editor preference. */ }
+    catch { toast.warning('Preference applies only to this session. Local storage is unavailable.') }
   }
   const updateQuickAppearance = (visible?: boolean) => {
     setQuickAppearance(visible ?? true)
@@ -401,20 +427,30 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       if (visible === undefined) localStorage.removeItem('chorono.desktop.quick-appearance')
       else localStorage.setItem('chorono.desktop.quick-appearance', visible ? 'on' : 'off')
     }
-    catch { /* Keep the current editor preference. */ }
+    catch { toast.warning('Preference applies only to this session. Local storage is unavailable.') }
   }
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
   const [showModelProjectTree, setShowModelProjectTree] = useState(true)
+  useEffect(() => {
+    if (!desktop) return
+    try { setShowModelProjectTree(localStorage.getItem('chorono.desktop.gallery-panel') !== 'hidden') } catch { /* Use default. */ }
+  }, [desktop])
+  const showGalleryPanel = (visible: boolean) => {
+    setShowModelProjectTree(visible)
+    try { localStorage.setItem('chorono.desktop.gallery-panel', visible ? 'open' : 'hidden') } catch { /* Session only. */ }
+  }
   const [sceneNameDialog, setSceneNameDialog] = useState<{ id: string; name: string; document: AbortSignal }>()
   const creatingModel = useRef(false)
   const [saveProjectCopy, setSaveProjectCopy] = useState(false)
+  const [creationMode, setCreationMode] = useState<'2d' | '3d' | 'image'>('2d')
+  const lastDocument = useRef<import('@/components/desktop/projectDocuments').DocumentRef>()
   const [startProjectCreation, setStartProjectCreation] = useState(false)
   const desktopModeRef = useRef<DesktopMode>('2d')
   const previews = useViewportPreviews()
 
   // ── Central scene state with history + transactions ──────────────────────
   const [initialScene] = useState(() => session.scene ?? (desktop
-    ? createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 })
+    ? blankDesktopWorkspace()
     : createChoronoDemo()))
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history, undefined, desktop ? selectedDesktopMode : '2d')
@@ -448,6 +484,9 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     if (linkedTexture && linkedTexture.detailId !== detailId)
       setLinkedTexture(current => current === linkedTexture ? undefined : current)
   }, [desktopMode, linkedTexture, detailId])
+  const imageCloseState: ImageProjectSave['closeState'] = useRef(null)
+  const imageLeave = useRef<null | (() => Promise<boolean>)>(null)
+  const switchingImage = useRef(false)
   const [textureEditing, setTextureEditing] = useState(false)
   const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; layerTarget?: LayerTextureTarget; meshTexture?: { layerId: string; expectedAssetId: string }; surfaceMask?: { id: string; timeMs: number }; document: AbortSignal } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
@@ -645,6 +684,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
    *  auto-pause (false). Wraps only if some timeline plays forever. */
   const wrapAtEnd = useMemo(() => hasInfinitePlayback(scene.timelines), [scene.timelines])
   const selectedLayer = scene.layers.find((l) => l.id === selectedLayerId) ?? null
+  const previewLayer = selectedLayerIds.size <= 1 && selectedLayer?.type === 'model3d' ? selectedLayer : null
+  const previewState = useModelPreview(editor.getDocumentSignal(), previewLayer?.id ?? null)
   const selectedMeshAppearance=selectedLayer?.mesh2d?.appearance
   const selectedMeshTexture=selectedMeshAppearance?.kind==='texture'
     ?scene.assets.find(asset=>asset.id===selectedMeshAppearance.textureAssetId&&asset.type==='image')
@@ -698,7 +739,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     setMeshEditTools(previous => ({ ...previous, ...patch }))
   }, [])
   useEffect(() => {
-    setMeshEditTools(previous => previous.targetWeld ? { ...previous, targetWeld: false } : previous)
+    setMeshEditTools(previous => previous.targetWeld || previous.addVertex ? { ...previous, targetWeld: false, addVertex: false } : previous)
   }, [selectedLayerId, geometryEdit.active, geometryEdit.mode, editor.getDocumentSignal()])
   const componentSelectionKey = JSON.stringify([selectedLayerId,geometryEdit.active,geometryEdit.mode,selectedLayer?.mesh2d ? meshSelection?.ids : splineEdit.ids])
   useEffect(()=>setEditPivot(null),[componentSelectionKey,editor.getDocumentSignal()])
@@ -709,25 +750,16 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   }, [pendingSplineResult, selectedLayerId, selectedLayer?.spline, splineEdit.enter])
   const frameRate     = scene.composition.frameRate
 
-  // Auto-switch the right-hand dock column to the Particle tab whenever the
-  // user selects a particleEmitter layer — saves an extra click. Switching
-  // BACK to Properties is left to the user (no auto-revert on deselection).
-  //
-  // ⚠️ Critical: depend on `dispatchTab` (stable — wrapped in useCallback([])
-  // inside the hook), NOT on the wrapping `dock` object. `useDockLayout()`
-  // returns a fresh object literal every render, so including `dock` as a
-  // dep would re-fire this effect on every tab click: user clicks Properties
-  // → layout state updates → dock ref changes → effect re-runs → snaps the
-  // tab back to Particle → user can't escape the panel. Bug fix.
-  const { dispatchTab } = dock
+  // Restore also handles the compact desktop layout, where Particle starts
+  // closed. Only selection can request focus, so users can still switch tabs.
+  const { dispatchRestorePanel } = dock
   useEffect(() => {
-    if (selectedLayer?.type === 'particleEmitter') {
-      dispatchTab('properties-leaf', 'particles')
-    }
-  }, [selectedLayer?.id, selectedLayer?.type, dispatchTab])
+    if (selectedLayer?.type === 'particleEmitter') dispatchRestorePanel('particles', 'properties')
+  }, [selectedLayer?.id, selectedLayer?.type, dispatchRestorePanel])
 
   // ── Asset cache: loads images/videos referenced in scene.assets ──────────
-  const assetCache = useAssetCache(scene.assets, { managed: true, particleFrames: particleSimulation.session, particleRevision: particleSimulation.revision })
+  const hideMainDock = !!detail.session || !graphicsOpen
+  const assetCache = useAssetCache(scene.assets, { managed: true, suspendModels: hideMainDock, particleFrames: particleSimulation.session, particleRevision: particleSimulation.revision })
 
   // Active timeline's work area confines playback to a sub-range when set.
   const activeWorkArea = useMemo(() => {
@@ -759,7 +791,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const toggleUserPreview = useCallback(() => togglePreview('user'), [togglePreview])
 
   const detailHeaderRef = useInactiveDetailSurface<HTMLElement>(!!detail.session)
-  const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
   const gameWorkspace = editor.committedHistory.gameWorkspace
   const [gameBuildOutput, setGameBuildOutput] = useState<GameBuildOutput>()
@@ -823,7 +854,22 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const [mcpTimelineIds, setMCPTimelineIds] = useState<string[] | null>(null)
   const playbackScene = useMemo(() => mcpTimelineIds ? { ...scene, timelines: scene.timelines.filter(t => mcpTimelineIds.includes(t.id)), stateMachines: [] } : scene, [scene, mcpTimelineIds])
   const runtime = useInteractiveRuntime(playbackScene, { playbackDriven: isPlaying })
+  const mcpDraft: SourceDraft | null = activeLinkedTexture || textureEditing || textureWorkspace?.document === editor.getDocumentSignal()
+    ? { kind: 'image', targetId: activeLinkedTexture ? detailId : textureWorkspace?.asset?.id }
+    : detail.session
+      ? { kind: detail.session.layer.type === 'model3d' ? 'model3d' : 'detail', targetId: detail.session.layer.id }
+      : gamePreviewActive ? { kind: 'preview' } : null
+  const renderApi = desktop && desktopRender()
   const mcp = useMCPBridge({ editor, assets: assetCache, selectedTimelineId: selectedTlId, currentTimeMs, isPlaying,
+    render: renderApi ? { api: renderApi, get projectKey() { return projects.project?.key } } : undefined,
+    project: {
+      assertReady: assertProjectReady,
+      select: selectProjectDocument,
+      edit2D(change, stamp) {
+        assertProjectReady()
+        return scenes2D.edit(change, stamp)
+      },
+    },
     simulationFamilyBake: { rope: ropeBake, cloth: clothBake, liquid: liquidBake, smoke: smokeBake },
     getLayerSelection,
     setLayerSelection: (!desktop || graphicsOpen) && !detail.session && !gamePreviewActive ? selection => {
@@ -844,7 +890,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     setParameter: runtime.setParamOverride, dispatchEvent: runtime.dispatchSMEvent,
     getAudioState: () => audioTransport.getState(),
     getAgentHandoff: id => agentHandoffStore.get(id),
-  }, visibleWorkspace, desktop)
+  }, visibleWorkspace, desktop, mcpDraft)
   const [pendingAgentHandoff, setPendingAgentHandoff] = useState<{
     intent: 'edit' | 'ask'; context: AgentHandoffContext
   } | null>(null)
@@ -1171,7 +1217,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     label: importLabel, progress: importProgress, cancel: cancelImports,
   } = useImport({
     dispatchCommand, getDocumentSignal: editor.getDocumentSignal, getScene: editor.getScene,
-    allowCompositionModels: !desktop,
+    viewport: assetCache.media,
+    allowCompositionModels: !desktop || (graphicsOpen && !detail.session && !textureEditing && !gamePreviewActive),
     canWriteProjectAssets: () => !detail.session && !textureEditing && !gamePreviewActive && !editor.isTransactionActive(),
     selectedTimelineId: selectedTlId, currentTimeMs,
     onSelectLayer: (id) => selectLayer(id),
@@ -1186,6 +1233,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     const model = imported?.layers.find(layer => layer.type === 'model3d')
     if (!model || documentSignal.aborted) return false
     placeGameLibrarySource('model', model.id, gameFolder)
+    lastDocument.current = { kind: '3d', id: model.id }
     if (desktopModeRef.current === '3d') openItemDetail(model.id)
     return true
   }
@@ -1211,7 +1259,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry, captureOutgoing = true, closedTextureDraft = false) => {
     if (detail.session || textureEditing && !closedTextureDraft || editor.isTransactionActive()) return
     if (entry === 'game' && !modeRegistry.has('game-engine')) return
-    if (entry === 'home') { showProjectCenter(); return }
+    if (entry === 'home') { showProjectCenter(false, false, undefined, closedTextureDraft); return }
     if (welcome.isOpen) welcome.close()
     const mode = entry === 'graphics' ? '2d' : entry
     if (desktopModeRef.current === mode) return
@@ -1248,6 +1296,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     if (desktop) changeDesktopWorkspace('texture')
     else handlePause()
     setShowProjectDrawer(false)
+    if (asset) lastDocument.current = { kind: 'image', id: asset.id }
     setTextureWorkspace({ asset, document: editor.getDocumentSignal(),
       layerTarget: typeof target === 'object' ? target : undefined,
       meshTexture: typeof target === 'string' && asset?.type === 'image' ? { layerId: target, expectedAssetId: asset.id } : undefined,
@@ -1384,11 +1433,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const selectedSmokePhysics = scene.physics?.world?.gases?.some(gas => gas.layerId === selectedLayerId)
 
   // ── Layer commands ───────────────────────────────────────────────────────
+  const pendingPath = useRef<{ source: string; target?: string; document: AbortSignal } | null>(null)
   /** Activate native creation from registry defaults, or use the layer's
    * dedicated insertion workflow. Native shapes exit runtime Preview/playback
    * without modifying existing source and return true to keep the palette open.
    * Shape gestures own insertion/undo; choosing a tool alone writes no history. */
-  const addLayer = useCallback((kind: string, origin?: { x: number; y: number }) => {
+  const addLayer = useCallback((kind: string, origin?: { x: number; y: number }, followerId?: string) => {
     if (editor.isTransactionActive()) return
     if (kind === 'empty3dScene') { void importAnyFile(createEmptyModelFile()); return }
     const helperKind = helperKindForAddItem(kind)
@@ -1428,10 +1478,11 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       console.warn(`addLayer: unknown layer kind "${kind}"`)
       return
     }
-    const l = def.createDefault()
-    // Both menus arm the same tool without source/history writes. A context
-    // origin is a visual reference; actual pointer-down starts the gesture.
-    if (shapeCreation.choose(kind, l, () => def.createDefault(), origin)) {
+    const fresh = def.createDefault()
+    const { width: w, height: h } = editor.getScene().composition
+    const l = fresh.particleEmitter ? scaleEmitter(fresh, Math.max(1, Math.min(4, Math.min(w,h) / 540))) : fresh
+    // Menus only arm the tool. Pointer-down owns the placement origin.
+    if (shapeCreation.choose(kind, l, () => def.createDefault())) {
       setManualPreview(false)
       runtime.stopSegment()
       handlePause()
@@ -1445,6 +1496,13 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     // BL-66: paths start empty — auto-switch to Pen tool so the next click
     // on the canvas places the first anchor.
     if (kind === 'bezierPath' || kind === 'motionPath') {
+      pendingPath.current = { source: l.id, target: followerId, document: editor.getDocumentSignal() }
+      setPathPickMode(null)
+      setManualPreview(false)
+      runtime.stopSegment()
+      handlePause()
+      setSplineDrawKind(null)
+      setPanMode(false)
       setToolMode('pen')
     }
   }, [dispatchCommand, selectLayer, editor.isTransactionActive, editor.viewportProjection, editor.getDocumentSignal,
@@ -1452,29 +1510,27 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     shapeCreation.choose, shapeCreation.close, runtime.stopSegment, importAnyFile, armSplineDrawing,
     selectedLayer, currentTimeMs, cancelBonePlacement])
 
-  // BL-73 Sprint 6 — Convert a text layer into editable spline glyph outlines.
-  // Async: lazily fetches + parses the font (opentype.js) before building the
-  // granular spline data, then adds it as a new spline layer at the text's pos.
+  /** Replace text in place after asynchronous font preparation. Never apply
+   * an old result to a new document, gesture or changed source. */
   const convertTextToSpline = useCallback(async () => {
-    const layer = scene.layers.find((l) => l.id === selectedLayerId)
+    const source = editor.getScene(), layer = source.layers.find(l => l.id === selectedLayerId)
     if (layer?.type !== 'text' || !layer.text?.value) return
-    const document=editor.getDocumentSignal()
+    const signal = editor.getDocumentSignal()
     try {
-      const data = await textToSplineData(layer.text.value, layer.text.fontSize ?? 48,undefined,{signal:document})
-      if(document.aborted)return
-      if (!data) { toast.info('No drawable glyphs to convert'); return }
-      const splineLayer = newSplineLayerFromData(data, {
-        name: `${layer.name} Outlines`,
-        x: layer.transform.x,
-        y: layer.transform.y,
-      })
-      dispatchCommand(makeAddLayerCmd(splineLayer))
-      selectLayer(splineLayer.id)
+      if (isPlaying || manualPreview || detail.session || editor.isTransactionActive()) throw new Error('Finish playback or the current edit before converting.')
+      const command = await prepareTextOutline(source, layer, signal, family =>
+        confirm(`The project has no outline file for ${family}. Use Geist fitted to the displayed text bounds? Glyphs may differ. Cancel to import the original TTF, OTF or WOFF font first.`))
+      if (signal.aborted || !command) return
+      if (editor.isTransactionActive() || editor.getScene() !== source) throw new Error('The scene changed during conversion. Convert again.')
+      dispatchCommand(command)
+      selectLayer(layer.id)
+      splineEdit.clear()
+      openSplineTools()
     } catch (err) {
-      if(document.aborted)return
+      if (signal.aborted) return
       toast.error('Text → Spline failed: ' + (err as Error).message)
     }
-  }, [scene.layers, selectedLayerId, dispatchCommand, selectLayer,editor.getDocumentSignal])
+  }, [editor, selectedLayerId, dispatchCommand, selectLayer, splineEdit.clear, openSplineTools, isPlaying, manualPreview, detail.session])
 
   /** Native static geometry conversion, shared by the multi-selection context
    * menu and Edit dock. Admission preserves existing drivers/references. */
@@ -1498,20 +1554,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       toast.success(`Created "${mesh.name}" — source spline was preserved`)
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Spline could not be converted to Mesh2D')
-    }
-  }, [scene.layers, selectedLayerId, dispatchCommand, selectLayer])
-
-  /** Create a separate, source-linked Mesh2D from a supported closed shape. */
-  const createMesh2DFromShape = useCallback(() => {
-    const source = scene.layers.find(layer => layer.id === selectedLayerId)
-    if (!source || !canCreateShapeBoundaryMesh2D(source)) return
-    try {
-      const mesh = newShapeBoundaryMesh2DLayer(source)
-      dispatchCommand(makeAddLayerCmd(mesh))
-      selectLayer(mesh.id)
-      toast.success(`Created "${mesh.name}" — source shape was preserved`)
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Shape could not be converted to Mesh2D')
     }
   }, [scene.layers, selectedLayerId, dispatchCommand, selectLayer])
 
@@ -1563,6 +1605,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   // act in-context: in the timeline it strips the layer's animation, elsewhere
   // (canvas / layer list) it deletes the layer itself.
   const activePanelRef = useRef<EditorPanel>('canvas')
+  const helperActions = useRef<HelperSelection | null>(null)
+  const [hasHelpersSelected, setHasHelpersSelected] = useState(false)
+  const duplicateHelpers = () => helperActions.current?.apply({ kind: 'copy', offset: { x: 16, y: 16 } })
+  const removeHelpers = () => helperActions.current?.apply({ kind: 'remove' })
   useEffect(() => {
     const updatePanel = (e: Event) => {
       const panel = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-panel]')?.dataset.panel
@@ -1898,6 +1944,13 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const [quickStackTarget, setQuickStackTarget] = useState<{ layerId: string; kind: 'effect' | 'geometry'; id: string }>()
   const uvQuickTarget = useMemo(() => meshUVEditId && selectedLayerId
     ? { layerId: selectedLayerId, kind: 'geometry' as const, id: meshUVEditId } : undefined, [meshUVEditId, selectedLayerId])
+  const latticeDraft = modifierSession.lattice && selectedLayer?.modifierStack?.modifiers.includes(modifierSession.lattice.base)
+    && selectedLayerIds.size <= 1 && !selectedLayer.locked && !selectedLayer.frozen && !selectedLayer.hidden &&
+    modifierSession.selected === modifierSession.lattice.base.id && !meshUVEditId &&
+    quickStackTarget?.kind !== 'effect' ? modifierSession.lattice : undefined
+  const latticePreview = useMemo(() => latticeDraft && selectedLayerId
+    ? previewLattice(layerIsolation.scene,selectedLayerId,latticeDraft).scene : undefined,
+    [latticeDraft,selectedLayerId,layerIsolation.scene])
   const activeQuickStackTarget = uvQuickTarget ?? (quickStackTarget?.layerId === selectedLayerId &&
     (quickStackTarget.kind === 'effect'
       ? selectedLayer?.effectsChain?.some(row => row.id === quickStackTarget.id)
@@ -1933,12 +1986,22 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     dock.dispatchRestorePanel('geometryEdit', 'properties')
   }, [editLayerEffect, selectLayer, dock.dispatchRestorePanel])
 
+  /** Use the same atomic edit for keyed ramp leaves and grouped emitter
+   * controls. Refuse partial key sets or stale pointer releases. */
   const updateLayer = useCallback((next: Layer) => {
     const prev = scene.layers.find((l) => l.id === next.id)
-    if (!prev) return
+    if (!prev || editor.getScene() !== scene) return
+    if (selectedTlId && isAutoKeyActive()) {
+      const plan = prepareDynamicEdit(scene, prev, next, selectedTlId, timelineAuthoring.localTimeMs)
+      if (plan) {
+        if (plan.command && !plan.diagnostics.length) dispatchCommand(plan.command)
+        else toast.warning('Cannot key this edit', { detail: plan.diagnostics.map(d => d.reason).join(' ') })
+        return
+      }
+    }
     dispatchCommand(makeUpdateLayerCmd(next.id, next, prev))
     autoKeyChangedProps(prev, next)
-  }, [scene.layers, dispatchCommand, autoKeyChangedProps])
+  }, [scene, editor.getScene, selectedTlId, isAutoKeyActive, timelineAuthoring.localTimeMs, dispatchCommand, autoKeyChangedProps])
 
   /** Inline-rename a layer (LayerPanel double-click). Single undo step. */
   const renameLayer = useCallback((id: string, name: string) => {
@@ -2003,27 +2066,41 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [pathPickMode])
 
-  // BL-66 — Pen Tool keyboard handling
-  //   • Enter         → finish drawing (keep open path, switch back to select)
-  //   • Escape        → cancel drawing: delete the in-progress path layer if it
-  //                     has < 2 anchors, otherwise just exit pen mode
-  useEffect(() => {
-    if (toolMode !== 'pen') return
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (e.key !== 'Enter' && e.key !== 'Escape') return
-      e.preventDefault()
-      const sel = scene.layers.find(l => l.id === selectedLayerId)
-      if (e.key === 'Escape' && sel?.type === 'path' && (sel.path?.anchors.length ?? 0) < 2) {
-        dispatchCommand(makeDeleteLayerCmd(sel))
+  /** Bind a deliberately drawn guide only after Done, never during provisional
+   * drags. Cancelling preserves the previous link and unrelated layers. */
+  const finishPath = (cancel: boolean) => {
+    if (editor.isTransactionActive()) return
+    const pending = pendingPath.current
+    pendingPath.current = null
+    const source = editor.getScene().layers.find(layer => layer.id === selectedLayerId)
+    if (pending && !pending.document.aborted && pending.source === source?.id) {
+      const incomplete = (source.path?.anchors.length ?? 0) < 2
+      if (pending.target) {
+        if (cancel || incomplete) dispatchCommand(makeDeleteLayerCmd(source))
+        else assignMotionPathToLayer(pending.target, pending.source)
+        selectLayer(pending.target)
+      } else if (cancel && incomplete) {
+        dispatchCommand(makeDeleteLayerCmd(source))
         selectLayer(null)
       }
-      setToolMode('select')
+    }
+    setToolMode('select')
+  }
+  // Only an explicit new guide can be cancelled as a whole. Escape while
+  // editing an existing contour must never delete the source layer.
+  useEffect(() => {
+    if (toolMode !== 'pen') { pendingPath.current = null; return }
+    if (pendingPath.current?.source !== selectedLayerId) pendingPath.current = null
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (e.defaultPrevented || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return
+      if (e.key !== 'Enter' && e.key !== 'Escape') return
+      e.preventDefault()
+      finishPath(e.key === 'Escape')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toolMode, scene.layers, selectedLayerId, dispatchCommand, selectLayer])
+  }, [toolMode, finishPath])
   // BL-60 Faz 3 — canvas selection containment mode (only matters with a
   // selection tool active). Default 'touching' = Figma-style permissive.
   const [selectionContainMode, setSelectionContainMode] = useState<SelectionContainMode>('touching')
@@ -2038,7 +2115,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     try {
       if (mode === undefined) localStorage.removeItem('chorono.desktop.selection-containment')
       else localStorage.setItem('chorono.desktop.selection-containment', mode)
-    } catch { /* Apply the preference to this session. */ }
+    } catch { toast.warning('Preference applies only to this session. Local storage is unavailable.') }
   }
   const setDesktopGalleryLayout = (layout?: ViewportGalleryLayout) => {
     setGraphicsViewportLayout(layout ?? 'mosaic')
@@ -2046,7 +2123,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     try {
       if (layout === undefined) localStorage.removeItem('chorono.desktop.viewport-gallery-layout')
       else localStorage.setItem('chorono.desktop.viewport-gallery-layout', layout)
-    } catch { /* Apply the preference to this session. */ }
+    } catch { toast.warning('Preference applies only to this session. Local storage is unavailable.') }
   }
 
   const [webExportFormat, setWebExportFormat] = useState<CompositionExportFormat | null>(null)
@@ -2093,10 +2170,27 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     editGameSource('Organize Game asset', source => withGameLibraryFolder(source!, kind, id, folder))
   }
 
+  /** A folder can only be released between transactions. Linked documents
+   * must apply or cancel first. An independent image owns its draft save. */
+  const projectInUse = () => {
+    const statuses = [physicsBake.snapshot?.status, particleBake.getSnapshot()?.status, surfaceMask.getSnapshot()?.status,
+      ...mcpPhysicsBakeJobs.getSnapshots().map(job => job.status)]
+    return !!detail.session || gamePreviewActive || editor.isTransactionActive() || modelTransferBusy ||
+      !!importActiveCount || !!desktopExportDocument || statuses.some(status => status === 'queued' || status === 'running' || status === 'committing')
+  }
+  const canRelease = () => !projectInUse() && !switchingImage.current && (!textureEditing ||
+    !!imageCloseState.current && !activeTexture?.meshTexture && !activeTexture?.layerTarget && !activeTexture?.surfaceMask &&
+    imageCloseState.current() !== 'busy')
+
   const projects = useDesktopProjects({
+    bindFolder: recovery.bindFolder,
+    recoveredBase: session.folderBase,
+    adoptIdentity: sessionIdentity.adopt,
+    canRelease,
     scene: editor.committedScene, documentSignal: importDocument, getRevision: editor.getRevision,
     getHistory: getProjectHistoryForSave, getCommittedHistory: editor.getCommittedHistory, sessionId: sessionIdentity.id, recoveredId: session.restored ? session.id : undefined,
     load: openSceneFile, adopt: adoptProjectScene,
+    getStart: () => graphicsOpen ? { kind: '2d', id: editor.getCommittedHistory().workspace2D?.activeId ?? 'main' } : lastDocument.current,
     getPreviews: () => { captureGraphics(); return previews.snapshot() },
     onAssetFolderChanged: operation => {
       if (operation.kind === 'create' || operation.kind === 'copy' || !operation.source.startsWith('game/')) return
@@ -2106,8 +2200,18 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         : operation.kind === 'merge' ? operation.destination : operation.destination + operation.source.slice(end)
       editGameSource('Update Game folder links', source => relocateGameLibraryFolders(source!, operation.source, destination))
     },
-    onTrashActive: () => {
-      adoptProjectScene(createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 }))
+    onReleaseActive: () => {
+      handlePause()
+      runtime.stopSegment()
+      setManualPreview(false)
+      setFullscreenCanvas(false)
+      setShowProjectDrawer(false)
+      setTextureWorkspace(null)
+      setTextureEditing(false)
+      lastDocument.current = undefined
+      desktopModeRef.current = '2d'
+      setDesktopMode('2d')
+      adoptProjectScene(blankDesktopWorkspace())
       setShowViewportGallery(true)
       setSaveProjectCopy(false)
       setStartProjectCreation(false)
@@ -2116,42 +2220,45 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     canSwitch: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
     canBackup: () => importActiveCount === 0 && !modelTransferBusy,
     onProjectReady: (showGallery, target) => {
-      if (target) changeDesktopWorkspace(target.kind === '3d' ? '3d' : 'graphics', false)
+      lastDocument.current = target?.sceneId ? { kind: target.kind, id: target.sceneId } : undefined
+      if (target) changeDesktopWorkspace(target.kind === '3d' ? '3d' : target.kind === 'image' ? 'texture' : 'graphics', false)
       else if (!showGallery || desktopModeRef.current !== '3d') changeDesktopWorkspace('graphics', false)
       setShowViewportGallery(showGallery)
-      dock.dispatchRestorePanel('projectTree', 'sceneExplorer')
+      dock.dispatchRestorePanel('sceneExplorer', 'projectTree')
       setShowProjectDrawer(false)
       setSaveProjectCopy(false)
       setStartProjectCreation(false)
       welcome.close()
       if (target?.kind === '3d' && target.sceneId) openItemDetail(target.sceneId)
+      if (target?.kind === 'image' && target.sceneId) {
+        const asset = editor.getCommittedScene().assets.find(item => item.id === target.sceneId)
+        if (asset) openProjectTexture(asset)
+      }
     },
   })
 
+  const closeProject = useProjectClose(projects, canRelease, editor.getRevision, { leave: imageLeave, closeState: imageCloseState })
   useDesktopExampleLaunch(projects.openExample)
 
   /** Use the existing project and recovery owners before restarting the
    * package. Ongoing work or a failed save leaves the editor running. */
   const prepareUpdateRestart = async () => {
-    const bakeStatuses = [physicsBake.snapshot?.status, particleBake.getSnapshot()?.status, surfaceMask.getSnapshot()?.status,
-      ...mcpPhysicsBakeJobs.getSnapshots().map(job => job.status)]
-    if (detail.session || textureEditing || gamePreviewActive || editor.isTransactionActive() || projects.busy ||
-        modelTransferBusy || importActiveCount || desktopExportDocument ||
-        bakeStatuses.some(status => status === 'queued' || status === 'running' || status === 'committing'))
+    if (textureEditing || projects.busy || projectInUse())
       throw new Error('Finish the current edit, bake, import or export before restarting.')
     if (projects.project && projects.dirty && !await projects.save()) throw new Error('The project could not be saved.')
     if (!recovery.flushForRestart()) throw new Error('Wait for local recovery to finish saving, then try again.')
   }
 
   /** Project folder actions stay separate from exporting a portable loose file. */
-  const showProjectCenter = (copy = false, create = false) => {
-    if (detail.session || textureEditing || editor.isTransactionActive()) return
+  const showProjectCenter = (copy = false, create = false, mode: 'image' | '2d' | '3d' = desktopMode === 'texture' ? 'image' : desktopMode === '3d' ? '3d' : '2d', closedImage = false) => {
+    if (detail.session || textureEditing && !closedImage || editor.isTransactionActive()) return
     captureGraphics()
     handlePause()
     runtime.stopSegment()
     setFullscreenCanvas(false)
     setShowProjectDrawer(false)
     setSaveProjectCopy(copy)
+    setCreationMode(mode)
     setStartProjectCreation(create || copy)
     welcome.open()
   }
@@ -2165,10 +2272,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     setFullscreenCanvas(false)
     setShowViewportGallery(true)
   }
-  const projectTreeInGallery = desktopMode === '3d' || editing2d && showViewportGallery
+  const projectTreeInGallery = desktopMode === '3d' || desktopMode === 'texture' && !textureEditing || editing2d && showViewportGallery
   const revealProjectTree = () => {
     if (graphicsOpen && !detail.session) dock.dispatchRestorePanel('projectTree', 'sceneExplorer')
-    else if (projectTreeInGallery && !detail.session) setShowModelProjectTree(value => !value)
+    else if (projectTreeInGallery && !detail.session) showGalleryPanel(!showModelProjectTree)
     else setShowProjectDrawer(value => !value)
   }
   const saveFolderProject = () => projects.project ? projects.save() : showProjectCenter(true)
@@ -2184,7 +2291,11 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   })
 
   const openSceneJson = () => {
-    if (desktop && projects.project && !projects.allowReplacement()) return
+    if (desktop) {
+      openDocumentFilePicker({ accept: '.json,.choronoimage,application/json', getDocumentSignal: editor.getDocumentSignal,
+        onFiles: files => { if (files[0]) projects.openDocument(files[0]) } })
+      return
+    }
     openDocumentFilePicker({ accept: '.json,application/json', getDocumentSignal: editor.getDocumentSignal,
       onFiles: files => { void openSceneFile(files[0], parsed => {
         adoptProjectScene(parsed)
@@ -2339,17 +2450,20 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       if (rigBones.active || shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return
       if (activeMeshTexture && toolMode === 'texture') { exitMeshTexture(); return }
       if (geometryEdit.active) { exitGeometryEditLevel(); return }
+      if (helperActions.current) { helperActions.current.select(null); return }
       selectLayer(null); setSelectedKfIds(new Set())
     },
     onDeleteSelected: () => {
       if (motionKeyEditing && activePanelRef.current === 'canvas') return
+      if (helperActions.current && activePanelRef.current !== 'timeline') { removeHelpers(); return }
       if (selectedLayer?.type === 'audio' && selectedLayer.locked) return
       const target = deletionTargetForPanel(activePanelRef.current, selectedKeyframes.length > 0, !!selectedLayerId, selectedLayer?.type)
       if (target === 'keyframes') deleteSelectedKeyframes()
       else if (target === 'animation' && selectedLayerId) deleteLayerAnimation(selectedLayerId)
       else if (target === 'layer') deleteLayers(Array.from(selectedLayerIds.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : []))
     },
-    onDuplicateSelected: duplicateSelectedLayer,
+    onDuplicateSelected: hasHelpersSelected ? duplicateHelpers : duplicateSelectedLayer,
+    onDuplicateHelper: hasHelpersSelected ? duplicateHelpers : undefined,
     onSoloSelected: () => {
       const ids = selectedLayerIds.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : []
       const command = makeSelectionSoloCmd(editor.getScene(), ids)
@@ -2401,6 +2515,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       { id: 'rig', title: 'Rig', render: () => null },
       { id: 'motionKeys', title: 'Motion Keys', render: () => null },
       { id: 'viewportHelpers', title: 'Viewport Helpers', render: () => null },
+      { id: 'modelPreview', title: '3D Preview', render: () => null },
       { id: 'timeline',       title: 'Timeline',       render: () => null },
       { id: 'curveEditor',    title: 'Curve Editor',   render: () => null },
       { id: 'dopeSheet',      title: 'Dope Sheet',     render: () => null },
@@ -2413,6 +2528,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       { id: 'runtimePreview', title: 'Preview',        render: () => null },
       { id: 'player',         title: 'Player',         render: () => null },
       { id: 'assets',         title: 'Assets',         render: () => null },
+      { id: 'particleGraph', title: 'Particle Graph', render: () => null },
       { id: 'particles',      title: 'Particle',       render: () => null },
       { id: 'physicsSimulations', title: 'Physics',    render: () => null },
       { id: 'destruction', title: 'Destruction', render: () => null },
@@ -2520,6 +2636,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, readProjectPlayhead, (next, openEditor = true) => {
     captureGraphics()
     if (openEditor) {
+      lastDocument.current = { kind: '2d', id: next.workspace2D?.activeId ?? 'main' }
       changeDesktopWorkspace('graphics')
       setShowViewportGallery(false)
     }
@@ -2543,7 +2660,19 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   /** Top-level modes enter their document pickers. Internal scene and linked
    * document commands can still open the destination editor directly. */
   const openDesktopEntry = (entry: DesktopWorkspaceEntry) => {
-    if (detail.session || textureEditing || editor.isTransactionActive() || importActiveCount > 0 || projects.busy) return
+    if (detail.session || editor.isTransactionActive() || importActiveCount > 0 || projects.busy) return
+    if (textureEditing) {
+      if (entry === 'texture' || !imageLeave.current || switchingImage.current) return
+      const signal = editor.getDocumentSignal()
+      switchingImage.current = true
+      void imageLeave.current().then(ready => {
+        if (!ready || signal.aborted || editor.isTransactionActive()) return
+        setTextureWorkspace(null)
+        changeDesktopWorkspace(entry, true, true)
+        if (entry === 'graphics') showGraphicsGallery()
+      }).finally(() => { switchingImage.current = false })
+      return
+    }
     scenes2D.closeDialog()
     setSceneNameDialog(undefined)
     changeDesktopWorkspace(entry)
@@ -2552,6 +2681,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   /** Enter the 2D setup surface from any project tree or menu ingress. */
   const createDesktop2D = () => {
     if (projectSceneCommandsBlocked || !scenes2D.canCreate || editor.isTransactionActive()) return
+    if (!projects.project) return showProjectCenter(false, true, '2d')
     changeDesktopWorkspace('graphics')
     showGraphicsGallery()
     scenes2D.create()
@@ -2698,9 +2828,32 @@ function BuilderWorkspace({ session, resuming, onResume }: {
    * document. A live model draft must finish before another scene can open. */
   const openDesktopProjectScene = (id: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive() || !editor.getCommittedScene().projectModelScenes?.some(model => model.id === id)) return
+    if (!openItemDetail(id)) return false
+    lastDocument.current = { kind: '3d', id }
     changeDesktopWorkspace('3d')
     setShowProjectDrawer(false)
-    openItemDetail(id)
+    return true
+  }
+
+  /** The organizer must not replace a pending human dialog or draft. */
+  function assertProjectReady() {
+    if (projectSceneCommandsBlocked || gamePreviewActive || editor.isTransactionActive() || scenes2D.dialog || sceneNameDialog)
+      throw new Error('Finish the active Desktop operation before changing a document.')
+  }
+
+  /** Route a validated MCP reference through the same workspace owners used
+   * by the project tree. Never apply or discard a draft during navigation. */
+  function selectProjectDocument(ref: ProjectRef) {
+    assertProjectReady()
+    if (ref.kind === '2d') {
+      if (!scenes2D.open(ref.id)) throw new Error('Cannot open this 2D scene.')
+    } else if (ref.kind === '3d') {
+      if (!openDesktopProjectScene(ref.id)) throw new Error('Cannot open this 3D scene.')
+    } else {
+      const asset = editor.getCommittedScene().assets.find(item => item.id === ref.id && item.editableImage)
+      if (!asset) throw new Error('The image document is no longer available.')
+      openProjectTexture(asset)
+    }
   }
 
   /** Use the original Modeling draft and restore Game after Apply or Close. */
@@ -2715,6 +2868,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   /** Publish an empty named scene and open its Modeling workspace directly. */
   const createDesktopModelInFolder = async (gameFolder?: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive() || creatingModel.current) return
+    if (!projects.project && !gameFolder) return showProjectCenter(false, true, '3d')
     creatingModel.current = true
     try {
       const scene = editor.getCommittedScene()
@@ -2777,6 +2931,22 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     open: openDesktopProjectScene,
     rename: renameDesktopModel,
     importFiles: importSceneFolderFiles,
+    reimportModel(id) {
+      if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
+      const history = editor.getCommittedHistory()
+      const target = history.present.assets.find(asset => asset.id === id && asset.type === 'model3d')
+      if (!target) return
+      const usage = projectAssetUsage(history, id)
+      if (usage.inactiveBindings.length) {
+        toast.warning('A different canvas has revision-bound model content. Relink that model first.')
+        return
+      }
+      if (!confirm(`Replace “${target.name}” in ${usage.scenes2D.length} 2D and ${usage.models3D.length} 3D scenes? Undo restores the original.`)) return
+      openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal, onFiles: files => {
+        if (editor.getCommittedHistory() !== history) { toast.warning('The project changed. Reopen Reimport.'); return }
+        if (files[0]) void reimportProjectAsset(files[0], target)
+      } })
+    },
     importFile: (id, group, file) => importProjectSceneAsset(file, id, group),
     setAsset(id, group, asset, attached) {
       if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
@@ -2811,7 +2981,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={{ ...scenes2D, create: createDesktop2D }} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
-    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} imageEditor={detail.session ? undefined : editor} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined}
+    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} imageEditor={detail.session ? undefined : editor} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} activeMode={desktopMode} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined}
     game={gameWorkspace?.present ?? undefined} onOpenGameLevel={modeRegistry.has('game-engine') ? id => {
       if (projectSceneCommandsBlocked || gamePreviewActive || editor.isTransactionActive()) return
       changeDesktopWorkspace('game')
@@ -2837,6 +3007,15 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       setModelTransferStatus(source.warnings.join(' '))
     } catch (error) { setModelTransferStatus((error as Error).message) }
     finally { setModelTransferBusy(false) }
+  }
+  const galleryTools = {
+    layout: graphicsViewportLayout, onLayout: setDesktopGalleryLayout,
+    projectTree: projectTreeInGallery && showModelProjectTree && !desktopHome && !detail.session
+      ? renderDesktopProjectTree(() => showGalleryPanel(false)) : undefined,
+    onShowProject: () => showGalleryPanel(true),
+    onNewProject: () => showProjectCenter(false, true),
+    onOpenSource: () => openDocumentFilePicker({ accept: '.json,application/json', getDocumentSignal: editor.getDocumentSignal,
+      onFiles: files => { if (files[0]) projects.openDocument(files[0], desktopMode === '3d' ? '3d' : '2d') } }),
   }
   const graphicsGallery: ViewportGalleryProps = {
     kind: '2d', scenes: scenes2D.scenes, images: previews.images, savedPaths: viewportPreviewPaths(projects.tree, '2d'),
@@ -2920,13 +3099,35 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const creatingScene = !!sceneSetup && !sceneSetup.id && !sceneSetup.document.aborted
   const showDesktopTools = desktop && !detail.session && graphicsOpen
   const settingsScope = welcome.isOpen ? 'Home' : detail.session?.animation || desktopMode === '3d' ? '3D Modeling'
-    : desktopMode === 'texture' ? 'Texture Edit' : desktopMode === 'game' ? 'Game' : '2D Graphics'
+    : desktopMode === 'texture' ? 'Image Editor' : desktopMode === 'game' ? 'Game' : '2D Graphics'
   const settingsHistory = detail.session?.animation ? DRAFT_HISTORY : HISTORY_POLICY
   /** Keep the existing owner when a Settings action reveals a detached panel. */
-  const revealSettingsPanel = (id: 'timeline' | 'properties') => {
+  const revealSettingsPanel = (id: 'timeline' | 'properties' | 'modelPreview') => {
     const detached = panelWindows.openWindows.find(entry => entry.id === id)
     if (detached) detached.child.focus()
-    else dock.dispatchRestorePanel(id)
+    else dock.dispatchRestorePanel(id, id === 'modelPreview' ? 'properties' : undefined)
+  }
+  const modelPreview: ModelPreviewControls = {
+    ...previewState, open: () => revealSettingsPanel('modelPreview'),
+    renderHost: previewLayer ? { scope: [projects.project?.key, previewLayer.id], document: editor.getDocumentSignal(),
+      getScene: editor.getScene, getRevision: editor.getRevision, timeMs: currentTimeMs,
+      apply: command => {
+        if (editor.isTransactionActive() || isPlaying || manualPreview || runtime.segmentState)
+          throw new Error('Wait until playback or the current edit finishes.')
+        dispatchCommand(command)
+      },
+      openEditor: () => { openItemDetail(previewLayer.id) } } : undefined,
+    decodedSize: asset => {
+      const element = assetCache.get(asset.id)
+      if (!element) return
+      if ('naturalWidth' in element) return element.naturalWidth ? { width: element.naturalWidth, height: element.naturalHeight } : undefined
+      if (element.videoWidth) return { width: element.videoWidth, height: element.videoHeight }
+    },
+    commit: next => {
+      if (!previewLayer || editor.getScene() !== scene || editor.isTransactionActive() || isPlaying || manualPreview || runtime.segmentState)
+        throw new Error('The preview changed. Select the 3D layer again.')
+      dispatchCommand(modelBoxPictureCommand(scene, previewLayer, next))
+    },
   }
   const twoDimensionalSettings = settingsSection && !welcome.isOpen && !detail.session && editing2d ? settings2DSections({
     snap, viewport: canvasViewPreferences, quickAppearance, setQuickAppearance: updateQuickAppearance,
@@ -2936,12 +3137,13 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     resetLayout: () => { panelWindows.closeAll(); setFloatingPanels({}); dock.resetLayout() },
     animationLayout: () => { panelWindows.closeAll(); setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
     gallery: { layout: graphicsViewportLayout, onChange: setDesktopGalleryLayout, onReset: () => setDesktopGalleryLayout() },
-    calibration: graphicsOpen ? {
-      value: scene.editorGuides?.calibration ?? defaultViewportCalibration,
+    calibration: graphicsOpen && scene.editorGuides?.calibration ? {
+      value: scene.editorGuides.calibration,
       disabled: editor.isTransactionActive() || isPlaying || manualPreview,
-      onChange: calibration => {
-        if (!importDocument.aborted && !editor.isTransactionActive()) {
-          editor.dispatchCommand(makeEditViewportHelperCmd(editor.getCommittedScene(), { kind: 'calibrate', calibration }))
+      useDevice: () => {
+        const live = editor.getCommittedScene()
+        if (!importDocument.aborted && !editor.isTransactionActive() && live.editorGuides?.calibration === scene.editorGuides?.calibration) {
+          editor.dispatchCommand(clearViewportCalibrationCmd(live))
         }
       },
     } : undefined,
@@ -2951,10 +3153,21 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       openComposition: () => { closeDesktopSettings(); setShowCompModal(true) },
       openTimeline: () => { closeDesktopSettings(); revealSettingsPanel('timeline') },
     } : undefined,
-  }).filter(section => graphicsOpen || section.id === 'layout') : []
+  }).filter(section => graphicsOpen || section.id === 'layout' || section.id === 'units') : []
   const settingsSections: SettingsSection[] = !settingsSection ? [] : [
-    { id: 'general', content: <p>{detail.session?.animation ? '3D draft' : 'Editor'} history · {settingsHistory.maxSteps} steps / {settingsHistory.maxBytes / 1024 ** 2} MiB</p> },
+    { id: 'general', content: <p data-setting-info="" className="preferences-budget">{detail.session?.animation ? '3D draft undo limit' : 'Undo limit'} · {settingsHistory.maxSteps} steps / {settingsHistory.maxBytes / 1024 ** 2} MiB</p> },
     { id: 'files', content: <SettingsFiles projects={projects} /> },
+    { id: 'graphics', content: <>
+      <h4>2D viewport</h4>
+      <SettingsRow id="settings-2d-detail" label="2D viewport detail"
+        hint="Automatic simplifies eligible static groups when zoomed out. Full detail keeps the original resolution. Export is unchanged."
+        onReset={fullDetail2D ? () => updateFullDetail2D(false) : undefined}>
+        <SelectControl id="settings-2d-detail" aria-describedby="settings-2d-detail-hint" value={fullDetail2D ? 'full' : 'auto'}
+          onChange={event => updateFullDetail2D(event.currentTarget.value === 'full')}>
+          <option value="auto">Automatic</option><option value="full">Full detail</option>
+        </SelectControl>
+      </SettingsRow>
+    </> },
     { id: 'shortcuts', content: <SettingsShortcuts /> },
     { id: 'help', content: <>
       <button type="button" className="desktop-project-button" onClick={() => { closeDesktopSettings(); setShowHelperDocs(true) }}>Open Helper Docs</button>
@@ -2989,8 +3202,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         {!modelTransferBusy && <button type="button" className="ml-auto" onClick={() => setModelTransferStatus('')}>Dismiss</button>}
       </div>}
 
-      {desktop && <DesktopHeader active={desktopHome ? 'home' : editing2d ? 'graphics' : desktopMode}
-        name={detail.session?.layer.name ?? scene.composition.id} onChange={openDesktopEntry}
+      {desktop && <DesktopHeader imageNavigation={textureEditing && !detail.session && !activeTexture?.meshTexture && !activeTexture?.layerTarget && !activeTexture?.surfaceMask} active={desktopHome ? 'home' : editing2d ? 'graphics' : desktopMode}
+        name={detail.session?.layer.name ?? (desktopMode === 'texture' ? activeTexture?.asset?.name ?? 'Image Editor'
+          : desktopMode === '3d' ? '3D Viewports' : scene.composition.id)} onChange={openDesktopEntry}
+        onCloseProject={closeProject.open} closeDisabled={closeProject.disabled || !!detail.session}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<><MCPConnection ref={agentConnection} {...mcp} />
           <LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} /></>}
@@ -3009,6 +3224,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
           projectItems: [
             editorMenuAction('New Project…', () => showProjectCenter(false, true), projects.busy),
             editorMenuAction('Open Project Folder…', projects.openFolder, projects.busy),
+            editorMenuAction('Close Project', closeProject.open, closeProject.disabled),
             editorMenuAction('Reload Project from Disk…', projects.reload, !projects.project || projects.busy),
             editorMenuAction('Save Project', saveFolderProject, projects.busy),
             editorMenuAction('Save as Folder Project…', () => showProjectCenter(true), projects.busy),
@@ -3016,12 +3232,13 @@ function BuilderWorkspace({ session, resuming, onResume }: {
           ],
           windows: [
             { label: 'Workspace', items: [
-              ...(!graphicsOpen ? [editorMenuAction((projectTreeInGallery && !detail.session ? showModelProjectTree : showProjectDrawer) ? 'Hide Project' : 'Show Project', revealProjectTree)] : []),
+              ...(!graphicsOpen ? [{ ...editorMenuAction('Project', revealProjectTree), checked: projectTreeInGallery && !detail.session ? showModelProjectTree : showProjectDrawer }] : []),
               editorMenuAction('Settings…', () => openDesktopSettings()),
               editorMenuAction('Helper Docs', () => setShowHelperDocs(true)),
             ] },
             ...(graphicsOpen ? dockWindowSections({ layout: dock.layout, registry: panelRegistry, panels: panelWindows,
-              show: dock.dispatchRestorePanel, hide: id => { dismissFloating(id); dock.dispatchClosePanel(id) },
+              show: id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : id === 'particles' || id === 'modelPreview' ? 'properties' : undefined),
+              hide: id => { dismissFloating(id); dock.dispatchClosePanel(id) },
               reset: () => { setFloatingPanels({}); dock.resetLayout() },
               animation: () => { setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
               required: REQUIRED_DESKTOP_2D_PANELS }) : []),
@@ -3036,13 +3253,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
               { ...editorMenuAction('Cut', cutSelectedLayers, !selectedLayerId), shortcut: '⌘X' },
               { ...editorMenuAction('Copy', copySelectedLayers, !selectedLayerId), shortcut: '⌘C' },
               { ...editorMenuAction('Paste', pasteLayers, !hasClipboard), shortcut: '⌘V' },
-              { ...editorMenuAction('Duplicate', duplicateSelectedLayer, !selectedLayerId), shortcut: '⌘D' },
-              editorMenuAction('Delete', deleteSelectedLayers, !selectedLayerId),
-              editorMenuAction('Clone Tool…', openCloneModal, !selectedLayerId || projectSceneCommandsBlocked),
-              { ...editorMenuAction('Array Tool…', openArrayModal, !selectedLayerId || projectSceneCommandsBlocked), shortcut: '⇧⌘A' },
-              editorMenuAction('Array Along Path…', () => openArrayModal('path'), !selectedLayerId || projectSceneCommandsBlocked),
-              editorMenuAction('Array Grid…', () => openArrayModal('grid'), !selectedLayerId || projectSceneCommandsBlocked),
-              editorMenuAction('Mirror Tool…', () => openArrayModal('mirror'), !selectedLayerId || projectSceneCommandsBlocked),
+              { ...editorMenuAction('Duplicate', hasHelpersSelected ? duplicateHelpers : duplicateSelectedLayer, !selectedLayerId && !hasHelpersSelected), shortcut: '⌘D' },
+              editorMenuAction('Delete', hasHelpersSelected ? removeHelpers : deleteSelectedLayers, !selectedLayerId && !hasHelpersSelected),
             ] : []),
           ] : [],
           game: desktopMode === 'game' ? gameDock.gameSections : undefined,
@@ -3055,13 +3267,24 @@ function BuilderWorkspace({ session, resuming, onResume }: {
           tools: graphicsOpen ? [...([['Select', 'select'], ['Pan', 'pan'], ['Pen', 'pen'], ['Move', 'move'], ['Rotate', 'rotate'],
             ['Scale', 'scale'], ['Anchor / Pivot', 'anchor'], ['Texture', 'texture']] as const)
             .map(([label, mode]) => editorMenuAction(label, () => activateViewportTool(viewportTools, mode))),
-            editorMenuAction('Viewport Helpers…', () => dock.dispatchRestorePanel('viewportHelpers', 'properties'))] : [],
+            editorMenuAction('Viewport Helpers…', () => dock.dispatchRestorePanel('viewportHelpers', 'properties')),
+            ...(!desktopHome && !creatingScene && !detail.session ? [
+              editorMenuAction('Clone Tool…', openCloneModal, !selectedLayerId || projectSceneCommandsBlocked),
+              { ...editorMenuAction('Array Tool…', openArrayModal, !selectedLayerId || projectSceneCommandsBlocked), shortcut: '⇧⌘A' },
+              editorMenuAction('Array Along Path…', () => openArrayModal('path'), !selectedLayerId || projectSceneCommandsBlocked),
+              editorMenuAction('Array Grid…', () => openArrayModal('grid'), !selectedLayerId || projectSceneCommandsBlocked),
+              editorMenuAction('Mirror Tool…', () => openArrayModal('mirror'), !selectedLayerId || projectSceneCommandsBlocked),
+            ] : []),
+          ] : [],
         }} />}
 
       {desktop && projects.diskConflict && <div className="desktop-surface flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
         <p role="alert" className="break-words text-amber-200">{projects.diskConflict}</p>
         <div role="group" aria-label="Project save conflict" className="flex flex-wrap gap-2">
-          <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={projects.reload}>Reload Project from Disk…</button>
+          {projects.canCompare && <>
+            <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={projects.compare}>Compare with Disk…</button>
+            <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={projects.reload}>Reload Project from Disk…</button>
+          </>}
           <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={() => showProjectCenter(true)}>Save as Folder Project…</button>
         </div>
       </div>}
@@ -3125,6 +3348,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         return true
       } : undefined}>
         <GradientPreviewProvider>
+        <HelperSelectionProvider scene={scene} getScene={editor.getCommittedScene} document={importDocument}
+          actions={helperActions} onActive={setHasHelpersSelected}
+          layerId={selectedLayerId} clearLayers={() => selectLayerFromUser(null)} dispatch={dispatchCommand}
+          disabled={isPlaying || manualPreview || !!detail.session || editor.isTransactionActive()}>
         <DesktopViewportToolDock tools={showDesktopTools ? viewportTools : undefined}>
         <div ref={dockContainerRef} data-workbench-area className="min-w-0 flex-1 min-h-0 relative">
           <div ref={detailBackgroundRef} className="h-full min-h-0" aria-hidden={hideMainDock || undefined}
@@ -3280,8 +3507,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                   <div className="h-full min-h-0 flex flex-col">
                     <LayerIsolationBar count={layerIsolation.roots.length} onExit={layerIsolation.exit} />
                     <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas viewPreferences={desktop ? canvasViewPreferences : undefined} showMotionPathByDefault={desktop && desktopMotionPath}
+                      fullDetail2D={desktop && fullDetail2D}
                     onMotionPathVisibilityChange={desktop ? updateDesktopMotionPath : undefined}
                     splinePointAuthoring={splinePointAuthoring}
+                    latticeEditor={latticeDraft ? {draft:latticeDraft,change:modifierSession.setLattice} : undefined}
                     meshUVModifierId={meshUVEditId} meshTextureEditing={!!activeMeshTexture}
                     meshUVKeyframing={{ timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local', autoKeyframe: isAutoKeyActive() }}
                     meshUVDraft={activeUVDraft} onCommitMeshUVDraft={commitUVPose} onExitMeshTexture={exitMeshTexture}
@@ -3291,7 +3520,9 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                       timelineId: selectedTlId, timeBasis: activeKeyRange ? 'local' : 'globalPlayback', getTimeMs: getCurrentTimeMs,
                     } : undefined}
                     manualTimelineId={!isAutoKeyActive() ? selectedTlId : undefined}
+                    onEmitterChange={updateLayer}
                     onQuickAppearanceChange={(quickAppearance || activeQuickStackTarget) && !hideMainDock && !welcome.isOpen ? updateLayer : undefined}
+                    modelPreview={previewLayer ? modelPreview : undefined}
                     viewportHelpersHost={viewportHelpersHost}
                     helperPlacementRequest={helperPlacementRequest} onHelperPlacementHandled={acknowledgeHelperPlacement}
                     onAddEffect={addLayerEffect} onEditEffect={editLayerEffect}
@@ -3336,12 +3567,11 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                       } catch (error) { toast.warning('Could not assign image', { detail: (error as Error).message }) }
                     } : undefined}
                     shapePlacementLayer={shapeCreation.template}
-                    shapePlacementHint={shapeCreation.hint}
                     onShapePlacementComplete={shapeCreation.complete}
                     bonePlacement={toolMode === 'bone-draw' && bonePlacement
                       ? { initialMeshId: bonePlacement.meshId, commit: commitBonePlacement, cancel: cancelBonePlacement,
                         previewWeights: choice => { const { current, options } = getBonePlacement(choice); return previewBoneChainWeights(current, options) } } : undefined}
-                    scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : surfacePreviewScene}
+                    scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : latticePreview ?? surfacePreviewScene}
                     pivotPicking={pivotPicking}
                     boneAuthoring={rigVisible && (activeRigSection === 'bones' || activeRigSection === 'pose')
                       ? { active: rigBones.active, onCommit: rigBones.commit, onCancel: rigBones.cancel } : undefined}
@@ -3482,6 +3712,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                       if (leaf) dock.dispatchTab(leaf.id, 'timeline')
                     }}
                     pathPickMode={pathPickMode}
+                    onFinishPath={finishPath}
                     onAssignPath={(targetId, pathId) => {
                       assignMotionPathToLayer(targetId, pathId)
                       setPathPickMode(null)
@@ -3592,13 +3823,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                         Edit texture
                       </button>}
                     </div>}
-                    {canCreateShapeBoundaryMesh2D(selectedLayer ?? undefined) && <div className="mx-3 mt-2 grid gap-2">
-                      <button type="button"
-                        onClick={createMesh2DFromShape}
-                        className="min-h-9 rounded border border-cyan-700 bg-cyan-950/20 px-3 py-2 text-left text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-900/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
-                        Create Mesh2D from closed shape
-                      </button>
-                    </div>}
                     <PropertiesPanel
                       viewportProjection={editor.viewportProjection}
                       spatialEditsDisabled={isPlaying || manualPreview || !!detail.session}
@@ -3611,11 +3835,35 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                         else handlePause()
                         setTextureWorkspace({ surfaceMask: { id, timeMs: currentTimeMs }, document: editor.getDocumentSignal() })
                       }}
-                      onPickMotionPath={layerId => setPathPickMode(current =>
-                        current?.targetLayerId === layerId ? null : { targetLayerId: layerId })}
+                      editingPath={toolMode === 'pen'}
+                      onDrawMotionPath={target => addLayer('motionPath', undefined, target)}
+                      onEditMotionPath={sourceId => {
+                        const source = editor.getScene().layers.find(item => item.id === sourceId)
+                        if (!source || editor.isTransactionActive()) return
+                        pendingPath.current = null
+                        setPathPickMode(null)
+                        selectLayer(sourceId)
+                        setToolMode(canEditPathPoints(source, true) ? 'pen' : 'select')
+                      }}
+                      onEditPathPoints={active => {
+                        if (!active) { finishPath(false); return }
+                        setPathPickMode(null)
+                        shapeCreation.close()
+                        setSplineDrawKind(null)
+                        setPanMode(false)
+                        setManualPreview(false)
+                        runtime.stopSegment()
+                        handlePause()
+                        setToolMode(active ? 'pen' : 'select')
+                      }}
+                      onPickMotionPath={layerId => {
+                        setToolMode('select')
+                        setPathPickMode(current => current?.targetLayerId === layerId ? null : { targetLayerId: layerId })
+                      }}
                       pickingMotionPath={pathPickMode?.targetLayerId === selectedLayerId}
                       onAssignMotionPath={assignMotionPathToLayer}
                       onOpenRig={openRig}
+                      onOpenModelPreview={modelPreview.open}
                       expressionFrame={frame}
                       expressionExternalTime={expressionAuthoringClock}
                       getScene={editor.getScene}
@@ -3653,6 +3901,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                 ),
               },
               { id: 'geometryEdit', title: 'Edit & Modifiers', render: renderGeometryPanel },
+              {
+                id: 'modelPreview', title: '3D Preview',
+                render: () => <ModelPreviewPanel key={previewLayer?.id} layer={previewLayer}
+                  assets={scene.assets} controls={modelPreview} disabled={isPlaying || manualPreview || !!runtime.segmentState}
+                  onChange={next => { if (next.id === previewLayer?.id && !editor.isTransactionActive()) updateLayer(next) }} />,
+              },
               { id: 'layerEffects', title: 'Effects', render: () => <LayerEffectsPanel layer={selectedLayer} onAdd={addLayerEffect} /> },
               {
                 id: 'viewportHelpers', title: 'Viewport Helpers',
@@ -3846,6 +4100,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                     keyAuthoring={{ auto: isAutoKeyActive(), playing: isPlaying, hold: particleDraft.hold,
                       blocked: manualPreview || !!runtime.segmentState || isPlaying && !isAutoKeyActive() }}>
                   <ParticlePanel
+                    onOpenGraph={() => {
+                      const panel = panelRegistry.get('particleGraph')!
+                      dismissFloating(panel.id)
+                      if (!panelWindows.openWindow(panel, () => dock.dispatchRestorePanel(panel.id, 'canvas')))
+                        dock.dispatchRestorePanel(panel.id, 'canvas')
+                    }}
                     scene={scene}
                     selectedLayer={selectedLayer}
                     onLayerChange={updateLayer}
@@ -3858,6 +4118,22 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                   />
                   </NumericPropertyProvider>
                 ),
+              },
+              {
+                id: 'particleGraph', title: 'Particle Graph · ' + (projects.project?.name ?? scene.composition.id) + (selectedLayer?.particleEmitter ? ' · ' + selectedLayer.name : ''),
+                render: () => <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined}
+                    dispatch={dispatchCommand} getScene={editor.getScene} isTransactionActive={editor.isTransactionActive}
+                    timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame}
+                    externalTime={expressionAuthoringClock} keyTimeMs={timelineAuthoring.localTimeMs}
+                    seekKeyTime={seekAuthoring} poseDraft={particleDraft.values}
+                    keyAuthoring={{ auto: isAutoKeyActive(), playing: isPlaying, hold: particleDraft.hold,
+                      blocked: manualPreview || !!runtime.segmentState || isPlaying && !isAutoKeyActive() }}>
+                  <ParticleGraphWorkspace scene={scene} selectedLayer={selectedLayer} session={particleSimulation.session}
+                    bake={particleBake} timeMs={currentTimeMs} onSeek={handleSeek} onPause={handlePause}
+                    onPlay={handlePlayToggle} playing={isPlaying} onLayerChange={next => {
+                      if (selectedLayerId === next.id && editor.getScene().layers.includes(selectedLayer!)) updateLayer(next)
+                    }} />
+                </NumericPropertyProvider>,
               },
               {
                 id: 'physicsSimulations', title: 'Physics',
@@ -3986,15 +4262,17 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                   {definition.render()}
                 </WorkbenchWindow>
               })}
-              {desktop && <DockPanelWindowPortals panels={panelWindows} registry={registry} onDock={dock.dispatchRestorePanel} />}
+              {desktop && <DockPanelWindowPortals panels={panelWindows} registry={registry} onDock={id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : undefined)} />}
             </>
           })()}
           </div>
           {desktopHome && displayAvailable && welcome.isOpen && <div className="absolute inset-0">
             <DesktopProjectCenter key={`${saveProjectCopy}:${startProjectCreation}`} projects={projects} copy={saveProjectCopy}
-              startInCreation={startProjectCreation} version={applicationBuildInfo.appVersion} onOpenMode={openDesktopEntry}
+              onCloseProject={projects.project ? closeProject.open : undefined}
+              creationMode={creationMode} startInCreation={startProjectCreation} version={applicationBuildInfo.appVersion} onOpenMode={openDesktopEntry}
               update={updates.state} onCheckUpdates={updates.check}
-              onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error ?? (resuming && !session.restored ? session.warning ?? 'No local session could be restored.' : null)}
+              onClose={welcome.close} onOpenBlank={() => { changeDesktopWorkspace('graphics'); setShowViewportGallery(false) }}
+              onImport={openSceneJson} legacyError={welcome.error ?? (resuming && !session.restored ? session.warning ?? 'No local session could be restored.' : null)}
               onResume={session.canResume && !projects.project && editor.getRevision() === 0 ? () => {
                 if (editor.getRevision() === 0 && !editor.isTransactionActive() && !projects.busy) onResume()
               } : undefined}
@@ -4007,14 +4285,18 @@ function BuilderWorkspace({ session, resuming, onResume }: {
           </div>}
           {desktop && !desktopHome && !creatingScene && (editing2d && showViewportGallery || desktopMode === '3d') && !detail.session &&
             <DesktopViewportWorkspace gallery={editing2d ? graphicsGallery : modelingGallery}
-              graphicsLayout={graphicsViewportLayout} onGraphicsLayoutChange={setDesktopGalleryLayout}
-              projectTree={showModelProjectTree ? renderDesktopProjectTree(() => setShowModelProjectTree(false)) : undefined}
-              onNewProject={() => showProjectCenter(false, true)}
+              tools={galleryTools}
               modelTools={editing2d ? undefined : {
                 boxedModels: scene.layers.filter(layer => layer.type === 'model3d'), importing: importActiveCount > 0,
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
           {desktopMode === 'texture' && !desktopHome && <TextureWorkspace key={activeLinkedTexture ? `linked-texture:${detailId}` : activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded viewSettings={textureViewSettings} onEditingChange={setTextureEditing}
+            projectSave={{ leave: imageLeave, closeState: imageCloseState, persist: (command, id, name, current) =>
+              projects.saveImage(command, id, name, current, () => {
+                editor.dispatchCommand(command)
+                lastDocument.current = { kind: 'image', id }
+              }) }}
+            galleryTools={galleryTools} requestProject={!projects.project ? () => showProjectCenter(false, true, 'image') : undefined}
             linkedEditor={activeLinkedTexture}
             sharedImageIds={sharedSpriteTextures}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
@@ -4068,6 +4350,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}
         </div>
         </DesktopViewportToolDock>
+        </HelperSelectionProvider>
         </GradientPreviewProvider>
       </DockDragProvider>
 
@@ -4089,6 +4372,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         <WelcomeScreen composition={scene.composition} layerCount={scene.layers.length}
             showOnStartup={welcome.showOnStartup} onStartupChange={welcome.changeStartup}
             error={welcome.error} onCreate={newScene} onOpenProject={openSceneJson} onContinue={welcome.close} />}
+      {desktop && closeProject.dialog}
       {desktop && projects.renameTarget && <ProjectSceneNameDialog kind="project" rename
         initialName={projects.renameTarget.name} onClose={projects.closeRename} onSubmit={projects.rename} />}
       {releaseNotes.isOpen && !welcome.isOpen && <ReleaseNotesDialog onClose={releaseNotes.close} />}

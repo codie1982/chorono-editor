@@ -1,7 +1,9 @@
 const { readFile } = require('node:fs/promises')
 const { join, posix } = require('node:path')
-const { writeAtomic, ensureProjectDirectory } = require('../project/files.cjs')
+const { writeAtomic } = require('../project/files.cjs')
+const { scanScenes } = require('./scene-modes.cjs')
 const { bounded } = require('./account.cjs')
+const { captureSession, direction, localHash, prepareFolders } = require('./transfer-files.cjs')
 const { assetPath, hash, installRemote, limit, readLocal, snapshot } = require('./sync-files.cjs')
 
 /** Decode one bounded private API response. Errors never include local paths. */
@@ -78,9 +80,10 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
   }
   /** Bind projects created offline when the user explicitly signs in. */
   async function bindPending() {
+    const { owner, check } = captureSession(account)
     await loaded
-    const owner = account.state().profile?.id
-    if (!owner || stopped) return
+    check()
+    if (stopped) return
     for (const record of records.values()) if (!record.owner) record.owner = owner
     await persist()
     wake()
@@ -106,29 +109,41 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     if (!card || (record && record.id !== card.id)) throw new Error('Open this project again before synchronizing.')
     return { card, root: await projects.revealProject(key) }
   }
-  async function download(project, asset, owner) {
-    const response = await account.request(resource(project) + '/assets/' + asset.id, {}, owner)
+  /** Read one approved asset, optionally reporting decoded bytes for this
+   * file. Only the returned buffer has passed the session and content checks. */
+  async function download(project, asset, owner, signal, onBytes) {
+    const { check } = captureSession(account, owner)
+    const response = await account.request(resource(project) + '/assets/' + asset.id, { signal }, owner)
     if (!response.ok) { await response.body?.cancel(); throw new Error('Could not download the selected asset.') }
-    const bytes = await bounded(response, limit)
-    if (bytes.length !== asset.size || (asset.hash && hash(bytes) !== asset.hash)) throw new Error('The downloaded asset does not match Hub metadata.')
+    const bytes = await bounded(response, limit, onBytes)
+    check()
+    if (!bytes.length || (asset.size != null && bytes.length !== asset.size) || (asset.hash && hash(bytes) !== asset.hash)) throw new Error('The downloaded asset does not match Hub metadata.')
     return bytes
   }
-  /** Download remote-only changes and send local-only changes. A divergent pair
-   * stays in both places and is surfaced as a conflict, never overwritten. */
-  async function reconcile(key, record) {
+  /** Background synchronization can upload existing local changes. It only
+   * reports incoming files, even for legacy projects without content hashes. */
+  async function reconcile(key, record, check) {
     const owner = record.owner
     assertOwner(owner)
     const { card, root } = await context(key, record)
     const prior = baselines.get(key)
     const local = await snapshot(root, prior?.files)
-    const fingerprint = hash(JSON.stringify([local.directories, local.ignored,
+    const scenes = await scanScenes(root, prior?.scenes).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    const fingerprint = hash(JSON.stringify([scenes?.modes, local.directories, local.ignored,
       [...local.files].map(([name, info]) => [name, info.hash])]))
     const unchanged = prior && prior.fingerprint === fingerprint && !record.moves.length
     assertOwner(owner)
     const modes = local.directories.some(path => path.startsWith('game/')) ? ['2d', '3d', 'game'] : ['2d', '3d']
     const path = resource(record)
-    const request = (suffix, options) => account.request(path + suffix, options, owner).then(json)
-    let remote = await request(unchanged ? '?knownRevision=' + prior.revision : '', body('PUT', { name: card.name, modes }))
+    const request = async (suffix, options) => {
+      check()
+      const data = await account.request(path + suffix, options, owner).then(json)
+      check()
+      return data
+    }
+    let remote = await request(unchanged ? '?knownRevision=' + prior.revision : '', body('PUT', { name: card.name, modes, ...(scenes && { sceneModes: scenes.modes }) }))
     assertOwner(owner)
     if (unchanged && remote.unchanged && remote.id === record.id && prior.revision === remote.revision) return null
     notify(key, { status: 'syncing' })
@@ -157,13 +172,10 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     const remoteFolders = new Set(remote.folders.map(item => item.path))
     const missing = local.directories.filter(folder => !remoteFolders.has(folder))
     if (missing.length) remote = await request('/folders', body('PATCH', { revision: remote.revision, folders: missing }))
-    for (const folder of remote.folders.map(item => item.path).filter(assetPath).sort((a, b) => a.length - b.length)) {
-      assertOwner(owner)
-      await ensureProjectDirectory(root, folder)
-    }
     const remoteFiles = new Map(remote.assets.filter(asset => assetPath(asset.path) && id(asset.id)).map(item => [item.path, item]))
     const remoteIds = new Set([...remoteFiles.values()].map(asset => asset.id))
     const conflicts = []
+    let downloads = 0, bytesPending = 0, unknown = 0
     for (const relative of new Set([...local.files.keys(), ...remoteFiles.keys()])) {
       assertOwner(owner)
       const current = local.files.get(relative)?.hash
@@ -171,26 +183,28 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
       const asset = remoteFiles.get(relative)
       if (!asset && known?.id && remoteIds.has(known.id)) continue
       if (!current && local.ignored.includes(relative)) { conflicts.push(relative); continue }
-      const legacyBytes = asset && !asset.hash && known?.id !== asset.id ? await download(record, asset, owner) : undefined
-      const incoming = asset?.hash || (legacyBytes ? hash(legacyBytes) : known?.id === asset?.id ? known?.hash : undefined)
-      if (asset && current === incoming) record.hashes.set(relative, { hash: current, id: asset.id })
-      else if (asset && (!current || (known?.hash && known.hash === current))) {
-        const bytes = legacyBytes ?? await download(record, asset, owner)
-        const checked = await installRemote(root, relative, bytes, current, incoming, () => assertOwner(owner))
-        record.hashes.set(relative, { hash: checked, id: asset.id })
-      } else if (current && (!asset || (known?.hash && known.hash === incoming))) {
+      const action = direction(asset, current, known)
+      if (action === 'same' && asset) record.hashes.set(relative, { hash: current, id: asset.id })
+      else if (action === 'upload') {
         const bytes = await readLocal(root, relative, current)
+        const incoming = asset?.hash || (asset && known?.hash)
         const query = new URLSearchParams({ path: relative, hash: current, base: incoming ?? '' })
         const result = await request('/assets?' + query, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
         record.hashes.set(relative, { hash: current, id: result.id })
-      } else if (asset && current) conflicts.push(relative)
+      } else if (asset) {
+        if (action === 'conflict' || action === 'unverified') conflicts.push(relative)
+        downloads++
+        if (Number.isSafeInteger(asset.size) && asset.size > 0) bytesPending += asset.size
+        else unknown++
+      }
     }
     if (!conflicts.length && !record.moves.length && remoteFiles.size === local.files.size &&
         [...remoteFiles].every(([path, file]) => file.hash && file.hash === local.files.get(path)?.hash)) {
       if (baselines.size >= 32) baselines.delete(baselines.keys().next().value)
-      baselines.set(key, { files: local.files, fingerprint, revision: remote.revision })
+      baselines.set(key, { scenes, files: local.files, fingerprint, revision: remote.revision })
     }
-    return { status: conflicts.length ? 'conflict' : 'synced', conflicts, ignored: local.ignored }
+    return { status: downloads ? 'review' : conflicts.length ? 'conflict' : 'synced', conflicts, ignored: local.ignored,
+      downloads, bytesPending, unknown, projectId: record.id }
   }
   function notify(key, state) {
     const record = records.get(key)
@@ -202,15 +216,22 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
   async function refresh(key, enroll = false) {
     const owner = account.state().profile?.id
     if (!owner) throw new Error('Sign in to synchronize this project.')
+    const session = captureSession(account, owner)
+    const check = () => { session.check(); assertOwner(owner) }
     await loaded
-    assertOwner(owner)
-    if (operations.has(key)) return operations.get(key)
+    check()
+    if (records.get(key)?.owner && records.get(key).owner !== owner) throw Error('This project is linked to a different account.')
+    if (operations.has(key)) {
+      const existing = await operations.get(key)
+      check()
+      return existing
+    }
     const request = runNext(async () => {
-      assertOwner(owner)
+      check()
       let record = records.get(key)
       if (!record && enroll) {
         const { card } = await context(key)
-        assertOwner(owner)
+        check()
         record = { key, id: card.id, owner, moves: [], hashes: new Map() }
         records.set(key, record)
         await persist()
@@ -218,11 +239,13 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
       if (!record || record.owner !== owner) throw new Error('This project is linked to a different account or is not synced yet.')
       let changed = true
       try {
-        const state = await reconcile(key, record)
+        const state = await reconcile(key, record, check)
+        check()
         changed = Boolean(state)
         return state ? notify(key, state) : record.status
       } catch (error) {
         baselines.delete(key)
+        check()
         return notify(key, { status: 'pending', message: error.message })
       } finally { if (changed) await persist() }
     }).finally(() => {
@@ -238,16 +261,53 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     if (!owner) return
     for (const record of records.values()) if (record.owner === owner) void refresh(record.key).catch(() => {})
   }
-  /** Copy an owned remote asset or a verified example into an existing project. */
-  async function importBytes(key, folder, filename, payload, owner) {
-    if (!id(owner) || !assetPath(folder) || filename !== posix.basename(filename)) throw new Error('Choose a project asset folder.')
-    const { root } = await context(key, records.get(key))
+  /** Install an approved library document without enrolling a local folder
+   * or replacing a user edit. Repeated imports of the same bytes are idempotent. */
+  async function importBytes(key, folder, filename, payload, owner, example = false) {
+    const { check } = captureSession(account, owner)
     const target = folder + '/' + filename
-    await installRemote(root, target, payload, undefined, undefined, () => assertOwner(owner))
-    await refresh(key, true)
+    if (!id(owner) || !assetPath(folder) || !assetPath(target) || filename !== posix.basename(filename))
+      throw Error('Choose a project asset folder.')
+    await loaded
+    const record = records.get(key)
+    if (record?.owner && record.owner !== owner) throw Error('This project belongs to a different account.')
+    const { root } = await context(key, record)
+    const existing = await localHash(root, target)
+    check()
+    if (example && existing === hash(payload)) return target
+    if (existing) throw Error('The local example has changed. Keep it or rename it before importing again.')
+    await prepareFolders(root, target, check)
+    await installRemote(root, target, payload, undefined, undefined, check)
+    if (record?.owner === owner) queue(key)
     return target
   }
   return {
+    /** Return only local keys already linked to this verified owner. A
+     * dashboard read must not bind pending projects or trigger a sync. */
+    async linked(owner) {
+      await loaded
+      assertOwner(owner)
+      return [...records.values()].filter(item => item.owner === owner).map(({ key, id }) => ({ key, id }))
+    },
+    /** Open a verified local destination without enrolling it for uploads. */
+    async destination(key, owner) {
+      await loaded
+      assertOwner(owner)
+      const record = records.get(key)
+      if (record?.owner && record.owner !== owner) throw Error('Choose a project linked to your account.')
+      const target = await context(key, record)
+      assertOwner(owner)
+      return { ...target, record: record?.owner === owner ? record : undefined }
+    },
+    /** Only remember a verified original path in its own linked project. */
+    async received(record, asset, digest, check) {
+      check()
+      if (record && records.get(record.key) === record) {
+        record.hashes.set(asset.path, { hash: digest, id: asset.id })
+        baselines.delete(record.key)
+        await persist()
+      }
+    },
     track, bindPending, refresh, importBytes, download, relocate,
     queue,
     start() { timer ??= setInterval(wake, 30000); timer.unref() },
@@ -255,4 +315,4 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
   }
 }
 
-module.exports = { createProjectSync, json }
+module.exports = { createProjectSync, json, id }

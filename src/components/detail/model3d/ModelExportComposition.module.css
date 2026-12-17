@@ -36,7 +36,7 @@
 .thumbnail { display:grid; place-items:center; width:100%; aspect-ratio:1; overflow:hidden; border-radius:3px; }
 .thumbnail img { width:100%; height:100%; object-fit:contain; }
 .outputItems[data-output-view=thumbnails] .outputCard { grid-template-columns:minmax(0, 1fr); position:relative; }
-.outputItems[data-output-view=thumbnails] .cardAdd { position:absolute; inset-inline-end:5px; inset-block-end:5px; }
+.outputItems[data-output-view=thumbnails] .cardAdd { position:absolute; inset-inline-end:5px; inset-block-start:5px; }
 .outputItems[data-output-view=thumbnails] .cardInfo { padding-inline-end:26px; }
 .outputItems[data-output-view=details] .cardPreview {
   grid-template-columns:minmax(26px, min(calc(var(--thumbnail-size) * .55), 44%)) minmax(0, 1fr); align-items:center;

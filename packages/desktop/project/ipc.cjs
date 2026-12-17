@@ -1,4 +1,6 @@
 const { dialog, ipcMain, shell } = require('electron')
+const { safeName, parseScene } = require('./files.cjs')
+const { saveSceneCopy } = require('./sceneExport.cjs')
 const { ProjectStore } = require('./store.cjs')
 
 /** The sandbox gets only project commands. File access is brokered through
@@ -35,11 +37,21 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
       return folder ? store.openFolder(folder) : null
     },
     openRecent: key => store.openRecent(key),
+    compareSource: key => store.compareSource(key),
     inspectRecent: key => store.inspectRecent(key),
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
     save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
+    saveSceneCopy: async (name, text) => {
+      parseScene(text)
+      const choice = await dialog.showSaveDialog(window, {
+        title: 'Save Scene JSON', defaultPath: safeName(String(name).replace(/\.json$/i, ''), 'scene') + '.json',
+        filters: [{ name: 'Chorono Scene', extensions: ['json'] }],
+      })
+      if (choice.canceled || !choice.filePath) return null
+      return saveSceneCopy(choice.filePath, text)
+    },
     backupPreferences: () => store.backups.preferences(),
     setBackupPreferences: value => store.backups.setPreferences(value),
     saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),

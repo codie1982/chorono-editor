@@ -9,6 +9,7 @@ import { LayerHandle } from '../script/api/LayerHandle'
 import { TimelineHandle } from '../script/api/TimelineHandle'
 import { StateMachineHandle } from '../script/api/StateMachineHandle'
 import type { ScriptBakeRequest } from './bake/ScriptBakeRequest'
+import { desktopTool, type DesktopRequest } from './desktopRequests'
 import type { ScriptParticleHostRequest } from './particles/ScriptParticleHostRequest'
 import { assertCloneBudget, assertOperation, assertScene, LIMITS } from './protocol'
 import { isColorTarget } from '../animation/typedValues'
@@ -95,6 +96,31 @@ const facade = `
     inspectFractureGeometry: request => call('scene.inspectFractureGeometry', request),
     prepareDynamicMeshBake: request => call('scene.prepareDynamicMeshBake', request),
     prepareParticleBake: request => call('scene.prepareParticleBake', request),
+    material: Object.freeze({
+      read: request => call('scene.material.read', request),
+      edit: request => call('scene.material.edit', request),
+    }),
+    uv: Object.freeze({
+      read: request => call('scene.uv.read', request),
+      edit: request => call('scene.uv.edit', request),
+    }),
+    image: Object.freeze({
+      open: request => call('scene.image.open', request),
+      read: request => call('scene.image.read', request),
+      edit: request => call('scene.image.edit', request),
+      apply: request => call('scene.image.apply', request),
+      discard: request => call('scene.image.discard', request),
+    }),
+    render: Object.freeze({
+      capabilities: request => call('scene.render.capabilities', request),
+      start: request => call('scene.render.start', request),
+      status: request => call('scene.render.status', request),
+      outputs: request => call('scene.render.outputs', request),
+      preview: request => call('scene.render.preview', request),
+      composition: request => call('scene.render.composition', request),
+      edit: request => call('scene.render.edit', request),
+      cancel: request => call('scene.render.cancel', request),
+    }),
     inspectParticleSimulation: request => call('scene.inspectParticleSimulation', request),
     measureParticleGeometry: request => call('scene.measureParticleGeometry', request),
     controlParticleCapture: request => call('scene.controlParticleCapture', request),
@@ -144,6 +170,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
   let scene = structuredClone(initial)
   let commands = 0
   let bakeRequest: ScriptBakeRequest | undefined
+  let desktopRequest: DesktopRequest | undefined
   let particleRequest: ScriptParticleHostRequest | undefined
   const authoring = new AuthoringHintCollector()
   let budgetError: Error | undefined
@@ -216,6 +243,17 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
         if (op === 'scene.clone') assertCloneBudget(scene, handle.id, args[1] ?? 1)
         value = (api[op.slice(6) as 'clone'] as Function)(handle, ...args.slice(1))
         if (Array.isArray(value)) value = value.map((l: LayerHandle) => l.id)
+      } else if (desktopTool(op)) {
+        if (desktopRequest || particleRequest || bakeRequest) throw new Error('A script can request one host operation.')
+        const method = op.split('.')[2]
+        if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0]))
+          throw new Error('Supply one host request object.')
+        const input = { ...args[0] }
+        for (const key of ['requestId','readToken','sessionId','expectedRevision'])
+          if (Object.hasOwn(input, key)) throw new Error('Render authorization belongs to the outer script.')
+        if (method === 'capabilities') input.checkOnly = true
+        if (method === 'preview') input.previewIndex ??= 0
+        desktopRequest = { name: desktopTool(op)!, input }
       } else if (op === 'scene.inspectParticleSimulation' || op === 'scene.measureParticleGeometry' || op === 'scene.controlParticleCapture') {
         if (bakeRequest || particleRequest) throw new Error('A script can request one host operation.')
         if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) throw new Error('Supply particle options.')
@@ -285,10 +323,11 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
     result.value.dispose()
     if (returned && typeof returned === 'object' && 'then' in returned) throw new Error('Scripts must be synchronous')
     if (budgetError) throw budgetError
+    if (desktopRequest && (commands || bakeRequest || particleRequest)) throw new Error('Run one host request in a separate script.')
     if (bakeRequest && commands) throw new Error('Run the bake preparation in a separate script after publishing source edits.')
     if (particleRequest && (commands || bakeRequest)) throw new Error('Run one particle host operation in a separate script after publishing source edits.')
     assertScene(scene)
-    return { scene, logs, commandCount: commands, authoringHints: authoring.hints, bakeRequest, particleRequest }
+    return { scene, logs, commandCount: commands, authoringHints: authoring.hints, bakeRequest, particleRequest, desktopRequest }
   } finally {
     context.dispose()
     runtime.dispose()

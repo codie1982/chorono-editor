@@ -348,3 +348,12 @@
 @media (pointer: coarse) {
   .workspace .rail > button { width: 40px; height: 44px; min-height: 44px; }
 }
+
+.splitSave { display: inline-flex; align-items: stretch; gap: 1px; white-space: nowrap; }
+.splitSave > button { border-radius: 5px 0 0 5px; }
+.splitSave .topExport { margin: 0; padding: 0; border: 0; }
+.splitSave summary { display: grid; place-items: center; min-width: 32px; height: 100%; background: var(--desktop-primary, #1e55d6); color: white; border-radius: 0 5px 5px 0; font-size: 0; }
+.splitSave summary::after { content: '▾'; font-size: 14px; }
+.splitSave .commandItems { min-width: 235px; }
+.splitSave .commandItems button:last-child { border-top: 1px solid var(--ie-border); margin-top: 4px; color: #ffabad; }
+.viewGroup button span { display: inline-block; width: 12px; }

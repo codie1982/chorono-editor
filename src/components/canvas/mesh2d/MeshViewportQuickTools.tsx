@@ -31,11 +31,12 @@ export function MeshViewportQuickTools({ layer, mode, ids, getScene, dispatch, w
     modifierId, topologyHash: layer.mesh2d?.geometry.topology.topologyHash,
   }, getScene, dispatch, warning, settings.splitPercent / 100, {
     values: settings, deferPreview: true,
-    armTargetWeld: onChange ? () => onChange({ targetWeld: !settings.targetWeld }) : undefined,
+    armAddVertex: onChange ? () => onChange({ addVertex: !settings.addVertex, targetWeld: false }) : undefined,
+    armTargetWeld: onChange ? () => onChange({ targetWeld: !settings.targetWeld, addVertex: false }) : undefined,
   })
   if (mode === 'object') return null
   const className = 'min-h-6 min-w-6'
-  return <div role="group" aria-label="Mesh viewport tools" className="flex min-w-0 items-center gap-1">
+  return <div role="group" aria-label="Mesh viewport tools" className="flex min-w-0 flex-wrap items-center gap-1">
     {onChange && <EditIconButton className={className} label="Soft Selection" aria-pressed={settings.soft.enabled}
       icon={<GeometryEditGlyph name="soft" />} onClick={() => onChange({ soft: { ...settings.soft, enabled: !settings.soft.enabled } })} />}
     {mode === 'edge' && onChange && (['ring', 'loop'] as const).map(path => <EditIconButton className={className} key={path}
@@ -44,6 +45,6 @@ export function MeshViewportQuickTools({ layer, mode, ids, getScene, dispatch, w
       onClick={() => onChange({ pathMode: settings.pathMode === path ? 'auto' : path })} />)}
     {actions.map(action => <EditIconButton className={className} key={action.tool} label={action.label} hint={action.disabledReason}
       disabled={action.disabled} onClick={action.onSelect} icon={<GeometryEditGlyph name={action.tool} />}
-      aria-pressed={action.tool === 'targetWeld' ? settings.targetWeld : undefined} />)}
+      aria-pressed={action.tool === 'targetWeld' ? settings.targetWeld : action.tool === 'addVertex' ? settings.addVertex : undefined} />)}
   </div>
 }

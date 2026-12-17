@@ -1,11 +1,14 @@
 // ── Layer Commands ────────────────────────────────────────────────────────────
 
+import { deletedGradientStops } from '../paint/gradientChannels'
+import { assertFollowPathOffset } from '../path/followPathOffsets'
 import type { ChronoScene, Layer } from '../types'
 import type { EditorCommand } from './commands-keyframe'
 import { makeAddAudioClipCmd } from './commands-audio'
 import { pruneDeletedLinks } from '../rig2d/types'
 import { nextKfId } from '../defaults'
 import { assertModelContentPatch } from '../model3d/animation/modelClipOwnership'
+import { reconcileModelBoxSize } from '../model3d/source/modelBoxSizing'
 import { LayerIndex } from '../scene/LayerIndex'
 import { reconcileModifierLayerPatch } from '../modifiers/authoring'
 import { syncTextLayerSize, textLayoutChanged } from '../text/measureText'
@@ -62,6 +65,8 @@ export function makeDeleteLayerCmd(layer: Layer): EditorCommand {
  * detail host for forward changes; ordinary outer edits remain unchanged.
  * contentOwnerId is ephemeral internal authority and never enters scene JSON.
  * Text metrics edits update the intrinsic logical-pixel box in the same command.
+ * Changed Follow Path axes must be finite composition pixels on a bound layer.
+ * Check only supplied offsets so unrelated edits and unlinking remain safe.
  */
 export function makeUpdateLayerCmd(
   layerId: string,
@@ -70,16 +75,30 @@ export function makeUpdateLayerCmd(
   options: { contentOwnerId?: string } = {},
 ): EditorCommand {
   const next: Layer = reconcileModifierLayerPatch(prevLayer, patch)
+  if (next.followPath && next.followPath !== prevLayer.followPath) {
+    for (const axis of ['offsetX', 'offsetY'] as const) {
+      const value = next.followPath[axis]
+      if (value !== undefined && (value !== prevLayer.followPath?.[axis] || next.followPath.pathLayerId !== prevLayer.followPath?.pathLayerId))
+        assertFollowPathOffset(next, 'followPath.' + axis, value)
+    }
+  }
+  const deleted = deletedGradientStops(prevLayer, next)
+  let originalTimelines: ChronoScene['timelines'] | undefined
   const measureText = next.type === 'text' && textLayoutChanged(prevLayer.text, next.text)
   return {
     label: 'Update Layer', analyticsCommand: 'update_layer',
     execute: (scene) => {
       assertModelContentPatch(prevLayer, next, options.contentOwnerId)
-      const updated = measureText ? syncTextLayerSize(next, scene.assets) : next
-      return { ...scene, layers: scene.layers.map(layer => layer.id === layerId ? updated : layer) }
+      const updated = measureText ? syncTextLayerSize(next, scene.assets)
+        : prevLayer.type === 'model3d' ? reconcileModelBoxSize(prevLayer, next) : next
+      originalTimelines = deleted.length ? scene.timelines : undefined
+      const timelines = originalTimelines?.map(t => ({ ...t, tracks: t.tracks.filter(track =>
+        !deleted.some(prefix => track.target.startsWith(prefix))) })) ?? scene.timelines
+      return { ...scene, timelines, layers: scene.layers.map(layer => layer.id === layerId ? updated : layer) }
     },
     undo: (scene) => ({
       ...scene,
+      timelines: originalTimelines ?? scene.timelines,
       layers: scene.layers.map((l) => l.id === layerId ? prevLayer : l),
     }),
   }

@@ -2,7 +2,7 @@ import type { ChoronoRenderIntent } from '../choronoRender/ChoronoRenderBridge'
 
 export type RenderBackendId = 'chorono' | 'builtin'
 export type RenderIntent = 'still' | 'video'
-export type RenderArtifact = 'png' | 'mp4' | 'png-sequence'
+export type RenderArtifact = 'png' | 'mp4' | 'mov' | 'webm' | 'png-sequence'
 
 export interface RenderCompletion {
   readonly backend: RenderBackendId

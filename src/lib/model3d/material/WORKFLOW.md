@@ -161,3 +161,11 @@ Texture Set'in aktif UV kanalı bu örnek için kullanılır. GLB, geçerli
 bileşimden oluşturulan doku ve varsa UDIM atlas dönüşümünü içerir.
 Düzenlenebilir katman kaydı ve çözünürlük profili UV iş akışında açıklanır.
 [UV ve Texture çalışma akışı](../uv/WORKFLOW.md#p3-beşinci-teslim--layer-stack-output-ve-sahne-materyali)
+
+## 0.6.3 · Output ve CPU Toon
+
+`PbrSurfaceOptions.toon` isteğe bağlıdır. Eski GLB'deki KHR_materials_unlit okunurken renk dokusu ve ışık almayan yüzey korunur. Material Output üzerinden aile seçilince poz örneğinin materyal türü yeniden çözülür. Sahne ışığını, UV kanalını ve PBR alanlarını değiştirmeden Cartoon Film seçilebilir. Toon ve CPU PNG ile render alın. Mevcut maskeler ve grafik bağlantıları korunur. Render Settings tek mesh seçiminde slotu, kaynak ailesini ve uygulanan görünümü ayrı gösterir. Edit Material Output seçili slotun grafiğini açar. Daha önce katalogdan sabitlenmiş başka bir yüzeye veya geçmiş bir işin kopyasına yazmaz. Web servisi özel Desktop CPU rampasını almaz. Bu işlem iki farklı fiziksel shader'ı maske ile karıştırmaz.
+
+`applyPbrSurface` yerel GLB aktarımında materyal extras alanına statik durakları oluşturan ayarları yazar. `packages/desktop/render/toonMaterials.cjs` geçici karedeki GLB SHA-256 özeti, kök, düğüm ve primitive işaretçileriyle Render occurrence kimliklerini kurar. Paket oluşturucu görüntüleri doğrular ve son işin özetini hesaplar. Kaynak proje ve dış Render deposu bu işlemden etkilenmez. Motor sürümü değişirse occurrence ve source-record sözleşmelerini yeniden sınayın. Standart GLB görüntüleyicisi dinamik bant ve konturları yorumlamaz.
+
+Teknik El Kitabı §11 ve §19.4 uyarınca CPU, ana ışık örneğini bantlar ve sonra ışık katkılarını toplar. Cel eşik değeri üst banda dahildir. Renkler sRGB'den doğrusal ışığa çevrilir. Cartoon Film iki bant, 0,37 eşik, 0 yumuşaklık, sıfır rim ve parlama, 1 çıktı pikseli kontur kullanır. CPU özel yüzey bağları gömülü PNG/JPEG ve UV0/1 ile sınırlıdır. Deneysel GPU GLB yolu kendi profilini uygular. Player ve canlı görünümün PBR gösterimi teslim karesi yerine kullanılamaz.

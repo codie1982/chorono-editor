@@ -10,6 +10,7 @@ import { resolvePlanarDisplayTransform, resolveLayerProjectionMatrix } from '@/l
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { resolveSelectionRoots } from '@/lib/selection/selectionRoots'
 import { depth25dFrame } from '@/lib/depth25d'
+import { transformAxisFrame, type TransformSpace } from './transformAxes'
 import { wrapAngle180, type Point } from './rotateMath'
 
 export interface PreparedTransformTarget {
@@ -23,12 +24,16 @@ export interface PreparedTransformTarget {
   readonly parentWorld: Matrix2D
   readonly worldToParent: Matrix2D
   readonly worldMatrix: Matrix2D
+  readonly explicitPivot?: boolean
+  readonly individual?: boolean
+  readonly localAxes?: Matrix2D
   readonly worldPivot: Readonly<Point>
 }
 
 export interface TransformPreparationOptions {
   /** Center of root world-pivot bounds, or the active root's actual pivot. */
-  pivotMode?: 'selectionCenter' | 'active'
+  pivotMode?: 'selectionCenter' | 'active' | 'individual'
+  transformSpace?: TransformSpace
   activeId?: string
 }
 
@@ -96,7 +101,10 @@ export function prepareTransformTargets(
     if (Object.values(transform).some(value => !Number.isFinite(value))) return failure('The displayed transform is non-finite.', layer.id)
     const worldMatrix = parentWorld.multiply(transformMatrix(transform))
     const worldPivot = Object.freeze(parentWorld.applyToPoint({ x: transform.x + transform.anchorX, y: transform.y + transform.anchorY }))
-    targets.push({ id: layer.id, originalLayer: layer, transform, parentWorld, worldToParent: parentWorld.invert(), worldMatrix, worldPivot })
+    targets.push({ id: layer.id, originalLayer: layer, transform, parentWorld, worldToParent: parentWorld.invert(), worldMatrix, worldPivot,
+      explicitPivot: roots.length > 1 && !!options.pivotMode,
+      individual: roots.length > 1 && options.pivotMode === 'individual',
+      localAxes: options.transformSpace === 'local' ? transformAxisFrame('local', worldMatrix) : undefined })
   }
   const active = options.activeId && targets.find(target => target.id === options.activeId
     || ancestors.get(options.activeId!)?.some(parent => parent.id === target.id))
@@ -111,11 +119,13 @@ export function prepareTransformTargets(
 /** Move all captured roots by a composition-pixel vector. The inverse parent
  * linear map converts each delta; original rotation/scale signs are preserved.
  * Results are fresh transforms, not applied scenes; callers own undo/auto-key. */
-export function translateTransformTargets(targets: readonly PreparedTransformTarget[], deltaWorld: Point): TransformEditResult {
+export function translateTransformTargets(targets: readonly PreparedTransformTarget[], deltaWorld: Point, lockedFrame?: Matrix2D): TransformEditResult {
   if (![deltaWorld.x, deltaWorld.y].every(Number.isFinite)) return failure('Translation must be finite.')
   const changes: TransformChange[] = []
   for (const target of targets) {
-    const delta = target.worldToParent.applyToVector(deltaWorld)
+    const move = lockedFrame && target.localAxes
+      ? target.localAxes.applyToVector(lockedFrame.invert().applyToVector(deltaWorld)) : deltaWorld
+    const delta = target.worldToParent.applyToVector(move)
     const x = target.transform.x + delta.x, y = target.transform.y + delta.y
     if (![x, y].every(Number.isFinite)) return failure('Translation produces a non-finite transform.', target.id)
     changes.push({ id: target.id, originalLayer: target.originalLayer, transform: { ...target.transform, x, y } })
@@ -161,11 +171,27 @@ export function applyWorldTransform(targets: readonly PreparedTransformTarget[],
   return { ok: true, changes }
 }
 
+/** Evaluate one affine per root in individual mode. Abort the whole gesture
+ * if any local result is not representable by an anchored TRS. */
+function perOrigin(targets: readonly PreparedTransformTarget[], edit: (target: PreparedTransformTarget) => TransformEditResult): TransformEditResult {
+  const changes: TransformChange[] = []
+  for (const target of targets) {
+    const result = edit({ ...target, individual: false })
+    if (!result.ok) return result
+    changes.push(...result.changes)
+  }
+  return { ok: true, changes }
+}
+
 /** Rotate composition axes by delta degrees around the common world pivot.
  * This is a world rotation, unlike single-object parent-axis pointer rotation.
  * Nonuniform parents may require unsupported shear and return a diagnostic. */
 export function rotateTransformTargets(targets: readonly PreparedTransformTarget[], pivotWorld: Point, deltaDeg: number): TransformEditResult {
   if (![pivotWorld.x, pivotWorld.y, deltaDeg].every(Number.isFinite)) return failure('Rotation and pivot must be finite.')
+  if (targets[0]?.individual) return perOrigin(targets, target => target.localAxes
+    ? { ok: true, changes: [{ id: target.id, originalLayer: target.originalLayer,
+      transform: { ...target.transform, rotationDeg: wrapAngle180(target.transform.rotationDeg + deltaDeg) } }] }
+    : rotateTransformTargets([target], target.worldPivot, deltaDeg))
   if (deltaDeg === 0) return { ok: true, changes: targets.map(target => ({ id: target.id, originalLayer: target.originalLayer, transform: { ...target.transform } })) }
   return applyWorldTransform(targets, Matrix2D.translation(pivotWorld.x, pivotWorld.y).rotate(deltaDeg).translate(-pivotWorld.x, -pivotWorld.y))
 }
@@ -178,6 +204,8 @@ export function rotateTransformTargets(targets: readonly PreparedTransformTarget
  * affine acts on all roots about the common pivot, preserving group spacing. */
 export function scaleTransformTargets(targets: readonly PreparedTransformTarget[], pivotWorld: Point, factorX: number, factorY: number, axisFrame?: Matrix2D): TransformEditResult {
   if (![pivotWorld.x, pivotWorld.y, factorX, factorY].every(Number.isFinite) || factorX === 0 || factorY === 0) return failure('Scale factors must be finite and nonzero; pivot must be finite.')
+  if (targets[0]?.individual) return perOrigin(targets, target =>
+    scaleTransformTargets([target], target.worldPivot, factorX, factorY, target.localAxes))
   if (factorX === 1 && factorY === 1) return { ok: true, changes: targets.map(target => ({ id: target.id, originalLayer: target.originalLayer, transform: { ...target.transform } })) }
   if (axisFrame && (!axisFrame.toArray().every(Number.isFinite) || Math.abs(axisFrame.determinant()) < 1e-9)) return failure('Scale axes must be finite and nonsingular.')
   const scale = axisFrame ? axisFrame.scale(factorX, factorY).multiply(axisFrame.invert()) : Matrix2D.scale(factorX, factorY)

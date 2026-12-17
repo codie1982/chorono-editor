@@ -12,6 +12,50 @@ const root = path.resolve(directory), output = path.resolve(target)
 const report = { profiles: {}, aliases: 0 }
 await mkdir(output, { recursive: true })
 
+/** Compare the single-tool schema for every implementation with the published
+ * profile, including aliases. This uses only metadata and needs no editor. */
+async function inspectRoutes(call, tools, full, profile) {
+  const aliases = new Map(full.catalog.aliases.map(a => [a.name, a.implementationName]))
+  const byImplementation = new Map(tools.map(t => [aliases.get(t.name) ?? t.name, t]))
+  assert.equal(byImplementation.size, tools.length)
+  const pages = []
+  let cursor
+  do {
+    const page = await call({ limit: 25, ...(cursor && { cursor }) })
+    assert.equal(page.total, full.tools.length)
+    assert(page.items.length > 0 && page.items.length <= 25)
+    pages.push(...page.items)
+    cursor = page.nextCursor
+  } while (cursor && pages.length <= full.tools.length)
+  assert.deepEqual(pages.map(row => row.implementationName), full.tools.map(t => t.name).sort())
+  const inventory = new Map(pages.map(row => [row.implementationName, row]))
+  const rows = []
+  for (const tool of full.tools) {
+    const listed = byImplementation.get(tool.name)
+    const detail = await call({ toolName: listed?.name ?? tool.name })
+    assert.equal(detail.implementationName, tool.name)
+    assert.deepEqual(detail.tool.inputSchema, tool.inputSchema)
+    if (listed) assert.deepEqual(detail.tool, listed)
+    assert.equal(detail.advertised, Boolean(listed))
+    assert.equal(detail.advertisedName, listed?.name ?? null)
+    const route = listed ? 'direct' : detail.callableInBatch ? 'batch_actions' : 'legacy'
+    assert.equal(detail.route, route)
+    const item = inventory.get(tool.name)
+    for (const key of ['route', 'implementationName', 'domain', 'category', 'target', 'access', 'advertisedName', 'callableInBatch']) {
+      assert.equal(item[key], detail[key], tool.name + ' ' + key)
+    }
+    assert(!('inputSchema' in item))
+    assert.equal(Boolean(detail.batchInputSchema), detail.callableInBatch)
+    rows.push({ ...item, inputSchemaBytes: Buffer.byteLength(JSON.stringify(detail.tool.inputSchema)) })
+  }
+  assert.equal(new Set(rows.map(r => r.implementationName)).size, full.tools.length)
+  const count = route => rows.filter(r => r.route === route).length
+  await writeFile(path.join(output, `${profile}-routes.json`), JSON.stringify(rows, null, 2) + '\n')
+  return { direct: count('direct'), batchOnly: count('batch_actions'), legacyOnly: count('legacy'),
+    batchable: rows.filter(r => r.callableInBatch).length,
+    listedSchemaBytes: rows.reduce((n, r) => n + (r.advertisedName ? r.inputSchemaBytes : 0), 0) }
+}
+
 /** Count actual schema property docs through composition branches; no raw user
  * values or scenes are involved. A missing doc names the exact tool/schema path. */
 function parameterCoverage(schema, prefix, result = { count: 0, missing: [] }) {
@@ -40,7 +84,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 144 : 180)
+    assert.equal(tools.length, profile === 'standard' ? 177 : 195)
     assert.match(tools.find(tool => tool.name === 'list_sessions').description, /Chorono Desktop/)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
@@ -87,9 +131,15 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 180); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 195); assert.equal(typeof full.scripting, 'string')
+    const routes = await inspectRoutes(call, tools, full, profile)
+    const scripting = (await client.readResource({ uri: 'chorono://scripting' })).contents[0].text
+    assert.equal(scripting, full.scripting)
+    assert.match(scripting, /edit_model3d_object.*add_primitive/)
+    assert.match(scripting, /edit_model3d_animation.*create_clip/)
+    assert.doesNotMatch(scripting, /MCP\/scripts do not create 3D primitives/)
     await writeFile(path.join(output, `${profile}-catalog.json`), JSON.stringify(tools, null, 2) + '\n')
-    report.profiles[profile] = { tools: tools.length, schemaProperties: docs.count,
+    report.profiles[profile] = { tools: tools.length, routes, schemaProperties: docs.count,
       undocumentedProperties: docs.missing.length, jsonBytes: Buffer.byteLength(JSON.stringify(tools)),
       summaryBytes: Buffer.byteLength(JSON.stringify(summary)), fullCapabilitiesBytes: Buffer.byteLength(JSON.stringify(full)) }
     report.aliases = summary.catalog.aliases.length

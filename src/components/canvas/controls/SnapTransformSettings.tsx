@@ -15,7 +15,7 @@ export function SnapTransformSettings({ kind, enabled, step, onEnabled, onStep }
       <CalculationNumberInput aria-label={label} min={1} max={rotation ? 180 : 100} step="any" value={step}
         disabled={!enabled || !onStep} onChange={event => onStep?.(Number(event.target.value))} onCalculate={value => onStep?.(value)}
         className="w-24 rounded border border-gray-600 bg-gray-800 px-2 py-1 disabled:opacity-40" />{rotation ? '°' : '%'}</span></label>
-    <div className="flex gap-2">{(rotation ? [15, 45, 90] : [5, 10, 25]).map(value => <button key={value}
+    <div className="flex flex-wrap gap-2">{(rotation ? [1, 5, 15, 30, 45, 90] : [5, 10, 25]).map(value => <button key={value}
       aria-label={`Set ${kind} snap step to ${value}${rotation ? ' degrees' : ' percent'}`} aria-pressed={step === value}
       disabled={!enabled || !onStep} onClick={() => onStep?.(value)} className="rounded border border-gray-600 px-3 py-1 hover:bg-gray-700 disabled:opacity-40">{value}{rotation ? '°' : '%'}</button>)}</div>
     <p className="text-[11px] leading-relaxed text-gray-400">{rotation

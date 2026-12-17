@@ -1,3 +1,4 @@
+import { sequenceIndex, sequenceManifest, sequenceRequestKey } from '../../model3d/render/boxSequence/manifest'
 import { compositionFill, imagePaintAssetIds } from '../../paint/paintSource'
 import type { Asset, Layer } from '../../types'
 import { rendererRegistry } from '../../registry'
@@ -61,6 +62,15 @@ export class VisualDemandResolver {
     const add = (id: string, layer: Layer | undefined, required: boolean) => {
       const asset = this.byId.get(id)
       if (!asset) { this.absent.add(id); return }
+      if (asset.type === 'modelRenderSequence') {
+        if (!layer || layer.model3d?.boxView?.kind !== 'sequence') return
+        try {
+          const index = sequenceIndex(sequenceManifest(asset),layer,timeMs)
+          const key = sequenceRequestKey(asset,index)
+          result.set(key,{key,asset,sequenceIndex:index,required:required || !!result.get(key)?.required})
+        } catch { this.absent.add(id) }
+        return
+      }
       if (!['image', 'spriteSheet', 'video', 'font', 'meshDeformation', 'fluidPlayback', 'gasPlayback', 'model3d'].includes(asset.type)) return
       const layerId = asset.type === 'video' ? layer?.id ?? `unknown:${id}` : undefined
       let key:string

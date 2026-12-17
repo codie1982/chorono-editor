@@ -85,6 +85,7 @@ export async function checkSplineDrawingMesh() {
   pointer(window, 'pointerup', midpoint, { shiftKey: true })
   await frames()
   await click('Split Edge')
+  await click('Apply Split Edge')
   const splitGeometry = meshLayer().mesh2d!.geometry
   const added = components().points.find((point) => !geometry.topology.vertexIds.includes(point.id))
   assert(

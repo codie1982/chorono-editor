@@ -56,18 +56,36 @@ async function readBounded(filename, limit) {
   } finally { await file.close() }
 }
 
-/** Publish a completed file on the same volume. Errors leave the last saved
- * version intact. Exclusive publication refuses to overwrite an existing path.
- * An optional publish guard runs after staging and may cancel the write. */
-async function writeAtomic(filename, content, { exclusive = false, canPublish } = {}) {
+/** Sync a directory entry where supported. Publication already succeeded when
+ * this runs. A failed directory flush cannot safely be reported as a rollback. */
+async function syncParent(filename) {
+  if (process.platform === 'win32') return
+  const directory = await io.open(path.dirname(filename), fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+  try { await directory.sync() } finally { await directory.close() }
+}
+
+/** Flush and close a private sibling before checking publication permission.
+ * Return false on cancellation, throw for pre-publication failure. Exclusive
+ * creation never overwrites. Report durability uncertainty separately because
+ * another writer may already have observed the new directory entry. */
+async function writeAtomic(filename, content, { exclusive = false, canPublish, onSyncError } = {}) {
   const temporary = path.join(path.dirname(filename), '.chorono-' + randomUUID())
+  let cleanup = true
   try {
-    await io.writeFile(temporary, content, { flag: 'wx', mode: 0o600 })
+    try { await io.writeFile(temporary, content, { flag: 'wx', mode: 0o600, flush: true }) }
+    catch (error) { if (error.code === 'EEXIST') cleanup = false; throw error }
+    const stat = await io.lstat(temporary)
+    if (!stat.isFile() || stat.size !== Buffer.byteLength(content)) throw new Error('Incomplete temporary file.')
     if (canPublish && !await canPublish()) return false
     if (exclusive) await io.link(temporary, filename)
-    else await io.rename(temporary, filename)
+    else { await io.rename(temporary, filename); cleanup = false }
+    if (onSyncError) {
+      try { await syncParent(filename) } catch (error) { onSyncError(error) }
+    }
     return true
-  } finally { await io.rm(temporary, { force: true }) }
+  } finally {
+    if (cleanup) await io.rm(temporary, { force: true }).catch(() => {})
+  }
 }
 
 /** The renderer retains full scene validation and compatibility conversion.
@@ -88,7 +106,7 @@ function safeName(value, fallback = 'Untitled Project') {
 
 /** Copy one embedded asset to a project directory and return its stable
  * basename. The portable source remains authoritative, including versions. */
-async function mirrorAsset(root, directory, asset) {
+async function mirrorAsset(root, directory, asset, describeOnly = false) {
   if (typeof asset?.url !== 'string') return null
   const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i.exec(asset.url)
   if (!match) return null
@@ -100,6 +118,7 @@ async function mirrorAsset(root, directory, asset) {
   const suffix = EXTENSIONS.get(match[1].toLowerCase()) || fallback
   const stem = safeName(path.basename(String(original), path.extname(String(original))), 'asset')
   const name = stem + '-' + hash + suffix
+  if (describeOnly) return name
   const filename = projectPath(root, directory + '/' + name, true)
   if (!fs.existsSync(filename)) await writeAtomic(filename, data)
   return name
@@ -107,10 +126,10 @@ async function mirrorAsset(root, directory, asset) {
 
 /** Mirror one shared media source and return a project-relative path.
  * External media keeps its original reference and is never fetched here. */
-async function mirrorLibraryAsset(root, asset) {
+async function mirrorLibraryAsset(root, asset, describeOnly = false) {
   const group = Object.hasOwn(TYPES, asset?.type) ? TYPES[asset.type] : 'other'
   const directory = 'assets/' + group
-  const filename = await mirrorAsset(root, directory, asset)
+  const filename = await mirrorAsset(root, directory, asset, describeOnly)
   return filename ? directory + '/' + filename : null
 }
 

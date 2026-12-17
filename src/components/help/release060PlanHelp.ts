@@ -1,3 +1,5 @@
+import { helperCategories, helperLabels } from '@/lib/geometry/guides/ViewportMeasurement'
+
 /**
  * The 41 user-facing tasks in the v0.6.0 2D plan (A1–G6).
  * IDs follow the plan and acceptance record. Each entry owns an offline
@@ -44,7 +46,9 @@ export const release060PlanHelp = [
     id: 'A7',
     title: 'Point, shape and measurement helpers',
     guide: 'editor/canvas/viewport-helpers#choose-a-measurement-tool',
-    quickStart: 'Open Add → Helpers or Tools → Viewport Helpers…. Place Point, Box, Circle, Distance, Radius, Diameter, Angle, Guide Line or Tangent. Set units and edit colour, lock and visibility in Saved helpers.',
+    quickStart: 'Open Create → Helpers or Tools → Viewport Helpers…. ' +
+      helperCategories.map(group => group.title + ' (' + group.kinds.map(kind => helperLabels[kind]).join(', ') + ')').join(' · ') +
+      '. Choose display units in Settings → Units. Saved scene calibration takes precedence.',
   },
   {
     id: 'B1',
@@ -146,7 +150,7 @@ export const release060PlanHelp = [
     id: 'E1',
     title: 'Particle sources, Surface Emission and Follow Surface',
     guide: 'editor/layers/particles/graph#choose-an-emission-source',
-    quickStart: 'Choose a preset emitter or Use Particle Graph for source nodes. Pick a shape, scene geometry, Point Helper or recorded particle or event. Set Surface emission to Boundary or Interior where available. Enable Follow Surface to keep eligible births attached to the sampled geometry.',
+    quickStart: 'Choose a preset emitter or select Open Particle Graph and activate a graph for source nodes. Pick a shape, scene geometry, Point Helper or recorded particle or event. Set Surface emission to Boundary or Interior where available. Enable Follow Surface to keep eligible births attached to the sampled geometry.',
   },
   {
     id: 'E2',

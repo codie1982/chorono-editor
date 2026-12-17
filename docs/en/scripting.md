@@ -143,10 +143,43 @@ Use `get_capabilities({toolName})` for exact MCP arguments and `get_scene` for t
 | Image and gradient | `assign_layer_image`, `replace_layer_fields` | `layer.assignImage(assetId)`, `layer.patch({style: ...})` |
 | Measurements | `measure_2d`, `edit_viewport_helpers`, `set_spline_dimension` | `scene.measure(query)`, `scene.editViewportHelpers(operation)`, `layer.setSplineDimension(input)` |
 
-Rebinding a Path or Spline preserves omitted settings and existing progress keys. `seedIfEmpty` can populate an empty channel on an existing timeline. Effect and mask edits address stable row IDs. Legacy index-based animations can block stack reordering. Image assignment reuses an existing static image asset.
+Use the ID of an existing Path, Spline or Path Stroke with at least one segment. New bindings and guide changes place the follower's pivot on the guide. Older bindings without `attachment` keep their origin placement when editing settings on the same guide. Rebinding preserves omitted settings and existing progress keys. `seedIfEmpty` can populate an empty channel on an existing timeline.
+
+`layer.followPath(guide.id, {offsetX:12, offsetY:-4})` moves only the follower 12 composition pixels right and 4 up. The same finite numeric fields are available in `assign_motion_path`. They default to zero, combine with the normal displacement `perpendicularOffset` and animate independently as `followPath.offsetX` and `followPath.offsetY`.
+
+Use `{orientToPath:true, orientToNormal:false}` for tangent alignment. `{orientToNormal:true}` enables alignment to the normal (tangent minus 90°). `rotationOffset` adds degrees after alignment. Explicit `orientToPath:false` clears both flags. Rotation leaves the offset axes unchanged.
+
+Effect and mask edits address stable row IDs. Legacy index-based animations can block stack reordering. Image assignment reuses an existing static image asset.
 
 Path Array defaults to one new copy per `count` and supports fixed, tangent and normal heading. Linear and Radial counts include the original by default. Grid defaults to including the original in its rows × columns. Multi-root placement copies tracks across all timelines by default. Use `timelineIds` to select the track scope and `timeMs` to place at an evaluated composition frame. Mirror origin coordinates are in composition pixels. Axis `x` reflects the X coordinate and axis `y` reflects the Y coordinate.
 
 Measurements use composition-space points and project calibration in pixels per inch. For example, `scene.measure({kind:'distance',points:[{x:0,y:0},{x:30,y:40}]})` returns 50 px with the calibrated value. `setSplineDimension` supports generated circle radius, rectangle width/height and spline segment length. Use a stable segment ID for `segmentLength` and set `unit` to override the viewport unit.
 
+For a Circle or an equal-axis Ellipse, `scene.measure({kind:'tangent',layerId:circle.id,points:[{x:250,y:150}]})` returns `contacts` in composition pixels. An external point gives two contacts, a point on the rim gives one, and an interior point gives none. The query leaves the scene unchanged.
+
 Discover typed Wire source and destination addresses with `scene.wireParameters(layerId)` or the MCP tool `list_wire_parameters`. State machines drive visual Wires by writing scene parameters. Fixed-step particle Wires use authored defaults and independent numeric tracks.
+
+## Desktop render requests in MCP QuickJS
+
+Use one deferred host operation per script, separately from scene edits.
+`scene.render.capabilities(input)` checks a Desktop PNG request without
+starting it. Use `scene.render.start(input)` with the start_model3d_render
+schema. To inspect the job use `scene.render.status({jobId})`,
+`scene.render.outputs({jobId})`, `scene.render.preview({jobId,previewIndex})`
+or `scene.render.composition({jobId})`. The result arrives on the outer call.
+`scene.render.edit(input)` uses the apply_model3d_render schema, including
+expectedOutputRevision for clip edits. Use `scene.render.edit({jobId,operation:'use_sequence',maskPass:'alpha'})` on an unchanged box with a completed CPU sequence that delivered alpha. Omit maskPass for Beauty alone. `scene.render.cancel({jobId})` cancels
+active work. Pass authorization only on the outer call. A dry run returns
+pendingRender and a plan. Apply the plan to perform the request.
+
+## Desktop image, UV and material requests
+
+Inside MCP QuickJS, one script may send one Desktop operation. Its data is returned by the outer call. Scene edits and host requests run in separate scripts. Omit session and authorization fields in the request. A dry run returns `pendingOperation` and the plan credentials for `apply_script_plan`. To inspect pixels or UVs use the explicit preview options in a live call.
+
+| QuickJS | Native operation |
+| --- | --- |
+| `scene.image.open/read/edit/apply/discard` | open/get/edit/apply/discard_image_document |
+| `scene.uv.read/edit` | get/edit_model3d_uv |
+| `scene.material.read/edit` | get/edit_model3d_material |
+
+For example, run `scene.image.open({name:"Ink",width:256,height:256})`. Copy the returned draftId, draftRevision and first layer ID into a second request. Use `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` and the new revision for `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})`. Supply the actual IDs in each script. No bindings survive between scripts. Discard abandoned drafts. See [the MCP guide](mcp.md) for selection, mesh and surface limits.

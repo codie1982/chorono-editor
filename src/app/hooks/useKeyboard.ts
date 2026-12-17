@@ -25,6 +25,7 @@ interface Handlers {
   onNudgeSelected?: (dx: number, dy: number) => void
   onDeleteSelected: () => void
   onDuplicateSelected: () => void
+  onDuplicateHelper?: () => void
   /** Solo the selected objects/groups, or exit an identical Solo selection. */
   onSoloSelected?: () => void
   /** Canvas/list selection only. Active tools keep first refusal on Escape. */
@@ -95,7 +96,7 @@ export function useKeyboard(handlers: Handlers) {
     onUndo, onRedo, onPlayToggle,
     onStepBack, onStepForward,
     onNudgeSelected,
-    onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
+    onDeleteSelected, onDuplicateSelected, onDuplicateHelper, onSoloSelected, onClearSelection,
     onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,
@@ -181,6 +182,13 @@ export function useKeyboard(handlers: Handlers) {
       }
 
       const context: ShortcutContext = getContext?.() ?? 'canvas'
+      if (onDuplicateHelper && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd' &&
+          (context === 'canvas' || (context === 'layerPanel' && (e.ctrlKey || e.metaKey))) &&
+          !hasVisibleKeyboardScope() && !hasVisibleKeyboardScope(target.ownerDocument)) {
+        e.preventDefault()
+        if (!e.repeat && !isTransactionActive?.()) onDuplicateHelper()
+        return
+      }
       let id = shortcutRegistry.resolve(e, context)
       if (id?.startsWith('canvas.nudge.') && !onNudgeSelected) id = shortcutRegistry.resolve(e, 'global')
       if (!id) return
@@ -211,7 +219,7 @@ export function useKeyboard(handlers: Handlers) {
     onUndo, onRedo, onPlayToggle,
     onStepBack, onStepForward,
     onNudgeSelected,
-    onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
+    onDeleteSelected, onDuplicateSelected, onDuplicateHelper, onSoloSelected, onClearSelection,
     onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,

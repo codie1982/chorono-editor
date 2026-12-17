@@ -4,6 +4,8 @@
 
 import type { ActionRegistry } from '../ActionRegistry'
 import type { ChronoScene } from '@/lib/types'
+import { gradientChannels } from '../../paint/gradientChannels'
+import { followPathOffsetChannels } from '../../path/followPathOffsets'
 import { describeAuthoring } from '../../editor/authoring/AuthoringQuery'
 import { evaluateTimelines } from '@/lib/evaluator'
 
@@ -75,6 +77,12 @@ export function registerIntrospectActions(reg: ActionRegistry): void {
       ]
       lines.push(`authoring (self): ${JSON.stringify(describeAuthoring(scene, ['layer', l.id]))}`)
       if (l.type === 'group' || l.type === 'spline') lines.push(`authoring (subtree): ${JSON.stringify(describeAuthoring(scene, ['layer', l.id], true))}`)
+      const ramps = gradientChannels(l)
+      if (ramps.length) lines.push('Gradient key paths: ' + ramps.map(field => field.path).join(', '))
+      if (l.followPath) {
+        lines.push(`followPath: ${JSON.stringify(l.followPath)}`)
+        lines.push('Follower offsets in composition px (+right, +down): ' + followPathOffsetChannels(l).map(field => field.path).join(', '))
+      }
       if (l.size) lines.push(`size: ${l.size.width}×${l.size.height}`)
       if (l.bone2d) lines.push(`bone2d: ${JSON.stringify(l.bone2d)} (length in local pixels); driver: ${l.pivotLink2d?.driverId ?? 'root'}`)
       if (l.shapeKind || l.shape) lines.push(`shape: ${l.shapeKind ?? l.shape}`)

@@ -121,3 +121,32 @@ it('samples one shared material through independently edited imported UV channel
     expect(texture.channel).toBe(0)
   } finally { pose.dispose(); texture.dispose() }
 })
+
+it('keeps KHR_materials_unlit intact until a lit slot is requested and restores it on Undo',async()=>{
+  const document = triangleDocument()
+  document.extensionsUsed = ['KHR_materials_unlit']
+  document.materials[0].extensions = {KHR_materials_unlit:{}}
+  const binary = new Uint8Array(new Float32Array([-1,-1,0,1,-1,0,0,1,0]).buffer)
+  document.buffers = [{byteLength:binary.length}]
+  const gltf = await new GLTFLoader().parseAsync(binaryModelBytes(document,binary),'')
+  const source = prepareModelSource(gltf.scene,gltf.animations,gltf.parser,'e'.repeat(64))
+  const instance = contentInstance('ada',source.inventory)
+  const pose = new ModelPose(source)
+  const mesh = pose.getNode('n0') as Mesh
+  try {
+    const legacy = {...instance,materials:{}}
+    pose.sample(legacy)
+    expect(mesh.material).toMatchObject({isMeshBasicMaterial:true})
+    const material = instance.materials.m0
+    pose.sample({...instance,materials:{m0:{...material,graph:{version:2,
+      nodes:[{kind:'color',id:'blue',color:'#0000ff'}],
+      links:[{from:{node:'blue',port:'color'},to:{node:'output',port:'color'}}]}}}})
+    expect(mesh.material).toMatchObject({isMeshBasicMaterial:true,color:{r:0,g:0,b:1}})
+    expect(material.toon?.family).toBe('unlit')
+    pose.sample({...instance,materials:{m0:{...material,toon:{...material.toon!,family:'celToon'}}}})
+    expect(mesh.material).toMatchObject({isMeshStandardMaterial:true,userData:{choronoToon:{family:'celToon'}}})
+    pose.sample(legacy)
+    expect(mesh.material).toMatchObject({isMeshBasicMaterial:true})
+    expect(source.materials.get('m0')).toMatchObject({isMeshBasicMaterial:true})
+  } finally {pose.dispose()}
+})

@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore, useId } from 'react'
+import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import type { ImageProjectSave } from './ImageProjectSave'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore, useId } from 'react'
 import type { ReactNode } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -48,6 +50,7 @@ export interface ImageTextureBinding {
 export interface LayerTextureTarget { id: string; name: string; width: number; height: number }
 
 interface ImageEditorWorkspaceProps {
+  projectSave?: ImageProjectSave
   asset?: Asset
   assets?: Asset[]
   editor?: EditorStateReturn
@@ -102,7 +105,7 @@ function useImageWorkspaceSources(snapshot: ImageDocumentSnapshot, onError: (err
 /** Coordinates one raster document across Image, Sprite, and Texture views.
  * Source history belongs to the draft. The surrounding editor receives an
  * atomic result only after a frozen output job and target validation succeed. */
-export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, boundWorkspace = false, viewSettings, preferSharedAsset, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
+export function ImageEditorWorkspace({ projectSave, asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, boundWorkspace = false, viewSettings, preferSharedAsset, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
   const clipboardShortcut = useRef<ImageClipboardShortcut>(null)
   const [store] = useState(() => {
     const draft = initial ?? imageDocumentFromAsset(asset, assets)
@@ -110,6 +113,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   })
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const doc = snapshot.document
+  const [targetId, setTargetId] = useState(asset?.id)
+  const [copyName, setCopyName] = useState<string>()
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
   const [baseline] = useState(() => editor ? { revision: editor.getRevision(), document: editor.getDocumentSignal() } : null)
   const abort = useRef(new AbortController())
   const activeJob = useRef<AbortController | null>(null)
@@ -170,7 +176,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const cancelNew = () => { if (layerTarget) onClose(); else setNewDialog(false) }
   const currentLayer = doc.layers.find(layer => layer.id === selected)
   const frameIndex = Math.max(0, doc.frames.indexOf(frame))
-  const dialogKey = confirm ? `confirm:${confirm}` : newDialog ? 'new' : null
+  const dialogKey = copyName !== undefined ? 'copy' : confirm ? `confirm:${confirm}` : newDialog ? 'new' : null
   const activeDialog = dialogKey !== null
   const isF1 = doc.schemaVersion === 5
   const previewDocument = viewDraft?.base === doc ? viewDraft.preview : undefined
@@ -276,7 +282,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       try {
         if (signal.aborted) return
         downloadOutput(output, blob => blob, doc.name + '.choronoimage.json')
-        store.markSaved(snapshot)
+        if (!projectSave) store.markSaved(snapshot)
         afterSave?.()
       } finally { output.release() }
     })
@@ -297,6 +303,58 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       throw new Error('The scene changed while this draft was open. Save the source and reopen it against the current scene.')
     }
   }
+
+  /** One publication path for keyboard, menus and autosave. The draft and
+   * preview remain leased until the native folder write has settled. */
+  async function saveProjectImage(asName?: string): Promise<boolean> {
+    if (!projectSave || !editor || !baseline || busy || !ready || previewDocument || sample || activeJob.current) return false
+    let saved = false
+    await job(async signal => {
+      setSaveState('saving')
+      const current = () => !signal.aborted && !abort.current.signal.aborted && !baseline.document.aborted &&
+        editor.getDocumentSignal() === baseline.document && !editor.isTransactionActive() &&
+        editor.getRevision() === baseline.revision && store.getSnapshot() === snapshot
+      assertSceneTarget()
+      const sourceDoc = asName ? { ...doc, name: asName, id: imageId() } : doc
+      const output = await acquireImageDocumentRaster(sourceDoc, snapshot.assets, {
+        sheet: sourceDoc.frames.length > 1, frame: sourceDoc.frames[0], signal,
+      })
+      try {
+        if (!current()) return
+        const preview = assetSourcePool.create(output.value.blob)
+        try {
+          const result = makeApplyImageDocumentCmd(editor.getScene(), sourceDoc, snapshot.assets, preview.url,
+            output.value.blob.size, { replaceId: asName ? undefined : targetId })
+          if (!await projectSave.persist(result.command, result.assetId, sourceDoc.name, current))
+            throw new Error('Image not saved. Check the project folder, then retry or save a separate source file.')
+          if (baseline.document.aborted || editor.getDocumentSignal() !== baseline.document) return
+          baseline.revision = editor.getRevision()
+          setTargetId(result.assetId)
+          if (snapshot !== store.getSnapshot()) return
+          if (asName) store.replace(sourceDoc, snapshot.assets)
+          else store.markSaved(snapshot)
+          setCopyName(undefined)
+          setSaveState('saved')
+          saved = true
+        } finally { preview.release() }
+      } finally { output.release() }
+    })
+    if (!saved && !abort.current.signal.aborted) setSaveState('failed')
+    return saved
+  }
+
+  useLayoutEffect(() => {
+    if (!projectSave) return
+    // The native save can resolve before React paints pending=false. Use the
+    // live job handle for that part of the guard so Save and Close can proceed.
+    const blocked = () => activeJob.current || gesture || playing || loading || activeDialog || sample || previewDocument
+    projectSave.closeState.current = () => blocked() || !ready ? 'busy' : store.dirty ? 'dirty' : 'clean'
+    projectSave.leave.current = async () => {
+      if (blocked()) return false
+      return !store.dirty || saveProjectImage()
+    }
+    return () => { projectSave.closeState.current = null; projectSave.leave.current = null }
+  })
 
   function apply() {
     void job(async signal => {
@@ -339,6 +397,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
 
   function replaceDraft(document: LayeredImageDocument, sources: Asset[]) {
     store.replace(document, sources)
+    setTargetId(undefined)
+    setSaveState('idle')
     setFrame(document.frames[0])
     setSelected(initialLayer(document))
     setTarget('paint')
@@ -395,25 +455,46 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     { label: 'Undo', shortcut: '⌘Z', disabled: !store.canUndo || busy, invoke: () => { setViewDraft(undefined); store.undo() } },
     { label: 'Redo', shortcut: '⇧⌘Z', disabled: !store.canRedo || busy, invoke: () => { setViewDraft(undefined); store.redo() } },
   ]
+  const saveBlocked = busy || !ready || !!previewDocument || !!sample
+  const exportCommands: ImageMenuItem[] = [
+    { label: 'Export PNG', disabled: busy, invoke: () => raster() },
+    { label: 'Export WebP', disabled: busy, invoke: () => raster(false, 'webp') },
+    ...(!staticTarget ? [{ label: 'Export sprite atlas', disabled: busy, invoke: () => raster(true) }] : []),
+  ]
+  const askCopy = () => { setError(''); setCopyName(doc.name + ' copy') }
+  const saveCommands: ImageMenuItem[] = [
+    { label: 'Save', shortcut: '⌘S', disabled: saveBlocked, invoke: () => void saveProjectImage() },
+    { label: 'Save As…', shortcut: '⇧⌘S', disabled: saveBlocked, invoke: askCopy },
+    { label: 'Download source (.choronoimage.json)', disabled: busy, invoke: () => save() },
+    ...exportCommands,
+    { label: 'Exit without saving', disabled: busy, invoke: () => requestAction('close') },
+  ]
   const viewControls = <div className={styles.editorActions}>
     <fieldset className={styles.viewGroup} aria-label="Image editor views" disabled={pending || gesture || loading}>
       {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => binding ? item === 'texture' : !layerTarget || item !== 'sprite').map(item =>
         <button key={item} type="button" aria-pressed={view === item} onClick={() => switchView(item)}>
-          <span aria-hidden="true">{item === 'image' ? '▧' : item === 'sprite' ? '▣' : '◇'}</span>{viewLabels[item]}</button>)}
+          <span aria-hidden="true">{view === item ? '✓' : ''}</span>{viewLabels[item]}</button>)}
     </fieldset>
+    {projectSave ? <div className={styles.splitSave}>
+      <button type="button" className={styles.primary} disabled={saveBlocked} onClick={() => void saveProjectImage()}>Save</button>
+      <ImageWorkspaceMenu label="Save options" className={styles.topExport} items={saveCommands} />
+    </div> : <>
     <ImageWorkspaceMenu label="Export" className={styles.topExport} items={[
       { label: 'PNG', disabled: busy, invoke: () => raster() },
       { label: 'WebP', disabled: busy, invoke: () => raster(false, 'webp') },
       ...(!staticTarget ? [{ label: 'Sprite atlas', disabled: busy, invoke: () => raster(true) }] : []),
     ]} />
     {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
+    </>}
   </div>
   const workspaceCommands = <nav className={styles.menuBar} aria-label="Image Editor menu">
     <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>
       {boundWorkspace ? 'Cancel texture edit' : layerTarget ? 'Back to scene' : assetWorkspace ? 'Back to library' : 'Back'}
     </button>
+    {projectSave && <DesktopMenuSlot name="File" slot="ImageFile" sections={[{ label: 'Image document',
+      items: [...fileCommands.slice(0, -1), ...saveCommands].map(item => editorMenuAction(item.label, item.invoke, activeDialog || item.disabled)) }]} />}
     <ImageWorkspaceMenu label={assetWorkspace ? 'Document' : 'File'}
-      items={assetWorkspace ? [...fileCommands, ...historyCommands] : fileCommands} />
+      items={projectSave ? [...fileCommands.slice(0, -1), ...saveCommands, ...historyCommands] : assetWorkspace ? [...fileCommands, ...historyCommands] : fileCommands} />
     {!assetWorkspace && <ImageWorkspaceMenu label="Edit" items={historyCommands} />}
     <ImageWorkspaceMenu label="Image" items={[
       ...(!isF1 ? [
@@ -501,7 +582,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
       disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample}
       panel={inspectorPanel} onPanel={setInspectorPanel} onAddLayer={addWorkspaceLayer} channel={channel} onChannel={setChannel} />
-    {!layerTarget && editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
+    {!projectSave && !layerTarget && editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
       {asset && <label>Apply scope<select aria-label="Apply scope" value={scope} onChange={event => setScope(event.target.value as ApplyScope)}>
         <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
         <option value="shared">Update shared asset</option>
@@ -532,7 +613,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       if (event.key === 'Escape') {
         if ((event.target as HTMLElement).ownerDocument !== event.currentTarget.ownerDocument) return
         event.preventDefault()
-        if (pending) activeJob.current?.abort()
+        if (pending) { if (saveState !== 'saving') activeJob.current?.abort() }
+        else if (copyName !== undefined) setCopyName(undefined)
         else if (sample) sample.cancel()
         else if (confirm) setConfirm(null)
         else if (newDialog) cancelNew()
@@ -542,7 +624,12 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         else requestAction('close')
       } else if (!activeDialog && !field && !busy && clipboardShortcut.current?.(event)) event.preventDefault()
       else if (!activeDialog && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault(); if (!busy) boundWorkspace ? apply() : save()
+        event.preventDefault()
+        if (!busy && !event.repeat) {
+          if (projectSave) { if (!saveBlocked) event.shiftKey ? askCopy() : void saveProjectImage() }
+          else if (boundWorkspace) apply()
+          else save()
+        }
       } else if (!activeDialog && !field && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault(); if (!busy) { setViewDraft(undefined); event.shiftKey ? store.redo() : store.undo() }
       } else if (!activeDialog && !field && !busy && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -602,7 +689,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       </section>}
       <footer className={styles.status}>
         <span>{doc.width} × {doc.height} px</span><span>{targetLabel}</span>
-        <span role="status">{pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : sample ? 'Pick an input pixel. Arrow keys move, Enter samples.' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>
+        <span role="status">{projectSave && saveState === 'saving' ? 'Saving locally…' : projectSave && saveState === 'failed' ? 'Save failed' : projectSave && store.dirty ? 'Modified' : projectSave && saveState === 'saved' ? 'Saved locally' : pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : sample ? 'Pick an input pixel. Arrow keys move, Enter samples.' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>
         {binding && <span>{binding.statusLabel ?? 'Base Color · UV tile 1001'}</span>}
         {layerTarget && <span title={layerTarget.name}>From {layerTarget.name}{sharedUses > 1 ? ` · ${sharedUses} layers use this image` : ''}</span>}
         {pending && <button type="button" onClick={() => activeJob.current?.abort()}>Cancel operation</button>}
@@ -634,12 +721,30 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         })
       }} />
     </div>
+    {copyName !== undefined && <div className={styles.overlay}>
+      <form data-draft-dialog className={styles.dialog} role="dialog" aria-modal="true" aria-label="Save image as" onSubmit={event => {
+        event.preventDefault()
+        const name = copyName.trim()
+        if (!name || assets.some(item => item.name.toLowerCase() === name.toLowerCase())) { setError('Choose a unique image name.'); return }
+        void saveProjectImage(name)
+      }}>
+        <label>Image name<input data-dialog-focus value={copyName} maxLength={80} disabled={pending}
+          onChange={event => setCopyName(event.target.value)} /></label>
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+        <div className={styles.row}>
+          <button type="button" disabled={pending} onClick={() => setCopyName(undefined)}>Cancel</button>
+          <button type="submit" disabled={saveBlocked}>Save As</button>
+        </div>
+      </form>
+    </div>}
     {confirm && <div className={styles.overlay}>
       <div className={styles.dialog} data-draft-dialog role="alertdialog" aria-modal="true" aria-label="Unsaved image draft">
         <h2>Keep this draft?</h2><p>Save the editable source before leaving this document.</p>
         <div className={styles.row}>
           <button type="button" data-dialog-focus disabled={pending} onClick={() => setConfirm(null)}>Keep editing</button>
-          <button type="button" disabled={pending} onClick={() => save(() => { setConfirm(null); performAction(confirm) })}>Save source and continue</button>
+          {projectSave ? <button type="button" disabled={saveBlocked} onClick={async () => {
+            if (await saveProjectImage()) { setConfirm(null); performAction(confirm) }
+          }}>Save and continue</button> : <button type="button" disabled={pending} onClick={() => save(() => { setConfirm(null); performAction(confirm) })}>Save source and continue</button>}
           <button type="button" disabled={pending} onClick={() => { setConfirm(null); performAction(confirm) }}>Discard draft</button>
           {pending && <button type="button" onClick={() => activeJob.current?.abort()}>Cancel save</button>}
         </div>

@@ -1,5 +1,9 @@
 'use client'
 import { supportsPivotLink } from '@/lib/rig2d/frame'
+import { useHelperSelection } from './canvas/guides/HelperSelection'
+import { HelperProperties } from './canvas/guides/HelperProperties'
+import { LayerMeasurements } from './canvas/guides/LayerMeasurements'
+import { isModelBoxLocked } from '@/lib/model3d/source/modelBoxSizing'
 import { SplineAppearanceControls } from './paint/SplineAppearanceControls'
 import { SurfaceMaskPanel } from './PropertiesPanel/SurfaceMaskPanel'
 import type { SurfaceMaskController } from '@/lib/mesh2d/surfaceMask/controller'
@@ -17,13 +21,13 @@ import { useEffect, useRef, useState } from 'react'
 import type {
   Layer, Composition,
   PathStrokeData, PathShapeType, PathTrimMode, StrokeCap,
-  SceneParameter, PathAnchor,
+  SceneParameter,
   ChronoScene, ParameterWire, ParameterRef,
   FontWeight, FontStyle,
 } from '@/lib/types'
-import {
-  togglePathClosed, reversePath,
-} from '@/lib/path/pathOps'
+import { FollowPathControls } from './PropertiesPanel/FollowPathControls'
+import { CustomPathInput } from './PropertiesPanel/CustomPathInput'
+import { PathControls } from './PropertiesPanel/PathControls'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
 import ParamBindButton from '@/components/PropertiesPanel/ParamBindButton'
 import ScrubInput  from '@/components/inputs/ScrubInput'
@@ -38,12 +42,10 @@ import ColorInput  from '@/components/inputs/ColorInput'
 import GradientInput from '@/components/inputs/GradientInput'
 import { findWireForProperty, formatParameterRef } from '@/lib/wiring/helpers'
 import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd, motionBlurBakeReason } from '@/lib/editor/commands-motionblur'
-import { DEFAULT_MOTION_BLUR } from '@/lib/defaults'
+import { DEFAULT_MOTION_BLUR, DEFAULT_PATH_STROKE } from '@/lib/defaults'
 import { syncTextLayerSize } from '@/lib/text/measureText'
 import { centerOrigin, resizeCenteredOrigin } from '@/lib/editor/layerTransforms'
 import AudioInspector from '@/components/audio/AudioInspector'
-import { ModelBoxViewControls } from '@/components/PropertiesPanel/ModelBoxViewControls'
-import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { LayerDepthField } from '@/components/PropertiesPanel/LayerDepthField'
 import type { Depth25DView } from '@/lib/depth25d/authoringView'
 import { DEFAULT_LAYER_Z_RANGE } from '@/lib/depth25d/validation'
@@ -63,10 +65,15 @@ const TABS: Array<{ id: PropTab; label: string; icon: string }> = [
 interface Props {
   layer: Layer | null
   onPickMotionPath?(layerId: string): void
+  onDrawMotionPath?(layerId: string): void
+  onEditMotionPath?(sourceId: string): void
   onAssignMotionPath?(layerId: string, pathId: string): void
   pickingMotionPath?: boolean
+  editingPath?: boolean
+  onEditPathPoints?(active: boolean): void
   /** Reveal the Rig dock for the current selection. */
   onOpenRig?: () => void
+  onOpenModelPreview?: () => void
   composition: Composition
   viewportProjection?: Depth25DView
   spatialEditsDisabled?: boolean
@@ -347,24 +354,28 @@ function Section({ title, children, helpTopic }: { title: string; children: Reac
 
 // ── Ana bileşen ──────────────────────────────────────────────────────────────
 
-export default function PropertiesPanel({
-  onPickMotionPath, onAssignMotionPath, pickingMotionPath,
+/** Inspector ownership follows the active item type, independently of layer IDs. */
+export default function PropertiesPanel(props: Props) {
+  const helpers = useHelperSelection()
+  return helpers?.selected.length && !props.layer ? <HelperProperties state={helpers} /> : <LayerPropertiesPanel {...props} />
+}
+
+/** Layer or composition inspector, with layer-specific hooks isolated from helper selection. */
+function LayerPropertiesPanel({
+  onPickMotionPath, onAssignMotionPath, onDrawMotionPath, onEditMotionPath, pickingMotionPath, editingPath, onEditPathPoints,
   layer, composition, viewportProjection, spatialEditsDisabled = false, onLayerChange, onCompositionChange, onImportPaintImage, imageActions,
   showLayerMaskControls = true,
   surfaceMask, onOpenSurfaceMask, onPickSurfaceSource, pickedSurfaceSource,
   parameters = [], allLayers = [], allTimelines = [],
   onConvertToSpline,
   scene, parameterWires, onRequestNewWire, onEditWire,
-  dispatchCommand, onOpenRig,
+  dispatchCommand, onOpenRig, onOpenModelPreview,
   currentTimeMs = 0, selectedTimelineId, onNormalizeAudio, getScene, isTransactionActive, expressionFrame, expressionExternalTime,
 }: Props) {
   // Convenience: bundle the wire-related props so we don't list them on
   // every WireableField call. `parameters` is shared too; `acceptedTypes`
   // and `onBindParam` stay inline since they vary per field.
   const wireProps = { scene, parameterWires, onRequestNewWire, onEditWire, parameters }
-  // Shadow `scene` shape for the inline mask + motion path UI below (local
-  // — distinct from the BL-05 `scene` prop above).
-  const sceneLite = { layers: allLayers }
   const fill = layer?.style?.fill
   const depthValue = layer ? expressionFrame?.overrides.get(`layers.${layer.id}.depth25d.z`) : undefined
   const depthField = viewportProjection === 'perspective' && layer && !layer.camera25d && layer.type !== 'audio' && getScene && dispatchCommand
@@ -528,6 +539,9 @@ export default function PropertiesPanel({
             )}
 
             {layer.type !== 'group' && layer.type !== 'repeater' && activeTab === 'properties' && (<>
+            {(layer.type === 'path' || layer.type === 'pathStroke') && <Section title="Path">
+              <PathControls layer={layer} editing={editingPath} onEdit={onEditPathPoints} onChange={onLayerChange} />
+            </Section>}
             <Section title="Transform" helpTopic="editor/properties/transform">
               <Row2>
                 <WireableField label="X" layer={layer} propertyPath="transform.x" {...wireProps}
@@ -625,7 +639,7 @@ export default function PropertiesPanel({
               </Field>}
               {imageSource && fill?.type === 'solid' && <ColorInput fieldLabel="Fill Color" value={fill.color ?? '#3B82F6'}
                 onChange={color => update({ style: { ...layer.style, fill: { ...fill, color } } })} />}
-              {fill?.type === 'gradient' && <GradientInput value={fill.gradient}
+              {fill?.type === 'gradient' && <GradientInput path="style.fill.gradient" value={fill.gradient}
                 onChange={gradient => update({ style: { ...layer.style, fill: { ...fill, gradient } } })} />}
               {imageSource && fill?.type === 'image' && fill.image && <ImagePaintControls value={fill.image}
                 assets={scene?.assets ?? []} source={imageSource}
@@ -647,9 +661,11 @@ export default function PropertiesPanel({
               />
             </>)}
             {layer.type === 'model3d' && activeTab === 'properties' && <>
-              <p className="text-xs text-gray-400">Move and resize the box with the 2D tools. The 2D Timeline animates its outer frame.</p>
-              {layer.model3d && <ModelBoxViewControls data={layer.model3d} assets={scene?.assets ?? []}
-                onChange={model3d => update({ model3d })} />}
+              <p className="text-xs text-gray-400">{isModelBoxLocked(layer)
+                ? `Locked · ${layer.size?.width} × ${layer.size?.height} px. Switch to a free view in 3D Preview to resize.`
+                : 'Move and resize the box with the 2D tools. The 2D Timeline animates its outer frame.'}</p>
+              {layer.model3d && onOpenModelPreview && <button type="button" onClick={onOpenModelPreview}
+                className="rounded border border-slate-600 px-2 py-2 text-xs text-slate-100 hover:bg-slate-700 focus-visible:outline-sky-300">Open 3D Preview</button>}
               <label className="text-xs text-gray-300">Model asset
                 <select aria-label="3D model asset" className="block w-full bg-gray-800 rounded p-1.5" value={layer.model3d?.assetId ?? ''}
                   onChange={event => layer.model3d && update({ model3d: { ...layer.model3d, assetId: event.target.value } })}>
@@ -658,11 +674,12 @@ export default function PropertiesPanel({
                 </select>
               </label>
               <SchemaPanel layer={layer} scene={scene} onLayerChange={onLayerChange} filterGroup={group =>
-                group.title !== 'Transform' && group.title !== 'Appearance' && (group.title !== '3D Camera'
-                  || layer.model3d?.boxView?.kind === 'box-camera' || !layer.model3d?.boxView && !activeSceneCamera(layer.model3d!))} />
+                group.title === '2D Model Box · px' && !isModelBoxLocked(layer) || group.title === '3D instance inputs' || group.title === '3D Exposed inputs'} />
             </>}
 
             {/* ── Shape özellikleri ──────────────────────────────────── */}
+            {['shape', 'spline', 'path', 'pathStroke'].includes(layer.type) &&
+              <LayerMeasurements layer={layer} override={scene?.editorGuides?.calibration} />}
             {layer.type === 'shape' && layer.style && layer.size && (
               <Section title="Shape" helpTopic="editor/layers/basic-shapes">
                 <Row2>
@@ -703,7 +720,7 @@ export default function PropertiesPanel({
                 )}
                 {layer.style.fill?.type === 'gradient' && (
                   <Field label="Fill Gradient">
-                    <GradientInput
+                    <GradientInput path="style.fill.gradient"
                       value={layer.style.fill?.gradient}
                       onChange={(g) => update({
                         style: { ...layer.style!, fill: { ...layer.style!.fill!, type: 'gradient', gradient: g } },
@@ -949,13 +966,15 @@ export default function PropertiesPanel({
             )}
 
             {/* ── Stroke (all shapes) ───────────────────────────────── */}
-            {layer.type === 'shape' && (
+            {(layer.type === 'shape' || layer.type === 'path') && (
               <Section title="Stroke">
                 <Field label="Stroke Type"><select aria-label="Stroke Type" value={strokeType(layer.style?.stroke)}
                   onChange={event => update({ style: { ...layer.style, stroke: withStrokeType(layer.style?.stroke, event.target.value as NonNullable<ShapeStroke['type']>) } })}
                   className="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs text-gray-200">
                   <option value="none">None</option><option value="solid">Color</option><option value="gradient">Gradient</option>
                 </select></Field>
+                {strokeType(layer.style?.stroke) === 'gradient' && layer.style?.stroke && <GradientInput path="style.stroke.gradient"
+                  value={layer.style.stroke.gradient} onChange={gradient => update({ style: { ...layer.style, stroke: { ...layer.style!.stroke!, gradient } } })} />}
                 {strokeType(layer.style?.stroke) !== 'none' && <>
                 <Row2>
                   <ParamBindButton
@@ -1083,7 +1102,7 @@ export default function PropertiesPanel({
             )}
 
             {/* ── Trim Path (only shows when stroke has width) ──────── */}
-            {layer.type === 'shape' && strokeType(layer.style?.stroke) !== 'none' && (layer.style?.stroke?.width ?? 0) > 0 && (
+            {(layer.type === 'shape' || layer.type === 'path') && strokeType(layer.style?.stroke) !== 'none' && (layer.style?.stroke?.width ?? 0) > 0 && (
               <Section title="Trim Path">
                 <Row2>
                   <Field label="Start">
@@ -1113,45 +1132,6 @@ export default function PropertiesPanel({
                 </Field>
                 <p className="text-[10px] text-gray-500 leading-snug pt-0.5">
                   Animate Trim End from 0→1 to reveal a stroke. Animate Offset for rotating loaders.
-                </p>
-              </Section>
-            )}
-
-            {/* ── Bezier Path (Pen Tool layer) — BL-66 ──────────────── */}
-            {layer.type === 'path' && layer.path && (
-              <Section title="Path">
-                <div className="flex gap-1.5 flex-wrap">
-                  <button
-                    onClick={() => update({ path: togglePathClosed(layer.path!) })}
-                    disabled={layer.path.anchors.length < 2}
-                    className="px-2 py-1 text-[10px] rounded bg-gray-800 hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-gray-800 text-gray-200 transition-colors"
-                    title={layer.path.closed ? 'Open path' : 'Close path'}
-                  >
-                    {layer.path.closed ? '◯ Open' : '◌ Close'}
-                  </button>
-                  <button
-                    onClick={() => update({ path: reversePath(layer.path!) })}
-                    disabled={layer.path.anchors.length < 2}
-                    className="px-2 py-1 text-[10px] rounded bg-gray-800 hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-gray-800 text-gray-200 transition-colors"
-                    title="Reverse direction"
-                  >
-                    ⇄ Reverse
-                  </button>
-                </div>
-
-                <div className="text-[10px] text-gray-500 pt-1.5">
-                  {layer.path.anchors.length} anchor{layer.path.anchors.length === 1 ? '' : 's'} ·
-                  {' '}{layer.path.closed ? 'closed' : 'open'}
-                  {layer.pathRole === 'motion' && (
-                    <span className="ml-1 px-1 rounded bg-amber-900 text-amber-300 text-[9px]">MOTION</span>
-                  )}
-                </div>
-
-                <p className="text-[10px] text-gray-500 leading-snug pt-1">
-                  Double-click a path to edit it, or press <kbd className="px-1 bg-gray-800 rounded text-gray-300">P</kbd> for the Pen Tool.
-                  Click on the canvas to add anchors, click + drag for smooth curves.
-                  Double-click the first anchor to close. Press
-                  {' '}<kbd className="px-1 bg-gray-800 rounded text-gray-300">Enter</kbd> when done.
                 </p>
               </Section>
             )}
@@ -1284,7 +1264,7 @@ export default function PropertiesPanel({
                 </Field>
                 {layer.text.gradient && (
                   <Field label="Text Gradient">
-                    <GradientInput value={layer.text.gradient}
+                    <GradientInput path="text.gradient" value={layer.text.gradient}
                       onChange={(g) => updateText({ gradient: g })} />
                   </Field>
                 )}
@@ -1509,6 +1489,7 @@ export default function PropertiesPanel({
             {/* ── Path Stroke (layer.type === 'pathStroke') ─────────── */}
             {layer.type === 'pathStroke' && layer.pathStroke && (
               <PathStrokeSection
+                key={layer.id}
                 data={layer.pathStroke}
                 onChange={(next) => update({ pathStroke: next })}
               />
@@ -1710,88 +1691,9 @@ export default function PropertiesPanel({
             {/* ── Follow Path + Motion Path (Motion tab) ────────────── */}
             {layer.type !== 'group' && layer.type !== 'repeater' && activeTab === 'motion' && (<>
             <Section title="Follow Path">
-              <div className="text-[10px] text-gray-500 leading-snug pb-1">
-                Bind this layer&apos;s position to a path layer&apos;s curve.
-                Progress is driven by the timeline automatically — keyframe
-                <span className="text-gray-400"> followPath.progress</span> to override.
-              </div>
-              <Field label="Path Layer">
-                <div className="flex items-center gap-1">
-                <select aria-label="Motion path layer"
-                  value={layer.followPath?.pathLayerId ?? ''}
-                  onChange={(e) => {
-                    const id = e.target.value
-                    if (!id) {
-                      update({ followPath: undefined })
-                    } else if (onAssignMotionPath) {
-                      onAssignMotionPath(layer.id, id)
-                    } else {
-                      update({
-                        followPath: {
-                          ...layer.followPath,
-                          pathLayerId: id,
-                          progress: layer.followPath?.progress ?? 0,
-                        },
-                      })
-                    }
-                  }}
-                  className="w-full bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-[11px] text-gray-200
-                             focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">(none)</option>
-                  {sceneLite.layers
-                    .filter(l => l.type === 'path' && (l.path?.anchors.length ?? 0) >= 2 && l.id !== layer.id)
-                    .map(l => (
-                      <option key={l.id} value={l.id}>{l.name}</option>
-                    ))}
-                </select>
-                {onPickMotionPath && <button type="button" aria-label="Pick motion path on canvas"
-                  aria-pressed={!!pickingMotionPath} title="Pick motion path on canvas"
-                  disabled={!!layer.locked || !!layer.frozen || !!layer.instanceOf}
-                  className="min-h-7 min-w-8 rounded border border-slate-600 hover:border-sky-400 aria-pressed:bg-blue-700 disabled:opacity-40"
-                  onClick={() => onPickMotionPath(layer.id)}>+</button>}
-                </div>
-              </Field>
-              {layer.followPath?.pathLayerId && (<>
-                <Field label="Progress (0-1)">
-                  <NumInput propertyPath="followPath.progress" fieldLabel="Follow progress" value={layer.followPath.progress ?? 0} min={0} max={1} step={0.01}
-                    onChange={(v) => update({
-                      followPath: { ...layer.followPath!, progress: v },
-                    })} />
-                </Field>
-                <p className="text-[10px] text-gray-500 leading-snug pt-0.5">
-                  Animated by the <span className="text-gray-400">followPath.progress</span> track
-                  on the timeline — 0 → 1 keyframes are auto-seeded when the path is
-                  first assigned. Drag the keyframes to retime the motion.
-                </p>
-                <Row2>
-                  <label className="flex flex-col gap-0.5">
-                    <span className="text-[10px] text-gray-500 uppercase tracking-wide">Orient to Path</span>
-                    <label className="flex items-center h-[26px]">
-                      <input
-                        type="checkbox"
-                        checked={!!layer.followPath.orientToPath}
-                        onChange={(e) => update({
-                          followPath: { ...layer.followPath!, orientToPath: e.target.checked },
-                        })}
-                        className="accent-blue-500"
-                      />
-                    </label>
-                  </label>
-                  <Field label="Rotation Offset °">
-                    <NumInput propertyPath="followPath.rotationOffset" fieldLabel="Follow rotation offset" value={layer.followPath.rotationOffset ?? 0} min={-360} max={360}
-                      onChange={(v) => update({
-                        followPath: { ...layer.followPath!, rotationOffset: v },
-                      })} />
-                  </Field>
-                </Row2>
-                <Field label="Perpendicular Offset (px)">
-                  <NumInput propertyPath="followPath.perpendicularOffset" fieldLabel="Follow perpendicular offset" value={layer.followPath.perpendicularOffset ?? 0} min={-200} max={200}
-                    onChange={(v) => update({
-                      followPath: { ...layer.followPath!, perpendicularOffset: v },
-                    })} />
-                </Field>
-              </>)}
+              <FollowPathControls layer={layer} layers={allLayers} picking={pickingMotionPath}
+                onDraw={onDrawMotionPath} onEdit={onEditMotionPath}
+                onPick={onPickMotionPath} onAssign={onAssignMotionPath} onChange={followPath => update({ followPath })} />
             </Section>
 
             {/* ── Motion Path ───────────────────────────────────────── */}
@@ -1855,7 +1757,8 @@ const PATH_TYPES: PathShapeType[] = ['ellipse', 'circle', 'rect', 'custom']
 const STROKE_CAPS: StrokeCap[]    = ['butt', 'round', 'square']
 const TRIM_MODES:  PathTrimMode[] = ['static', 'movingSegment']
 
-function PathStrokeSection({
+/** Bind the inspector directly to the same stroke data as Quick Appearance. */
+export function PathStrokeSection({
   data, onChange,
 }: {
   data: PathStrokeData
@@ -1901,23 +1804,18 @@ function PathStrokeSection({
         </Row2>
       ) : (
         <Field label="Custom SVG path">
-          <textarea
-            value={data.path.customPath ?? ''}
-            onChange={(e) => patchPath({ customPath: e.target.value })}
-            rows={2}
-            placeholder='e.g. "M 0 0 Q 50 -40 100 0 T 200 0"'
-            className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-[11px] text-gray-200 focus:outline-none focus:border-blue-500 font-mono resize-none"
-          />
+          <CustomPathInput key={data.path.customPath} value={data.path.customPath ?? ''} onChange={customPath => patchPath({ customPath })} />
         </Field>
       )}
 
       <Row2>
         <Field label="Stroke Width">
-          <NumInput value={data.stroke.width} min={0} step={0.5}
+          <ScrubInput value={data.stroke.width} min={0} step={0.5} propertyPath="pathStroke.stroke.width"
+            fieldLabel="Stroke width" resetValue={DEFAULT_PATH_STROKE.width}
             onChange={(v) => patchStroke({ width: v })} />
         </Field>
         <Field label="Stroke Color">
-          <ColorInput value={data.stroke.color}
+          <ColorInput value={data.stroke.color} propertyPath="pathStroke.stroke.color" fieldLabel="Stroke color"
             onChange={(v) => patchStroke({ color: v })} />
         </Field>
       </Row2>

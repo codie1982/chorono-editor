@@ -1,0 +1,53 @@
+import { expect, it } from 'vitest'
+import { deliveredPasses, renderPasses, visualizeCoverage } from './renderPasses'
+import { placeRenderLayers } from './renderOutputEdit'
+import { renderCompositionFrame, validateRenderComposition, type RenderComposition } from './renderComposition'
+
+const object = { settings: { device: 'cpu' }, target: { mode: 'only' }, id: 'object', startMs: 0, fps: 30, frameCount: 3,
+  passes: ['beauty', 'alpha', 'mask'] as const }
+const base = { ...object, id: 'base', frameCount: 7, target: undefined, passes: ['beauty'] as const }
+const sources = new Map<string, typeof object | typeof base>([['object', object], ['base', base]])
+const empty: RenderComposition = { version: 1, fps: 30, layers: ['object','base'].map(id => ({ id, name: id, visible: true, clips: [] })) }
+
+it('keeps legacy previews, rejects unsupported and incomplete manifests, and normalizes new selections', () => {
+  expect(deliveredPasses({ settings: base.settings })).toEqual(['beauty','alpha'])
+  expect(deliveredPasses(base)).toEqual(['beauty'])
+  expect(renderPasses(['beauty','mask','alpha'], true, true)).toEqual(object.passes)
+  expect(() => deliveredPasses({ settings: base.settings, passVersion: 2 })).toThrow()
+  expect(() => renderPasses(['beauty','alpha'], false, false)).toThrow()
+  expect(() => renderPasses(['beauty','mask'], true, false)).toThrow()
+  expect(() => renderPasses(['beauty','beauty'], true, false)).toThrow()
+  expect(() => renderPasses(['mask'], true, true)).toThrow()
+})
+
+it('derives opaque coverage from transparent, fractional and solid pixels exactly', () => {
+  const data = new Uint8ClampedArray([65,91,74,0, 6,0,254,117, 0,0,0,255])
+  visualizeCoverage(data)
+  expect(Array.from(data)).toEqual([0,0,0,255, 117,117,117,255, 255,255,255,255])
+})
+
+it('adds multiple passes together, leaves originals and Beauty intact and rejects unavailable clips', () => {
+  const next = placeRenderLayers(empty, sources, 'object', [...object.passes])
+  expect(empty.layers).toHaveLength(2)
+  expect(next.composition.layers.map(layer => layer.visible)).toEqual([false, false, true, true])
+  expect(renderCompositionFrame(next.composition, sources, 1)).toEqual([{ jobId: 'object', index: 1, pass: 'beauty' }])
+  expect(() => placeRenderLayers(empty, sources, 'base', ['mask'])).toThrow()
+  Object.assign(next.clip, { maskClipId: next.composition.layers[0].clips[0].id })
+  expect(() => validateRenderComposition(next.composition, sources)).toThrow(/another output/)
+})
+
+it('samples hidden masks at their own clip time, including inverted out-of-range values and save/reopen', () => {
+  const a = placeRenderLayers(empty, sources, 'base', ['beauty'])
+  const b = placeRenderLayers(a.composition, sources, 'object', ['mask'], 2)
+  const value: RenderComposition = JSON.parse(JSON.stringify(b.composition))
+  const clip = value.layers.at(-1)!.clips[0]
+  Object.assign(clip, { maskClipId: b.clip.id, opacity: 0.4, blend: 'screen' })
+  validateRenderComposition(value, sources)
+  expect(renderCompositionFrame(value, sources, 1)).toEqual([])
+  expect(renderCompositionFrame(value, sources, 3)).toEqual([{ jobId: 'base', index: 3, pass: 'beauty',
+    opacity: 0.4, blend: 'screen', mask: { jobId: 'object', index: 1, invert: false } }])
+  clip.invertMask = true
+  expect(renderCompositionFrame(value, sources, 5)[0].mask).toBeUndefined()
+  clip.opacity = -1
+  expect(() => validateRenderComposition(value, sources)).toThrow(/opacity/)
+})

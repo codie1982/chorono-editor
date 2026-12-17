@@ -39,6 +39,8 @@ export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: bo
   outputAspect?: number; viewedSceneObjectId?: string
   /** Optional editor-only display for a draw. */
   display?: ModelViewportDisplay
+  /** Only standalone 3D panes opt into local WebGL preferences. */
+  viewportGraphics?: ModelViewportGraphics
   vertexGizmoIds?: readonly string[]
   /** Editor-only orientation for the active transform handles. */
   transformSpace?: ModelTransformSpace
@@ -49,6 +51,15 @@ export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: bo
   rigPreview?: ModelRigPreview
   uvTexturePreview?: ModelUvTexturePreview
 }
+/** Context creation hints for the interactive WebGL2 viewport, outside project data. */
+export interface ModelViewportGraphics {
+  readonly powerPreference: WebGLPowerPreference
+  readonly antialias: boolean
+}
+
+/** Original rendering policy, also used for all non-viewport output. */
+export const DEFAULT_VIEWPORT_GRAPHICS: ModelViewportGraphics = { powerPreference: 'high-performance', antialias: true }
+
 export interface ModelResourceLookup {
   (assetId: string): Model3DResource | undefined
   /** Borrowed exact frames from the existing document simulation owner. */

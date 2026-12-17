@@ -85,6 +85,24 @@ describe('layered image document source',()=>{
     expect(()=>assertEditableImages(next.assets.filter(a=>a.id!==sourceId))).toThrow(/missing/)
     expect(result.command.undo(next)).toBe(scene)
   })
+  it('keeps the linked layer and editable source after five saves, a copy and a reopen', () => {
+    const initial = { ...emptyScene(), layers: [], assets: [] }
+    const draft = newImageDocument(32, 16, 'Linked')
+    const url = bitmap.url
+    const first = makeApplyImageDocumentCmd(initial, draft, [], url, 1, { addLayer: true })
+    let scene = first.command.execute(initial)
+    for (let i = 1; i <= 5; i++) {
+      const edit = makeApplyImageDocumentCmd(scene, { ...draft, name: 'Version ' + i }, [], url, i, { replaceId: first.assetId })
+      scene = edit.command.execute(scene)
+      expect(scene.assets).toHaveLength(1)
+      expect(scene.layers[0].image?.assetId).toBe(first.assetId)
+    }
+    const copy = makeApplyImageDocumentCmd(scene, { ...draft, id: imageId(), name: 'Copy' }, [], url, 1)
+    const reopened = parseSceneJson(JSON.stringify(copy.command.execute(scene)))
+    expect(reopened.layers[0].image?.assetId).toBe(first.assetId)
+    expect(reopened.assets.find(item => item.id === first.assetId)?.editableImage?.name).toBe('Version 5')
+    expect(reopened.assets.find(item => item.id === copy.assetId)?.editableImage?.id).not.toBe(draft.id)
+  })
   it('keeps source resolution and updates every reference in one bound Apply', () => {
     const wide = { ...bitmap, width: 3840, height: 2160 }
     const draft = imageDocumentFromAsset(wide, [wide])

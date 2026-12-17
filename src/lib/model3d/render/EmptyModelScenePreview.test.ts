@@ -33,13 +33,17 @@ describe('empty 3D scene in the 2D editor', () => {
     expect(draw.mock.calls[0][5]).toMatchObject({ showGrid: true, camera: { projection: 'perspective' } })
 
     vi.clearAllMocks()
-    modelRendererPlugin.render({ ...base, renderMode: 'preview' } as never, layer as never)
+    const overlays = { modelPreview: { preset: 'front', display: 'wireframe', grid: false } } as const
+    modelRendererPlugin.render(base as never, layer as never, overlays)
+    expect(draw.mock.calls[0][5]).toMatchObject({ showGrid: false, display: 'wireframe', camera: { projection: 'orthographic' } })
+    vi.clearAllMocks()
+    modelRendererPlugin.render({ ...base, renderMode: 'preview' } as never, layer as never, overlays)
     expect(draw).toHaveBeenCalledOnce()
     expect(draw.mock.calls[0][5]).toBeUndefined()
     expect(canvas.fillRect).not.toHaveBeenCalled()
 
     vi.clearAllMocks()
-    modelRendererPlugin.render({ ...base, assets: { ...base.assets, finalOutput: true } } as never, layer as never)
+    modelRendererPlugin.render({ ...base, assets: { ...base.assets, finalOutput: true } } as never, layer as never, overlays)
     expect(draw.mock.calls[0][5]).toBeUndefined()
     expect(canvas.fillRect).not.toHaveBeenCalled()
   })

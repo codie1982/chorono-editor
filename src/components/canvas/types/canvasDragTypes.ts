@@ -107,6 +107,8 @@ export interface PathPointDrag {
   startClientY: number
   /** Index of the anchor being moved in layer.path.anchors */
   anchorIndex: number
+  /** Transient multi-selection for a shared local displacement. */
+  anchorIndices?: readonly number[]
   /** Which part of the anchor is being moved */
   part: 'anchor' | 'inHandle' | 'outHandle'
   /** Displayed composition-to-layer inverse captured before the edit. */

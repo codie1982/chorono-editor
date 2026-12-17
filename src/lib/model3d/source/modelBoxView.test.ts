@@ -5,18 +5,47 @@ import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { videoFrameTime } from '../../asset/visual/videoFrameTime'
 import { modelRendererPlugin } from '../render/modelRendererPlugin'
 import { modelDefaults, newModelLayer, validateModel } from './modelDefaults'
-import { modelBoxCamera, modelBoxVideoLayer, updateModelBoxCamera } from './modelBoxView'
-import { addSceneObject, cameraFromView } from './modelSceneObjects'
+import { modelBoxCamera, modelBoxCameraTarget, modelBoxVideoLayer, updateModelBoxCamera } from './modelBoxView'
+import { dataWithCameras, modelBoxScene } from '../__tests__/modelBoxScene'
+import { captureModelRenderGlb } from '../render/captureModelRenderGlb'
 
 /** Camera and media choices must remain distinct from the outer 2D transform,
  * survive portable JSON, and retain clip-specific source asset ownership. */
 describe('2D model box picture sources', () => {
-  const dataWithCameras = () => {
-    const base = modelDefaults('mesh')
-    const first = cameraFromView('cameraA', { ...base.camera, projection: 'perspective', orthoHeight: 3 }, 'Front')
-    const second = cameraFromView('cameraB', { ...base.camera, yaw: -40, projection: 'orthographic', orthoHeight: 5 }, 'Side')
-    return addSceneObject(addSceneObject(base, first), second)
-  }
+  it.each([[100, 100], [1920, 1080], [720, 1280]])('round trips the independent %dx%d render size and chosen view', (width, height) => {
+    const scene = modelBoxScene(2, width, height)
+    const source = scene.layers[0].model3d!
+    const previous = structuredClone(source)
+    scene.layers[0].model3d = { ...source, boxView: { kind: 'scene-camera', cameraId: 'cameraB' } }
+    const reopened = parseSceneJson(JSON.stringify(scene), true).layers[0]
+    const data = reopened.model3d!
+    validateModel(data)
+    expect(modelBoxCameraTarget(data)?.id).toBe('cameraB')
+    expect(modelBoxCamera(data).projection).toBe('orthographic')
+    expect(data.sceneObjects?.activeCameraId).toBe('cameraA')
+    expect(data.sceneObjects).toEqual(previous.sceneObjects)
+    expect(data.render).toMatchObject({ width, height })
+    expect(reopened.size).toEqual({ width: 460, height: 280 })
+    expect(source).toEqual(previous)
+  })
+
+  it('allows a free view without a camera and rejects render before requesting a canvas', async () => {
+    const scene = parseSceneJson(JSON.stringify(modelBoxScene(0)), true)
+    const layer = scene.layers[0]
+    expect(modelBoxCameraTarget(layer.model3d!)).toBeUndefined()
+    expect(modelBoxCamera(layer.model3d!).projection).toBe('perspective')
+    await expect(captureModelRenderGlb(scene, layer, 0, 100, 100, [])).rejects.toThrow(/enabled output camera/)
+  })
+
+  it('refuses a stale or disabled explicit render camera without falling back to the active one', async () => {
+    const scene = modelBoxScene(2)
+    const layer = scene.layers[0]
+    layer.model3d!.sceneObjects!.objects[1].renderable = false
+    for (const id of ['cameraB', 'missing']) {
+      await expect(captureModelRenderGlb(scene, layer, 0, 100, 100, [], undefined, undefined, id)).rejects.toThrow(/enabled output camera/)
+    }
+    expect(modelBoxCameraTarget(layer.model3d!)?.id).toBe('cameraA')
+  })
 
   it('uses an explicitly chosen camera and changes only its authored pose', () => {
     const source = { ...dataWithCameras(), boxView: { kind: 'scene-camera' as const, cameraId: 'cameraB' } }

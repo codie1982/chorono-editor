@@ -40,9 +40,17 @@ export function outputUtf8(scope:OutputScope,text:string,maxBytes=24*1024**2):Ou
  * two UTF-16 string copies plus UTF-8 fetch-body policy BEFORE serialization.
  * Holding this handle through actual fetch settlement covers the owned reply
  * and conservative body-copy estimate. Browser/network/driver internals remain
- * opaque. Only plain JSON records are supported; serialization shape is unchanged.
+ * opaque. File writers that admit their own UTF-8 Blob use text-only ownership.
+ * Release their scratch string after stringify. Keep the returned UTF-16 string
+ * pinned until the file writer has finished. Both modes accept plain JSON.
  */
-export function outputJson(scope:OutputScope,value:unknown,options:{maxBytes?:number;maxChars?:number;space?:0|2}={}):OutputHandle<string>{
+export function outputJson(scope:OutputScope,value:unknown,options:{maxBytes?:number;maxChars?:number;space?:0|2;ownership?:'text'|'transport'}={}):OutputHandle<string>{
   const measured=measureJson(value,{...options,maxChars:options.maxChars??48*1024**2})
-  return scope.own(Math.max(1,measured.chars*4+measured.utf8Bytes),()=>JSON.stringify(value,null,options.space))
+  const serialize=()=>JSON.stringify(value,null,options.space)
+  if(options.ownership==='text'){
+    const scratch=scope.own(Math.max(1,measured.chars*2),()=>null)
+    try{return scope.own(Math.max(1,measured.chars*2),serialize)}
+    finally{scratch.release()}
+  }
+  return scope.own(Math.max(1,measured.chars*4+measured.utf8Bytes),serialize)
 }

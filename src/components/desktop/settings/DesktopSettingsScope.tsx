@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SettingsSection, SettingsSectionId } from './desktopSettingsModel'
+import { DesktopMenuIconsProvider } from '../menus/DesktopMenuIcons'
 
 type OpenSettings = (section?: SettingsSectionId) => void
 type Scope = { label: string; sections: SettingsSection[] }
@@ -27,7 +28,9 @@ export function DesktopSettingsScopeProvider({ open, close, active, children }: 
   }, [])
   const controller = useMemo(() => open ? { open, close, publish, active } : undefined, [open, close, publish, active])
   const entries = useMemo(() => Array.from(scopes.values()), [scopes])
-  return <Controller.Provider value={controller}><Scopes.Provider value={entries}>{children}</Scopes.Provider></Controller.Provider>
+  return <Controller.Provider value={controller}><Scopes.Provider value={entries}>
+    <DesktopMenuIconsProvider active={active}>{children}</DesktopMenuIconsProvider>
+  </Scopes.Provider></Controller.Provider>
 }
 
 /** Attach a mounted owner's live controls while Settings is visible. An old

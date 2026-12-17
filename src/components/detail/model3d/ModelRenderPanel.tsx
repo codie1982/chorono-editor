@@ -6,13 +6,15 @@ import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
 import { balancedPbrLighting, defaultModelRenderSettings, legacyPbrLighting, modelRenderIntegerLimits, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
+import { defaultModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
+import { RenderMaterialLink, type RenderSlotSelection } from './material/RenderMaterialLink'
 import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
 import { ModelNumber } from './ModelNumber'
 import { ModelRenderProduction, renderEngineLabels, type ModelRenderCapture, type ModelRenderProductionSource } from './ModelRenderProduction'
 import styles from './ModelRenderWorkspace.module.css'
 
 /** Set up final output using either the native queue or the browser frame service. */
-export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, sceneSettings, cameraControls, onFrameFromView, onCameraChange, onAddCameraFromView,
+export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, selectedMaterial, sceneSettings, cameraControls, onFrameFromView, onCameraChange, onAddCameraFromView,
   prepareRenderCapture, renderTimeMs = 0 }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
   onChange(data: Model3DData): void; disabled?: boolean; production?: ModelRenderProductionSource; sceneSettings?: ReactNode
@@ -21,6 +23,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   onAddCameraFromView?(): void
   onFrameFromView?(): void
   onCameraChange?(): void
+  selectedMaterial?: RenderSlotSelection
   cameraControls?: ReactNode
 }) {
   const value = data.render ?? defaultModelRenderSettings()
@@ -140,6 +143,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       </label> : choice('Render engine', 'device', [['gpu', 'GPU · WebGL2'], ['cpu', 'CPU · Embree']], value.device)}
       {clustered ? <p className={styles.hint}>PBR · Standard AA. Requires opaque front-sided materials with standard UV coordinates.</p>
         : choice('Shader', 'shader', [['pbr', 'PBR'], ['toon', 'Toon']], value.shader)}
+      <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated} />
     </div>
   </section>
   const settings = <>
@@ -151,6 +155,9 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
           <ModelNumber label="Samples per pixel" value={value.samples} {...modelRenderIntegerLimits.samples} onChange={samples => set({ samples })} />
           <ModelNumber label="CPU threads · 0 = auto" value={value.threads} {...modelRenderIntegerLimits.threads} onChange={threads => set({ threads })} />
         </>}
+        {value.device === 'cpu' && value.shader === 'toon' && <p className={styles.hint}>{integrated
+          ? 'CPU · Material Output controls the ramp per slot. Unassigned lit surfaces use Soft Toon. GPU profiles are inactive.'
+          : 'CPU service · GLB materials only. Slot ramps require Desktop CPU. GPU profiles are inactive.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
           [['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
       </div>
@@ -179,6 +186,11 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <h2>Render settings</h2>
     </header>
     {production ? <ModelRenderProduction source={production} settings={value} environment={data.renderEnvironment}
+      onBackground={background => {
+        const device = background === 'transparent' ? 'cpu' : 'gpu'
+        onChange({ ...data, render: { ...value, device },
+          renderEnvironment: { ...(data.renderEnvironment ?? defaultModelEnvironment()), visible: background === 'hdri' } })
+      }}
       onEnvironment={renderEnvironment => onChange({ ...data, renderEnvironment })} disabled={disabled} blocker={blocker} cameraBlocker={cameraBlocker} cameras={cameras}
       renderer={renderer} engineSettings={engineSettings} cameraSettings={cameraSettings}>{settings}</ModelRenderProduction> : <>
       <fieldset className={styles.scroll} disabled={disabled || busy}>

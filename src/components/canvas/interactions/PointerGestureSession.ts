@@ -9,6 +9,7 @@ export interface PointerGestureSample {
   shiftKey: boolean
   metaKey: boolean
   ctrlKey: boolean
+  altKey?: boolean
   buttons?: number
   pointerType?: string
   pressure?: number
@@ -215,7 +216,7 @@ export class PointerGestureSession {
   /** Detach event data so later mutation/reuse cannot alter recovery geometry. */
   private copy(sample: PointerGestureSample): PointerGestureSample {
     return { pointerId: sample.pointerId, clientX: sample.clientX, clientY: sample.clientY,
-      shiftKey: sample.shiftKey, metaKey: sample.metaKey, ctrlKey: sample.ctrlKey,
+      shiftKey: sample.shiftKey, metaKey: sample.metaKey, ctrlKey: sample.ctrlKey, altKey: sample.altKey,
       buttons: sample.buttons, pointerType: sample.pointerType ?? this.pointerType,
       ...(sample.pressure === undefined ? {} : { pressure: sample.pressure }) }
   }

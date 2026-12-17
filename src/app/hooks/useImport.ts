@@ -13,12 +13,7 @@ import { editorSceneDocumentLoader, type SceneDocumentSource } from '@/lib/edito
 import { stageExternal2DComposition } from '@/lib/editor/session/External2DComposition'
 import { makeImportImagePaintCmd, imagePaintTargetSignature } from '@/lib/editor/commands-image-paint'
 import { makeImportAssetsCmd } from '@/lib/editor/commands-import'
-import { makeReimportAssetCmd } from '@/lib/editor/commands-reimport-asset'
-import { makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
-import { acquireImageDocumentRaster } from '@/lib/asset/imageDocument/output'
-import { imageDocumentAssetIds } from '@/lib/asset/imageDocument/validation'
-import { assetSourcePool } from '@/lib/asset/sources'
-import { modelAssetService } from '@/lib/model3d/resources/ModelAssetService'
+import { publishAssetReimport } from '@/lib/editor/publishAssetReimport'
 import { IMAGE_DOCUMENT_LIMITS } from '@/lib/asset/imageDocument'
 import type { Asset, ChronoScene } from '@/lib/types'
 import type { ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
@@ -31,6 +26,7 @@ export interface UseImportOptions {
   dispatchCommand: (command: EditorCommand) => void
   getScene?: () => ChronoScene
   canWriteProjectAssets?: () => boolean
+  viewport?: import('@/lib/render/media/types').MediaFrameBridge
   onSelectLayer?: (id: string) => void
   onSelectTimeline?: (id: string) => void
   selectedTimelineId?: string | null
@@ -40,7 +36,7 @@ export interface UseImportOptions {
   getDocumentSignal?: () => AbortSignal
   /** Injectable routing contract for private hosts/tests; default app singleton. */
   manager?: ImportPort
-  /** Desktop 2D workspaces accept media and documents, but no standalone model assets. */
+  /** Boxed GLB/glTF import requires an open composition at preview and commit. */
   allowCompositionModels?: boolean
   /** Project-source preparation only; caller controls actual reset/adoption. */
   sceneLoader?: SceneDocumentSource
@@ -173,8 +169,17 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Import a standalone 3D scene using the same bounded loader and asset leases. */
   const importProjectModel = useCallback((file: File, sceneName?: string, frame?: ProjectModelFrame) =>
-    run<ImportResult | null>(file.name, null, async (op, port) => commit(
-      await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName, frame)), [run, commit])
+    run<ImportResult | null>(file.name, null, async (op, port) => {
+      if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active edit before opening a model.')
+      const scene = optionsRef.current.getScene?.()
+      const result = await port.importFile(file, {}, op.report, { signal: op.signal })
+      if (!op.isCurrent()) { releaseImportSources(result); return null }
+      if (optionsRef.current.getScene?.() !== scene || optionsRef.current.canWriteProjectAssets?.() === false) {
+        releaseImportSources(result)
+        throw new Error('The project changed before model import could finish. Open the model again.')
+      }
+      return commit(result, file.name, op, 'project-model', sceneName, frame)
+    }), [run, commit])
 
   /** Publish the prepared asset and folder link as one command in the captured
    * project. The ordinary importer still owns admission and source leases. */
@@ -220,58 +225,15 @@ export function useImport(options: UseImportOptions): UseImportReturn {
   const reimportProjectAsset = useCallback((file: File, target: Asset) => run(file.name, false, async (op, port) => {
     const scene = optionsRef.current.getScene?.()
     if (!scene?.assets.includes(target)) throw new Error('The selected asset changed. Reopen Reimport.')
-    const result = await port.importFile(file, {}, op.report, { signal: op.signal })
-    try {
+    if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active edit before starting Reimport.')
+    return publishAssetReimport(scene, target, () => port.importFile(file, {}, op.report, { signal: op.signal }), op.signal, command => {
       if (!op.isCurrent()) return false
-      const fatal = result.errors.find(error => error.fatal)
-      if (fatal) throw new Error(fatal.message)
-      const asset = result.assets.length === 1 ? result.assets[0] : undefined
-      if (!asset || asset.type !== target.type || (asset.type !== 'image' && asset.type !== 'model3d'))
-        throw new Error('Choose a file of the same asset type.')
-      if (asset.type === 'image' && (!asset.width || !asset.height || Math.max(asset.width, asset.height) > IMAGE_DOCUMENT_LIMITS.dimension))
-        throw new Error('Choose a static image up to 4096 × 4096 pixels.')
-      const publish = (command: EditorCommand) => {
-        if (!op.isCurrent()) return false
-        if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active edit before publishing Reimport.')
-        optionsRef.current.dispatchCommand(command)
-        toast.success(`Reimported ${target.name}`)
-        return true
-      }
-      if (asset.type === 'model3d') {
-        const before = await modelAssetService.acquire(target, { signal: op.signal })
-        try {
-          const after = await modelAssetService.acquire(asset, { signal: op.signal })
-          try {
-            const oldInventory = before.value.inventory, newInventory = after.value.inventory
-            if (!oldInventory || !newInventory || after.value.isExplicitEmptyScene) throw new Error('Choose a GLB or glTF model with geometry.')
-            return publish(makeReimportAssetCmd(scene, target, asset, { before: oldInventory, after: newInventory }))
-          } finally { after.release() }
-        } finally { before.release() }
-      }
-      if (target.editableImage) {
-        const document = target.editableImage
-        const ids = imageDocumentAssetIds(document)
-        const [id] = ids
-        if (ids.length !== 1 || document.frames.length !== 1 || scene.assets.find(source => source.id === id)?.type !== 'image')
-          throw new Error('This texture needs a single bitmap source for Reimport. Update its layers in Texture Edit.')
-        const dependency = { ...asset, id }
-        const raster = await acquireImageDocumentRaster(document, [dependency], { signal: op.signal })
-        try {
-          if (!op.isCurrent()) return false
-          const { blob } = raster.value
-          const output = assetSourcePool.create(blob)
-          try {
-            const apply = makeApplyImageDocumentCmd(scene, document, [dependency], output.url, blob.size, { replaceId: target.id })
-            return publish({ ...apply.command, label: 'Reimport texture source', execute(current) {
-              const next = apply.command.execute(current)
-              return { ...next, assets: next.assets.map(item => item.id === target.id ? { ...item,
-                metadata: { ...target.metadata, ...item.metadata, reimported: true } } : item) }
-            } })
-          } finally { output.release() }
-        } finally { raster.release() }
-      }
-      return publish(makeReimportAssetCmd(scene, target, asset))
-    } finally { releaseImportSources(result) }
+      if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active edit before publishing Reimport.')
+      if (optionsRef.current.getScene?.() !== scene) throw new Error('The project changed before Reimport could finish.')
+      optionsRef.current.dispatchCommand(command)
+      toast.success(`Reimported ${target.name}`)
+      return true
+    }, optionsRef.current.viewport)
   }), [run])
 
   /** Reuse bounded static-image probing, URL leases and document cancellation;

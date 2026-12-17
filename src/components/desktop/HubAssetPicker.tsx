@@ -4,11 +4,23 @@ import { useEffect, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { type HubFile, type LibraryExample, type SyncStatus } from './desktopHub'
 import { useHubAccount } from './useHubAccount'
+import { HubAccountChoice } from './HubAccountChoice'
+import { DownloadDialog, type DownloadRequest } from './HubDownloads'
+import { DownloadActivity, downloadAmount, useDownloads } from './DownloadActivity'
 import styles from './DesktopHub.module.css'
 
 /** Keep the project folder target next to the cloud chooser and sync action. */
 export function HubAssetPicker({ projectKey, folder }: { projectKey: string; folder: string }) {
   const account = useHubAccount()
+  return <AccountAssets key={JSON.stringify([projectKey, folder, account.profile?.id])}
+    account={account} projectKey={projectKey} folder={folder} />
+}
+
+/** Reset private file and progress state together with the destination or owner. */
+function AccountAssets({ account, projectKey, folder }: {
+  account: ReturnType<typeof useHubAccount>; projectKey: string; folder: string
+}) {
+  const [request, setRequest] = useState<DownloadRequest>()
   const { api } = account
   const owner = account.profile?.id
   const [open, setOpen] = useState(false)
@@ -19,12 +31,13 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
   const [more, setMore] = useState(false)
   const [reload, setReload] = useState(0)
   const [sync, setSync] = useState<SyncStatus>()
+  const transfers = useDownloads(owner, () => { setSync(undefined); setReload(n => n + 1) })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     setSync(undefined)
-    return api?.onSync((key, next) => { if (key === projectKey) setSync(next) })
-  }, [api, projectKey])
+    if (owner) return api?.onSync((key, next) => { if (key === projectKey) setSync(next) })
+  }, [api, projectKey, owner])
   useEffect(() => {
     setFiles([])
     setExamples([])
@@ -53,12 +66,23 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
       </button>
     </div>
     {sync && <p role="status">{sync.status === 'synced' ? 'Synced with Hub'
+      : sync.status === 'review' ? <>{downloadAmount(sync.downloads ?? 0, sync.bytesPending ?? 0, sync.unknown)}{' '}
+        <button className="desktop-project-button" type="button" onClick={() => setRequest({ projectId: sync.projectId!, key: projectKey })}>Review files</button></>
       : sync.status === 'conflict' ? `Conflicts kept on both devices: ${sync.conflicts?.join(', ')}`
         : sync.status === 'pending' ? `Sync pending. ${sync.message ?? ''}` : 'Synchronizing…'}
       {sync.ignored?.length ? ` ${sync.ignored.length} file(s) exceed the sync limits.` : ''}</p>}
+    {owner && (request
+      ? <DownloadDialog request={request} owner={owner} items={transfers} close={() => setRequest(undefined)} />
+      : <DownloadActivity owner={owner} items={transfers} />)}
     {error && <p role="alert">{error}</p>}
-    {open && (owner ? <>
-      <p>Destination <strong>{folder}</strong></p>
+    {open && account.error && <p role="alert">{account.error}</p>}
+    {open && !account.checking && <div className={styles.actions}>
+      {!owner && !account.signingIn && <button className="desktop-project-button" type="button"
+        onClick={() => void account.signIn()}>Sign in to browse your Hub</button>}
+      <HubAccountChoice account={account} disabled={busy} className={styles.accountChoice + ' desktop-project-button'} />
+    </div>}
+    {open && owner && <>
+      <p>{kind === 'Examples' ? 'Examples go to their matching project mode.' : <>Destination <strong>{folder}</strong></>}</p>
       <div className="desktop-viewport-switch" role="group" aria-label="Hub content type">
         {['Files', 'Examples'].map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => {
           setKind(value); setPage(1); setMore(false)
@@ -66,19 +90,19 @@ export function HubAssetPicker({ projectKey, folder }: { projectKey: string; fol
       </div>
       <ul className={styles.ownedAssets}>
         {files.map(({ asset, projectId, projectName }) => <li key={asset.id}>
-          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importFile(projectKey, projectId, asset.id, folder), true)}>
-            {asset.path.split('/').at(-1)}<small>{projectName}</small>
+          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => setRequest({ projectId, key: projectKey, single: { id: asset.id, folder } })}>
+            {asset.path.split('/').at(-1)}<small>{projectName} · {downloadAmount(1, asset.size ?? 0, asset.size == null ? 1 : 0)}</small>
           </button></li>)}
         {examples.map(example => <li key={`${example.collection}/${example.slug}/${example.variant}`}>
-          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(() => api.importExample(projectKey, example, folder), true)}>
+          <button className="desktop-project-tree-row" type="button" disabled={busy} onClick={() => void act(async () => {
+            if (await api.importExample(projectKey, example, folder)) setOpen(false)
+          })}>
             {example.title}<small>{example.variant}</small>
           </button></li>)}
         {!files.length && !examples.length && <li>No content on this page.</li>}
       </ul>
       <div className={styles.actions}>{page > 1 && <button className="desktop-project-button" type="button" onClick={() => setPage(page - 1)}>Previous</button>}
         {more && <button className="desktop-project-button" type="button" onClick={() => setPage(page + 1)}>Next</button>}</div>
-    </> : <button className="desktop-project-button" type="button" disabled={account.signingIn} onClick={() => void act(async () => { await account.signIn() })}>
-      {account.signingIn ? 'Continue in browser…' : 'Sign in to browse your Hub'}
-    </button>)}
+    </>}
   </section>
 }

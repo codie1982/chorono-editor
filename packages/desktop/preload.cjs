@@ -21,8 +21,8 @@ contextBridge.exposeInMainWorld('choronoGameCheckpoints', {
 })
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
-  'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',
-  'beginComposite', 'putComposite', 'finishComposite', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',
+  'videoProfiles', 'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',
+  'beginComposite', 'putComposite', 'finishComposite', 'beginFrameStream', 'finishFrameStream', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',
 ].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))
 
 /** Expose dedicated commands instead of generic IPC or filesystem access. */
@@ -39,11 +39,13 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   create: input => ipcRenderer.invoke('chorono:projects', 'create', input),
   open: () => ipcRenderer.invoke('chorono:projects', 'open'),
   openRecent: key => ipcRenderer.invoke('chorono:projects', 'openRecent', key),
+  compareSource: key => ipcRenderer.invoke('chorono:projects', 'compareSource', key),
   inspectRecent: key => ipcRenderer.invoke('chorono:projects', 'inspectRecent', key),
   readRecentPreview: (key, path) => ipcRenderer.invoke('chorono:projects', 'readRecentPreview', key, path),
   removeRecent: key => ipcRenderer.invoke('chorono:projects', 'removeRecent', key),
   activate: key => ipcRenderer.invoke('chorono:projects', 'activate', key),
   save: (key, scene, diskRevision, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, diskRevision, checkpoint, previews),
+  saveSceneCopy: (name, text) => ipcRenderer.invoke('chorono:projects', 'saveSceneCopy', name, text),
   backupPreferences: () => ipcRenderer.invoke('chorono:projects', 'backupPreferences'),
   setBackupPreferences: value => ipcRenderer.invoke('chorono:projects', 'setBackupPreferences', value),
   saveAutomaticBackup: (key, scene, historyHashes) => ipcRenderer.invoke('chorono:projects', 'saveAutomaticBackup', key, scene, historyHashes),
@@ -99,12 +101,17 @@ contextBridge.exposeInMainWorld('choronoUpdates', {
 
 // Main owns tokens and disk access. Only named Hub commands cross the bridge.
 contextBridge.exposeInMainWorld('choronoHub', {
-  ...Object.fromEntries(['status', 'recordPreference', 'setLaunchSharing', 'signIn', 'signOut', 'exampleCollections', 'examples', 'example', 'loadExample', 'library', 'saveExample', 'files', 'refresh', 'importFile', 'importExample']
+  ...Object.fromEntries(['status', 'recordPreference', 'setLaunchSharing', 'signIn', 'signInDifferent', 'cancelSignIn', 'signOut', 'dashboard', 'search', 'featured', 'exampleCollections', 'examples', 'example', 'loadExample', 'library', 'saveExample', 'files', 'refresh', 'discoverDownloads', 'reviewDownloads', 'approveDownloads', 'cancelDownloads', 'listDownloads', 'dismissDownload', 'importExample']
     .map(command => [command, (...args) => ipcRenderer.invoke('chorono:hub', command, ...args)])),
   onStatus: callback => {
     const receive = (_event, state) => callback(state)
     ipcRenderer.on('chorono:hub-status', receive)
     return () => ipcRenderer.removeListener('chorono:hub-status', receive)
+  },
+  onDownload: callback => {
+    const receive = (_event, progress) => callback(progress)
+    ipcRenderer.on('chorono:hub-download', receive)
+    return () => ipcRenderer.removeListener('chorono:hub-download', receive)
   },
   onSync: callback => {
     const receive = (_event, key, state) => callback(key, state)

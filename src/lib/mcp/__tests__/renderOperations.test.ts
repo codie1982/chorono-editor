@@ -1,0 +1,94 @@
+import { expect, it, vi } from 'vitest'
+import { fakeEditor } from './support/fakeEditor'
+import { defaultModelRenderSettings } from '../../model3d/renderSettings/modelRenderSettings'
+import { modelBoxScene } from '../../model3d/__tests__/modelBoxScene'
+import type { RenderComposition } from '../../model3d/render/renderComposition'
+import { editRenderOutput, readOutputEdits } from '../model3d/renderOutput'
+import type { DesktopRenderJob } from '../../../components/desktop/desktopRender'
+
+/** Run isolated QuickJS through the real catalog, plan store and broker. */
+it('checks layers without reserving an output and rejects mixed and forged requests', async () => {
+  const app = fakeEditor('Render check')
+  const scene = modelBoxScene(2)
+  scene.layers[0].model3d!.render!.device = 'cpu'
+  app.replaceDocument(scene)
+  const begin = vi.fn()
+  app.host.render = { api: { begin, getComposition: vi.fn(), setComposition: vi.fn(), put: vi.fn(), submit: vi.fn(),
+    list: vi.fn(), frame: vi.fn(), cancel: vi.fn() } }
+  try {
+    const input = { layerId: 'box', cameraId: 'cameraB', timeMs: 0, background: 'transparent',
+      passes: ['beauty','alpha','mask'], target: { mode: 'only', instanceId: 'primary' } }
+    const code = 'scene.render.capabilities(' + JSON.stringify(input) + ')'
+    const plan = await app.call('run_script', { code, dryRun: true })
+    expect(plan.pendingRender.input).toMatchObject({ checkOnly: true, ...input })
+    const { planId, revision: expectedRevision, readToken } = plan
+    const result = await app.call('apply_script_plan', { planId, expectedRevision, readToken })
+    expect(result).toMatchObject({ checkOnly: true, cameraId: 'cameraB', supportedPasses: input.passes, addedFrameFiles: 0 })
+    expect(await app.call('start_model3d_render', { ...input, checkOnly: true })).toMatchObject({ passes: result.passes })
+    await expect(app.call('run_script', { code: code + ';' + code })).rejects.toThrow(/one host operation/)
+    await expect(app.call('run_script', { code: code + ';scene.addRect({})' })).rejects.toThrow()
+    await expect(app.call('run_script', { code: 'scene.render.start({layerId:"box",passes:["ao"]})', dryRun: true })).rejects.toThrow(/Invalid arguments/)
+    await expect(app.call('run_script', { code: 'scene.render.cancel({sessionId:"other"})' })).rejects.toThrow(/authorization/)
+    const edit = { operation: 'use_render', jobId: '00112233-4455-6677-8899-aabbccddeeff' }
+    await expect(app.rawCall('apply_model3d_render', edit)).rejects.toMatchObject({ code: 'EXPECTED_REVISION_REQUIRED' })
+    await expect(app.call('apply_model3d_render', edit)).rejects.toThrow(/authorized Desktop/)
+    expect(begin).not.toHaveBeenCalled()
+    expect(app.historyLength()).toBe(0)
+  } finally { await app.close() }
+})
+
+it('updates only owned clips and rejects stale, incomplete and foreign edits without a write', async () => {
+  const job: DesktopRenderJob = { id: 'owned', state: 'completed', frameCount: 1, fps: 30, startMs: 0, revision: 1,
+    createdAt: '2026-12-17T00:00:00Z', completed: 1, raw: true, imageBytes: 1900, warnings: [], environment: null,
+    settings: { ...defaultModelRenderSettings(), device: 'cpu', renderer: 'cpu-embree' }, passes: ['beauty','alpha'] }
+  let saved: RenderComposition | null = null
+  const setComposition = vi.fn(async (_project, _scene, value, previous) => {
+    expect(previous).toEqual(saved)
+    saved = value
+  })
+  const output: Parameters<typeof editRenderOutput>[0] = { job, scope: [undefined, 'box'], api: {
+    getComposition: async () => saved, setComposition, list: async () => [job],
+    begin: vi.fn(), put: vi.fn(), submit: vi.fn(), cancel: vi.fn(), frame: vi.fn(),
+  } }
+  const edit = (args: Record<string, unknown>) => editRenderOutput(output, args, () => {})
+  const add = { operation: 'add_layers', passes: ['beauty','alpha'], expectedOutputRevision: readOutputEdits(saved, job).outputRevision }
+  const result = await edit(add)
+  expect(result.clips.map(clip => clip.visible)).toEqual([false, true])
+  expect(setComposition).toHaveBeenCalledTimes(1)
+  await expect(edit(add)).rejects.toThrow(/outputRevision/)
+  const patch = { operation: 'edit_clip', expectedOutputRevision: result.outputRevision, clipId: result.clips[0].id }
+  await expect(edit({ ...patch, clipId: 'foreign' })).rejects.toThrow(/belonging/)
+  await expect(edit({ ...patch, opacity: 1.1 })).rejects.toThrow(/opacity/)
+  const changed = await edit({ ...patch, visible: true, opacity: 0.7, blend: 'multiply' })
+  expect(changed.clips[0]).toMatchObject({ opacity: 0.7, visible: true, blend: 'multiply' })
+  expect(setComposition).toHaveBeenCalledTimes(2)
+  const removed = await edit({ ...patch, operation: 'remove_clip', expectedOutputRevision: changed.outputRevision })
+  expect(removed.clips).toHaveLength(1)
+})
+
+it('rejects incompatible operation fields and excessive CPU requests during preflight', async () => {
+  const app = fakeEditor('Render limits')
+  const scene = modelBoxScene(2, 2048, 2048)
+  scene.layers[0].model3d!.render!.device = 'cpu'
+  scene.composition.durationMs = 5000
+  app.replaceDocument(scene)
+  const begin = vi.fn()
+  app.host.render = { api: { begin, getComposition: vi.fn(), setComposition: vi.fn(), put: vi.fn(), submit: vi.fn(),
+    list: vi.fn(), frame: vi.fn(), cancel: vi.fn() } }
+  try {
+    const args = { layerId: 'box', checkOnly: true, frameCount: 60, fps: 24 }
+    await expect(app.call('start_model3d_render', args)).rejects.toThrow(/4 GiB/)
+    const jobId = '00112233-4455-6677-8899-aabbccddeeff'
+    await expect(app.call('apply_model3d_render', { jobId, operation: 'use_render', opacity: 0.5 })).rejects.toThrow(/Incompatible/)
+    await expect(app.call('apply_model3d_render',{jobId,operation:'use_sequence',index:1})).rejects.toThrow(/Incompatible/)
+    await expect(app.call('apply_model3d_render',{jobId,operation:'use_sequence',maskJobId:jobId})).rejects.toThrow(/maskPass/)
+    await expect(app.call('apply_model3d_render',{jobId,operation:'use_sequence',maskPass:'alpha'})).rejects.toThrow(/authorized/)
+    const plan=await app.call('run_script',{code:'scene.render.edit('+JSON.stringify({jobId,operation:'use_sequence',maskPass:'mask'})+')',dryRun:true})
+    expect(plan.pendingRender.input).toMatchObject({jobId,operation:'use_sequence',maskPass:'mask'})
+    await expect(app.call('apply_model3d_render', { jobId, operation: 'add_layers', passes: ['beauty'] })).rejects.toThrow(/outputRevision/)
+    await expect(app.call('apply_model3d_render', { jobId, operation: 'edit_clip', expectedOutputRevision: 'rev',
+      clipId: 'target', maskClipId: 'mask' })).rejects.toThrow(/maskJobId/)
+    expect(begin).not.toHaveBeenCalled()
+    expect(app.historyLength()).toBe(0)
+  } finally { await app.close() }
+})

@@ -48,7 +48,7 @@ describe('Geometry Edit dock', () => {
   it('puts structured-grid geometry in Source and keeps other mesh settings selectable', () => {
     const props = panelProps(newStructuredGridMesh2DLayer())
     const html = renderToStaticMarkup(<GeometryEditPanel {...props} />)
-    expect(html).toMatch(/Add Mesh modifiers[\s\S]*>Mesh modifiers</)
+    expect(html).toMatch(/Add Mesh modifiers[\s\S]*aria-label="Ordered modifiers"/)
     expect(html).toContain('Quad Diagonal')
     expect(html).toContain('Texture')
     expect(html).toContain('Pin selection presets')

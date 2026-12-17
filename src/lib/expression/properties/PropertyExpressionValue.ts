@@ -12,7 +12,7 @@ export function validatePropertyExpressionValue(layer: Layer, path: string, kind
   mode: 'constant' | 'live' = 'live', limits: NumericConstraints = {}): ExpressionValue {
   const capability = propertyExpressionConstraints(layer, path, kind, mode)
   return validateExpressionResult(kind, output, { min: Math.max(capability.min ?? -Infinity, limits.min ?? -Infinity),
-    max: Math.min(capability.max ?? Infinity, limits.max ?? Infinity), options: capability.options })
+    max: Math.min(capability.max ?? Infinity, limits.max ?? Infinity), integer: capability.integer || limits.integer, options: capability.options })
 }
 
 /** Preserve the existing portable field representation: CSS colors stay

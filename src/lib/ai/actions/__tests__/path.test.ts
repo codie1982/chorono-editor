@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ActionRegistry } from '../../ActionRegistry'
 import { registerPathActions } from '../path'
-import { emptyScene } from '@/lib/defaults'
+import { emptyScene, newPathStrokeLayer } from '@/lib/defaults'
 import type { ChronoScene, Layer } from '@/lib/types'
 
 function run(reg: ActionRegistry, scene: ChronoScene, tool: string, params: Record<string, unknown>): ChronoScene {
@@ -48,7 +48,47 @@ describe('AI path & motion actions', () => {
     scene = run(reg, scene, 'add_path', { id: 'track', points: [[0, 0], [300, 0]], role: 'motion' })
     scene = run(reg, scene, 'assign_motion_path', { layerId: 'ball', pathLayerId: 'track', orientToPath: true })
     const ball = scene.layers.find((l) => l.id === 'ball')!
-    expect(ball.followPath).toMatchObject({ pathLayerId: 'track', orientToPath: true })
+    expect(ball.followPath).toMatchObject({ pathLayerId: 'track', attachment: 'pivot', orientToPath: true })
+  })
+
+  it('keeps old origin placement on a settings edit and uses the pivot when switching guides', () => {
+    const guide = newPathStrokeLayer(), other = newPathStrokeLayer()
+    const base = { ...emptyScene(), layers: [
+      { ...shape('ball'), followPath: { pathLayerId: guide.id, progress: 0.4, perpendicularOffset: -2 } },
+      guide, other,
+    ] }
+    const bound = run(reg, base, 'assign_motion_path', {
+      layerId: 'ball', pathLayerId: guide.id, offsetX: -18.5, offsetY: 7, orientToNormal: true,
+    })
+    expect(bound.layers[0].followPath).toEqual({
+      pathLayerId: guide.id, progress: 0.4, perpendicularOffset: -2, offsetX: -18.5, offsetY: 7,
+      orientToPath: true, orientToNormal: true,
+    })
+    const switchGuide = reg.get('assign_motion_path')!.toCommand!({
+      layerId: 'ball', pathLayerId: other.id, offsetX: 0, orientToPath: false,
+    }, bound)!
+    const edited = switchGuide.execute(bound)
+    expect(edited.layers[0].followPath).toEqual({
+      pathLayerId: other.id, attachment: 'pivot', progress: 0.4, perpendicularOffset: -2, offsetX: 0, offsetY: 7,
+      orientToPath: false, orientToNormal: false,
+    })
+    expect(edited.layers.slice(1)).toEqual([guide, other])
+    expect(switchGuide.undo(edited)).toEqual(bound)
+  })
+
+  it.each([
+    { field: 'offsetX', value: Infinity, error: /finite/ },
+    { field: 'offsetY', value: NaN, error: /finite/ },
+    { field: 'orientToNormal', value: 'false', error: /boolean/ },
+    { field: 'attachment', value: 'pivot', error: /managed/ },
+  ])('rejects invalid $field before publishing a follower or keys', ({ field, value, error }) => {
+    const guide = newPathStrokeLayer()
+    const scene = { ...emptyScene(), layers: [shape('ball'), guide] }
+    expect(() => run(reg, scene, 'assign_motion_path', {
+      layerId: 'ball', pathLayerId: guide.id, [field]: value, animateMs: 500,
+    })).toThrow(error)
+    expect(scene.layers[0].followPath).toBeUndefined()
+    expect(scene.timelines).toHaveLength(0)
   })
 
   it('assign_motion_path animates progress 0→1 when animateMs given', () => {
@@ -75,6 +115,6 @@ describe('AI path & motion actions', () => {
     scene.layers = [shape('ball'), shape('notpath')]
     expect(() =>
       run(reg, scene, 'assign_motion_path', { layerId: 'ball', pathLayerId: 'notpath' }),
-    ).toThrow(/Path or Spline/)
+    ).toThrow(/Path, Spline or Path Stroke/)
   })
 })

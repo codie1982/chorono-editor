@@ -1,4 +1,5 @@
 'use client'
+import { desktopProjects } from '@/components/desktop/desktopProjects'
 import {useCallback} from 'react'
 import type {ChronoScene} from '@/lib/types'
 import {acquireSceneText,acquireTextDownload,type SceneTextKind} from '@/lib/export/text'
@@ -23,12 +24,22 @@ export function useSceneOutputActions(scene:ChronoScene,documentSignal:AbortSign
   const session=useSessionIdentity()
   const operation=useOutputOperation(documentSignal)
   const save=useCallback((kind:SceneTextKind,callbacks?:SceneOutputCallbacks)=>operation.run(
-    signal=>acquireTextDownload(scene,kind,kind==='editor-json'&&session&&getHistory?{session:{sessionId:session.getId(),history:getHistory()}}:{}, {signal}),lease=>{
+    signal=>acquireTextDownload(scene,kind,kind==='editor-json'&&session&&getHistory?{session:{sessionId:session.getId(),history:getHistory()}}:{}, {signal}),async(lease, context)=>{
       const result=lease.value
       // Retain the existing runtime file naming and toast behavior.
       const filename=sessionOutputFilename(kind==='runtime-json'?`chorono-runtime-${Date.now()}.json`:result.filename,session?.getId())
-      downloadOutput(lease,value=>value.blob,filename)
-      toast.success(kind==='runtime-json'?'Runtime JSON exported':`Exported ${filename}`,{
+      const native = kind === 'editor-json' && desktopProjects()?.saveSceneCopy
+      if (native) {
+        const text = await result.blob.text()
+        if (!context.isCurrent()) return
+        const saved = await native(filename, text)
+        if (!context.isCurrent() || !saved) return
+        if (!saved.durable) {
+          toast.warning('Scene written', { detail: 'The file was verified but folder synchronization failed.' })
+          return
+        }
+      } else downloadOutput(lease,value=>value.blob,filename)
+      toast.success(kind==='runtime-json'?'Runtime JSON exported':native ? 'Exported scene JSON' : `Download started for ${filename}`,{
         detail:result.warnings.length?result.warnings.join(' '):undefined,
       })
       callbacks?.onExported?.()

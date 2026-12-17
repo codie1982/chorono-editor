@@ -32,10 +32,26 @@ import type { SvgImportWarning } from '@/lib/types/svg'
 export class SvgPathParser {
   constructor(private arcConverter: SvgArcConverter = new SvgArcConverter()) {}
 
+  /** Parse one complete SVG source for geometry consumers that cannot safely
+   * accept a partially imported path. Empty input produces no commands. Invalid
+   * tokens, incomplete commands or non-finite coordinates return undefined.
+   * Arcs use the same cubic approximation as import; multiple moves are kept. */
+  parseComplete(d: string): NormalizedPathCommand[] | undefined {
+    if (!d.trim()) return []
+    if (!/^\s*m/i.test(d) || /[a-z,]\s*,|,\s*(?:[a-z]|$)/i.test(d)) return undefined
+    const warnings: SvgImportWarning[] = []
+    const commands = this.parse(d, warnings)
+    if (warnings.length || !commands.length || commands.some(command =>
+      Object.values(command).some(value => typeof value === 'number' && !Number.isFinite(value)))) return undefined
+    return commands
+  }
+
+  /** Import as many commands as possible. Report malformed input to the
+   * caller so strict consumers can reject the partial result. */
   parse(d: string, warnings: SvgImportWarning[] = []): NormalizedPathCommand[] {
     if (!d || d.trim().length === 0) return []
 
-    const tokens = tokenize(d)
+    const tokens = tokenize(d, warnings)
     if (tokens.length === 0) return []
 
     const out: NormalizedPathCommand[] = []
@@ -60,10 +76,13 @@ export class SvgPathParser {
       } else {
         // Implicit repeat — reuse the last command. Per SVG spec, after M/m
         // implicit args are L/l, not M/m.
-        if (lastCmd === null) {
+        // A close command takes no arguments; repeating it implicitly would
+        // never advance the cursor past the unexpected number.
+        if (lastCmd === null || lastCmd.toUpperCase() === 'Z') {
           warnings.push({
             code:    'INVALID_PATH_DATA',
-            message: `Path data starts with a number — first token must be M or m`,
+            message: lastCmd === null ? 'Path data starts with a number — first token must be M or m'
+              : 'A number after Z needs an explicit path command.',
           })
           return out
         }
@@ -202,6 +221,8 @@ export class SvgPathParser {
         }
         case 'A': {
           let [rx, ry, xAxisRotationDeg, largeArc, sweep, x, y] = args
+          if (![0, 1].includes(largeArc) || ![0, 1].includes(sweep))
+            warnings.push({ code: 'INVALID_PATH_DATA', message: 'Arc flags must be 0 or 1.' })
           if (!absolute) { x += curX; y += curY }
 
           // Degenerate cases → line to endpoint
@@ -253,10 +274,11 @@ type Token = CmdToken | NumToken
  *     "sign starts a new number" rule (the 'e' itself can be followed by
  *     a sign that does NOT start a new number).
  */
-function tokenize(d: string): Token[] {
+function tokenize(d: string, warnings: SvgImportWarning[]): Token[] {
   const out: Token[] = []
   const n = d.length
   let i = 0
+  let invalidToken = false
   while (i < n) {
     const c = d.charCodeAt(i)
 
@@ -302,13 +324,16 @@ function tokenize(d: string): Token[] {
       }
       const numStr = d.slice(start, i)
       const num    = parseFloat(numStr)
+      if (!Number.isFinite(Number(numStr))) invalidToken = true
       if (Number.isFinite(num)) out.push({ type: 'num', value: num })
       continue
     }
 
-    // Unknown character — skip
+    // Keep the importer's tolerant result, with one warning per source.
+    invalidToken = true
     i++
   }
+  if (invalidToken) warnings.push({ code: 'INVALID_PATH_DATA', message: 'Invalid SVG path character or number.' })
   return out
 }
 

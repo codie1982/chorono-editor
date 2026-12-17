@@ -1,3 +1,5 @@
+import { sequencePng } from '../../model3d/render/boxSequence/reader'
+import { sequenceRequestKey } from '../../model3d/render/boxSequence/manifest'
 import type { Asset } from '../../types'
 import { editorResourceBudget, type ResourceAllocator } from '../../resources/budget'
 import { ResidentResourceCache } from '../../resources/residency'
@@ -72,6 +74,24 @@ export class VisualAssetService {
     return this.queue.request(key, signal => this.prepare(input, key, estimate, generation, signal), delivery => delivery.retain(), options.signal,
       () => { const source = assetSourcePool.retainUrls([input.url]); return () => source.release() })
   }
+  /** Read and decode just this sequence sample using the ordinary bounded
+   * executor. A null residency key retires it on the last release instead of
+   * filling the image LRU with frames from the preceding playback range. */
+  async acquireSequence(asset:Asset, index:number, signal:AbortSignal):Promise<VisualLease> {
+    this.check(signal)
+    const bytes = requireFrameBytes(asset.width ?? 0, asset.height ?? 0)
+    const key = sequenceRequestKey(asset,index)
+    return this.queue.request(key, async owner => {
+      const file = await sequencePng(asset,index,owner)
+      const pin = assetSourcePool.create(file)
+      try {
+        return await this.prepare({kind:'image',url:pin.url},null,bytes,this.generation,owner)
+      } finally { pin.release() }
+    }, lease=>lease.retain(),signal,()=>{
+      const pin = assetSourcePool.retainUrls([asset.url])
+      return ()=>pin.release()
+    })
+  }
   /** Explicit invalidation keeps active DOM pins valid until their final release;
    * old promised callers finish with retired data, never repopulating this cache. */
   clear(): void { this.generation++; this.queue.forget(); this.cache.clear() }
@@ -102,7 +122,7 @@ export class VisualAssetService {
   }
   /** Native preparation owns one reservation from BEFORE DOM/source creation.
    * Any failed/stale resource is destroyed (or quarantined) before uncharging. */
-  private async prepare(input: VisualInput, key: string, estimate: number, generation: number, signal: AbortSignal): Promise<VisualLease> {
+  private async prepare(input: VisualInput, key: string | null, estimate: number, generation: number, signal: AbortSignal): Promise<VisualLease> {
     if (estimate <= 0) throw new RangeError('Visual preparation exceeds the managed resource budget.')
     const ticket = this.cache.reserve(estimate, input.kind)
     let resource: VisualResource | undefined, admitted = false

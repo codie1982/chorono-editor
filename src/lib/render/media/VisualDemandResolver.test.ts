@@ -6,6 +6,8 @@ import { VisualDemandResolver } from './VisualDemandResolver'
 import type { MediaFrameInput } from './types'
 import { newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
 import { setMesh2DDeformation, setMesh2DTexture } from '../../mesh2d'
+import { newModelLayer } from '../../model3d/source/modelDefaults'
+import { selectModelBoxPicture } from '../../model3d/source/modelBoxSizing'
 
 const asset = (id: string, type: Asset['type'] = 'image'): Asset => ({ id, name: id, type, url: id, width: 20, height: 20 })
 function image(id: string, x = 0): Layer { const l = newImageLayer(id, 20, 20); l.id = id; l.transform = { ...l.transform, x, y: 0 }; return l }
@@ -19,6 +21,14 @@ function setup(layers: Layer[], assets = layers.filter(l => l.image).map(l => as
 const ids = (input: MediaFrameInput) => new VisualDemandResolver().resolve(input).map(d => d.asset.id).sort()
 
 describe('canonical frame media dependency demand', () => {
+  it('keeps a shared model while a live box needs it and asks only for the still after the last live box switches', () => {
+    const assets = [asset('mesh', 'model3d'), asset('still')]
+    const one = newModelLayer('one', 'mesh'), two = newModelLayer('two', 'mesh')
+    const still = (layer: Layer) => selectModelBoxPicture(layer, { kind: 'image', assetId: 'still' }, assets)
+    expect(ids(setup([one, two], assets).input)).toEqual(['mesh'])
+    expect(ids(setup([still(one), two], assets).input)).toEqual(['mesh', 'still'])
+    expect(ids(setup([still(one), still(two)], assets).input)).toEqual(['still'])
+  })
   it('demands only nested Solo media through effect groups, but retains complete referenced mask groups', () => {
     const group: Layer = { ...newRectLayer(), id: 'g', type: 'group', effects: { blur: 2 } }
     group.transform = { ...group.transform, x: 0, y: 0 }

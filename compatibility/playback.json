@@ -53,7 +53,9 @@
     "bone-strands-2d": "Deterministic planar bone and skin spring strands",
     "vertex-depth-25d": "Fixed-topology XYZ mesh and deferred spatial Bend/Twist",
     "curve-out-of-range-v2": "Version 2 Curve Editor range, boundary and repeat evaluation",
-    "right-sided-hold": "Hold uses the next value on the open interval after the leading key"
+    "right-sided-hold": "Hold uses the next value on the open interval after the leading key",
+    "gradient-stop-keys-v1": "Animated fill, stroke and text ramps with stable stop identifiers",
+    "follow-path-v2": "Pivot attachment, composition X/Y offsets, normal orientation and Path Stroke motion guides"
   },
   "targets": {
     "player": {
@@ -113,7 +115,9 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
@@ -168,7 +172,9 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         }
       }
     },
@@ -229,7 +235,9 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
@@ -284,7 +292,9 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         }
       }
     },
@@ -345,7 +355,9 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         }
       }
     },
@@ -406,13 +418,15 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         }
       }
     },
     "wordpress": {
       "repo": "chorono-wordpress-plugin",
-      "current": "1.0.6",
+      "current": "1.0.7",
       "releases": {
         "1.0.6": {
           "web-player-json": "unsupported",
@@ -467,7 +481,66 @@
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported",
           "curve-out-of-range-v2": "unsupported",
-          "right-sided-hold": "unsupported"
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
+        },
+        "1.0.7": {
+          "web-player-json": "unsupported",
+          "state-machine-inclusive-guards": "unsupported",
+          "game-package-v1-camera-entry": "unsupported",
+          "game-package-v2-planar": "unsupported",
+          "game-package-v3-behavior": "unsupported",
+          "game-package-v4-typed-behavior": "unsupported",
+          "game-package-v5-animation-controller": "unsupported",
+          "game-package-v6-side-scroller": "unsupported",
+          "game-package-v7-input-map": "unsupported",
+          "game-package-v8-camera-follow": "unsupported",
+          "game-package-v9-hud": "unsupported",
+          "game-package-v10-particle-emitter": "unsupported",
+          "game-package-v11-light-2d": "unsupported",
+          "game-package-v12-ui-screen": "unsupported",
+          "game-package-v13-pause-screen": "unsupported",
+          "game-package-v14-visual-code-pause": "unsupported",
+          "game-package-v15-composition-hud": "unsupported",
+          "game-package-v16-motion-layer": "unsupported",
+          "game-package-v17-speed-blend": "unsupported",
+          "game-package-v18-ik-targets": "unsupported",
+          "game-package-v19-ik-chains": "unsupported",
+          "game-package-v20-actor-parameters": "unsupported",
+          "game-package-v21-setup-flow": "unsupported",
+          "game-package-v22-main-menu": "unsupported",
+          "game-package-v23-flow-slots": "unsupported",
+          "game-package-v24-animation-events": "unsupported",
+          "game-package-v25-tilemap": "unsupported",
+          "game-package-v28-level-hud": "unsupported",
+          "game-package-v27-motion-hud-interface": "unsupported",
+          "game-package-v26-data-hud": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "typed-wire-properties-v1": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "liquid-playback-2d-v1": "unsupported",
+          "gas-playback-2d-v1": "unsupported",
+          "flame-playback-2d-v2": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported",
+          "curve-out-of-range-v2": "unsupported",
+          "right-sided-hold": "unsupported",
+          "gradient-stop-keys-v1": "unsupported",
+          "follow-path-v2": "unsupported"
         }
       }
     }

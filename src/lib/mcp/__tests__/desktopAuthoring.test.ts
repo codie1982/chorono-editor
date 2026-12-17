@@ -73,6 +73,21 @@ describe('v0.6 desktop authoring APIs', () => {
     expect(result.scene.layers.filter(layer => mirrors.includes(layer.id)).every(layer => layer.transform.scaleX * layer.transform.scaleY === -1)).toBe(true)
   })
 
+  it('measures Circle tangent contacts through QuickJS without creating helper objects', async () => {
+    const result = await runSafeScript(`
+      const circle = scene.add('circle');
+      circle.size = [100, 100];
+      circle.pos = [100, 100];
+      const hit = scene.measure({kind:'tangent',layerId:circle.id,points:[{x:250,y:150}]});
+      scene.log(JSON.stringify(hit.contacts));
+    `, emptyScene())
+    expect(JSON.parse(result.logs[0])).toEqual([
+      { x: expect.closeTo(175), y: expect.closeTo(106.699) },
+      { x: expect.closeTo(175), y: expect.closeTo(193.301) },
+    ])
+    expect(result.scene.editorGuides?.helpers ?? []).toHaveLength(0)
+  })
+
   it('edits persistent helpers and resizes a spline using the same physical calibration', async () => {
     const result = await runSafeScript(`
       scene.editViewportHelpers({kind:'calibrate',calibration:{unit:'cm',pixelsPerInch:254}});

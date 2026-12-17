@@ -1,4 +1,4 @@
-const { generateKeyPairSync, createPrivateKey, createPublicKey, randomUUID, sign } = require('node:crypto')
+const { createHash, generateKeyPairSync, createPrivateKey, createPublicKey, randomUUID, sign } = require('node:crypto')
 const { readFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { writeAtomic } = require('../project/files.cjs')
@@ -11,29 +11,42 @@ const lifetime = 30 * 86400000
  * An encrypted, profile-local key is independent of physical hardware. */
 function createChoiceQueue({ profile, safeStorage, account, appVersion, fetcher = fetch }) {
   const file = join(profile, 'chorono-choice-receipts')
+  const idle = file + '.idle'
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex')
   let data, timer, stopped = false, delay = 10000, sending = false
   let disk = Promise.resolve()
   let persistent = false
   const controller = new AbortController()
   const secure = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
 
-  /** Serialize only local mutations. A slow network cannot block revocation. */
+  /** Startup without an action only restores pending work. Mark an empty
+   * queue with the digest of its encrypted bytes, never the signing key.
+   * Older files and stale markers fall back to the existing retry path. */
   function mutate(action) {
     const result = disk.then(async () => {
+      if (!action && (stopped || data)) return
       if (!data) {
         // A host without a usable OS vault may keep a per-run key in memory.
         // Never fall back to a plaintext key or replace a locked vault.
         try {
+          const bytes = await readFile(file).catch(error => {
+            if (error.code !== 'ENOENT') throw error
+            return null
+          })
+          if (!action && (!bytes?.length || await readFile(idle, 'utf8').catch(() => '') === digest(bytes))) return
+          if (stopped && !action) return
           persistent = secure()
-          if (persistent) data = JSON.parse(safeStorage.decryptString(await readFile(file)))
-        } catch (error) {
-          if (error.code !== 'ENOENT') persistent = false
-        }
+          if (persistent && bytes) data = JSON.parse(safeStorage.decryptString(bytes))
+        } catch { persistent = false }
         data ??= { key: null, pending: [] }
       }
       const next = { key: data.key, pending: data.pending.filter(item => Date.parse(item.body.decidedAt) > Date.now() - lifetime) }
-      action(next)
-      if (next.key && persistent && secure()) await writeAtomic(file, safeStorage.encryptString(JSON.stringify(next)))
+      action?.(next)
+      if (next.key && persistent && (action || !next.pending.length) && secure()) {
+        const encrypted = safeStorage.encryptString(JSON.stringify(next))
+        await writeAtomic(file, encrypted)
+        if (!next.pending.length) await writeAtomic(idle, digest(encrypted)).catch(() => {})
+      }
       data = next
     })
     disk = result.catch(() => {})
@@ -101,7 +114,7 @@ function createChoiceQueue({ profile, safeStorage, account, appVersion, fetcher 
 
   return {
     record, flush,
-    start() { void mutate(() => {}).then(flush).catch(() => {}) },
+    start() { return mutate().then(flush).catch(() => {}) },
     stop() { stopped = true; clearTimeout(timer); controller.abort() },
   }
 }

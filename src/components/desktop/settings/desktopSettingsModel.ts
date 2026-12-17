@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 export const desktopSettingsSections = {
   general: 'General',
   files: 'Files & Backup',
+  menuIcons: 'Menu icons',
+  graphics: 'Graphics & GPU',
   units: 'Units',
   snap: 'Snap & Grid',
   viewport: 'Viewport',

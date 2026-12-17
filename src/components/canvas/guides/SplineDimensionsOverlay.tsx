@@ -1,14 +1,17 @@
 import type { PathBounds } from '@/lib/geometry/computePathBounds'
+import { defaultViewportCalibration, formatViewportLength, type ViewportCalibration } from '@/lib/geometry/guides/ViewportMeasurement'
 
 /** Draw composition-pixel extents beside the same world bounds as the selection
  * frame. Zoom scales the anchors only, keeping ticks and text in screen pixels.
  * This viewport overlay does not take pointer input or write to the scene. */
-export function SplineDimensionsOverlay({ bounds, zoom }: { bounds: PathBounds; zoom: number }) {
+export function SplineDimensionsOverlay({ bounds, zoom, calibration = defaultViewportCalibration }: {
+  bounds: PathBounds; zoom: number; calibration?: ViewportCalibration
+}) {
   const { x, y, width, height } = bounds
   const left = x * zoom, right = (x + width) * zoom
   const top = y * zoom, bottom = (y + height) * zoom
   const widthLine = bottom + 12, heightLine = right + 12
-  const label = (value: number) => Number(value.toFixed(2)) + ' px'
+  const label = (value: number) => formatViewportLength(value, calibration)
   const dimensions = [width > 0 && 'Width ' + label(width), height > 0 && 'Height ' + label(height)].filter(Boolean)
   if (!dimensions.length) return null
   return <svg role="img" aria-label={'Spline dimensions. ' + dimensions.join(', ')}

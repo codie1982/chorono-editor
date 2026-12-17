@@ -27,7 +27,7 @@ export interface FrameRect {
  * @param cfg      Frame-sequence config.
  * @returns        Frame index in [0, frameCount-1].
  */
-export function frameAtTime(timeMs: number, startMs: number, cfg: FrameSequenceData): number {
+export function frameAtTime<T extends Pick<FrameSequenceData, 'frameCount' | 'fps' | 'fixedFrame' | 'loop'>>(timeMs: number, startMs: number, cfg: T): number {
   const count = Math.max(1, Math.floor(cfg.frameCount))
   if (cfg.fixedFrame !== undefined && Number.isFinite(cfg.fixedFrame)) {
     return Math.max(0, Math.min(Math.floor(cfg.fixedFrame), count - 1))

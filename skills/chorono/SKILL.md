@@ -22,6 +22,14 @@ In the editor, right-click a selected object and use **Agent** for Copy selectio
 
 ## Plan and apply a requested edit
 
+When Desktop reports `SOURCE_DRAFT_ACTIVE`, leave the draft open for its author. The author can apply it, save a new 3D scene or discard it. Check `currentRevision` when supplied and read `get_scene` again after the decision. On a model budget refusal, inspect `get_project_asset_usage` before retrying. Desktop already retries admission once.
+
+For folder projects, inspect `list_project_documents` and use the exact kind and id with `select_project_document`. Manage canvases via `edit_project_2d_scene`. Review `get_project_asset_usage` before `reimport_asset`. Keep these operations outside batches and QuickJS. Navigation and edits each require a fresh scene grant. Use `list_projects` for portable files.
+
+When `catalog.domains` is present, search the same server with `get_capabilities({domain:'3d',category:'animation'})`. Follow the returned `route` and `target` using [tool choice](references/tool-choice.md). A workflow name never selects an editor or an Undo history.
+
+Check `get_scene.sourceDocument` before editing. If `writeBlocked` is `SOURCE_DRAFT_ACTIVE`, the scene is the last committed source. Preserve the open draft, explain which editor is active and wait for the user to finish it. Read the scene again after the draft closes, even if the revision stayed the same.
+
 Discover a particular native schema with `get_capabilities({toolName:'...'})`. Use `get_capabilities({})` when all property schemas are needed or a connected older version lacks summary discovery. Clients may prefix tool names with the server name. Use the advertised names and schemas.
 
 Translate the brief into named objects, dimensions, timing and output. Preserve existing composition settings unless the request calls for a change. Prefer a focused native tool for a narrow edit, `batch_actions` for related edits and `run_script` for procedural construction. Read [tool-choice.md](references/tool-choice.md) for advanced operations and compatibility names. Reuse returned IDs.
@@ -60,13 +68,17 @@ When updating an existing key at the same time, omit easing unless changing it i
 
 ## Preview, refine and deliver
 
+For video in Desktop use `render_2d` with an explicit container and codec. Choose
+`includeAudio:true` only for an authored stereo mix. For a retained 3D job,
+read its current `outputRevision` first. See [delivery profiles](references/media-and-output.md#delivery-profiles).
+
 For visual claims, inspect actual `render_preview` PNGs at the focus time and relevant key times. Check text fit, contrast, occlusion and timing around reveals, peak movement, transitions and loop boundaries. Use `evaluate_frame` for values. Report the scene revision, preview times and observations. If the request was read-only, stop after answering.
 
 After an edit, read `get_scene` again. Verify the intended change and the specific user edits you meant to preserve. If another edit arrived, reconcile it before proceeding. Keep the confirmed values as context for the next turn. Never store tokens in scene data.
 
 For native 3D authoring, discover `model3dAuthoring` in `get_capabilities({summary:true})`. Use `create_model3d_scene` for a standalone scene or `import_asset` with `projectSceneName` for GLB/self-contained glTF. Use the returned project scene ID as `ownerId` for object, rig, Wire and private clip tools. Existing mesh Edit Poly/Stack/Copy/Array tools accept that same ID in `layerId`. Read component IDs with `get_model3d_mesh` and private animation paths/times with `get_model3d_animation`. See [native 3D authoring](references/tool-choice.md#native-3d-modeling-and-animation).
 
-For a final frame of a source 3D layer or standalone project 3D scene, use `start_model3d_render({layerId,timeMs?})` and poll `get_model3d_render_job({jobId})` until complete or failed. For a standalone scene, the `layerId` argument is its project scene ID and time is model-local milliseconds. The connected Chorono Render service and an enabled scene output camera are required. Inspect the completed image in `projects/exports`. `cancel_model3d_render` aborts active work. `render_preview` and `export_sequence` address the 2D composition.
+For a 3D layer or standalone scene, use `start_model3d_render` with `checkOnly:true` to check PNG settings, then submit without this flag. Choose camera, scope, background and passes before starting. Poll `get_model3d_render_job` on the same connection. After a fresh source read use `apply_model3d_render` for Use Render (still), Use Sequence (complete PNG sequence with optional coverage), Live Preview or an Export clip edit. See [render ownership and Script examples](references/media-and-output.md#desktop-render-layers). Use `render_preview` to inspect the surrounding 2D scene.
 
 Use explicit `timelineIds` to preview individual animations. For a live state-machine screenshot, omit time/timeline/parameter overrides. When testing a deterministic timestamp in a state-machine scene, specify `timelineIds` so the preview does not reset the machine to its initial state.
 
@@ -75,3 +87,7 @@ After testing, pause playback and disable runtime test ticks if you enabled them
 For authored changes, call `validate_scene`, address relevant diagnostics and use `save_project` with the verified `expectedRevision` unless the user asked to leave work unsaved. Report the actual saved path, what changed, relevant manual choices preserved, inspected preview times and material export warnings. Do not claim MP4 or audio output from the frame-sequence exporter.
 
 For the versioned SI particle simulation profile, discover `particleSimulation` capabilities and read the particle section of [domains.md](references/domains.md). Use exact decimal-ID inspection and bounded capture/Bake host tools; preserve analytical preset units and do not treat diagnostic capture as applied playback or a checkpoint.
+
+### Image, UV, material and interaction tools in 0.6.3
+
+Discover `image/document`, `3d/uv` and `3d/material` with the domain and category filters. The private image draft, native 3D rest mesh and scene layer have different IDs and histories. Read [media and output](references/media-and-output.md) for their lifetimes and CPU Toon limits. For audio and state machines, discover `motion2d/audio` and `motion2d/interaction`. Use one source read per write, or a single authorized batch of compatible actions. Normalize a clip separately. Check live events through `control_runtime` and `get_runtime`.

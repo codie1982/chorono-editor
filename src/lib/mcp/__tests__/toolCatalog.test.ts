@@ -1,15 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import { actionRegistry } from '../../ai/ActionRegistry'
-import { getCallableTool, getCapabilities, getToolCatalog, validateToolCall } from '../catalog'
+import { getCallableTool, getCapabilities, getToolCatalog, SCRIPT_HELP, validateToolCall } from '../catalog'
 import { implementationToolName, parseToolCatalogProfile, TOOL_ALIASES } from '../tools/ToolCatalogPolicy'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
 import { emptyScene } from '../../defaults'
 
 describe('versioned MCP discovery and callable compatibility', () => {
+  it('distinguishes an unlisted spelling from an operation missing from the list', async () => {
+    expect(await getCapabilities('standard', { toolName: 'create_object' })).toMatchObject({
+      advertised: false, advertisedName: 'create_layer', route: 'direct', callableInBatch: true,
+    })
+    expect(await getCapabilities('legacy', { toolName: 'create_layer' })).toMatchObject({
+      advertised: false, advertisedName: 'create_object', route: 'direct',
+    })
+    expect(await getCapabilities('standard', { toolName: 'add_audio_clip' })).toMatchObject({
+      advertisedName: 'add_audio_clip', route: 'direct', callableInBatch: true, batchInputSchema: expect.any(Object),
+    })
+    for (const toolName of ['get_scene_json', 'evaluate_at_time']) {
+      const detail = await getCapabilities('standard', { toolName })
+      expect(detail).toMatchObject({ advertisedName: null, route: 'legacy', callableInBatch: false })
+      expect(detail).not.toHaveProperty('batchInputSchema')
+      expect(await getCapabilities('legacy', { toolName })).toMatchObject({ advertisedName: toolName, route: 'direct' })
+    }
+  })
+
+  it('gives schema-valid native 3D examples while preserving the QuickJS boundary', async () => {
+    const context = { ownerId: 'projectModel', expectedRevision: 0, readToken: 'a'.repeat(64) }
+    const edits = {
+      edit_model3d_object: { operation: 'add_primitive', objectId: 'Cube', kind: 'box' },
+      edit_model3d_animation: { operation: 'create_clip', clipId: 'intro', durationMs: 1000 },
+    }
+    for (const [name, edit] of Object.entries(edits)) {
+      expect(SCRIPT_HELP).toContain(`${name}({ownerId,edit:{operation:'${edit.operation}'`)
+      await expect(validateToolCall(name, { ...context, edit })).resolves.toMatchObject({ name })
+    }
+    expect(SCRIPT_HELP).toContain('outside SceneAPI')
+  })
+
   it('publishes focused workflows while retaining the historical discovery profile', async () => {
     const standard = await getToolCatalog(), legacy = await getToolCatalog('legacy')
-    expect(standard).toHaveLength(144)
-    expect(legacy).toHaveLength(180)
+    expect(standard).toHaveLength(177)
+    expect(legacy).toHaveLength(195)
     expect(new Set(standard.map(tool => tool.name)).size).toBe(standard.length)
     expect(standard.map(tool => tool.name)).toEqual(expect.arrayContaining([
       'get_handoff_context', 'get_scene', 'select_layers', 'get_layer', 'create_layer', 'upsert_keyframes', 'edit_timeline_keys', 'offset_layer_position', 'render_preview',
@@ -19,7 +50,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
       'get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job',
       'commit_bake_job', 'inspect_physics_bake', 'clear_physics_bake', 'update_model3d', 'export_audio', 'undo',
       'edit_particle_graph', 'get_mesh2d_skin', 'configure_depth25d', 'edit_model3d_modifier_stack', 'transfer_model3d_mesh',
-      'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
+      'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render', 'apply_model3d_render',
       'create_model3d_scene', 'get_model3d_mesh', 'edit_model3d_object', 'get_model3d_animation', 'edit_model3d_animation',
       'get_model3d_native_rig', 'edit_model3d_native_rig', 'get_model3d_wires', 'edit_model3d_wire',
       'clone_layers', 'mirror_layers', 'edit_2d_effect_stack', 'edit_2d_masks',
@@ -53,10 +84,10 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('separates lightweight and exact-schema discovery from the old full response', async () => {
     const full = await getCapabilities() as any
-    expect(full.tools).toHaveLength(180)
+    expect(full.tools).toHaveLength(195)
     expect(full.scripting).toContain('scene.add')
     expect(full.catalog).toMatchObject({ version: 1, profile: 'standard' })
-    expect(full.catalog.advertisedToolNames).toHaveLength(144)
+    expect(full.catalog.advertisedToolNames).toHaveLength(177)
     expect(await getCapabilities('standard', { toolName: 'start_model3d_render' })).toMatchObject({ callableInBatch: false, advertised: true })
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', timeMs: 250 })).resolves.toBeDefined()
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', settings: { width: 64 } })).rejects.toThrow('Invalid arguments')

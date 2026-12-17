@@ -4,7 +4,7 @@ import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import type { SplineEditMode } from '../../spline/selection'
 import { makeBakeModifierStackCmd, makeExecuteModifierStackCmd, makeMoveModifierCmd, makeRemoveModifierCmd,
   makeRebuildModifierSourceCmd, makeRenameModifierCmd, makeSetModifierSettingsCmd, makeToggleModifierCmd,
-  prepareAddModifier } from '../modifiers/commands'
+  prepareAddModifier, prepareDuplicateModifier } from '../modifiers/commands'
 import type { MeshModifierSelection } from '../modifiers/meshSelectionScope'
 
 type Row = { modifierId: string }
@@ -12,7 +12,7 @@ type StackScope = { kind: 'spline'; mode: SplineEditMode; ids: string[] } | Mesh
 type StackEdit = { kind: 'add'; type: string; selection?: StackScope } | { kind: 'settings'; values: Record<string, unknown> } & Row
   | { kind: 'toggle'; enabled: boolean } & Row | { kind: 'move'; direction: 'up' | 'down' } & Row
   | { kind: 'move'; beforeModifierId: string } & Row
-  | { kind: 'rename'; name: string } & Row | { kind: 'remove' } & Row | { kind: 'execute' | 'bake' | 'rebuild' }
+  | { kind: 'rename'; name: string } & Row | { kind: 'remove' | 'duplicate' } & Row | { kind: 'execute' | 'bake' | 'rebuild' }
   | { kind: 'collapse'; timeMs?: number; timelineIds?: string[] }
 
 const row = { type: 'string', description: 'Stable modifier instance ID in layer.modifierStack.modifiers.' }
@@ -48,7 +48,7 @@ export function registerGeometryStackAction(registry: ActionRegistry) {
     { kind: kind('move'), modifierId: row, direction: { type: 'string', enum: ['up', 'down'], description: 'Move one row towards source or result.' } },
     { kind: kind('move'), modifierId: row, beforeModifierId: { type: 'string', description: 'Move directly before this stable row ID.' } },
     { kind: kind('rename'), modifierId: row, name: { type: 'string', maxLength: 120, description: 'Display name. An empty name restores the modifier type label.' } },
-    { kind: kind('remove'), modifierId: row }, { kind: kind('execute') }, { kind: kind('bake') }, { kind: kind('rebuild') },
+    { kind: kind('duplicate'), modifierId: row }, { kind: kind('remove'), modifierId: row }, { kind: kind('execute') }, { kind: kind('bake') }, { kind: kind('rebuild') },
     { kind: kind('collapse'), timeMs: { type: 'number', minimum: 0, description: 'Composition time in ms. Supply a time to collapse animated modifier values to that frame.' },
       timelineIds: { ...ids, description: 'Optional existing Timelines to evaluate, required for explicit animation sampling in state-machine scenes.' } },
   ]
@@ -72,6 +72,7 @@ export function registerGeometryStackAction(registry: ActionRegistry) {
           if (Object.keys(operation.values).some(key => !fields.some(field => field.key === key))) throw new Error('Unknown or private modifier setting.')
           return makeSetModifierSettingsCmd(scene, layerId, record.id, operation.values)
         }
+        case 'duplicate': return prepareDuplicateModifier(scene,layerId,operation.modifierId).command
         case 'toggle': return makeToggleModifierCmd(scene, layerId, operation.modifierId, operation.enabled)
         case 'move': {
           if ('direction' in operation) return makeMoveModifierCmd(scene, layerId, operation.modifierId, operation.direction === 'up' ? -1 : 1)

@@ -1,4 +1,5 @@
 import { assertParticleParameterKey } from './authoring/particleKeys'
+import { assertFollowPathOffsetKey } from './authoring/followPathKeys'
 // ── Keyframe Operations ───────────────────────────────────────────────────────
 // Pure functions that return new ChronoScene values — no side effects.
 // Used by editor commands (commands-keyframe.ts) and auto-keyframe logic.
@@ -43,6 +44,7 @@ export function insertKf(
   context?: TimelineAuthoringContext,
 ): ChronoScene {
   assertTimelineEditTarget(scene, timelineId, target, context)
+  assertFollowPathOffsetKey(scene, target, kf.value)
   assertModifierParameterKey(scene, target, kf.value)
   assertParticleParameterKey(scene, target, kf.value)
   return mapTimeline(scene, timelineId, target, (kfs) =>
@@ -85,6 +87,7 @@ export function updateKfValue(
   newValue: AnimatableValue,
 ): ChronoScene {
   assertModifierParameterKey(scene, target, newValue)
+  assertFollowPathOffsetKey(scene, target, newValue)
   assertParticleParameterKey(scene, target, newValue)
   return mapTimeline(scene, timelineId, target, (kfs) =>
     kfs.map((k) => k.id === kfId ? { ...k, value: newValue } : k)
@@ -139,6 +142,7 @@ export function ensureLayerInTimeline(
 export function upsertKeyframe(scene: ChronoScene, timelineId: string, target: string,
   kf: Keyframe, options: { updateEasing?: boolean; context?: TimelineAuthoringContext } = {}): ChronoScene {
   assertTimelineEditTarget(scene, timelineId, target, options.context)
+  assertFollowPathOffsetKey(scene, target, kf.value)
   assertModifierParameterKey(scene, target, kf.value)
   assertParticleParameterKey(scene, target, kf.value)
   if (!Number.isFinite(kf.timeMs) || kf.timeMs < 0) throw new Error('Key time must be finite and non-negative.')

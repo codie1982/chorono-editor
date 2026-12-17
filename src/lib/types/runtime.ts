@@ -50,6 +50,7 @@ export type RuntimeWarningCode =
   | 'AUDIO_SEPARATE_OUTPUT'
   | 'MISSING_LAYER'
   | 'INVALID_PATH'
+  | 'EMPTY_SCENE'
   | 'EXCESSIVE_LAYERS'
   | 'CYCLIC_REFERENCE'
 
@@ -59,7 +60,7 @@ export interface RuntimeWarning {
   layerId?: string
 }
 
-export type RuntimeErrorCode = RuntimeWarningCode | 'EMPTY_SCENE' | 'INVALID_COMPOSITION' | 'INVALID_PAINT'
+export type RuntimeErrorCode = RuntimeWarningCode | 'INVALID_COMPOSITION' | 'INVALID_PAINT'
 
 export interface RuntimeError {
   code:    RuntimeErrorCode

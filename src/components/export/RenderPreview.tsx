@@ -15,13 +15,14 @@ interface Props {
   profile: FinalRenderProfile
   background: RasterBackground
   disabled: boolean
+  videoMatte?:boolean
   documentSignal?: AbortSignal
 }
 
 /** Shows a retained PNG of the requested composition frame. Settings or source
  * edits mark it stale. Result URLs and pins live through reuse and are released
  * on replacement, document abort or unmount. Rendering uses final export itself. */
-export function RenderPreview({scene,assets,timeMs,scale,profile,background,disabled,documentSignal}:Props) {
+export function RenderPreview({scene,assets,timeMs,scale,profile,background,disabled,videoMatte,documentSignal}:Props) {
   const operation=useOutputOperation(documentSignal)
   const release=useRef<()=>void>()
   const [fit,setFit]=useState(true)
@@ -66,7 +67,7 @@ export function RenderPreview({scene,assets,timeMs,scale,profile,background,disa
     {frame&&<div className="mt-2 max-h-56 overflow-auto rounded bg-gray-950">
       {/* A Blob URL points to the already encoded frame. Preserve intrinsic pixel size at 100%. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={frame.url} alt={frame.kind==='final'?'Final output frame':'Composition frame'} width={frame.width} height={frame.height}
+      <img src={frame.url} style={videoMatte?{background:'black'}:undefined} alt={frame.kind==='final'?'Final output frame':'Composition frame'} width={frame.width} height={frame.height}
         className={fit?'mx-auto max-h-56 max-w-full object-contain':'max-w-none'} />
     </div>}
   </section>

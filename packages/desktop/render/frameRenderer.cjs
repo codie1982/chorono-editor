@@ -2,6 +2,7 @@ const { execFile } = require('node:child_process')
 const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { promisify } = require('node:util')
+const { bindToonMaterials } = require('./toonMaterials.cjs')
 const { captureFrame } = require('./capture.cjs')
 const { nativeTool } = require('./toolPaths.cjs')
 
@@ -25,6 +26,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     environment: lighting, acceptWarnings: true,
   }
   vendor.validateRenderer(options)
+  if (settings.device==='cpu' && settings.shader==='toon')
+    await bindToonMaterials(join(temporary,'source',scene.id),signal)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
   signal.throwIfAborted()
   const root = join(temporary, 'package')

@@ -1,9 +1,14 @@
 import { PARTICLE_TOOLS } from './particles/tools'
+import { outputOptions, renderOptions } from './model3d/renderSchema'
+import { materialTools } from './model3d/materialTools'
+import { imageTools } from './image/tools'
 import { MODEL_IK_TOOLS } from './model3d/modelRigTools'
 import { RIG_WRITES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { SPLINE_TOOLS } from './spline/tools'
 import { FRACTURE_TOOLS } from './fracture/tools'
 import { extra } from './tools/extraTool'
+import { moduleFilters } from './tools/modules/ToolModules'
+import { projectTools } from './project/tools'
 import { selectLayersTool } from './selection/selectLayers'
 import { LIMITS, type JsonObject, type ToolDefinition } from './protocol'
 import { MAX_MODEL_BYTES } from '../model3d/source/readModelDocument'
@@ -223,6 +228,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Discover supported tools, object kinds/property controls, particle preset ids, limits, exports and the SceneAPI reference. Returns this metadata as JSON text without requiring a running editor. Use get_scene for actual project data; verify pairing with list_sessions. summary:true omits large schemas; toolName returns one exact callable schema and batch support.', {
       summary: { type: 'boolean', description: 'Lightweight discovery without full schemas/property groups/script help. Cannot combine true with toolName.' },
       toolName: { type: 'string', description: 'Exact canonical or historical tool name to inspect; no editor operation runs.' },
+      ...moduleFilters,
     }, [], true),
   extra('get_handoff_context',
     'Read the selected focus captured by an Agent menu handoff together with the current complete scene and revision. The handoff belongs to one desktop window, expires after ten minutes, and fails if the document or selected target changed. This read does not issue a source-edit readToken; call get_scene before every mutation. Inspect render_preview PNGs and validate_scene to verify results.', {
@@ -239,7 +245,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Commit the exact scene prepared by run_script dryRun, preserving its generated ids without executing code again. Requires the same editor and unchanged scene revision; expired, consumed or foreign plans fail. Successful plans are consumed. Returns JSON text with revision, scene summaries, logs and commandCount; use run_script to prepare a new plan.', {
       planId: { type: 'string', description: 'Unconsumed planId returned by run_script dryRun in this editor session within the last five minutes.' },
     }, ['planId']),
-  ...SPLINE_TOOLS, ...FRACTURE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_IK_TOOLS,
+  ...SPLINE_TOOLS, ...FRACTURE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_IK_TOOLS, ...imageTools, ...materialTools,
   extra('batch_actions',
     'Apply ordered native scene actions atomically as one undo step. Later actions see earlier changes; any failure discards the batch. Returns JSON text with revision, composition, layer/timeline summaries and addedLayerIds. Supports ActionRegistry mutations only, not scripts, reads, playback or file tools; use run_script for procedural authoring.', {
       actions: {
@@ -261,7 +267,9 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       parameters, profile:renderProfile,
     }, [], true),
   extra('start_model3d_render',
-    'Start a Chorono Render still for one source Model3D layer or standalone project 3D scene, through its active output camera. Uses saved Render settings unless supplied. Returns a jobId after GLB preparation. Poll get_model3d_render_job for the image. The local Chorono Render service must be running.', {
+    'Render a Model3D layer or project scene. CPU PNG and explicit camera, scope or animation options use the Desktop queue. Other stills use the local Render service. Uses saved settings unless supplied. Poll get_model3d_render_job with the returned jobId.', {
+      ...renderOptions,
+      checkOnly: { type: 'boolean', description: 'Validate PNG options and return supported layers and byte estimates without queueing a job.' },
       layerId: { type: 'string', minLength: 1, description: 'Model3D layer ID or projectModelScenes ID, as returned by get_scene.' },
       timeMs: { type: 'number', minimum: 0, description: 'Composition milliseconds for a boxed layer (playhead default), model-local milliseconds for a project 3D scene (0 default).' },
       name: exportName,
@@ -272,9 +280,12 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
         pbrExposure: { type: 'number', minimum: -6, maximum: 6, description: 'Physically based exposure adjustment in stops.' }, pbrAmbient: { type: 'number', minimum: 0, maximum: 4, description: 'Ambient light strength for physically based output.' }, pbrDirectional: { type: 'number', minimum: 0, maximum: 4, description: 'Directional light strength for physically based output.' }, pbrEnvironment: { type: 'number', minimum: 0, maximum: 4, description: 'Environment lighting strength for physically based output.' }, toonProfile: { type: 'string', enum: ['ramp', 'material', 'legacy'], description: 'Toon shading profile used for compatible output modes.' },
       } },
     }, ['layerId']),
-  extra('get_model3d_render_job', 'Read the status of a Chorono Render job started by this MCP connection. A completed job returns its path, size, SHA-256 and warnings; failed jobs return an error. This does not modify the scene.', {
+  extra('apply_model3d_render', 'Use a completed Desktop frame or sequence with optional coverage, or restore Live Preview in the original 2D box. Add, edit or remove Export clips with expectedOutputRevision. Does not alter the original PNG.', outputOptions, ['jobId','operation']),
+  extra('get_model3d_render_job', 'Read the status of a Chorono Render job started by this MCP connection. The first completed Desktop still read saves one verified PNG in exports. Stills return a path, size, SHA-256 and warnings. Desktop sequences return frame counts and shots. This does not modify the scene.', {
+    previewPass: { type: 'string', enum: ['beauty', 'alpha', 'mask'], description: 'Preview a delivered channel. Defaults to Beauty. Supplying this alone selects frame zero.' },
+    previewIndex: { type: 'integer', minimum: 0, maximum: 1799, description: 'Request a bounded PNG preview of this completed Desktop frame (zero-based).' },
     jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job id from start_model3d_render.' },
-  }, ['jobId'], true),
+  }, ['jobId']),
   extra('cancel_model3d_render', 'Cancel a Chorono Render job started by this MCP connection. A finished job remains finished; an active renderer request is aborted. Does not change the scene or remove completed files.', {
     jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job id from start_model3d_render.' },
   }, ['jobId']),
@@ -282,6 +293,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('export_audio', 'Mix the selected timeline audio to an actual stereo PCM WAV (up to 120 seconds, 24 MB). Applies gain automation, fades, pan and saved master gain. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 120000, description: 'Export duration in milliseconds; defaults to remaining composition duration capped at 120000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }),
   extra('get_audio_state', 'Read live audio transport, decoded source status, effective source/gain/pan/rate and master meters. Does not mutate playback.', {}, [], true),
   extra('normalize_audio_clip', 'Measure the trimmed source peak and set clip gain to the requested peak dBFS (default -1). Returns actual normalization gain; automation must be removed first.', { layerId: { type: 'string', description: 'Existing audio clip layer id to normalize.' }, targetDbFS: { type: 'number', minimum: -24, maximum: 0, description: 'Target peak in dBFS, from -24 to 0; defaults to -1.' } }, ['layerId']),
+  ...projectTools,
   selectLayersTool,
   extra('control_playback',
     'Play, pause, stop or seek the connected editor viewport and optionally change timeline selection, isolation or speed. Stop pauses and resets the playhead to zero. Does not create keyframes or an undo step. Returns JSON text with revision, action, selectedTimelineId and timeMs. Use render_preview to inspect pixels or get_runtime for live playback state.', {
@@ -376,9 +388,21 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Publish one ready, reviewed bake preview as ordinary editable tracks and provenance in a single undoable source edit. A replacement defaults to preserving edited output and refuses hash conflicts; set replaceEdited:true only for an explicit destructive Replace choice. Read get_scene immediately before commit and pass its expectedRevision/readToken.',
     { jobId: bakeJobId, replaceEdited: { type: 'boolean', description: 'Default false. True explicitly replaces edited/legacy output for a job prepared with replaceRecordId.' } }, ['jobId']),
   extra('render_2d',
-    'Render one PNG still or a complete 2D video from the connected scene. The installed editor writes MP4 through integrated Chorono Render, with an explicit PNG-sequence fallback. A web editor connected to the legacy companion can transfer PNG frames. Local files are written under the configured exports directory. Source is unchanged.', {
+    'Render a PNG, numbered PNG archive or video. Desktop supports MP4/MOV with H.264 or HEVC and WebM/VP9. Explicit profiles require support and never fall back. Choose authored timelines for a state machine. Use owned renderJobIds for a retained 3D output. Writes under exports without changing the scene.', {
+      container: {type:'string',enum:['mp4','mov','webm','png-sequence'],description:'Video delivery container or numbered PNG archive. Explicit video profiles require Desktop. Omit for legacy auto behavior.'},
+      codec:{type:'string',enum:['h264','hevc','vp9'],description:'Video encoder. h264 or hevc for MP4/MOV, vp9 for WebM.'},
+      quality:{type:'string',enum:['compact','balanced','high'],description:'Video compression quality, exclusive with bitrateKbps. Default balanced.'},
+      bitrateKbps:{type:'integer',minimum:100,maximum:100000,description:'Target video bitrate in kilobits per second instead of a quality preset.'},
+      includeAudio:{type:'boolean',description:'Include a stereo mix of authored audio layers. Requires a non-silent mix and a supported video container.'},
+      sampleRate:{type:'integer',enum:[44100,48000],description:'Stereo sample rate in Hz with includeAudio. Default 48000. WebM requires 48000.'},
+      startTimeMs:{type:'number',minimum:0,description:'First composition time in ms for video or sequence. Retained outputs use their own clock and require a frame boundary.'},
+      endTimeMs:{type:'number',exclusiveMinimum:0,description:'Exclusive end of the video or sequence range in ms. Defaults to the source duration.'},
+      renderJobIds:{type:'array',minItems:1,maxItems:32,uniqueItems:true,items:{type:'string',pattern:'^[a-f0-9-]{36}$',description:'Owned Desktop job ID.'},description:'Retained output jobs, including any mask dependencies. Supply renderSource and expectedOutputRevision. No 2D audio.'},
+      renderSource:{type:'string',enum:['original','layer','composition'],description:'Original single job, selected clip layer, or visible composition. All sampled jobs must belong to this connection.'},
+      renderClipId:{type:'string',minLength:1,maxLength:100,description:'For layer delivery, a clip ID from the first job identifying the layer to isolate.'},
+      expectedOutputRevision:{type:'string',minLength:1,maxLength:128,description:'Required for retained output. Read outputRevision with get_model3d_render_job before exporting.'},
       name: { ...exportName, description: 'Optional local output basename and Chorono Render title. No path components; existing local files are never overwritten.' },
-      intent: { type: 'string', enum: ['still', 'video'], description: 'still renders one frame at timeMs; video samples the complete composition duration.' },
+      intent: { type: 'string', enum: ['still', 'video'], description: 'still renders one frame at timeMs; video samples the requested range or the full composition.' },
       backend: { type: 'string', enum: ['auto', 'chorono', 'builtin'], description: 'auto (default) uses the available render backend by intent. builtin requests local PNG/ZIP. chorono requires the legacy companion on the web and uses the installed encoder in desktop.' },
       timeMs: { type: 'number', minimum: 0, description: 'Still-frame composition time in milliseconds; defaults to the current editor playhead. Ignored for video.' },
       fps: { type: 'number', minimum: 1, maximum: 60, description: 'Sampling frame rate; defaults to composition.frameRate. Used for video and recorded with transferred stills.' },

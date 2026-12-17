@@ -5,6 +5,8 @@
 // tracks. We must ensureTimeline + ensureTrack first or keyframes silently
 // disappear.
 
+import { assertGradientKey } from '@/lib/paint/gradientChannels'
+import { assertFollowPathOffset } from '@/lib/path/followPathOffsets'
 import { errorCmd } from './_shared'
 import type {
   ChronoScene, Keyframe, Track, Timeline,
@@ -135,7 +137,7 @@ EXAMPLES:
       required: ['timelineId', 'target', 'keyframes'],
       properties: {
         timelineId: { type: 'string', description: 'ID of the timeline' },
-        target:     { type: 'string', description: 'Track target e.g. "layers.bg_circle.opacity"' },
+        target:     { type: 'string', description: 'Track target e.g. "layers.bg_circle.opacity". For gradients use the active stable stop paths listed by describe_layer. Offset and midpoint are fractions, opacity is percent and angle is degrees.' },
         keyframes: {
           type: 'array',
           minItems: 1,
@@ -159,7 +161,9 @@ EXAMPLES:
       // Build keyframes with coerced values + easings
       let kfs: Keyframe[]
       try {
-        const staticValue = layer ? readScriptPath(layer, p.target.slice(`layers.${layerId}.`.length)) : undefined
+        const property = p.target.slice(`layers.${layerId}.`.length)
+        const staticValue = layer ? readScriptPath(layer, property) : undefined
+        if (layer) for (const key of p.keyframes) assertFollowPathOffset(layer, property, key.value)
         kfs = p.keyframes.map((kf, i) => ({
           id:     `kf_ai_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${i}`,
           timeMs: Number(kf.timeMs) || 0,
@@ -167,6 +171,7 @@ EXAMPLES:
           easing: { type: coerceEasing(kf.easing) },
         }))
         const existing = scene.timelines.find(timeline => timeline.id === p.timelineId)?.tracks.find(track => track.target === p.target)
+        if (layer) for (const key of kfs) assertGradientKey(layer, property, key.value)
         assertTrackValues({ ...existing, target: p.target, keyframes: kfs }, staticValue ?? undefined)
       } catch (err) {
         return errorCmd((err as Error).message)

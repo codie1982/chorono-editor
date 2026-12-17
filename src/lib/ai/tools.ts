@@ -213,7 +213,9 @@ PATH & MOTION (curves + travel-along-path)
   • add_path — build a bezier path from [x,y] points. role="visual" draws a
     stroke; role="motion" is an invisible guide.
   • assign_motion_path — make a layer travel along a path (followPath). Set
-    animateMs to auto-animate progress 0→1; orientToPath rotates to the tangent.
+    animateMs to auto-animate progress 0→1. Reuse a Path, Spline or Path Stroke.
+    orientToPath follows the tangent. orientToNormal follows the normal (−90°).
+    offsetX/offsetY move the follower in composition pixels (+right, +down).
   • trim_path — reveal part of a stroke (line-draw effect). Animate the reveal
     by keyframing layers.<id>.style.stroke.trim.end from 0→1.
 

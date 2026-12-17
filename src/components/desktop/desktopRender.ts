@@ -1,3 +1,4 @@
+import type { DesktopFrameStream } from '@/lib/export/render/DesktopFrameStream'
 import type { ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import type { ModelRenderShotOutput } from '@/lib/model3d/render/modelRenderSequence'
@@ -5,8 +6,8 @@ import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import type { RenderComposition } from '@/lib/model3d/render/renderComposition'
 
 export type DesktopRenderer = 'cpu-embree' | 'gpu-webgl2' | 'gpu-webgpu-clustered' | 'gpu-webgpu-chorono'
-export type RenderDeliveryFormat = 'png' | 'jpeg' | 'webp' | 'raw' | 'sequence' | 'mp4' | 'webm'
-export type CompositeDeliveryFormat = Extract<RenderDeliveryFormat, 'png' | 'sequence' | 'mp4' | 'webm'>
+export type RenderDeliveryFormat = 'png' | 'jpeg' | 'webp' | 'raw' | 'sequence' | 'folder' | 'mov' | 'mp4' | 'webm'
+export type CompositeDeliveryFormat = Extract<RenderDeliveryFormat, 'png' | 'sequence' | 'folder' | 'mov' | 'mp4' | 'webm'>
 export type RenderScope = [projectKey: string | undefined, sceneId: string]
 
 export interface DesktopRenderRequest {
@@ -17,9 +18,12 @@ export interface DesktopRenderRequest {
   frameCount: number
   revision: number
   environment: ModelEnvironment | null
+  passes?: readonly import('@/lib/model3d/render/renderPasses').RenderPass[]
   target?: ModelRenderTarget
   cameraId?: string
   cameraName?: string
+  /** Portable change detector for the originating 2D box's model. */
+  modelSourceHash?: string
   name?: string
   autoSave?: boolean
   range?: 'frame' | 'animation' | 'camera-sequence'
@@ -53,7 +57,14 @@ export interface DesktopRenderLiveFrame {
   png: Uint8Array
 }
 
-interface DesktopRenderApi {
+export interface VideoOptions {
+  codec?: 'h264'|'hevc'|'vp9'
+  quality?: 'compact'|'balanced'|'high'
+  bitrateKbps?: number
+}
+export interface VideoCapability {format:string;codec:string;audio:boolean}
+interface DesktopRenderApi extends Partial<DesktopFrameStream> {
+  videoProfiles():Promise<VideoCapability[]>
   importScene(): Promise<{ name: string; bytes: Uint8Array; warnings: string[] } | null>
   formats(): Promise<string[]>
   exportScene(...args: [...RenderScope, Uint8Array, string, string]): Promise<{ name: string; warnings: string[] } | null>
@@ -70,10 +81,10 @@ interface DesktopRenderApi {
   temporarySize(...scope: RenderScope): Promise<number>
   live(...args: [...RenderScope, jobId: string, after?: string]): Promise<DesktopRenderLiveFrame | null>
   frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail']): Promise<Uint8Array>
-  exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number]): Promise<{ name: string } | null>
+  exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number, ({from:number; count:number; name:string} & VideoOptions)?]): Promise<{ name: string } | null>
   getComposition(...scope: RenderScope): Promise<RenderComposition | null>
-  setComposition(...args: [...RenderScope, RenderComposition]): Promise<void>
-  beginComposite(request: { width: number; height: number; fps: number; frameCount: number; format: CompositeDeliveryFormat; name: string }): Promise<string | null>
+  setComposition(...args: [...RenderScope, RenderComposition, (RenderComposition | null)?]): Promise<void>
+  beginComposite(request: VideoOptions & { width: number; height: number; fps: number; frameCount: number; format: CompositeDeliveryFormat; name: string }): Promise<string | null>
   putComposite(token: string, index: number, png: Uint8Array): Promise<void>
   finishComposite(token: string): Promise<{ name: string }>
   cancelExport(token?: string): Promise<void>
@@ -82,4 +93,15 @@ interface DesktopRenderApi {
 /** Native operations are available only inside the installed Electron editor. */
 export function desktopRender(): DesktopRenderApi | undefined {
   return typeof window === 'undefined' ? undefined : (window as Window & { choronoRender?: DesktopRenderApi }).choronoRender
+}
+
+
+/** Older preloads can still use the bounded ZIP transport. Only advertise a
+ * stream when the native host has the complete, cancellable operation. */
+export function desktopFrameStream(): DesktopFrameStream | undefined {
+  const host = desktopRender()
+  const { beginFrameStream, finishFrameStream, putComposite, cancelExport } = host ?? {}
+  if (beginFrameStream && finishFrameStream && putComposite && cancelExport) {
+    return { beginFrameStream, finishFrameStream, putComposite, cancelExport }
+  }
 }

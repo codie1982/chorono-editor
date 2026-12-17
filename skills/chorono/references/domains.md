@@ -22,6 +22,54 @@ is static local-pixel source data. Animate bone/target transforms and the
 existing IK/FK weight channel. Select or move the target in the editor as an
 ordinary layer. The drawn bone guides belong to the editor viewport.
 
+## Editing Mesh2D topology and modifiers
+
+Before changing topology read the current `get_scene` and `get_mesh2d_selection`.
+Use the freshly returned topology hash and stable component IDs. Never infer
+IDs from screen positions, indices or another mesh. Re-read after each change.
+For `edit_mesh2d_topology` provide `layerId`, `topologyHash`, `ids`, and
+`action`. The isolated script equivalent is
+`scene.get(layerId).geometry2d('edit_mesh2d_topology', options)`.
+The following actions are available in the Edit Mesh source stage.
+
+- Connect two opposite logical quad edges with `connectEdges`. Set
+  `segments` to 1–32, and optionally use `pinch` and `slide` in percent
+  from −99 to 99. Three segments add three cuts. UV seam loss is rejected.
+- Use `addVertex` with one face and local pixel coordinates `x`, `y`.
+  For a point on an edge, use `split_mesh2d_edge`. Vertex actions include
+  `connectVertices`, `breakVertices`, `collapseVertices` and `deleteVertex`.
+  Deleting a vertex also removes its incident faces.
+- Edge actions include `divideEdge`, `loopCut`, `slideEdge`, `bridgeEdges`,
+  `extrudeEdge`, `chamferEdge`, `collapseEdge`, `removeEdge` and `flipEdge`.
+  Face actions include `insetFace`, `extrudeFace`, `subdivideFace`,
+  `triangulateFace`, `detachFace`, `flipFace` and `mapFaceUV`. Use local
+  pixels for distances. Use one border for `extrudeBorder` or
+  `createBorderShape`, two compatible borders for `bridgeBorders`.
+- For `assignFaceMaterial`, pass one face and either a color or the ID of
+  a compatible texture asset. On a multi-face mesh, the command separates
+  that face into a static sibling to preserve material ownership. Animated
+  meshes reject this operation. Flip Face changes the diagonal of a quad.
+- Query supported stack descriptors before `edit_2d_modifier_stack`.
+  The planar tools are `meshBend`, `meshTwist`, `meshTaper`, `meshStretch`,
+  `meshSqueeze`, `meshSkew`, `meshWave`, `meshRipple`, `meshNoise`,
+  `meshRelax`, `meshUVWarp` and `meshMirror`. Check units and scope per
+  descriptor. A topology command cannot be keyframed as a scalar channel.
+- Add a mesh cage using `edit_2d_modifier_stack` with operation
+  `{kind:'add',type:'meshFFD'}`. Re-read the row ID, then send
+  `{kind:'settings',modifierId,values:{p0_0X:12,p0_0Y:-8}}`.
+  Control names use zero-based row and column, then X or Y in local pixels.
+  Only active offsets support Timeline and Wire. Structural `rows` and
+  `columns` count controls, each 2–8. Change them only on a reset, undriven
+  cage. Add another cage to preserve a driven one. The mesh needs interior
+  vertices for interior handles to affect the rendered geometry.
+  `{kind:'duplicate',modifierId}` copies settings with a new ID and leaves
+  drivers on the original. QuickJS uses the same operation in
+  `layer.geometry2d('edit_2d_modifier_stack',{operation})`.
+
+Keep the existing user's edits intact. Use a fresh `get_scene` read token
+before each independent mutation, and confirm the actual result with
+`render_preview` before export.
+
 ## Mesh2D and simulation bake
 
 Use `create_layer({kind:'mesh2d'})` for a structured grid. To derive fixed
@@ -161,7 +209,29 @@ standard bake preview before committing. A missed impact reports
 `outcome:'not-triggered'` and preserves intact playback. Host requests use
 their own script without source edits.
 
+## Animated 2D gradients
+
+Read the current scene, then use the **Gradient key paths** in `get_layer`
+(`describe_layer` on older clients). Use the returned relative path with
+`upsert_keyframes`, an existing timeline ID and the layer ID. For example,
+`timeline.key(layerId, "style.fill.gradient.stops.g0.color", 500, "#800080")`
+is valid only when that stop exists. Never address stops by array position.
+Check the current layer again after deleting, adding or moving a stop.
+
+Fill, stroke and text ramps expose color, offset (0–1), opacity (0–100)
+and midpoint (0.001–0.999 before the last stop). Angles use degrees and
+are omitted for radial ramps. Keep color alpha and stop opacity separate.
+Verify intermediate frames and portable reopen. External players must
+support `gradient-stop-keys-v1` before promising animated ramp playback.
+
 ## Particle emitters
+
+The 2D desktop Particle panel opens **Open Particle Graph** in a separate
+window. Opening it leaves the analytical source intact. Only activate a
+graph when requested. Use the existing particle commands for source data,
+not window controls. Scale the layer for the whole effect. For the birth
+area use local pixel radius for circles or full width and height for boxes.
+Do not increase generation count to compensate for a small birth area.
 
 `scene.particlePresets` lists detached preset metadata: `id`, `name`, `category`, `description`, `tags`, `mobileSafe`, and `complexity`. Pass the metadata `id` to preset methods; a display name is not necessarily a recognized alias. Create an emitter with `scene.addEmitter(presetId,options)` and access its particle domain with `emitter.particles`.
 
@@ -352,9 +422,15 @@ Inspect actual render_preview frames, validate, and report real export warnings.
 
 ### Desktop 2D appearance and measurements
 
+For a Circle or an equal-axis Ellipse, query `measure_2d` with `kind: "tangent"`, the layer ID in `layerId` and one origin in `points`. An external origin gives two contacts, a point on the rim gives one, and an interior point gives none. The same query works with `scene.measure`. Coordinates are composition pixels. A helper-only document can return `valid: true` with an `EMPTY_SCENE` warning because helpers do not render. `EXCESSIVE_LAYERS` indicates a layer count above the configured limit.
+
 Use `edit_2d_effect_stack` and `edit_2d_masks`, or `layer.editEffect(operation)` and `layer.editMask(operation)`, for row-ID operations. Read ordered source rows first. Reordering or removing a row can be refused when an existing track, expression or binding uses its indexed address. For native geometry modifiers on shapes, splines and 2D meshes, inspect `edit_2d_modifier_stack` capability descriptors and use their supported source types. `assign_layer_image` and `layer.assignImage(assetId)` reuse an existing image asset. Gradient stops expose `offset`, `color`, optional `opacity` and optional `midpoint` through the layer style schema.
 
 Use `measure_2d` or `scene.measure({kind,points,layerId?,timeMs?})` to query composition-space points. A tangent query with a source layer uses one origin point and returns candidate contacts. A `circle` uses center and rim points and returns calibrated radius and diameter. A `guideLine` uses two endpoints of a finite segment. `edit_viewport_helpers` and `scene.editViewportHelpers(operation)` persist calibration and helper records, including optional display `color`, lock and visibility. Helpers remain available in editable projects and stay out of rendered output. `set_spline_dimension` and `layer.setSplineDimension({dimension,value,unit?,segmentId?,timeMs?})` use the viewport unit by default. Segment length uses a stable segment ID.
+
+Read the current scene first and preserve every existing helper ID. Use three vertices for `triangle`, center and bounds corner for `ellipse`, and center and first vertex for `polygon` (optional `sides` from 3 to 64, default 6). A line can set `lengthLocked`. Unlock before changing its length. Keep `circleLabels` and `linePurpose` on the existing record.
+
+For an explicit helper link use `scene.editViewportHelpers({kind:'link',id:distanceId,link:{kind:'measurement',source:fixedBoxId,other:movingBoxId}})`. Then `scene.editViewportHelpers({kind:'setGap',id:distanceId,lengthPx:200})` moves the second box only. Boxes must be separated horizontally with overlapping heights. Use `{kind:'unlink',id:distanceId}` to freeze the current measurement. Other links are `center` and `point` (source), `intersection` (two finite lines), `tangent` (circle source, origin Point as other, branch 0 or 1), and `gap` (box source, side and gapPx). Only helper IDs are supported. Do not send layer IDs, animated drivers or cyclic references.
 
 ### Saved Physics Scene and Dynamic Mesh jobs
 
@@ -402,3 +478,13 @@ mesh occurrence with independent placement. In the editor, Shift-drag a Move
 axis for Copy and ⌘+Shift-drag for Reference Clone.
 
 Legacy v5/v6 radial-only records with `geometry.radialSegments` retain their v1 generator, vertex/face IDs and UV corners. New creation writes `geometry.segments.radial`. The two recipes cannot be combined on one primitive; legacy controls expose only the original 3–64 radial count.
+
+### Desktop 3D rendering
+
+Use the 3D render category for preflight, camera shots, ready channels
+and authorized Export or box edits. [Render workflow and limitations](media-and-output.md#desktop-render-layers)
+cover the native queue and the single-request QuickJS bridge.
+
+### Image and surface ownership
+
+Use `image/document` for editable pixels and `image/texture` for 2D assignments. A private draft stays local until Apply. The 3D source owns `3d/uv` and `3d/material`. Use a current UV fingerprint or a revision-bound slot address. See [media and output](media-and-output.md) for the exact QuickJS host methods, supported meshes and CPU render behavior.

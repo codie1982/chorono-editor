@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import type { RenderPass } from '@/lib/model3d/render/renderPasses'
+import { ModelOutputLayers } from './ModelOutputLayers'
 import ContextMenu from '@/components/ui/ContextMenu'
 import { desktopRender, type DesktopRenderJob } from '@/components/desktop/desktopRender'
 import type { ModelOutputSelection } from './ModelOutputExport'
@@ -25,7 +27,7 @@ export function ModelRenderOutputLibrary({ output, disabled, label, onAdd, onRer
   output: ModelOutputSelection
   disabled: boolean
   label(job: DesktopRenderJob): string
-  onAdd(id: string): void
+  onAdd(id: string, passes?: RenderPass[]): void
   onRerender(job: DesktopRenderJob): void
 }) {
   const panelId = useId()
@@ -89,7 +91,7 @@ export function ModelRenderOutputLibrary({ output, disabled, label, onAdd, onRer
     <div id={panelId} className={styles.libraryScroll}>
       {output.completed.length > 0 ? <ul className={styles.outputItems} data-output-view={preferences.view}>
         {output.completed.map(job => <RenderOutputCard key={job.id} job={job} output={output} disabled={disabled} view={preferences.view}
-          label={label(job)} add={() => onAdd(job.id)} openMenu={(x, y) => openMenu(job, x, y)} />)}
+          label={label(job)} add={passes => onAdd(job.id, passes)} openMenu={(x, y) => openMenu(job, x, y)} />)}
       </ul> : <div className={styles.empty}>
         <p>{output.loading ? 'Loading rendered outputs…' : 'No completed renders.'}</p>
         {!output.loading && <button type="button" className={render.button} onClick={output.onRender}>Open Render</button>}
@@ -133,7 +135,7 @@ export function ModelRenderOutputLibrary({ output, disabled, label, onAdd, onRer
 /** Reuse one card's selection, drag and keyboard actions across all layouts. */
 function RenderOutputCard({ job, output, disabled, view, label, add, openMenu }: {
   job: DesktopRenderJob; output: ModelOutputSelection; disabled: boolean; view: OutputView; label: string
-  add(): void; openMenu(x: number, y: number): void
+  add(passes?: RenderPass[]): void; openMenu(x: number, y: number): void
 }) {
   const thumbnail = useRenderFrame(output.scope, view === 'list' ? undefined : job.id, 0, 'thumbnail')
   return <li className={styles.outputCard} onContextMenu={event => {
@@ -153,11 +155,12 @@ function RenderOutputCard({ job, output, disabled, view, label, add, openMenu }:
         <strong>{label}</strong>
         <small>{job.frameCount} {job.frameCount === 1 ? 'frame' : 'frames'}{view === 'details'
           && ` · ${job.settings.width} × ${job.settings.height} · ${job.fps} fps`}</small>
-        {view === 'details' && <small>{renderEngineLabels[job.settings.renderer]}{job.target?.mode === 'only' && ' · Alpha'}</small>}
+        {view === 'details' && <small>{renderEngineLabels[job.settings.renderer]}{job.target?.mode === 'only' && ' · Isolated'}</small>}
         {view === 'details' && <time dateTime={job.createdAt}>{new Date(job.createdAt).toLocaleString()}</time>}
       </span>
     </button>
     <button type="button" className={`${render.button} ${styles.cardAdd}`} disabled={disabled} aria-label={`Add ${label} to timeline`}
-      title="Add to timeline" onClick={add}>+</button>
+      title="Add to timeline" onClick={() => add()}>+</button>
+    <ModelOutputLayers job={job} scope={output.scope} disabled={disabled} add={add} />
   </li>
 }

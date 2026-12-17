@@ -58,6 +58,8 @@ function safeName(name: string, extension: string) {
   return base + extension
 }
 
+/** Stage and flush one bounded artifact before publication. On write failure
+ * discard only the private temporary file. Existing targets require opt-in. */
 export async function writeArtifact(name: string, extension: string, data: string | Uint8Array, overwrite = false, kind: 'projects' | 'exports' = 'projects') {
   const root = await directory(kind)
   const target = path.join(root, safeName(name, extension))
@@ -68,14 +70,18 @@ export async function writeArtifact(name: string, extension: string, data: strin
   if (existing && !overwrite) throw new Error('Project exists; use overwrite:true or a new name')
   const temporary = target + '.' + randomBytes(8).toString('hex') + '.tmp'
   const file = await open(temporary, 'wx', 0o600)
+  let staged = true
   try {
-    await file.writeFile(bytes)
-    await file.sync()
-  } finally { await file.close() }
-  try {
-    if (overwrite) await rename(temporary, target)
-    else { await link(temporary, target); await unlink(temporary) }
-  } catch (error) { await unlink(temporary).catch(() => {}); throw error }
+    try {
+      await file.writeFile(bytes)
+      await file.sync()
+      if ((await file.stat()).size !== bytes.length) throw new Error('Incomplete temporary file')
+    } finally { await file.close() }
+    if (overwrite) { await rename(temporary, target); staged = false }
+    else await link(temporary, target)
+  } finally {
+    if (staged) await unlink(temporary).catch(() => {})
+  }
   return { path: target, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
 }
 

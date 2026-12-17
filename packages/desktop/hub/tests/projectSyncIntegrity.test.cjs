@@ -55,3 +55,27 @@ for (const path of ['content/main.chorono.json','project.chorono.json','assets/a
   'assets/fonts/leading ','assets/raw/CON.png','assets/raw/' + 'x'.repeat(121),'assets/raw/e\u0301.png']) {
   test('does not synchronize reserved or nonportable entry ' + path, () => assert.equal(assetPath(path), false))
 }
+
+for (const mode of ['2d', '3d', 'image']) {
+  test(mode + ' | import a library source twice, preserve edits and dependencies', async t => {
+    const root = await temporaryRoot(t)
+    const { createProjectSync } = require('../project-sync.cjs')
+    const { randomUUID } = require('node:crypto')
+    const owner = randomUUID()
+    const card = { key: 'a'.repeat(64), id: randomUUID(), available: true }
+    const service = createProjectSync({
+      profile: root, projects: { cards: async () => [card], revealProject: async () => root },
+      account: { state: () => ({ profile: { id: owner } }), request: async () => { throw Error('Offline') } },
+    })
+    t.after(() => service.stop())
+    const payload = Buffer.from(JSON.stringify({ assets: [{ id: 'logo', url: 'data:image/png;base64,QQ==' }] }))
+    const copy = () => service.importBytes(card.key, 'assets/' + mode + '/other', 'test.chorono.json', payload, owner, true)
+    const path = await copy()
+    assert.equal(await copy(), path)
+    assert.equal((await snapshot(root)).files.size, 1)
+    assert.deepEqual(await readLocal(root, path), payload)
+    await writeFile(join(root, path), 'edited')
+    await assert.rejects(copy(), /changed/)
+    assert.equal((await readLocal(root, path)).toString(), 'edited')
+  })
+}

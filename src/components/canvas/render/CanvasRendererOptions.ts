@@ -5,11 +5,15 @@ import type { AssetElementMap } from '@/lib/renderer'
 import type { OverrideMap } from '@/lib/evaluator'
 
 export interface CanvasRendererOptions {
+  /** Selected 3D box inspection only, excluded from playback and export. */
+  modelPreview?: import('@/lib/model3d/inspection/modelBoxPreview').ModelBoxPreview
   /** Clipping viewport; its CSS pan/zoom is separate from the Canvas matrix. */
   viewportRef?: RefObject<HTMLDivElement>
   viewportKey?: string
   /** CSS viewport scale; absent means full-detail rendering. */
   viewportScale?: number
+  /** Only while a selected follower's sampled trajectory is visible. */
+  previewedSourceId?: string | null
   scene: ChronoScene
   timeMs: number
   selectedLayerId: string | null

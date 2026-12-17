@@ -7,6 +7,21 @@ const settings: SnapEngineSettings = { enabled: true, radiusPx: 6, targets: { gr
   grid: { sizePx: 20 }, angle: { enabled: false, stepDeg: 15 }, scale: { enabled: false, stepPercent: 5 } }
 
 describe('custom guide snap policy', () => {
+  it('resolves exact ties by persistent ID, then excludes moving helper curves and anchors', () => {
+    const engine = new SnapEngine(settings), scene = emptyScene()
+    const helpers = ['b', 'a'].map(id => ({ id, kind: 'guideLine' as const, points: [{ x: 10, y: 10 }, { x: 80, y: 10 }] }))
+    for (const order of [helpers, helpers.slice().reverse()]) {
+      scene.editorGuides = { version: 1, helpers: order, guides: order.map(row => ({ id: 'ref-' + row.id, axis: 'v', position: 200 })) }
+      const ctx = prepareSceneSnapContext(scene, 0)
+      expect(engine.resolvePoint({ x: 10, y: 12 }, ctx).candidate).toMatchObject({
+        sourceHelperId: 'a', partId: 'point-0', distancePx: 2,
+      })
+      expect(engine.resolvePoint({ x: 40, y: 12 }, ctx).candidate).toMatchObject({ sourceHelperId: 'a', partId: 'curve' })
+      expect(engine.resolvePoint({ x: 40, y: 12 }, { ...ctx, excludedHelperIds: new Set(['a']) }).candidate?.sourceHelperId).toBe('b')
+      expect(engine.resolvePoint({ x: 10, y: 12 }, { ...ctx, excludedHelperIds: new Set(['a', 'b']) }).snapped).toBe(false)
+      expect(engine.resolvePoint({ x: 200, y: 170 }, ctx).guides[0].sourceId).toBe('ref-a')
+    }
+  })
   it('snaps guide-only moving bounds while object/canvas targets are disabled', () => {
     const engine = new SnapEngine(settings), context = { canvasWidth: 1000, canvasHeight: 1000, otherLayers: [],
       customGuides: [{ id: 'a', axis: 'v' as const, position: 300, locked: true }, { id: 'b', axis: 'h' as const, position: 220 }] }

@@ -7,6 +7,8 @@ import { isExtendedCanvasContext } from '../../render/color/ExtendedCanvas'
 import { drawImageLayer, drawVideoLayer } from '../../renderer'
 import { videoForLayer } from '../../asset/visual/AssetElementMap'
 import { modelBoxVideoLayer } from '../source/modelBoxView'
+import { drawBoxSequence } from './boxSequence/draw'
+import { modelBoxInspection } from '../inspection/modelBoxPreview'
 /** Composite a prepared transparent 3D surface through the ordinary 2D paint
  * pipeline (affine, opacity, masks, effects and stacking). Preparation ownership
  * is the same media session used by viewport/final jobs. No lazy async work or
@@ -14,12 +16,27 @@ import { modelBoxVideoLayer } from '../source/modelBoxView'
 export const modelRendererPlugin: LayerRendererPlugin = {
   id: 'model3d',
   supports: layer => layer.type === 'model3d',
-  mediaDependencies: layer => ({ assetIds: layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video'
-    ? [layer.model3d.boxView.assetId] : [...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d, false)] }),
+  mediaDependencies: layer => {
+    const view = layer.model3d?.boxView
+    if (view?.kind === 'sequence') return {assetIds: view.mask && view.mask.assetId !== view.assetId
+      ? [view.assetId,view.mask.assetId] : [view.assetId]}
+    return { assetIds: view?.kind === 'image' || view?.kind === 'video'
+      ? [view.assetId] : [...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d, false)] }
+  },
   paint: { alphaSafe: true, regionSafe: true, localBounds: layer => layer.size ? { x: 0, y: 0, width: layer.size.width, height: layer.size.height } : null },
-  render: (ctx, layer) => {
+  render: (ctx, layer, editorView) => {
     const data = layer.model3d, size = layer.size
     const boxView = data?.boxView
+    if (size && boxView?.kind === 'sequence') {
+      try {
+        if (drawBoxSequence(ctx,layer,boxView)) return
+      } catch (error) {
+        if (ctx.assets.finalOutput || isExtendedCanvasContext(ctx.canvas)) throw error
+        ctx.canvas.fillStyle='#fcd34d'
+        ctx.canvas.fillText(error instanceof Error ? error.message : 'Sequence unavailable',12,28)
+      }
+      return
+    }
     if (size && (boxView?.kind === 'image' || boxView?.kind === 'video')) {
       const element = boxView.kind === 'image' ? ctx.assets.get(boxView.assetId) : videoForLayer(ctx.assets, layer.id, boxView.assetId)
       if (element) {
@@ -29,14 +46,16 @@ export const modelRendererPlugin: LayerRendererPlugin = {
       }
       if (ctx.assets.finalOutput) throw new Error(`3D box media '${boxView.assetId}' is not prepared.`)
     }
-    const model = data && ctx.assets.modelForAsset?.(data.assetId)
+    const model = data && boxView?.kind !== 'image' && boxView?.kind !== 'video' && ctx.assets.modelForAsset?.(data.assetId)
     let renderError: string | undefined
-    if (boxView?.kind !== 'image' && boxView?.kind !== 'video' && model && data && size) {
+    if (model && data && size) {
       try {
         const lookup = modelResourceLookup(ctx.assets)
-        if (ctx.renderMode === 'editor' && !ctx.assets.finalOutput && isEmptyModelScene(data, model))
-          drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, lookup)
-        else model.draw(ctx.canvas, data, size.width, size.height, lookup, undefined, !ctx.assets.finalOutput)
+        const editing = ctx.renderMode === 'editor' && !ctx.assets.finalOutput
+        const preview = editing ? editorView?.modelPreview : undefined
+        if (editing && isEmptyModelScene(data, model))
+          drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, lookup, preview)
+        else model.draw(ctx.canvas, data, size.width, size.height, lookup, modelBoxInspection(data, preview), !ctx.assets.finalOutput)
         return
       }
       catch (error) {

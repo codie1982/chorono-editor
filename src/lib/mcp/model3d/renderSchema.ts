@@ -1,0 +1,70 @@
+const id = { type: 'string', minLength: 1, maxLength: 512 }
+const frame = { type: 'integer', minimum: 0, maximum: 1000000 }
+/** Additional integrated PNG options. Capture IDs are never project paths. */
+export const renderOptions = {
+  passes: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, description: 'PNG channels starting with beauty. alpha requires CPU. mask additionally requires target.mode only. Defaults to beauty.',
+    items: { type: 'string', enum: ['beauty', 'alpha', 'mask'] } },
+  cameraId: { ...id, description: 'Enabled camera ID for this job only. Omit for the active camera or when supplying shots.' },
+  background: { type: 'string', enum: ['transparent', 'opaque', 'hdri'], description: 'PNG background. Transparent requires CPU, opaque and hdri require GPU. HDRI needs an attached environment.' },
+  target: { type: 'object', additionalProperties: false, required: ['mode'], description: 'Omit for the full scene. Choose exactly one primitiveId or imported instanceId. Isolation requires transparent CPU output.',
+    properties: { mode: { type: 'string', enum: ['only', 'exclude'], description: 'Keep only the model or exclude it.' },
+      primitiveId: { ...id, description: 'Stable ID in modeling.objects.' }, instanceId: { ...id, description: 'Whole imported instance ID in content.instances.' } } },
+  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Output frames per second. Defaults to composition rate or 30 for a standalone scene.' },
+  frameCount: { type: 'integer', minimum: 1, maximum: 1800, description: 'Consecutive PNG frames starting at timeMs. Do not combine with shots.' },
+  shots: { type: 'array', minItems: 1, maxItems: 64, description: 'Ordered camera shots at output fps. A shared end/start frame belongs to the starting shot. Omit cameraId, timeMs and frameCount.',
+    items: { type: 'object', additionalProperties: false, required: ['cameraId','firstFrame','lastFrame'], properties: {
+      cameraId: { ...id, description: 'Enabled scene camera ID.' }, firstFrame: { ...frame, description: 'First source frame, zero-based.' },
+      lastFrame: { ...frame, description: 'Last source frame, inclusive unless another shot starts there.' } } } },
+}
+
+/** Stable handles only. The bridge resolves the native scope after checking
+ * connection, document and source revision. No filename or raw IPC endpoint. */
+export const outputOptions = {
+  jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job handle from this connection’s start_model3d_render.' },
+  operation: { type: 'string', enum: ['use_render', 'use_sequence', 'live_preview', 'add_layers', 'edit_clip', 'remove_clip'],
+    description: 'Bind a still or complete sequence to a 2D box, restore the live camera or edit the saved Export composition.' },
+  index: { ...frame, description: 'Zero-based frame for use_render or live_preview. Defaults to zero.' },
+  expectedOutputRevision: { ...id, description: 'Required for composition edits. Read outputRevision from get_model3d_render_job.' },
+  passes: { ...renderOptions.passes, description: 'Required for add_layers. Subset of delivered IDs. Coverage clips start hidden.' },
+  clipId: { ...id, description: 'Clip id returned for this job. Required for edit_clip and remove_clip.' },
+  start: { ...frame, maximum: 1799, description: 'Timeline frame index for add_layers or edit_clip.' },
+  inFrame: { ...frame, maximum: 1799, description: 'First source frame, inclusive.' },
+  outFrame: { ...frame, maximum: 1800, description: 'Last source boundary, exclusive.' },
+  hold: { type: 'integer', minimum: 1, maximum: 1800, description: 'Still duration in composition frames.' },
+  opacity: { type: 'number', minimum: 0, maximum: 1, description: 'Clip opacity as a fraction.' },
+  blend: { type: 'string', enum: ['source-over','multiply','screen'], description: 'Clip blend mode.' },
+  visible: { type: 'boolean', description: 'Show or hide a layer containing only clips from this job.' },
+  layerIndex: { ...frame, maximum: 15, description: 'Move an exclusive layer to this zero-based top-first position.' },
+  maskClipId: { type: 'string', maxLength: 100, description: 'Coverage clip of another owned job. Empty string detaches the mask.' },
+  maskPass: { type:'string', enum:['alpha','mask'], description:'Optional coverage for use_sequence. The same job uses native alpha once. An external mask needs matching camera times, size, source and fps.' },
+  maskJobId: { ...id, description: 'Owned mask job. For use_sequence with maskPass, omit to use this job. For edit_clip, pair with maskClipId.' },
+  invertMask: { type: 'boolean', description: 'Invert the bound mask coverage.' },
+}
+
+export const scriptRenderTools = {
+  start: 'start_model3d_render', capabilities: 'start_model3d_render',
+  status: 'get_model3d_render_job', outputs: 'get_model3d_render_job', composition: 'get_model3d_render_job',
+  preview: 'get_model3d_render_job', cancel: 'cancel_model3d_render', edit: 'apply_model3d_render',
+} as const
+export type ScriptRenderRequest = { name: typeof scriptRenderTools[keyof typeof scriptRenderTools], input: Record<string, unknown> }
+
+/** Keep unrelated edit fields out of a validated operation. The outer
+ * transport has already stripped session, revision and read credentials. */
+export function assertOutputEdit(input: Record<string, unknown>) {
+  const { operation, jobId: _jobId, ...fields } = input
+  const box = operation === 'use_render' || operation === 'live_preview'
+  const common = ['expectedOutputRevision', 'clipId']
+  const allowed = operation === 'use_sequence' ? ['maskPass','maskJobId','invertMask'] : box ? ['index'] : operation === 'add_layers' ? ['expectedOutputRevision', 'passes', 'start']
+    : operation === 'remove_clip' ? common
+      : [...common, 'start', 'inFrame', 'outFrame', 'hold', 'opacity', 'blend', 'visible', 'layerIndex', 'maskClipId', 'maskJobId', 'invertMask']
+  if (Object.keys(fields).some(field => !allowed.includes(field))) throw new Error('Incompatible render edit fields.')
+  if (operation === 'use_sequence') {
+    if (!fields.maskPass && (fields.maskJobId || fields.invertMask !== undefined)) throw new Error('Choose a sequence maskPass first.')
+    return
+  }
+  if (box) return
+  if (!fields.expectedOutputRevision) throw new Error('Read outputRevision and supply expectedOutputRevision.')
+  if (operation === 'add_layers' ? !fields.passes : !fields.clipId) throw new Error('Choose delivered passes or an existing clip.')
+  if (operation === 'edit_clip' && Object.keys(fields).length === common.length) throw new Error('Supply a clip change.')
+  if (!!fields.maskClipId !== !!fields.maskJobId) throw new Error('Choose both maskJobId and maskClipId when binding a mask.')
+}

@@ -1,7 +1,6 @@
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelResourceLookup } from '../inspection/types'
-import { modelMeasurement } from '../measurement/modelMeasurement'
-import { modelBoxCamera } from '../source/modelBoxView'
+import { modelBoxInspection, type ModelBoxPreview } from '../inspection/modelBoxPreview'
 
 /** True only for the explicit empty-scene asset while its authored 3D world
  * still has no primitives or secondary models. An empty imported asset is not
@@ -18,15 +17,12 @@ export function isEmptyModelScene(data: Model3DData, resource: Model3DResource):
  * caption make the otherwise transparent empty source readable on a light
  * composition. The caller owns the borrowed resource and canvas context. */
 export function drawEmptyModelScenePreview(ctx: CanvasRenderingContext2D, data: Model3DData, resource: Model3DResource,
-  width: number, height: number, lookup?: ModelResourceLookup): void {
+  width: number, height: number, lookup?: ModelResourceLookup, preview?: ModelBoxPreview): void {
   ctx.save()
   try {
     ctx.fillStyle = '#111827'
     ctx.fillRect(0, 0, width, height)
-    resource.draw(ctx, data, width, height, lookup, {
-      camera: modelBoxCamera(data),
-      showGrid: true, grid: modelMeasurement(data),
-    })
+    resource.draw(ctx, data, width, height, lookup, modelBoxInspection(data, preview, true))
     if (width >= 180 && height >= 62) {
       ctx.fillStyle = 'rgba(15, 23, 42, .88)'
       ctx.fillRect(10, 10, 148, 42)

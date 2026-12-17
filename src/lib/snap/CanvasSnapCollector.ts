@@ -15,6 +15,7 @@ import {
 import type { SnapResult, SnapRect, SplineVertexTarget } from './SnapCandidate'
 import type { guideHelperTargets, HelperCurveTarget } from '../geometry/guides/ViewportMeasurement'
 import type { SceneGuide } from '../geometry/guides/SceneGuide'
+import type { GeometryQuery } from './geometryTargets'
 
 export interface CanvasSnapContext {
   canvasWidth:  number
@@ -26,6 +27,8 @@ export interface CanvasSnapContext {
   customGuides?: readonly SceneGuide[]
   helperTargets?: ReturnType<typeof guideHelperTargets>
   helperCurves?: readonly HelperCurveTarget[]
+  /** Exclude moving helper IDs without masking an unrelated layer of the same name. */
+  excludedHelperIds?: ReadonlySet<string>
   /** Engine-supplied policy; defaults preserve existing direct callers. */
   includeObjects?: boolean
   includePoints?: boolean
@@ -36,6 +39,9 @@ export interface CanvasSnapContext {
   zoom?: number
   /** Optional prepared anchors; callers exclude moving geometry as needed. */
   splineVertices?: readonly SplineVertexTarget[]
+  /** Optional evaluated flat geometry. Origin belongs to this gesture only. */
+  geometry?: GeometryQuery
+  origin?: { x: number; y: number }
 }
 
 /** Pluggable collector contract — every future collector implements this. */
@@ -46,7 +52,7 @@ export interface SnapCollector<TInput, TOutput> {
 export class CanvasSnapCollector implements SnapCollector<CanvasSnapContext, SnapTarget[]> {
   collect(ctx: CanvasSnapContext): SnapTarget[] {
     return [...(ctx.customGuides ?? []).filter(guide => !guide.hidden && Number.isFinite(guide.position))
-        .map(guide => ({ axis: guide.axis, position: guide.position, source: 'custom-guide' as const })),
+        .map(guide => ({ axis: guide.axis, position: guide.position, source: 'custom-guide' as const, sourceId: guide.id })),
       ...buildSnapTargets(ctx.canvasWidth, ctx.canvasHeight, ctx.otherLayers, {
         edges: ctx.includeObjects !== false, centers: ctx.includePoints ?? (ctx.includeObjects !== false), parents: ctx.parentBounds })]
   }

@@ -57,6 +57,7 @@ export function withProjectReimportedAssets(scene: ChronoScene, projectAssets: r
 /** Existing single-scene projects receive a stable first entry within their own
  * project. Listing reads each scene’s live name and composition dimensions in pixels. */
 export function project2DSceneList(history: HistoryState) {
+  if (history.present.implicitCanvas && !history.present.layers.length && (history.workspace2D?.scenes.length ?? 1) === 1) return []
   return (history.workspace2D?.scenes ?? [{ id: INITIAL_2D_SCENE_ID }]).map(entry => {
     const { id: name, width, height } = (entry.history ?? history).present.composition
     return { id: entry.id, name, active: !entry.history, size: { width, height } }
@@ -125,6 +126,13 @@ export function activateProject2DScene(history: HistoryState, id: string,
     const title = sceneName(history, resolveDocumentName(name, project2DSceneList(history).map(entry => entry.name)))
     const composition = { ...fresh.composition, id: title, width, height, frameRate, durationMs, backgroundColor }
     const timeline = { ...newTimeline(), durationMs }
+    // Consume the compatibility slot on first creation, retaining the real
+    // shared library and 3D history. A deliberately blank 2D canvas is visible.
+    if (active.implicitCanvas && !active.layers.length && entries.length === 1) {
+      const { implicitCanvas, ...source } = active
+      return { ...history, present: { ...source, composition, timelines: [timeline] },
+        workspace2D: { activeId: id, scenes: [{ id }] } }
+    }
     target = initHistory({ ...fresh, composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
   }
   if (!target) throw new Error('The 2D scene no longer exists.')
@@ -233,3 +241,10 @@ export function restoreProject2DScene(history: HistoryState, removed: RemovedPro
   sceneName(history, sourceName)
   return { ...workspace, scenes: [...workspace.scenes.slice(0, removed.index), removed.entry, ...workspace.scenes.slice(removed.index)] }
 }
+
+/** Organizer changes use stable scene ids, distinct from display names.
+ * Create opens the new document. Duplicate and restore leave focus in place. */
+export type Project2DEdit =
+  | { operation: 'create'; name: string; settings?: Project2DSceneSettings }
+  | { operation: 'rename'; id: string; name: string }
+  | { operation: 'duplicate' | 'remove' | 'restore'; id: string }

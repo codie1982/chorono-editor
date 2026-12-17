@@ -16,6 +16,8 @@ function props(active: boolean): GeometryEditPanelProps {
 describe('Mesh edit mode panel', () => {
   it.each([false, true])('shows five editing levels beside the persistent stack (active=%s)', active => {
     const input = props(active), html = renderToStaticMarkup(<GeometryEditPanel {...input} />)
+    expect(Array.from(html.matchAll(/<button[^>]*aria-label="Mesh (\w+) mode"/g), match => match[1]))
+      .toEqual(['vertex', 'edge', 'face', 'border', 'object'])
     for (const [mode, shortcut] of [['vertex', '1'], ['edge', '2'], ['border', '4'], ['face', '3'], ['object', '5']]) {
       const button = html.match(new RegExp(`<button[^>]+aria-label="Mesh ${mode} mode"[^>]*>[\\s\\S]*?</button>`))?.[0]
       expect(button).toContain(`aria-keyshortcuts="${shortcut}"`)

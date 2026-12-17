@@ -5,7 +5,15 @@ import { chooseCommand, dots, fixture, keys, open, showCurve, snapshot } from '.
 
 /** Move the middle key by half a segment, compensating for native pointer quantization. */
 async function drag(page, finish) {
-  const [a, b] = await Promise.all([dots(page).first().boundingBox(), dots(page).nth(1).boundingBox()])
+  // A timeline switch can resize the graph between two independent measurements.
+  // Wait for the handle to settle and sample both centers in the same SVG frame.
+  const handles = dots(page)
+  await handles.nth(1).hover()
+  const [a, b] = await handles.evaluateAll(nodes => nodes.slice(0, 2).map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return { x, y, width, height }
+  }))
+  assert.ok(b.x > a.x, 'Expected consecutive keys on the same track')
   const x = b.x + b.width / 2, y = b.y + b.height / 2
   await page.mouse.move(x, y)
   await page.mouse.down()

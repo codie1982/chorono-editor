@@ -7,14 +7,14 @@
 
 import type { LayerDefinition } from '../../LayerDefinition'
 import type { PropertyGroup } from '../../PropertySchema'
-import { newPathStrokeLayer } from '@/lib/defaults'
+import { DEFAULT_PATH_STROKE, newPathStrokeLayer } from '@/lib/defaults'
 import { transformGroup, appearanceGroup } from '../sharedSchemas'
 
 const pathStrokeStyleGroup = (): PropertyGroup => ({
   title: 'Path Stroke',
   schemas: [
-    { id: 'pSStrokeColor', path: 'pathStroke.stroke.color', group: 'Path Stroke', label: 'Stroke Color', valueType: 'color',  animatable: true, defaultValue: '#60A5FA' },
-    { id: 'pSStrokeWidth', path: 'pathStroke.stroke.width', group: 'Path Stroke', label: 'Stroke Width', valueType: 'number', animatable: true, defaultValue: 2, min: 0 },
+    { id: 'pSStrokeColor', path: 'pathStroke.stroke.color', group: 'Path Stroke', label: 'Stroke Color', valueType: 'color',  animatable: true, defaultValue: DEFAULT_PATH_STROKE.color },
+    { id: 'pSStrokeWidth', path: 'pathStroke.stroke.width', group: 'Path Stroke', label: 'Stroke Width', valueType: 'number', animatable: true, defaultValue: DEFAULT_PATH_STROKE.width, min: 0, step: 0.5 },
     { id: 'pSTrimOffset',  path: 'pathStroke.trim.offset',         group: 'Path Stroke', label: 'Trim Offset',  valueType: 'percent', animatable: true, defaultValue: 0,   min: 0, max: 1, step: 0.01 },
     { id: 'pSTrimLength',  path: 'pathStroke.trim.segmentLength',  group: 'Path Stroke', label: 'Segment Len',  valueType: 'percent', animatable: true, defaultValue: 0.2, min: 0, max: 1, step: 0.01 },
   ],

@@ -3,7 +3,7 @@
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { ModelRenderResultDialog } from '@/components/detail/model3d/ModelRenderResultDialog'
 
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Asset, ChronoScene } from '@/lib/types'
 import { supportsProjectModelAsset, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { canDragProjectAsset, canPlaceProjectMedia, getProjectEntryDrag, hasProjectEntryDrag, startProjectAssetDrag } from './projectAssetDrag'
@@ -26,17 +26,18 @@ export interface ProjectSceneTreeActions {
   open(id: string): void
   rename(id: string): void
   importFiles(id: string, group: ProjectModelAssetGroup): void
+  reimportModel?(assetId: string): void
   importFile(id: string, group: ProjectModelAssetGroup, file: File): unknown
   setAsset(id: string, group: ProjectModelAssetGroup, asset: string, attached: boolean): void
 }
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, imageEditor,
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, activeMode, imageEditor,
   gameCompositionDrag, game, onOpenGameLevel }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
-  onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
+  onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string; activeMode?: string
   imageEditor?: EditorStateReturn
   gameCompositionDrag?: boolean
   game?: GameProjectSourceV1
@@ -53,7 +54,11 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const pickerDestination = useRef<string>(undefined)
   const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
   const [dropPath, setDropPath] = useState<string>()
-  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets', 'game']))
+  const [expanded, setExpanded] = useState(new Set(['image-mode', '2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets', 'game']))
+  const activeBranch = activeMode === 'texture' ? 'image-mode' : activeMode === '2d' || activeMode === '3d' ? activeMode + '-mode' : undefined
+  useEffect(() => {
+    if (activeBranch) setExpanded(value => new Set(Array.from(value).concat('assets', activeBranch)))
+  }, [activeBranch])
   const [renderOutput, setRenderOutput] = useState<ProjectTreeRow['renderOutput']>()
   const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes, game),
     [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes, game])
@@ -186,6 +191,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
         pickerDestination.current = directory
         picker.current?.click()
       }, !canManage)] : []),
+      ...(selected.asset?.type === 'model3d' && sceneActions.reimportModel ? [
+        projectAction('Reimport model…', 'refresh', () => sceneActions.reimportModel?.(selected.asset!.id), !canManage),
+      ] : []),
       ...(sceneId && group && selected.asset && selected.linked ? [projectAction('Remove from folder', 'minus',
         () => sceneActions.setAsset(sceneId, group, selected.asset!.id, false), !canManage)] : []),
       ...(directory ? [projectAction('New Folder…', 'folder', () => folderCommand('create'), !canManage)] : []),
@@ -210,7 +218,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const folderRow = !!node.children && !isScene
       const actions = node.scene2D ? scenes2D : sceneActions
       const open = expanded.has(node.key) || !!query
-      const current = node.active || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
+      const current = (node.active && (!activeMode || activeMode === '2d')) || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
       const icon = projectTreeIcon(node)
       const file = node.file
       const openVersion = canManage && !node.children && file?.path.startsWith('versions/') ? () => projects.restore(file) : undefined
@@ -219,7 +227,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
         ? () => onEditTexture(texture) : undefined
       const gameLevelId = node.gameLevelId
       const openGame = canManage && gameLevelId && onOpenGameLevel ? () => onOpenGameLevel(gameLevelId) : undefined
-      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openGame ?? openVersion ?? openTexture
+      const openSource = canManage && file?.assetLocation === 'entry' && /\.chorono(?:image)?\.json$/i.test(file.name)
+        ? () => void projects.openProjectFile(file) : undefined
+      const openFile = node.renderOutput ? () => setRenderOutput(node.renderOutput) : openGame ?? openVersion ?? openTexture ?? openSource
       const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
       const folderPath = file?.assetLocation && file.children ? file.path : undefined
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
@@ -235,7 +245,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             aria-pressed={isScene || !node.children ? selectedKey === node.key : undefined}
             data-project-cut={clip?.kind === 'move' && clip.source === file?.path || undefined}
             data-project-drop-target={!!folderPath && dropPath === folderPath || undefined}
-            aria-current={current ? 'true' : undefined}
+            aria-current={node.key === activeBranch ? 'location' : current ? 'true' : undefined}
             data-project-scene-file={node.sceneFile ? file?.path : undefined}
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
@@ -347,7 +357,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       {raw && <button type="button" className="desktop-project-button" aria-label="Open Raw folder" onClick={showRaw}>Raw</button>}
       <button type="button" className="desktop-menu-trigger" aria-label="Project actions" aria-haspopup="menu"
         onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
-      {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}
+      {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Hide Project panel" title="Hide Project panel" onClick={onClose}>×</button>}
     </header>
     {projectKey && canManage && <HubAssetPicker projectKey={projectKey}
       folder={hubDestination(tree) ?? 'assets/raw'} />}

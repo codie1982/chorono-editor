@@ -71,7 +71,10 @@ async function checkSource(editor: EditorStateReturn, canvas: HTMLCanvasElement)
   }
   const current = () => editor.getScene()
   try {
-    await press('Use Particle Graph')
+    const initial = current()
+    await press('Open Particle Graph')
+    expect(current() === initial, 'Opening a window should not mutate the scene')
+    await press('Create and activate graph')
     const graph = current().layers.find(layer => layer.id === 'emitter')!.particleEmitter!
     expect(graph.mode === 'simulation' && graph.simulation?.asset.topology.nodes.length === 6,
       'The standard Particle panel did not create an editable graph')
@@ -79,7 +82,9 @@ async function checkSource(editor: EditorStateReturn, canvas: HTMLCanvasElement)
     const simple = current().layers.find(layer => layer.id === 'emitter')!.particleEmitter!
     expect(simple.mode === 'simple' && simple.simulation?.instance.id === graph.simulation?.instance.id,
       'Switching back discarded the graph')
-    await press('Use Particle Graph')
+    await press('Close graph')
+    await press('Open Particle Graph')
+    await press('Activate saved graph')
     expect(current().layers.find(layer => layer.id === 'emitter')?.particleEmitter?.simulation?.instance.id
       === graph.simulation?.instance.id, 'Reopening replaced the authored graph')
     results.push('Standard Particle dock creates a graph, returns to analytical mode and reopens the same graph')

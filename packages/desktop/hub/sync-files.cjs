@@ -5,7 +5,7 @@ const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = requir
 
 const limit = 64 * 1024 ** 2
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-const folders = /^(?:assets\/(?:raw|2d|3d|images|audio|videos|models|fonts|textures|other)(?:\/|$)|game(?:\/|$))/
+const folders = /^(?:assets\/(?:raw|2d|3d|image|images|audio|videos|models|fonts|textures|other)(?:\/|$)|game(?:\/|$))/
 const managed = /^assets\/scenes(?:\/3d(?:\/[a-f0-9]{24}(?:\/(?:models|textures|images)(?:\/.*)?)?)?)?$/i
 const reserved = /^(?:game\/(?:config|settings)(?:\/|$)|assets\/asset-modes\.chorono\.json$)/i
 
@@ -75,7 +75,10 @@ async function installRemote(root, relative, bytes, expected, expectedRemote, ch
     canPublish: async () => {
       checkAccount()
       if (!expected) return true
-      try { return hash(await readLocal(root, relative)) === expected } catch { return false }
+      let matches
+      try { matches = hash(await readLocal(root, relative)) === expected } catch { return false }
+      checkAccount()
+      return matches
     },
   })
   if (!published) throw new Error('The local asset changed before download could finish.')

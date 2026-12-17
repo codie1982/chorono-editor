@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import { applicationBuildInfo } from '@/lib/version'
 import { claimReleaseNotesDisplay, featuredReleaseNotes } from './releaseNotes'
 
@@ -16,7 +17,7 @@ export function useReleaseNotes(welcomeReady: boolean, welcomeOpen: boolean) {
     // React Strict Mode can replay mount effects; claim the announcement once.
     attempted.current = true
     let show = false
-    try { show = claimReleaseNotesDisplay(window.localStorage, applicationBuildInfo.appVersion, featuredReleaseNotes.version) }
+    try { show = !isDesktopEditor() && claimReleaseNotesDisplay(window.localStorage, applicationBuildInfo.appVersion, featuredReleaseNotes.version) }
     catch { /* No durable storage: skip automatic display. */ }
     setOpen(show)
     setReady(true)

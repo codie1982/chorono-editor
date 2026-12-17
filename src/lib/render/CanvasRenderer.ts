@@ -151,6 +151,7 @@ export class CanvasRenderer {
     // (selection outlines, grid) so the rendered frame is pure content.
     const renderMode   = options.renderMode ?? 'editor'
     const editorChrome = renderMode === 'editor'
+    const previewedSourceId = editorChrome && !options.output ? options.editorOverlays?.previewedSourceId : undefined
     const boundsForFrame = editorChrome && options.selectionOutline !== false
       && (selectedLayerId || options.selectedLayerIds?.size)
       ? createLayerWorldBoundsResolver(scene, timeMs, overrides, {
@@ -169,14 +170,14 @@ export class CanvasRenderer {
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
     const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.surfaceMask2d?.enabled||hasDynamicMeshPlayback(l)||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
-      new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
+      new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : []), ...(previewedSourceId ? [previewedSourceId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
     try {
     drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true, options.backing)
     if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size, options.grid.color)
 
-    const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
+    const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex, previewedSourceId)
     assets.media?.request({ frame: prepared, context: ctx, area: options.visibleArea,
       includeBackground: (options.background ?? 'scene') === 'scene' && !(options.output && composition.backgroundInExport === false),
       padding: options.mediaPadding, prefetchMs: options.mediaPrefetchMs,
@@ -327,6 +328,7 @@ export class CanvasRenderer {
         },
       })
       const renderContext = renderContextFor(ctx)
+      const editorView = isSelected && renderMode === 'editor' && !output ? editorOverlays : undefined
 
       if (plugin) {
         const hasEffectsChain = (layer.effectsChain?.filter(e => e.enabled).length ?? 0) > 0
@@ -368,7 +370,7 @@ export class CanvasRenderer {
               cctx.filter = buildEffectsFilter(layer.effects, pixelScale)
               if (backing) cctx.scale(backing.scaleX, backing.scaleY)
               resolveLayerWorldMatrix(layer, scene, timeMs, overrides, layerIndex).applyToCanvas(cctx)
-              plugin.render(renderContextFor(cctx, false), layer)
+              plugin.render(renderContextFor(cctx, false), layer, editorView)
               compositeSurfaceInk(cctx,scene,layer,timeMs,this.surfaces)
             },
             drawMask: renderLayerToCanvas, getLayer: id => layerIndex.get(id),
@@ -401,7 +403,7 @@ export class CanvasRenderer {
         }
 
         if (!lod?.draw(layer, ctx, target => plugin.render(renderContextFor(target, false, false), layer), 100000 - this._renderedLayerCount)) {
-          plugin.render(renderContext, layer)
+          plugin.render(renderContext, layer, editorView)
         }
         if ((isSelected || editorOverlays.meshUVCheckerLayerId === layer.id) && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContext, layer, editorOverlays)
       }

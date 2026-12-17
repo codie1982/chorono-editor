@@ -11,6 +11,8 @@ import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import { materializeLayerOverrides } from '@/lib/render/materializeOverrides'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import type { SplineVertexTarget } from './SnapCandidate'
+import type { GeometryKind } from './geometryTargets'
+import { helperGeometry, layerGeometry } from './prepareGeometry'
 
 /** Prepare evaluated, composition-space snap bounds once per source/frame or
  * gesture. Moving subtrees and their ancestors cannot snap to themselves.
@@ -23,7 +25,8 @@ import type { SplineVertexTarget } from './SnapCandidate'
  * and memoize by source/frame; [] selection includes the active spline itself.
  * No DOM, mutable cache, source change or retained scene handle is created. */
 export function prepareSceneSnapContext(scene: ChronoScene, timeMs: number, overrides?: OverrideMap,
-  selection: readonly string[] = [], scope?: ReadonlySet<string>, includeSplineVertices = false, includeMeshVertices = false): CanvasSnapContext {
+  selection: readonly string[] = [], scope?: ReadonlySet<string>, includeSplineVertices = false, includeMeshVertices = false,
+  kinds: readonly GeometryKind[] = []): CanvasSnapContext {
   const index = new LayerIndex(scene.layers), moving = index.subtreeIds(selection), excluded = new Set(moving)
   const parents = new Set<string>(), bounds = createLayerWorldBoundsResolver(scene, timeMs, overrides)
   let rootParent = selection.length === 0
@@ -72,13 +75,20 @@ export function prepareSceneSnapContext(scene: ChronoScene, timeMs: number, over
   }
   const guideData = readSceneGuides(scene)
   const helpers = guideData.error ? [] : scene.editorGuides?.helpers ?? []
+  const sources = kinds.length ? helperGeometry(helpers) : []
+  const evaluated = kinds.length ? overrides ?? evaluateSceneFrame(scene, timeMs).overrides : undefined
+  const flat = evaluated && !spatialFrame(scene, evaluated, timeMs)
   return { canvasWidth: scene.composition.width, canvasHeight: scene.composition.height, ...(includeSplineVertices || includeMeshVertices ? { splineVertices } : {}),
     customGuides: guideData.guides,
+    ...(kinds.length ? { geometry: { sources, kinds } } : {}),
     helperTargets: guideHelperTargets(helpers),
     helperCurves: guideHelperCurves(helpers),
     otherLayers: scene.layers.flatMap(layer => {
       if (excluded.has(layer.id) || scope && !scope.has(layer.id) || layer.type === 'audio' || !visible(layer.id)) return []
-      const rect = bounds(layer); return rect ? [{ id: layer.id, ...rect }] : []
+      const rect = bounds(layer)
+      if (rect && flat && evaluated) sources.push(...layerGeometry(materializeLayerOverrides(layer, evaluated),
+        resolveLayerWorldMatrix(layer, scene, timeMs, evaluated, index), rect))
+      return rect ? [{ id: layer.id, ...rect }] : []
     }),
     parentBounds: [...(rootParent ? [{ x: 0, y: 0, width: scene.composition.width, height: scene.composition.height }] : []),
       ...Array.from(parents).flatMap(id => { const layer = index.get(id), rect = layer && visible(id) ? bounds(layer) : null; return rect ? [rect] : [] })],

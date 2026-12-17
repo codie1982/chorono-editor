@@ -1,3 +1,5 @@
+import { gradientChannel } from '../paint/gradientChannels'
+import { isFollowPathOffset } from '../path/followPathOffsets'
 import { sampleEffectParameter } from '../effects/EffectParameterChannels'
 import { modelRenderPropertyParts } from '../model3d/animation/modelCharacterPath'
 import { meshDepthConstraints } from '../mesh2d/spatial25d/channels'
@@ -112,6 +114,8 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
     const { path } = entry
     let { value } = entry
     const property = path.join('.')
+    // A retained key on a detached follower must never recreate a path link.
+    if (path[0] === 'followPath' && (!layer.followPath?.pathLayerId || (isFollowPathOffset(property) && typeof value !== 'number'))) continue
     if (path[0] === 'effectsChainById') { result = sampleEffectParameter(result, property, value); continue }
     if (path[0] === 'spline') {
       const coordinate = splineCoordinateAddress(property)
@@ -133,13 +137,15 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
     }
     const depth=meshDepthConstraints(layer,property)
     if(property.startsWith('mesh2d.spatialOperations')||property.startsWith('mesh2d.spatial.')&&!depth)continue
+    const gradient = property.includes('.gradient.') ? gradientChannel(layer, property) : undefined
+    if (property.includes('.gradient.stops.g') && !gradient) continue
     const schema = schemas.get(property)
-    const expectsNumber = depth ? true : schema ? ['number', 'angle', 'percent'].includes(schema.valueType) : numericPath.test(property)
+    const expectsNumber = gradient ? typeof gradient.value === 'number' : depth ? true : schema ? ['number', 'angle', 'percent'].includes(schema.valueType) : numericPath.test(property)
     if (expectsNumber && (typeof value !== 'number' || !Number.isFinite(value))) continue
     if (schema?.valueType === 'boolean' && typeof value !== 'boolean') continue
     if (schema && ['string', 'select'].includes(schema.valueType) && typeof value !== 'string') continue
     const bounded = expectsNumber && typeof value === 'number'
-      ? Math.max(depth?.min??schema?.min ?? (property === 'mesh2d.skin.envelope' ? 0 : -Infinity), Math.min(depth?.max??schema?.max ?? (property === 'mesh2d.skin.envelope' ? 1 : Infinity), value)) : value
+      ? Math.max(gradient?.min ?? depth?.min??schema?.min ?? (property === 'mesh2d.skin.envelope' ? 0 : -Infinity), Math.min(gradient?.max ?? depth?.max??schema?.max ?? (property === 'mesh2d.skin.envelope' ? 1 : Infinity), value)) : value
     // Particle lifetime gradients intentionally store ColorValue objects;
     // their stop `value` is distinct from CSS `color` fields.
     const color = isColorTarget(property)
@@ -147,7 +153,7 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
     const projected = color && path[0] === 'particleEmitter'
       ? parseAnimatableColor(bounded) ?? bounded
       : color && (typeof bounded === 'number' || isColorValue(bounded)) ? renderColor(bounded) : bounded
-    result = setProperty(result, path, projected, copies) as Layer
+    result = setProperty(result, gradient ? gradient.path.split('.') : path, projected, copies) as Layer
   }
   if (pointOverride && layer.spline && result.spline && Object.keys(result.spline.handles).length) {
     const spline = projectSplinePointHandles(layer.spline, result.spline, handleAxes)

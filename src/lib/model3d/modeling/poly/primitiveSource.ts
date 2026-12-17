@@ -79,7 +79,7 @@ const finite = (value: unknown, low: number, high: number): value is number =>
 const only = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const surfaceFields = ['roughness', 'metalness', 'opacity', 'emissiveColor', 'emissiveIntensity', 'alphaMode', 'alphaCutoff',
-  'doubleSided', 'normalStrength', 'aoStrength', 'specular', 'stack', 'graph']
+  'doubleSided', 'normalStrength', 'aoStrength', 'specular', 'stack', 'graph', 'toon']
 const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y', 'z'])
   && ['x', 'y', 'z'].every(axis => finite(value[axis as keyof ModelVector], -1e5, 1e5))
 

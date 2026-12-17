@@ -17,6 +17,7 @@ export type SnapTargetType =
   // Spline / pen snap (BL-27)
   | 'vertex'       | 'segmentMidpoint' | 'segmentProjection'
   | 'pathTangent'  | 'pivot'
+  | 'geometry'
   // Gizmo snap (BL-28/29)
   | 'angle'        | 'scaleStep'
   // Timeline snap (already lives in lib/timeline/snapping.ts — listed for
@@ -42,11 +43,16 @@ export interface SnapCandidate {
   /** Axis-line snaps (canvas edges, layer edges, grid lines). */
   axis?: 'v' | 'h'
   position?: number
-  /** Higher wins on ties. Engine sorts by priority * 1000 - distancePx. */
+  /** Higher wins an exact distance tie, then stable source and part IDs. */
   priority: number
+  options?: number
   /** Origin label — useful for debugging + the snap tooltip. */
   label: string
   sourceLayerId?: string
+  sourceHelperId?: string
+  partId?: string
+  /** Radial separation in composition pixels before applying the correction. */
+  distancePx?: number
   /** Present only for an exact two-axis spline anchor acquisition. */
   vertex?: SplineVertexTarget
 }

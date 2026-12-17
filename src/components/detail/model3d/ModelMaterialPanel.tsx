@@ -1,6 +1,7 @@
 'use client'
 import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
+import { ToonSurfaceFields } from './material/ToonSurfaceFields'
 import { ModelMaterialPresets } from './material/ModelMaterialPresets'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
@@ -54,6 +55,7 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
       <span className="min-w-0"><strong className="block truncate text-sm font-medium text-slate-100">{title}</strong>
         <span className="text-[11px] text-slate-400">Metallic / roughness PBR</span></span>
     </div>
+    <ToonSurfaceFields value={surface.toon} onChange={toon=>onChange({toon})} />
     <ModelMaterialPresets key={keyRoot} surface={surface} onChange={onChange} />
     <details open className="rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2">
       <summary className="cursor-pointer py-1 font-medium text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Surface</summary>

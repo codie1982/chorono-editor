@@ -7,7 +7,7 @@ import type { EditorCommand } from './commands-keyframe'
  * Old source URLs remain owned by normal editor history. All current model
  * owners are revised together or publication fails before touching source. */
 export function makeReimportAssetCmd(scene: ChronoScene, previous: Asset, imported: Asset,
-  inventories?: { before: ModelInventory; after: ModelInventory }): EditorCommand {
+  inventories?: { before: Pick<ModelInventory, 'revision' | 'nodes' | 'materials'>; after: ModelInventory }): EditorCommand {
   if (previous.type !== imported.type || !scene.assets.includes(previous)) throw new Error('The selected asset changed. Reopen Reimport.')
   if (previous.editableImage) throw new Error('Use the Texture Edit source to refresh this layered image.')
   if (previous.type === 'model3d' && !inventories) throw new Error('Both 3D file revisions must be validated.')

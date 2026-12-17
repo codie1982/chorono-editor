@@ -10,7 +10,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
 /** Mount only the bridge with a minimal editor, exercising real React effect cleanup. */
 async function mount(desktop: boolean) {
   let bridge!: ReturnType<typeof useMCPBridge>
-  const host = { editor: { getScene: () => ({ composition: { id: 'Test' } }) },
+  const host = { editor: { getScene: () => ({ composition: { id: 'Test' } }),
+    getCommittedHistory: () => ({ workspace2D: { activeId: 'scene-test' } }) },
     isolateTimelines: vi.fn(), setRuntimeTest: vi.fn() } as unknown as MCPHost
   function Host() { bridge = useMCPBridge(host, '2d', desktop); return null }
   let root!: ReturnType<typeof create>

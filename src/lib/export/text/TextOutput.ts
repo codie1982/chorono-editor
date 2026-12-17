@@ -19,6 +19,8 @@ import type {SceneTextKind,SceneTextOptions,TextOutputResult,TextDownloadResult}
 import { historyAssets } from '../../editor/session/SessionProject'
 import { sessionProjectInScope } from '../../editor/session/SessionProjectOutput'
 import { exportEditableLottie } from '../../format/lottie/LottieExporter'
+import { withSourceInfo } from '../../../../packages/desktop/project/document.cjs'
+import { applicationBuildInfo } from '../../version/applicationBuildInfo'
 import { sceneSourceData } from '../../format/scene/sceneSourceData'
 
 export interface TextOutputExecution{signal?:AbortSignal;resources?:OutputResources}
@@ -79,7 +81,9 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
       :kind==='runtime-json'?await runtimePackageInScope(scene,temporary,signal)
       :kind==='legacy-runtime-json'?legacyRuntimeInScope(scene,temporary,options.runtime)
       :options.session?await sessionProjectInScope(options.session.history,options.session.sessionId,temporary,signal):scene
-    const text=outputJson(scope,value,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2})
+    const source = kind === 'editor-json' ? withSourceInfo(value, applicationBuildInfo.appVersion, options.session?.start) : value
+    const text=outputJson(scope,source,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2,
+      ownership:kind==='editor-json'&&options.session?'text':'transport'})
     const warnings=kind==='runtime-json'&&'warnings' in value?
       scope.own(Math.max(1,value.warnings.reduce((sum,warning)=>sum+warning.message.length*2+64,0)),()=>value.warnings.map(warning=>warning.message)).value:[]
     const filename=kind==='web-player-json'?`${name}.web-player.json`

@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 85 focused tools; older clients or
+2.1.0 the 0.6.3 `standard` catalog exposes 177 focused tools. Older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -10,8 +10,20 @@ current discovery surface, use `get_capabilities({summary:true})` and read
 `summary:true` and `toolName` are alternative discovery modes, not combined
 arguments. Script signatures remain in `chorono://scripting`.
 
+If the summary includes `catalog.domains`, use a separate filtered request such as
+`get_capabilities({domain:'motion2d',category:'audio',limit:10})`. The same server
+owns `common`, `motion2d`, `3d` and `image`. Use `query` for a text search.
+Follow `nextCursor` as `cursor` with unchanged filters and page size until null.
+Fetch the exact schema with `toolName`. Respect each result's `target`, `access`
+and `limitation`. Image operations currently assign images, textures and UV maps
+on scene layers. They cannot edit pixels in a draft. Game is reserved.
+
 | Goal | Preferred standard tool | Important distinction |
 | --- | --- | --- |
+| Find and select a folder document | `list_project_documents`, `select_project_document` | Match `kind` and `id`. A 3D or image selection can open an independent user draft. |
+| Organize 2D scenes | `edit_project_2d_scene` | Create opens the scene. Rename uses its history. Duplicate keeps focus. Only the latest removal can be restored by id within 15 seconds. |
+| Diagnose 3D memory pressure | `get_project_asset_usage` | For a model, `modelMemory.residency` reports editor-wide estimated bytes. Check `admission.retry` for the last reservation. Leave other views and drafts intact. |
+| Review and refresh shared media | `get_project_asset_usage`, `reimport_asset` | Inspect all reported direct consumers and limitations. Pass the reviewed `sourceRevision` plus a fresh scene grant. |
 | Replace or clear active 2D editor layer selection | `select_layers` | Pass `documentEpoch` and explicit `layerIds` from `get_scene`. `[]` clears. Optional `primaryLayerId` must belong to the new selection. UI focus only, with no source revision, Undo entry or read-token consumption. |
 | Read current editable source and UI selection | `get_scene` | Includes revision, `selected` layer identities, timeline and playhead. Full selected-layer properties stay in `scene.layers`. Legacy `get_scene_json` returns only scene JSON. |
 | List or inspect layers | `list_layers`, `get_layer` | Find ids and read a formatted summary. Legacy inspection is `describe_layer`; neither returns every nested Layer field. |
@@ -26,7 +38,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 | Start a deliberately empty editable scene | `clear_scene` | Clears layers and timelines together with dependent physics, runtime and authoring records in one undo step. It preserves composition settings, assets, asset collections and editor guides. |
 | Build/edit Mesh2D | `convert_layer_to_mesh2d`, `split_mesh2d_edge`, `apply_mesh2d_subdivision`, `create_mesh2d_from_source`, `regenerate_mesh2d`, `set_mesh2d_texture`, `set_mesh2d_pins`, `set_mesh2d_deformation` | Fixed topology, appearance placement, pins and deformation reference are separate contracts. |
 | Review and bake rigid/fracture simulation | `prepare_rigid_body_bake` or `prepare_voronoi_fracture_bake`, then `get_bake_job`, `preview_bake_job` and `commit_bake_job` | Prepare binds a fresh source read but does not edit it; commit needs another fresh source read. For Re-bake pass `replaceRecordId`, inspect with `inspect_physics_bake`, and set `replaceEdited:true` only for an explicit destructive choice. `clear_physics_bake` is separately undoable. None are native batch sub-actions. |
-| Final 2D render | `render_2d` | `auto` prefers Chorono Render and falls back to built-in PNG/PNG-sequence output. It does not mutate source. |
+| Final 2D render | `render_2d` | Use [delivery profiles](media-and-output.md#delivery-profiles) for video with optional audio or a retained render. Legacy auto can recover as PNG. |
 | Read or test live behavior | `get_runtime`, `control_runtime` | Runtime state/parameters are separate from saved authoring definitions. |
 
 The compatibility calls `bake_rigid_bodies` and `bake_voronoi_fracture` still
@@ -77,6 +89,14 @@ read the complete source through `get_scene` (or `layer.data` inside a script).
 The `get_layer` summary is useful for inspection but is not a complete record
 from which to reconstruct that nested data.
 
+For a single schema, `advertised` checks the exact spelling. If the client
+only permits listed tools, follow `route`. For `direct`, call `advertisedName`
+(e.g. `create_layer` for `create_object` in standard). For `batch_actions`,
+use `implementationName` and `batchInputSchema`. For `legacy`, a standalone
+call is needed. In standard this applies to
+`get_scene_json` and `evaluate_at_time`. For full source with authorization,
+use `get_scene`. On older servers inspect the advertised names and batch flag.
+
 For an advanced native edit not advertised directly, request
 `get_capabilities({toolName:'configure_particles'})` (or the exact intended
 name). The result gives that callable schema, implementation/canonical names,
@@ -90,10 +110,8 @@ operation is unavailable.
 Put `expectedRevision` and retry `requestId` on the **outer** `batch_actions`
 call. They cover the whole atomic transaction; common fields inside individual
 sub-actions do not establish independent revision checks. `normalize_audio_clip`
-is a standalone measurement/editor operation, not a batchable native mutation.
-Its `callableInBatch` is false; an operator can select the legacy catalog when
-this direct normalization tool is needed. The script API does not measure source
-peaks as an equivalent replacement.
+measures the trimmed source peak. Call it directly in either profile with fresh source
+authorization. Its `callableInBatch` is false. QuickJS has no equivalent measurement.
 
 Specialized operations remain useful when they express a different workflow:
 for example native spline primitives produce editable point/handle topology,

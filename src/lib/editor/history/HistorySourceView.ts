@@ -11,7 +11,7 @@ export class HistorySourceView {
   get(scene: ChronoScene): ChronoScene {
     const found = this.scenes.get(scene)
     if (found) return found
-    const { editorSession, ...source } = scene as ChronoScene & { editorSession?: unknown }; void editorSession
+    const { editorSession, choronoSource, ...source } = scene as ChronoScene & { editorSession?: unknown; choronoSource?: unknown }; void editorSession; void choronoSource
     const view = sceneSourceData(source)
     const shared = this.assets.get(scene.assets)
     if (shared) view.assets = shared

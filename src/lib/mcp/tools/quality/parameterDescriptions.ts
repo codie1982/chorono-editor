@@ -67,7 +67,47 @@ export const parameterDescriptions: Readonly<Record<string, string>> = {
 /** Overloaded fields must be interpreted in the owning tool, never by guessing
  * from their primitive type. Existing schema descriptions remain authoritative
  * unless one of these entries explicitly corrects or clarifies its contract. */
+const uvDescriptions = {
+  offset:'First logical face, zero-based.',limit:'Number of logical faces in one page.',
+  kind:'Seam, pin or solver operation.',edgeIds:'Stable edge IDs on the current evaluated mesh.',
+  cornerIds:'Face corners whose current coordinates become pin targets.',enabled:'Pin when true. Remove pins when false.',
+  faceIds:'Explicit nonempty rest-face selection.',method:'Parameterization solver. Automatic uses the workspace fallback policy.',
+  autoCut:'Permit additional cuts when a selected chart is closed.',iterations:'Maximum number of relaxation iterations.',
+  strength:'Relaxation step fraction from above zero through one.',preserveBoundary:'Keep the chart boundary fixed.',
+}
+
 export const toolParameterDescriptions: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  get_model3d_uv:uvDescriptions,edit_model3d_uv:uvDescriptions,
+  get_model3d_material:{offset:'First slot, zero-based.',limit:'Maximum number of slots in the page.'},
+  apply_image_document:{mode:'Save updates the same asset for all users. SaveAs allocates an independent asset.'},
+  edit_image_document:{
+    parentId:'Optional destination group ID.',patch:'Only listed layer properties change.',visible:'Show the layer in the composite.',
+    locked:'Protect the recipe and its children.',action:'One mask operation on the named layer.',
+    color:'sRGB paint color as #RRGGBB.',erase:'Erase inside the clip instead of applying color.',
+    start:'First rectangle corner in document pixels.',end:'Opposite rectangle corner in document pixels.',
+    seed:'Magic Wand seed in document pixels.',delta:'Displacement in document pixels.',
+    copy:'Retain the pixels at their original location.',degrees:'Rotation about the selection center in degrees.',
+    scaleX:'Horizontal scale factor from 0.01 to 8.',scaleY:'Vertical scale factor from 0.01 to 8.',
+  },
+  edit_model3d_material:{
+    'edit.kind':'Slot assignment, surface preset or validated graph edit.',
+    'edit.id':'Material ID for assignment or node ID for removal.',
+    'edit.from':'Output node and port.', 'edit.to':'Destination input node and port.',
+    'edit.node':'Complete native material node with stable ID and kind-specific fields.',
+    'edit.node.kind':'Typed native node kind.', 'edit.node.channel':'Raw texture component or physical scalar input.',
+    'edit.node.color':'sRGB color in #RRGGBB.', 'edit.node.image':'Zero-based embedded image index.',
+    'edit.node.convention':'Tangent normal map green channel convention.',
+    'edit.node.strength':'Tangent normal multiplier.', 'edit.node.colorA':'First checker color.', 'edit.node.colorB':'Second checker color.',
+    tilesU:'Checker columns per UV tile.',tilesV:'Checker rows per UV tile.',algorithm:'Stable noise algorithm version.',
+    seed:'Unsigned noise seed.',scale:'Noise frequency in UV units.',octaves:'Noise octave count.',
+    transform:'Texture sampling transform, independent of authored UV coordinates.',set:'UV set index, zero through three.',
+    offsetU:'Translation in U.',offsetV:'Translation in V.',pivotU:'Pivot U.',pivotV:'Pivot V.',
+    rotation:'Texture rotation in degrees.',scaleU:'Texture scale along U.',scaleV:'Texture scale along V.',
+    toon:'Static output changes preserve the graph and texture bindings.',family:'Output family for this slot.',
+    bands:'Number of lighting bands.',threshold:'First normalized key-light transition. Equality selects the upper band.',
+    shadow:'sRGB shadow tint.',light:'sRGB lit tint.',ink:'sRGB outline color.',rim:'Rim light contribution.',
+    softness:'Normalized transition width for Cel Toon.', 'edit.toon.specular':'Toon highlight strength.',
+  },
   get_capabilities: { toolName: parameterDescriptions.toolName },
   create_object: { kind: 'Registered layer-kind identifier from get_capabilities, such as rect, text or spline.', patch: 'Optional initial Partial<Layer>. Top-level fields replace defaults; a supplied nested object replaces that whole default object, rather than recursively merging.' },
   patch_object: { patch: 'Partial<Layer> of top-level fields to replace. Supplied nested objects and arrays replace their complete current value; preserve nested siblings explicitly. id/type changes are refused.' },

@@ -107,6 +107,8 @@ function materialEntries(material: Material, convertNormal: boolean, uvw?: Retur
   const alpha = material.transparent ? 'Blend' : material.alphaTest > 0 ? `Mask (${material.alphaTest})` : 'Opaque'
   const entries: GlbMaterialEntry[] = [{ feature: 'PBR surface', status: 'native',
     detail: [`Metallic / roughness · ${alpha}`, ...extensions].join(' · ') }]
+  if (material.userData.choronoToon) entries.push({ feature:'Toon surface',status:'approximate',
+    detail:'Chorono Desktop reads ramp and outline metadata. Standard GLB viewers use PBR without dynamic bands or ink.' })
   if (uvw) entries.push('plan' in uvw ? { feature: 'XYZ to UVW', status: 'baked',
     detail: `GLB bakes the rest-space checker to ${uvw.plan.size} × ${uvw.plan.size} Base Color on UV${uvw.plan.uvSet}.` }
     : { feature: 'XYZ to UVW', status: 'needs-bake', detail: uvw.reason })

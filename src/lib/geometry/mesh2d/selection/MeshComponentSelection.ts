@@ -4,7 +4,7 @@ import { Mesh2DAdjacencyBuilder } from '../Mesh2DAdjacencyBuilder'
 import { distToSegmentSq } from '../../segmentDistance'
 import type { SelectionRegion } from '../../../selection/selectionGesture'
 import { closedPolygonContains, polygonInRegion, regionContains, regionPolygon, segmentInRegion } from '../../../selection/regionGeometry'
-import { MeshFaceTopology, meshEdgeKey, type MeshEditFace } from './MeshFaceTopology'
+import { MeshFaceTopology, meshLogicalEdges, meshEdgeKey, type MeshEditFace } from './MeshFaceTopology'
 import { Mesh2DBoundaryRingExtractor } from '../Mesh2DBoundaryRingExtractor'
 import { MeshSelectionRoutes, type MeshPathMode } from './MeshSelectionRoutes'
 type Point = { x: number; y: number }
@@ -33,8 +33,7 @@ export class MeshComponentSelection {
       this.boundaryVertexIds.add(this.points[a].id)
       this.boundaryVertexIds.add(this.points[b].id)
     }
-    this.edges = adjacency.edges.filter(edge => !topology.hiddenDiagonals.has(meshEdgeKey(...edge.vertices))).map(edge => ({
-      id: JSON.stringify(edge.vertices.map(i => this.points[i].id)), a: edge.vertices[0], b: edge.vertices[1] }))
+    this.edges = meshLogicalEdges(adjacency, topology, geometry.topology.vertexIds)
   }
 
   /** Admit vertices on a one-face edge, including holes. Geometry commands

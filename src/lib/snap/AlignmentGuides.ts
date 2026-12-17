@@ -17,6 +17,8 @@ export interface Rect {
 
 /** A single alignment guide line, drawn by the canvas overlay. */
 export interface Guide {
+  /** ID of a custom guide or a layer, when applicable. */
+  sourceId?: string
   /** Direction: 'v' = vertical line at fixed X, 'h' = horizontal at fixed Y. */
   axis: 'v' | 'h'
   /** Position in composition (world) coordinates. */
@@ -35,6 +37,7 @@ export interface SnapResult {
 }
 
 export interface SnapTarget {
+  sourceId?: string
   axis: 'v' | 'h'
   position: number   // line position (world coords)
   source: Guide['source']
@@ -66,7 +69,8 @@ export function buildSnapTargets(
   return [
     ...(policy.parents ?? []).flatMap(r => rectangleTargets(r, 'parent-edge', null, true)),
     ...rectangleTargets({ x: 0, y: 0, width: compositionWidth, height: compositionHeight }, 'canvas-edge', policy.centers === false ? null : 'canvas-center', policy.edges !== false),
-    ...otherLayers.flatMap(r => rectangleTargets(r, 'layer-edge', policy.centers === false ? null : 'layer-center', policy.edges !== false)),
+    ...otherLayers.flatMap(r => rectangleTargets(r, 'layer-edge', policy.centers === false ? null : 'layer-center', policy.edges !== false)
+      .map(target => ({ ...target, sourceId: r.id }))),
   ].filter(target => Number.isFinite(target.position))
 }
 
@@ -101,7 +105,7 @@ export function snapRect(
       for (const anchor of (t.originOnly ? [left] : xAnchors)) {
         const delta = t.position - anchor
         const abs = Math.abs(delta)
-        if (abs < threshold && abs < bestVDx) {
+        if (abs < threshold && (abs < bestVDx || abs === bestVDx && beforeTarget(t, bestVTarget))) {
           bestVDx = abs
           bestVTarget = t
           vAdjust = delta
@@ -111,7 +115,7 @@ export function snapRect(
       for (const anchor of (t.originOnly ? [top] : yAnchors)) {
         const delta = t.position - anchor
         const abs = Math.abs(delta)
-        if (abs < threshold && abs < bestHDy) {
+        if (abs < threshold && (abs < bestHDy || abs === bestHDy && beforeTarget(t, bestHTarget))) {
           bestHDy = abs
           bestHTarget = t
           hAdjust = delta
@@ -121,12 +125,18 @@ export function snapRect(
   }
 
   const guides: Guide[] = []
-  if (bestVTarget) guides.push({ axis: 'v', position: bestVTarget.position, source: bestVTarget.source })
-  if (bestHTarget) guides.push({ axis: 'h', position: bestHTarget.position, source: bestHTarget.source })
+  if (bestVTarget) guides.push({ axis: 'v', position: bestVTarget.position, source: bestVTarget.source, sourceId: bestVTarget.sourceId })
+  if (bestHTarget) guides.push({ axis: 'h', position: bestHTarget.position, source: bestHTarget.source, sourceId: bestHTarget.sourceId })
 
   return {
     x: rect.x + (bestVTarget ? vAdjust : 0),
     y: rect.y + (bestHTarget ? hAdjust : 0),
     guides,
   }
+}
+
+/** Keep collector precedence between categories and resolve intra-category
+ * ties by stable ID regardless of scene order. */
+function beforeTarget(next: SnapTarget, current: SnapTarget | null) {
+  return current && current.source === next.source && current.sourceId && next.sourceId && next.sourceId < current.sourceId
 }

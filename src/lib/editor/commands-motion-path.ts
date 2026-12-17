@@ -1,11 +1,13 @@
 import type { ChronoScene, FollowPath } from '../types'
 import { assertLayerAncestors } from '../scene/hierarchy/assertLayerAncestors'
 import { drivenChannelReason } from '../timeline/authoring/keyableChannels'
+import { isFollowPathSource, motionSourcePredicate } from '../path/followPathSource'
+import { withFollowPathOrientation } from '../path/followPathOrientation'
 import { makeUpdateLayerCmd } from './commands-layer'
 import { makeKeyframeLayerSnapshotCmd, type EditorCommand } from './commands-keyframe'
 import { makeBatchCmd } from './commands-batch'
 
-export interface AssignMotionPathOptions extends Partial<Omit<FollowPath, 'pathLayerId'>> {
+export interface AssignMotionPathOptions extends Partial<Omit<FollowPath, 'pathLayerId' | 'attachment'>> {
   timelineId?: string
   /** Seed only an empty progress channel, within the layer range. */
   seedIfEmpty?: boolean
@@ -13,8 +15,13 @@ export interface AssignMotionPathOptions extends Partial<Omit<FollowPath, 'pathL
   animateMs?: number
 }
 
-/** Bind an existing Path or Spline with at least one segment. Preserve omitted settings,
- * existing progress keys, source identities and timeline membership. First
+/** Bind an existing Path, Spline or Path Stroke with at least one segment. Preserve omitted settings,
+ * existing progress keys, source identities and timeline membership. New or
+ * changed bindings follow at the pivot. A settings edit on the same guide
+ * preserves a legacy origin binding, avoiding an unexpected jump. Finite
+ * offsetX/Y displace only the follower in composition pixels (+right, +down).
+ * These axes are independent of the path normal and default to zero on read.
+ * Invalid offsets or writes to driven channels fail before any edit. First
  * keys use timeline-local milliseconds. Legacy animateMs can create a missing
  * timeline; seedIfEmpty only uses an existing one. Undo restores the binding
  * and any seeded timeline state atomically. */
@@ -23,30 +30,27 @@ export function makeAssignMotionPathCmd(scene: ChronoScene, layerId: string, pat
   const target = scene.layers.find(layer => layer.id === layerId)
   const path = scene.layers.find(layer => layer.id === pathLayerId)
   if (!target) throw new Error('Motion target layer does not exist.')
-  if (!path || !(path.type === 'path' && (path.path?.anchors.length ?? 0) >= 2 ||
-      path.type === 'spline' && path.spline && Object.keys(path.spline.segments).length > 0))
-    throw new Error('Choose an existing Path or Spline with at least one segment.')
+  if (!isFollowPathSource(path))
+    throw new Error('Choose an existing Path, Spline or Path Stroke with at least one segment.')
   assertLayerAncestors(scene, target, { editable: true })
-  const seen = new Set([layerId])
-  for (let id: string | undefined = pathLayerId; id; id = scene.layers.find(layer => layer.id === id)?.followPath?.pathLayerId) {
-    if (seen.has(id)) throw new Error('Motion path would create a circular link.')
-    seen.add(id)
-  }
-  const { progress, orientToPath, rotationOffset, perpendicularOffset, animateMs, seedIfEmpty, timelineId } = options
+  if (!path || !motionSourcePredicate(scene.layers, layerId)(path))
+    throw new Error('Motion path would create a circular link.')
+  const { progress, rotationOffset, perpendicularOffset, offsetX, offsetY, animateMs, seedIfEmpty, timelineId } = options
+  if (Object.hasOwn(options, 'attachment')) throw new Error('Follow Path attachment is managed by the assignment command.')
   if (progress !== undefined && (!Number.isFinite(progress) || progress < 0 || progress > 1)) throw new Error('Motion progress must be between 0 and 1.')
-  if (orientToPath !== undefined && typeof orientToPath !== 'boolean') throw new Error('Motion orientation must be boolean.')
   if ([rotationOffset, perpendicularOffset].some(value => value !== undefined && !Number.isFinite(value)))
     throw new Error('Motion offsets must be finite.')
   if (animateMs !== undefined && (!Number.isFinite(animateMs) || animateMs < 0))
     throw new Error('Motion duration must be finite and non-negative.')
-  const followPath: FollowPath = {
-    ...target.followPath, pathLayerId, progress: target.followPath?.progress ?? 0,
-    ...(progress !== undefined ? { progress } : {}),
-    ...(orientToPath !== undefined ? { orientToPath } : {}),
+  const followPath = withFollowPathOrientation({
+    ...target.followPath, pathLayerId, progress: progress ?? target.followPath?.progress ?? 0,
+    ...(target.followPath?.pathLayerId !== pathLayerId ? { attachment: 'pivot' } : {}),
     ...(rotationOffset !== undefined ? { rotationOffset } : {}),
     ...(perpendicularOffset !== undefined ? { perpendicularOffset } : {}),
-  }
-  for (const field of ['pathLayerId', 'progress', 'orientToPath', 'rotationOffset', 'perpendicularOffset'] as const) {
+    ...(offsetX !== undefined ? { offsetX } : {}),
+    ...(offsetY !== undefined ? { offsetY } : {}),
+  }, options)
+  for (const field of ['pathLayerId', 'progress', 'orientToPath', 'orientToNormal', 'rotationOffset', 'perpendicularOffset', 'offsetX', 'offsetY'] as const) {
     if (target.followPath && followPath[field] === target.followPath[field]) continue
     const reason = drivenChannelReason(scene, target, 'followPath.' + field)
     if (reason) throw new Error(reason)

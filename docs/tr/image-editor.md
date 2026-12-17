@@ -1,5 +1,27 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
+## v0.6.3 · Klasör projesinde görsel kaydetme
+
+Image Editor'da **Save** veya ⌘S, açık görselin düzenlenebilir kaynağını ve
+önizlemesini aynı varlık kimliğiyle günceller. İlk kayıt bu kimliği oluşturur.
+**Save As…** veya ⇧⌘S yeni bir kimlik verir ve sonraki düzenleme kopyada sürer.
+Bağlı katmanlar özgün görseli kullanmaya devam eder.
+
+**Save options** ile **File** aynı komutları sunar. PNG, WebP ve sprite atlası
+çıktıları ile bağımsız `.choronoimage.json` indirmesi proje kaydından ayrıdır.
+**Exit without saving** sonrasında taslağı silmek için **Discard draft** seçilir.
+
+**Close Project** açık klasör projesini kapatır. Bağımsız görselde bekleyen
+düzenleme varsa **Save and Close** görseli ve projeyi birlikte kaydeder.
+Başarısız bir yazma işleminde taslak açık kalır. **Don’t Save** yalnızca
+kaydedilmemiş çalışmayı bırakır. **Cancel** ve **Esc** düzenlemeye döner.
+Bağlı doku ve maske düzenlemelerinde önce uygulama veya iptal adımını tamamlayın.
+Başka bir moda veya Home'a geçerken değişiklik varsa önce yerel kayıt beklenir.
+Diskteki sürüm değişmişse geçiş durur. Image, Sprite ve Texture geçişleri aynı
+belgenin görünümünü değiştirir.
+
+[Kaynak şeması, sınırlamalar ve kabul kaydı](plans/v0.6.3-editor-home-acceptance.md)
+
 ## v0.6.0 Texture F1 · Float SDR görüntü belgesi
 
 Texture Edit kütüphanesi ortak Görsel, Sprite ve Doku görünümünü açar. Sprite

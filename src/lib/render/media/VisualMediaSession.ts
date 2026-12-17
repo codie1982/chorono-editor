@@ -1,4 +1,5 @@
-import { modelAssetService, type ModelLease } from '../../model3d/resources/ModelAssetService'
+import { sequenceElementId } from '../../model3d/render/boxSequence/manifest'
+import { ModelBudgetError, modelAssetService, type ModelLease } from '../../model3d/resources/ModelAssetService'
 import { visualAssetService, type VisualAssetService, type VisualLease } from '../../asset/visual'
 import type { AssetElementMap } from '../../asset/visual/AssetElementMap'
 import type { ParticleFrameBindings } from '../../particles/simulation/ParticleFrameBindings'
@@ -17,7 +18,7 @@ import {
 } from '../../asset/meshDeformation'
 
 type MediaLease = VisualLease | FontLease | MeshDeformationLease | ModelLease | FluidPlaybackLease | GasPlaybackLease
-interface Consumer { demand: VisualDemand; controller: AbortController; state: 'idle' | 'loading' | 'ready' | 'error'; lease?: MediaLease; error?: string; detach?: () => void }
+interface Consumer { demand: VisualDemand; controller: AbortController; state: 'idle' | 'loading' | 'ready' | 'error'; lease?: MediaLease; error?: string; budgetRefused?: boolean; detach?: () => void }
 let nextScope = 0
 
 /**
@@ -33,6 +34,8 @@ export class VisualMediaSession implements MediaFrameBridge {
   private readonly resolver = new VisualDemandResolver()
   private readonly consumers = new Map<string, Consumer>()
   private readonly waiters = new Set<() => void>()
+  private readonly pauses = new Set<symbol>()
+  private deferredModels: VisualDemand[] = []
   private active = false
   private inFlight = 0
   private changed?: () => void
@@ -51,7 +54,26 @@ export class VisualMediaSession implements MediaFrameBridge {
    * views and must not be used by async jobs; jobs create their own session. */
   stop(): void {
     this.active = false; this.changed = undefined
+    this.pauses.clear(); this.deferredModels = []
     this.consumers.forEach(consumer => this.release(consumer)); this.consumers.clear(); this.missing = []; this.notify()
+  }
+  /** Temporarily release this viewport's model pins only. Overlapping detail
+   * and import scopes share the pause. On final resume, demand is taken from
+   * the latest frame, never a captured resource or a stopped generation. */
+  suspendModels(): (replacedUrl?: string) => void {
+    if (!this.active) return () => {}
+    const token = Symbol()
+    this.pauses.add(token)
+    const current = () => Array.from(this.consumers.values(), consumer => consumer.demand)
+    if (this.pauses.size === 1) this.setDemand(current())
+    return replacedUrl => {
+      if (!this.pauses.delete(token) || !this.active) return
+      if (replacedUrl) this.deferredModels = this.deferredModels.filter(item => item.asset.url !== replacedUrl)
+      if (this.pauses.size) return
+      const models = this.deferredModels
+      this.deferredModels = []
+      if (models.length) this.setDemand([...current(), ...models])
+    }
   }
   /** Prepare actual draw plus conservative warm demand; completion invalidates
    * the host. Temporal/ghost calls extend the same current demand, never erase it. */
@@ -59,7 +81,7 @@ export class VisualMediaSession implements MediaFrameBridge {
     if (!this.active) return
     const demand = this.resolver.resolve(input)
     const missing = mode === 'extend' ? Array.from(new Set([...this.missing, ...this.resolver.missing])) : this.resolver.missing
-    this.setDemand(mode === 'extend' ? [...Array.from(this.consumers.values(), consumer => consumer.demand), ...demand] : demand)
+    this.setDemand(mode === 'extend' ? [...Array.from(this.consumers.values(), consumer => consumer.demand), ...this.deferredModels, ...demand] : demand)
     this.missing = missing
   }
   /** Replace descriptors without resubmitting unchanged source/clip identity.
@@ -70,6 +92,12 @@ export class VisualMediaSession implements MediaFrameBridge {
     this.missing = []
     const wanted = new Map<string, VisualDemand>()
     demand.forEach(item => { const old = wanted.get(item.key); wanted.set(item.key, { ...item, required: item.required || !!old?.required }) })
+    if (this.pauses.size) {
+      this.deferredModels = []
+      wanted.forEach((item, key) => {
+        if (item.asset.type === 'model3d') { this.deferredModels.push(item); wanted.delete(key) }
+      })
+    }
     let changed = false
     this.consumers.forEach((consumer, key) => {
       if (!wanted.has(key)) { this.release(consumer); this.consumers.delete(key); changed = true }
@@ -88,7 +116,9 @@ export class VisualMediaSession implements MediaFrameBridge {
   }
   /** Explicit retry, or one attempt after the working set changes. */
   retryFailures(pump = true): void {
-    this.consumers.forEach(consumer => { if (consumer.state === 'error') { consumer.state = 'idle'; consumer.error = undefined } })
+    this.consumers.forEach(consumer => { if (consumer.state === 'error' && (pump || !consumer.budgetRefused)) {
+      consumer.state = 'idle'; consumer.error = undefined; consumer.budgetRefused = false
+    } })
     if (pump) this.pump()
   }
   /** Build a borrowed map of ready current elements. Images retain the legacy
@@ -140,7 +170,9 @@ export class VisualMediaSession implements MediaFrameBridge {
       if ('draw' in value) { models.set(asset.id, () => this.consumers.get(key) === consumer && consumer.lease?.value === value ? value : undefined); return }
       if(!('element'in value))return
       const element=value.element
-      records.push({ assetId: asset.id, layerId, element, live: () => this.consumers.get(key) === consumer && consumer.lease?.value===value })
+      const index = consumer.demand.sequenceIndex
+      const assetId = index === undefined ? asset.id : sequenceElementId(asset.id,index)
+      records.push({ assetId, layerId, element, live: () => this.consumers.get(key) === consumer && consumer.lease?.value===value })
     })
     return new MediaElementSnapshot(
       records,
@@ -183,7 +215,9 @@ export class VisualMediaSession implements MediaFrameBridge {
       if (this.inFlight >= 2) break
       this.inFlight++; consumer.state = 'loading'
       const { asset, layerId, key } = consumer.demand
-      const preparation:Promise<MediaLease>=asset.type==='model3d'
+      const preparation:Promise<MediaLease>=consumer.demand.sequenceIndex !== undefined
+        ? this.service.acquireSequence(asset, consumer.demand.sequenceIndex, consumer.controller.signal)
+        :asset.type==='model3d'
         ?modelAssetService.acquire(asset,{signal:consumer.controller.signal})
         :asset.type==='font'
         ?this.fontService.acquire(asset,{signal:consumer.controller.signal})
@@ -207,6 +241,7 @@ export class VisualMediaSession implements MediaFrameBridge {
         if ('draw' in lease.value) consumer.detach = lease.value.subscribeRealtime?.(() => this.notify())
       }, error => {
         if (this.consumers.get(key) !== consumer || consumer.controller.signal.aborted) return
+        consumer.budgetRefused = error instanceof ModelBudgetError
         consumer.error = error instanceof Error ? error.message : String(error); consumer.state = 'error'
       }).finally(() => { this.inFlight--; this.pump(); this.notify() })
     }

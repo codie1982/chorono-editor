@@ -148,7 +148,7 @@ function SchemaField({ schema, value, numericControl, onChange }: FieldProps) {
       )}
 
       {schema.valueType === 'gradient' && (
-        <GradientInput
+        <GradientInput path={schema.path}
           value={(value as GradientFill | undefined)}
           onChange={commit}
         />
@@ -167,7 +167,8 @@ function SchemaField({ schema, value, numericControl, onChange }: FieldProps) {
           value={Number(value ?? 0)}
           min={schema.min}
           max={schema.max}
-          step={schema.step ?? 1}
+          step={schema.step ?? 1} integer={schema.integer}
+          resetValue={typeof schema.defaultValue === 'number' ? schema.defaultValue : undefined}
           onChange={commit}
           onValidDraft={() => setError(null)}
         /></NumericPropertyScope>

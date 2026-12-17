@@ -870,7 +870,7 @@ async function modelingSmoke() {
       const shortcut = label => settings.getByRole('term').filter({ hasText: label }).locator('..').getByRole('definition')
       await expect(shortcut('Select Edge Ring or Loop')).toHaveText('Shift + Left click')
       await expect(shortcut('Edit Mesh Border mode')).toHaveText('4')
-      await settings.getByRole('button', { name: 'Done', exact: true }).click()
+      await settings.getByRole('button', { name: 'Close', exact: true }).click()
       console.log('Packaged Shortcuts settings: contextual 3D pointer gesture and 2D Mesh edit keys visible.')
       return
     }

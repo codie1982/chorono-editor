@@ -76,7 +76,7 @@ import KeyframeSpreadsheet, { type KeyframeSheetRow } from './timeline/KeyframeS
 import MarkerOverlay              from './timeline/MarkerOverlay'
 import WorkAreaOverlay            from './timeline/WorkAreaOverlay'
 import { modifierParameterChannels } from '@/lib/modifiers/parameterAnimation'
-import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
+import { addableChannels } from '@/lib/timeline/authoring/keyableChannels'
 import { makeAddAnimationCmd } from '@/lib/timeline/addAnimationCommand'
 import { toast } from '@/lib/toast/toast'
 import { makeMoveAudioClipCmd, makePatchAudioClipCmd, makeTrimAudioClipCmd, makeSplitAudioClipCmd } from '@/lib/editor/commands-audio'
@@ -1602,13 +1602,7 @@ export default function TimelinePanel({
             .filter((t) => t.target.startsWith(`layers.${layer.id}.`))
             .map((t) => t.target.replace(`layers.${layer.id}.`, ''))
         )
-        const addableProps = ANIMATABLE_PROPERTIES.filter((p) => {
-          if (animatedOnLayer.has(p.path)) return false
-          return isPropertyAnimatableOn(p, layer.type)
-        })
-        for (const { path, label } of modifierParameterChannels(layer)) {
-          if (!animatedOnLayer.has(path)) addableProps.push({ path, label, group: 'Modifiers' })
-        }
+        const addableProps = addableChannels(layer, animatedOnLayer, scene)
         // Group by category for a nice submenu structure.
         const propsByGroup = new Map<string, typeof addableProps>()
         for (const p of addableProps) {

@@ -91,7 +91,8 @@ export function setLeafCollapsed(tree: DockNode, leafId: string, collapsed: bool
 /**
  * Remove a panel from its current leaf. If the leaf becomes empty, the leaf
  * is removed and its sibling promoted into the parent's slot — keeping the
- * tree compact.
+ * tree compact. Closing the active particle graph returns to the canvas
+ * when they share a leaf. Removing a background tab preserves selection.
  */
 export function removePanel(tree: DockNode, panelId: string): DockNode {
   // Step 1: drop the panel from its leaf. When the last panel is removed the
@@ -101,7 +102,7 @@ export function removePanel(tree: DockNode, panelId: string): DockNode {
     if (n.kind !== 'leaf' || !n.panels.includes(panelId)) return n
     const nextPanels = n.panels.filter((p) => p !== panelId)
     const activePanel = n.panels[n.activeIndex]
-    const retainedIndex = nextPanels.indexOf(activePanel)
+    const retainedIndex = nextPanels.indexOf(activePanel === 'particleGraph' && activePanel === panelId ? 'canvas' : activePanel)
     return {
       ...n,
       panels: nextPanels,

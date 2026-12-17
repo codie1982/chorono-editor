@@ -11,14 +11,15 @@ import { PREPARE_FRACTURE, APPLY_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE } from 
 export const SOURCE_EDITING_CAPABILITIES = Object.freeze({ version: 1, required: true, readTool: 'get_scene',
   fields: ['expectedRevision', 'readToken'], tokenTtlMs: READ_ACCESS_TTL_MS, oneUse: true,
   scope: ['clientConnection', 'editorSession', 'documentEpoch', 'revision'],
+  sourceDocument: { history: 'scene', fields: ['sceneId', 'generation', 'draft'], draftBlocksWrites: true },
   batchAuthorization: 'outer-call', dryRunAuthorization: 'returns-plan-bound-readToken',
   legacyMutationBypass: false, authoring: { version: 1, sceneField: 'authoring',
     actors: ['human', 'agent', 'import', 'unknown'], missing: 'unknown',
     creationSeparateFromLastWriter: true, undoRedo: 'snapshot-restore', runtime: 'omitted',
     addressEncoding: 'JSON string tuples', recordLimit: 8000, fieldLimit: 16000, charLimit: 2097152 } })
 
-const SOURCE_EXTRAS = new Set([...Array.from(RIG_WRITE_NAMES), SET_MODEL_IK, 'run_script', 'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'batch_actions', 'load_project',
-  'import_asset', 'create_model3d_scene', 'normalize_audio_clip', 'bake_rigid_bodies', 'bake_voronoi_fracture',
+const SOURCE_EXTRAS = new Set(['edit_model3d_material','open_image_document','edit_image_document','apply_image_document','discard_image_document','apply_model3d_render', ...Array.from(RIG_WRITE_NAMES), SET_MODEL_IK, 'run_script', 'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'batch_actions', 'load_project',
+  'reimport_asset', 'edit_project_2d_scene', 'select_project_document', 'import_asset', 'create_model3d_scene', 'normalize_audio_clip', 'bake_rigid_bodies', 'bake_voronoi_fracture',
   'prepare_dynamic_mesh_bake', 'prepare_physics_world_bake', 'prepare_physics_simulation_bake', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'commit_bake_job',
   'clear_physics_bake', 'prepare_particle_bake', 'commit_particle_bake',
   PREPARE_FRACTURE, APPLY_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE,

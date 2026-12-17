@@ -4,11 +4,12 @@ import { expressionPrograms } from '@/lib/core/expression/ExpressionProgramCache
 import { evaluateTypedExpression } from '@/lib/core/expression/ExpressionInterpreter'
 import { validateExpressionResult, type ExpressionValue, type ExpressionValueType } from '@/lib/core/expression/ExpressionValue'
 import { sameInputExpressionValue, inputExpressionValue } from '@/lib/editor/inputExpressions/InputExpression'
+import { FormulaHelp } from './FormulaHelp'
 import { ExpressionDialog } from './ExpressionDialog'
 
 interface CalculationProps {
   label: string; value: unknown; kind: ExpressionValueType; onResult(value: ExpressionValue): void
-  min?: number; max?: number; options?: readonly string[]; disabled?: boolean; onOpen?(): void
+  min?: number; max?: number; integer?: boolean; options?: readonly string[]; disabled?: boolean; onOpen?(): void
 }
 
 /** Explicit calculate-once alternative for operation/configuration controls.
@@ -52,6 +53,7 @@ function CalculationEditor({ onClose, ...props }: CalculationProps & { onClose()
       onChange={event => { setFormula(event.target.value); setError('') }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (!diagnostic && !stale) apply() } }}
       className="my-2 w-full rounded border border-gray-600 bg-gray-950 p-2 font-mono text-sm focus-visible:outline focus-visible:outline-blue-400" /></label>
     <output aria-live="polite" className="block text-sm">{diagnostic || 'Result: ' + (typeof result === 'object' ? JSON.stringify(result) : result)}</output>
+    <FormulaHelp kind={props.kind} select={setFormula} />
     {(stale || error) && <p role="alert" className="mt-2 text-xs text-amber-300">{error || 'Value changed. Review the current value first.'}</p>}
     {stale && <button type="button" onClick={() => { setExpected(props.value); setError('') }} className="my-2 text-xs underline">Review current value</button>}
     <div className="mt-4 flex justify-end gap-2 text-xs"><button type="button" onClick={onClose} className="rounded border border-gray-600 p-2">Cancel</button>

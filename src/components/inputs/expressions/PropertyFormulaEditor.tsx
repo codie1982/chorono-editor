@@ -1,5 +1,6 @@
 'use client'
 import { useRef, useState } from 'react'
+import { FormulaHelp, FormulaSamples } from './FormulaHelp'
 import { ExpressionDialog } from './ExpressionDialog'
 import type { NumericPropertyInput } from './NumericPropertyContext'
 import { type NumericConstraints } from '@/lib/editor/inputExpressions/NumericInputExpression'
@@ -32,11 +33,12 @@ export function PropertyFormulaEditor({ input, limits, initialFormula, kind = 'n
   const reviewClock = useRef({ timeMs: input.timeMs, externalTime: input.externalTime })
   const [error, setError] = useState('')
   let constraints = limits, liveSupported = true
-  try { if (layer) { const rule = assertExpressionTarget(layer, input.path, kind); liveSupported = rule.live; constraints = { min: Math.max(rule.min ?? -Infinity, limits.min ?? -Infinity), max: Math.min(rule.max ?? Infinity, limits.max ?? Infinity) } } } catch { /* Capability reason is shown below. */ }
+  try { if (layer) { const rule = assertExpressionTarget(layer, input.path, kind); liveSupported = rule.live; constraints = { integer: rule.integer, min: Math.max(rule.min ?? -Infinity, limits.min ?? -Infinity), max: Math.min(rule.max ?? Infinity, limits.max ?? Infinity) } } } catch { /* Capability reason is shown below. */ }
   const review = { timeMs: reviewClock.current.timeMs, options: { externalTime: reviewClock.current.externalTime, paramValues: input.frame?.paramValues } }
   const definition = { resultType: kind, formula, timelineId, sources,
     ...(Number.isFinite(constraints.min) ? { min: constraints.min } : {}), ...(Number.isFinite(constraints.max) ? { max: constraints.max } : {}),
     ...(live?.timeOffsetMs === undefined ? {} : { timeOffsetMs: live.timeOffsetMs }) }
+  let sampledScene
   let result: { value: ExpressionValue | null; error: string | null }
   try {
     const program = expressionPrograms.get(formula)
@@ -47,6 +49,7 @@ export function PropertyFormulaEditor({ input, limits, initialFormula, kind = 'n
   if (mode === 'live') {
     try {
       const candidate = makeSetPropertyExpressionCmd(expected, input.layerId, input.path, definition, review, true).execute(expected)
+      sampledScene = candidate
       const frame = evaluateSceneFrame(candidate, review.timeMs, review.options), value = frame.overrides.get('layers.' + input.layerId + '.' + input.path)
       result = value === undefined ? { value: null, error: 'No typed preview value.' } : { value, error: null }
     } catch (failure) { result = { value: null, error: (failure as Error).message } }
@@ -85,6 +88,14 @@ export function PropertyFormulaEditor({ input, limits, initialFormula, kind = 'n
         className="my-2 w-full rounded border border-gray-600 bg-gray-950 p-2 font-mono text-sm focus:outline focus:outline-blue-400" />
     </label>
     <output className="block text-sm" aria-live="polite">{result.error ?? `Result: ${typeof result.value === 'object' ? JSON.stringify(result.value) : result.value}`}</output>
+    {constraints.integer && result.error?.includes('whole number') && <div className="flex gap-3 text-xs text-sky-300">
+      {['floor','round'].map(fn => <button type="button" key={fn} onClick={() => setFormula(fn + '(' + formula + ')')}>{fn}({formula})</button>)}
+    </div>}
+    {input.path === 'particleEmitter.emitter.burstCount' && layer?.particleEmitter &&
+      <p className="mt-1 text-xs text-slate-300">Max Particles limits the visible burst to {layer.particleEmitter.emitter.maxParticles} particles.</p>}
+    <FormulaHelp kind={kind} live={mode === 'live'} select={setFormula} />
+    {sampledScene && kind === 'number' && <FormulaSamples key={JSON.stringify(definition)} scene={sampledScene}
+      timelineId={timelineId} target={'layers.' + input.layerId + '.' + input.path} />}
     {mode === 'live' && <><p className="mt-1 text-xs text-gray-400">Preview at {review.timeMs} ms · authored value stays as fallback.</p><ExpressionSourcesEditor scene={expected} sources={sources} onChange={setSources} /></>}
     {savedDraft && <button type="button" onClick={() => setBaking(value => !value)} className="mt-3 text-xs underline">{baking ? 'Close bake review' : 'Bake to keyframes…'}</button>}
     {savedDraft && baking && <PropertyExpressionBakePanel input={input} source={expected} onApplied={onClose} />}

@@ -13,14 +13,14 @@ import { limitHistory } from '../history/historyBudget'
  * across Undo/Redo is embedded once, with current-asset references avoiding a
  * second copy in the media table. History uses short media tokens; data URLs
  * do not explode its DAG. Source, IDs, key payloads and ledger are unmodified.
- * Existing portable byte/asset caps apply. Caller pins all history assets.
+ * Indexed render sequences use the editor file budget. Caller pins all history assets.
  */
 export async function sessionProjectInScope(history: HistoryState, sessionId: string, scope: OutputScope, signal?: AbortSignal): Promise<SessionProject> {
   if (!validSessionId(sessionId)) throw new Error('Invalid project session ID.')
   scope.own(Math.max(4096, Math.min(64 * 1024 ** 2, limitHistory(history).estimatedBytes * 4)), () => null)
   const assets = historyAssets(history), current = new HistorySourceView().get(history.present)
   const mediaScene = { ...current, layers: [], timelines: [], authoring: undefined, assets }
-  const portable = await portableSceneInScope(mediaScene, scope, signal)
+  const portable = await portableSceneInScope(mediaScene, scope, signal, globalThis.fetch, 'editor')
   const converted = new Map(assets.map((asset, index) => [asset.url, portable.assets[index].url]))
   const local = assets.filter(asset => asset.url.startsWith('blob:') || asset.url.startsWith('data:'))
   const tokens = new Map(local.map((asset, index) => [asset.url, `chorono-session-media:${index}`]))

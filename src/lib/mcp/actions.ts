@@ -12,6 +12,7 @@ import { registerModel3DStackActions } from '../editor/geometryAuthoring/Model3D
 import { registerModel3DObjectArrayActions } from '../editor/geometryAuthoring/Model3DObjectArrayActions'
 import { registerModel3DObjectCopyActions } from '../editor/geometryAuthoring/Model3DObjectCopyActions'
 import { registerModelAnimationActions } from '../editor/detail/ModelAnimationActions'
+import { registerModel3DUvActions } from '../editor/geometryAuthoring/Model3DUvActions'
 import { registerModel3DObjectActions } from '../editor/geometryAuthoring/Model3DObjectActions'
 import { registerModelRigControlActions } from '../editor/detail/ModelRigControlActions'
 import { actionRegistry, bootstrapAIActions } from '../ai/ActionRegistry'
@@ -216,6 +217,7 @@ export function bootstrapMCPActions(): Promise<void> {
     registerModel3DObjectCopyActions(actionRegistry)
     registerModel3DObjectArrayActions(actionRegistry)
     registerModelAnimationActions(actionRegistry)
+    registerModel3DUvActions(actionRegistry)
     registerModel3DObjectActions(actionRegistry)
     registerModelRigControlActions(actionRegistry)
     register('edit_entity', 'Add, shallow-update or remove an authored parameter, trigger, binding, wire or state machine by id. Add requires a unique id; update/remove require an existing id. value arrays/nested objects replace existing values and id stays fixed. Prefer the dedicated add_* tools for initial creation; control_runtime changes live values without changing authored defaults.', {

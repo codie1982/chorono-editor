@@ -1,3 +1,4 @@
+import { decodeFolderBase, type FolderBase } from './FolderBase'
 import type { ChronoScene } from '../../../types'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { sceneSourceData } from '../../../format/scene/sceneSourceData'
@@ -19,6 +20,7 @@ export interface SessionCheckpoint {
   assetUrls: string[]
   sessionId?: string
   slotId?: string
+  folderBase?: FolderBase
   history?: HistoryGraph
   workspace2D?: Project2DWorkspaceData
   gameWorkspace?: GameWorkspace
@@ -51,6 +53,7 @@ export function decodeCheckpoint(value: unknown): SessionCheckpoint | null {
   if (record.history) measureJson(record.history, { maxBytes: 16 * 1024 ** 2, maxChars: 16 * 1024 ** 2, maxNodes: 1000000 })
   if (record.workspace2D) measureJson(record.workspace2D, { maxBytes: 32 * 1024 ** 2, maxChars: 32 * 1024 ** 2, maxNodes: 1000000 })
   if (record.version === 3) decodeGameWorkspace(record.gameWorkspace)
+  if (record.folderBase !== undefined) return { ...record, folderBase: decodeFolderBase(record.folderBase, record.sessionId) } as SessionCheckpoint
   return record as SessionCheckpoint
 }
 

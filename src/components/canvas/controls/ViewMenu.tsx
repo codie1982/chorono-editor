@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { listenToViewMenu } from './viewMenuEvents'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ViewportGridSettings, type ViewportGridSettingsProps } from './ViewportGridSettings'
 
@@ -25,22 +26,14 @@ export function ViewMenu(p: ViewMenuProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const gear = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      // Calculate-once opens the shared native modal outside this popover.
-      if (e.target instanceof Element && e.target.closest('dialog[open], [aria-label="2.5D settings"]')) return
-      if (ref.current && !ref.current.contains(e.target as Node)) { setOpen(false); setSettingsOpen(false) }
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      if (settingsOpen) { setSettingsOpen(false); requestAnimationFrame(() => gear.current?.focus()) }
+    const root = ref.current
+    if (!open || !root) return
+    return listenToViewMenu(root, () => { setOpen(false); setSettingsOpen(false) }, event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (settingsOpen) { setSettingsOpen(false); root.ownerDocument.defaultView?.requestAnimationFrame(() => gear.current?.focus()) }
       else { setOpen(false); trigger.current?.focus() }
-    }
-    document.addEventListener('mousedown', close)
-    ref.current?.addEventListener('keydown', escape)
-    const owned = ref.current
-    return () => { document.removeEventListener('mousedown', close); owned?.removeEventListener('keydown', escape) }
+    })
   }, [open, settingsOpen])
 
   const rows: Array<{ label: string; value: boolean; onToggle: () => void; kbd?: string }> = [

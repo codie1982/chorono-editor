@@ -18,6 +18,7 @@ export function newImageDocument(width=512,height=512,name='Untitled image',prof
 export type ImageEdit =
   |{kind:'addLayer';name:string;group?:boolean;parentId?:string}
   |{kind:'patchLayer';id:string;patch:Partial<Omit<ImageDocumentLayer,'id'|'cels'|'kind'>>}
+  |{kind:'duplicateLayer';id:string;name?:string}
   |{kind:'removeLayer';id:string}
   |{kind:'moveLayer';id:string;direction:-1|1}
   |{kind:'operation';id:string;frame:string;mask:boolean;operation:ImageOperation}
@@ -33,6 +34,28 @@ export type ImageEdit =
 /** Copy a recipe to a new frame. Immutable bitmap dependencies remain shared. */
 function copyCel(cel:ImageCel):ImageCel {
   return {operations:cel.operations.map(op=>({...op,id:imageId()}))}
+}
+
+/** Copy an entire layer subtree beside the original. Renew operation, effect
+ * and layer IDs but keep immutable image/coverage sources and frame IDs. */
+function duplicateLayer(document:LayeredImageDocument, layer:ImageDocumentLayer, name?:string) {
+  const ids = new Map([[layer.id,imageId()]])
+  for (let size = 0; size !== ids.size;) {
+    size = ids.size
+    for (const item of document.layers)
+      if (item.parentId && ids.has(item.parentId) && !ids.has(item.id)) ids.set(item.id,imageId())
+  }
+  const cels = (items:ImageDocumentLayer['cels']) =>
+    Object.fromEntries(Object.entries(items).map(([id,cel]) => [id,copyCel(cel)]))
+  const copies = document.layers.filter(item => ids.has(item.id)).map(item => ({
+    ...item, id:ids.get(item.id)!, name:item === layer ? name ?? (layer.name.slice(0,90)+' copy') : item.name,
+    parentId:item.parentId && (ids.get(item.parentId) ?? item.parentId), cels:cels(item.cels),
+    effects:item.effects?.map(effect => ({...effect,id:imageId()})),
+    mask:item.mask && {...item.mask,cels:cels(item.mask.cels),allCel:item.mask.allCel && copyCel(item.mask.allCel)},
+  }))
+  const layers = [...document.layers]
+  layers.splice(layers.indexOf(layer)+1,0,...copies)
+  return {...document,layers}
 }
 
 /** Promote the selected mask frame to a common source, or duplicate the
@@ -57,6 +80,11 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
   switch(edit.kind){
     case 'addLayer': {const id=imageId();next={...source,layers:[...source.layers,{id,name:edit.name,kind:edit.group?'group':'raster',parentId:edit.parentId,visible:true,locked:false,opacity:1,blend:source.schemaVersion===5?'normal':'source-over',transform:identity(),cels:{}}]};break}
     case 'patchLayer':if(Object.keys(edit.patch).some(k=>!['name','visible','locked'].includes(k)))writable();replace(edit.patch);break
+    case 'duplicateLayer':
+      writable()
+      if(!layer)throw new Error('Select an image layer.')
+      next=duplicateLayer(source,layer,edit.name)
+      break
     case 'removeLayer':{writable();const removed=new Set([edit.id]);let old=0;while(old!==removed.size){old=removed.size;source.layers.forEach(l=>{if(l.parentId&&removed.has(l.parentId))removed.add(l.id)})}next={...source,layers:source.layers.filter(l=>!removed.has(l.id))};break}
     case 'moveLayer':{writable();const siblings=source.layers.filter(l=>l.parentId===layer?.parentId),at=siblings.findIndex(l=>l.id===edit.id),other=siblings[at+edit.direction];if(!other)return source
       const items=[...source.layers],a=items.findIndex(l=>l.id===edit.id),b=items.indexOf(other);[items[a],items[b]]=[items[b],items[a]];next={...source,layers:items};break}

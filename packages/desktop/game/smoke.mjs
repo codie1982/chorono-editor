@@ -1333,7 +1333,7 @@ async function exerciseCompositionSource(page) {
   assert.equal(await composition.getAttribute('draggable'), 'true')
   const viewport = page.getByRole('group', { name: 'Game input viewport' })
   await composition.dragTo(viewport.getByRole('button', { name: 'Select Player', exact: true }))
-  await enter(project.getByRole('button', { name: 'Close Project', exact: true }))
+  await enter(project.getByRole('button', { name: 'Hide Project panel', exact: true }))
   const inspector = page.getByRole('complementary', { name: 'Inspector', exact: true })
   await showGamePanel(page, 'Game Inspector', inspector)
   await selectComponent(inspector, '2D visual')
@@ -2370,7 +2370,7 @@ async function authorG1Level(application, page, directory) {
   const composition = tree.locator('[data-project-2d-scene]').first()
   const viewport = page.getByRole('group', { name: 'Game input viewport' })
   await composition.dragTo(viewport.locator('[data-panning]'))
-  await enter(tree.getByRole('button', { name: 'Close Project', exact: true }))
+  await enter(tree.getByRole('button', { name: 'Hide Project panel', exact: true }))
 
   const inspector = page.getByRole('complementary', { name: 'Inspector', exact: true })
   const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })

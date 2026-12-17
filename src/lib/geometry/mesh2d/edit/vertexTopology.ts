@@ -6,7 +6,7 @@ import type { MeshEditFace } from '../selection/MeshFaceTopology'
 import type { MeshTopologyEdit } from './topologyEdit'
 import { meshVertexWelds } from './vertexWeld'
 
-interface EditBuffers {
+export interface EditBuffers {
   ids: string[]
   positions: number[]
   uvs: number[]
@@ -155,6 +155,13 @@ function chamfer(input: Mesh2DGeometry, faces: readonly MeshEditFace[], corner: 
 /** Extend the existing topology transaction with vertex tools. Replayed edits
  * receive the same stable ID seed and run the same geometry checks as authoring. */
 export function editMeshVertices(input: Mesh2DGeometry, faces: readonly MeshEditFace[], edit: MeshTopologyEdit, buffers: EditBuffers): void {
+  if (edit.kind === 'collapseVertices') {
+    const [a,b] = edit.ids.map(id => buffers.ids.indexOf(id))
+    if (edit.ids.length !== 2 || !faces.some(face => face.vertices.some((v,i,loop) =>
+      v === a && (loop[(i+1)%loop.length] === b || loop[(i+loop.length-1)%loop.length] === b))))
+      throw new Error('Collapse requires two vertices sharing a logical edge.')
+    return weld(input, faces, edit, buffers)
+  }
   if (edit.kind === 'weldVertices' || edit.kind === 'targetWeld') return weld(input, faces, edit, buffers)
   const { distance, vertexId } = edit
   if (edit.ids.length !== 1) throw new Error('Select one vertex on a mesh boundary.')

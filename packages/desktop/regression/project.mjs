@@ -30,7 +30,13 @@ export async function open(ctx, scene = fixture(), name = 'source') {
   const start = page.getByRole('button', { name: 'Open editor', exact: true })
   if (name === 'source') await start.click()
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  if (name === 'reloaded') page.once('dialog', async dialog => {
+    assert.equal(dialog.type(), 'confirm')
+    assert.match(dialog.message(), /Replace the current workspace/)
+    await dialog.accept()
+  })
   await picker.setFiles(path)
+  if (name === 'reloaded') await page.getByText('Loaded scene from ' + name + '.chorono.json', { exact: true }).waitFor()
   const row = page.getByRole('tree', { name: 'Timeline layer hierarchy' }).getByRole('treeitem', { name: scene.layers[0].name, exact: true })
   await row.waitFor()
   assert.equal(await readFile(path, 'utf8'), bytes)

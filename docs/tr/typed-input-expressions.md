@@ -4,6 +4,31 @@
 renk, metin, select ve Vec2 ile genişletir. 3D, Poly/UV, scene Input/Slider
 bileşenleri, CFX ve final export motoru bu teslimde uygulanmaz.
 
+## v0.6.3 sayısal alanlar ve FX
+
+`ScrubInput` odak dışında kısa değeri, düzenlerken tam değeri gösterir.
+Oklar tek tıkta bir adım ilerler. İki okta da yukarı sürüklemek artırır,
+aşağı sürüklemek azaltır. Shift adımı 10 ile, Alt 0,1 ile çarpar.
+Sürüklemede alan geçici değeri gösterir. Bırakmak tek işlem oluşturur.
+Esc iptal eder. Varsayılanı verilmiş bir alanın iki okunda da sağ tıkla
+sıfırlama çalışır. Sayı gövdesinin yatay sürükleme davranışı korunur.
+
+FX penceresinde **Functions and examples** ile sonucun türüne uygun örnek
+bulunabilir. Bir örnek seçmek formülü taslağa alır. Tam sayı gereken Burst Count
+alanında `53/2` için 26,5 sonucu uygulanamaz. `round(53/2)` ile 27 uygulanır.
+
+| İşlem | Birim ve sonuç |
+| --- | --- |
+| `atan2(y,x)`, `rad(deg)`, `deg(rad)` | İlk iki işlev radyan, sonuncu derece döndürür. |
+| `distance(x1,y1,x2,y2)` | İki nokta arasındaki Öklid uzaklığını girdi biriminde verir. |
+| `loop(t,p)`, `pingpong(t,p)` | Pozitif p ile döngü ve iki p sürede gidiş dönüş. Negatif t kabul edilir. |
+| `easeIn(t)`, `easeOut(t)` | 0–1 aralığı için t² ve t(2−t). |
+| `random(seed,sample)`, `noise(seed,t)` | Aynı girdiler, zaman çizelgesinde geri sarılsa da aynı sonucu üretir. |
+| `wiggle(seed,timeSec,hz,amplitude)` | Saniye ve Hz ile örneklenen işaretli gürültü, genlikle çarpılır. |
+| `mixColor(a,b,t)` | RGBA kanallarını ara adımda yuvarlamadan karıştırır. |
+
+[İkinci tur kabul kaydı](plans/v0.6.3-round2-acceptance.md)
+
 ## Üç açık yaşam döngüsü
 
 - **When applied:** `Layer.inputExpressions` v1 formülü ve son typed sonucu

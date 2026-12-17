@@ -75,7 +75,9 @@ async function raster(background: 'scene' | 'transparent' | { color: string } = 
 async function sameVector(output: Awaited<ReturnType<typeof pixels>>) {
   const svg = await acquireSceneText(live!.editor.getScene(), 'svg')
   try { const vector = await pixels(new Blob([svg.value.text], { type: 'image/svg+xml' }))
-    for (const point of [[30, 30], [30, 50], [50, 45], [80, 70], [130, 110]]) equal(sample(vector, point[0], point[1]), sample(output, point[0], point[1]), 'SVG placement differs from raster')
+    // The center is a four-color seam. SVG and Canvas filter fractional
+    // texels differently, so compare exact bytes on both sides of the seam.
+    for (const point of [[30, 30], [30, 50], [50, 45], [73, 63], [87, 77], [130, 110]]) equal(sample(vector, point[0], point[1]), sample(output, point[0], point[1]), `SVG placement differs from raster at ${point} (${sample(vector, point[0], point[1])} vs ${sample(output, point[0], point[1])})`)
   } finally { svg.release() }
 }
 /** Generate a deterministic four-quadrant static image through native Canvas. */
@@ -143,6 +145,22 @@ async function run() {
     checks.push('Background remains in viewport while PNG, every sequence frame and SVG honour export inclusion; explicit output color wins')
     equal(JSON.stringify(live!.editor.getScene().timelines), keys, 'Background edits changed keys')
     checks.push(...await checkSplinePaint({ editor: () => live!.editor, frames, select, number, click, raster, pixels }, assetId))
+    // Exercise the real raster adapter with an identifier-free legacy ramp.
+    const animated = fixture()
+    animated.layers[0].style = { fill: { type: 'gradient', gradient: { type: 'linear', angle: 0,
+      stops: [{ color: '#ff0000', offset: 0 }, { color: '#ff0000', offset: 1 }] } } }
+    animated.timelines[0].autoplay = true
+    animated.timelines[0].tracks = [0,1].map(i => ({ target: 'layers.hero.style.fill.gradient.stops.g' + i + '.color',
+      keyframes: ['#ff0000','#0000ff'].map((value,k) => ({ id: 'color-' + i + '-' + k, value, timeMs: k * 1000, easing: { type: 'linear' as const } })) }))
+    for (const timeMs of [0,500,1000]) {
+      const lease = await acquireRasterImage(animated, live!.assets, { format: 'png', background: 'transparent', timeMs })
+      try {
+        const color = sample(await pixels(lease.value.blob), 70, 70)
+        assert(Math.abs(color[2] - 255 * timeMs / 1000) < 2 && Math.abs(color[0] + color[2] - 255) < 2,
+          'Animated gradient at ' + timeMs + 'ms produced ' + color)
+        checks.push('Decoded animated gradient PNG at ' + timeMs + ' ms')
+      } finally { lease.release() }
+    }
     status.textContent = `PASS · ${checks.length} checks`; report.textContent = JSON.stringify({ passed: true, checks }, null, 2)
   } catch (error) { status.textContent = 'FAIL'; report.textContent = JSON.stringify({ passed: false, error: String(error), checks }, null, 2) }
   finally { button.disabled = false }

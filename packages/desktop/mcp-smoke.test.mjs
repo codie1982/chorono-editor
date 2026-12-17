@@ -5,6 +5,18 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { isolatedDesktopOrigin } from '../../scripts/mcp/isolated-desktop.mjs'
 import { smokeProfileArgs } from './smoke.mjs'
+import editorHost from './editorHost.cjs'
+
+test('smoke Render discovery is isolated by profile and leaves normal launches unchanged', () => {
+  for (const port of [undefined, '', '47640', '0', '65536', 'bad']) {
+    assert.deepEqual(editorHost.smokeRenderEnvironment('profile', port), {})
+  }
+  for (const profile of ['first', 'second']) {
+    assert.deepEqual(editorHost.smokeRenderEnvironment(profile, '54100'), {
+      CHORONO_RENDER_SERVICE_FILE: join(profile, 'render-test', 'editor-service.json'),
+    })
+  }
+})
 
 test('packaged macOS test launches and reopens request a mock keychain', () => {
   for (const profile of ['fresh test profile', 'reopened-profile']) {

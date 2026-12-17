@@ -1,3 +1,5 @@
+import { deliveredPasses, type RenderPass } from './renderPasses'
+
 /** Serializable edit of completed Render jobs. Capture and output indices are
  * zero-based, source ranges are half-open, and layers are ordered top-first. */
 export interface RenderComposition {
@@ -16,6 +18,11 @@ export interface RenderCompositionLayer {
 export interface RenderCompositionClip {
   id: string
   jobId: string
+  pass?: RenderPass
+  opacity?: number
+  blend?: 'source-over' | 'screen' | 'multiply'
+  maskClipId?: string
+  invertMask?: boolean
   start: number
   inFrame: number
   outFrame: number
@@ -27,6 +34,9 @@ export interface RenderCompositionSource {
   frameCount: number
   fps: number
   startMs: number
+  settings?: { device: string }
+  passes?: readonly RenderPass[]
+  target?: { mode: string }
 }
 
 export const MAX_COMPOSITION_FRAMES = 1800
@@ -69,6 +79,8 @@ export function renderCompositionLength(composition: RenderComposition, sources:
 /** Reject invalid ranges, unresolved outputs and overlap inside one track. Tracks
  * may overlap each other, and adjacent clips share a half-open boundary. */
 export function validateRenderComposition(composition: RenderComposition, sources: ReadonlyMap<string, RenderCompositionSource>): void {
+  if (composition.layers.length > 16) throw new Error('Use at most 16 timeline layers.')
+  const clips = new Map(composition.layers.flatMap(layer => layer.clips.map(clip => [clip.id, clip] as const)))
   if (renderCompositionLength(composition, sources) > MAX_COMPOSITION_FRAMES)
     throw new Error(`The composition is limited to ${MAX_COMPOSITION_FRAMES} frames.`)
   for (const layer of composition.layers) {
@@ -76,6 +88,17 @@ export function validateRenderComposition(composition: RenderComposition, source
     for (const clip of [...layer.clips].sort((a, b) => a.start - b.start)) {
       const source = sources.get(clip.jobId)
       if (!source) throw new Error('A render in this timeline is unavailable.')
+      if (clip.pass && clip.pass !== 'beauty' &&
+        (!source.settings || !deliveredPasses({ ...source, settings: source.settings }).includes(clip.pass)))
+        throw new Error('This channel was not rendered.')
+      if (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1) ||
+        clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend))
+        throw new Error('Invalid clip opacity or blend mode.')
+      if (clip.maskClipId) {
+        const mask = clips.get(clip.maskClipId)
+        if (!mask || !['alpha', 'mask'].includes(mask.pass ?? '') || mask.jobId === clip.jobId ||
+            clip.pass && clip.pass !== 'beauty') throw new Error('Choose a coverage clip from another output or detach the mask first.')
+      }
       if (clip.inFrame < 0 || clip.outFrame > source.frameCount || clip.outFrame <= clip.inFrame || clip.hold < 1)
         throw new Error('Choose a valid source frame range.')
       if (clip.start < end) throw new Error('Place the clip in a free range or on another layer.')
@@ -84,18 +107,38 @@ export function validateRenderComposition(composition: RenderComposition, source
   }
 }
 
+type Sample = { jobId: string; index: number }
+export type RenderSample = Sample & Pick<RenderCompositionClip, 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean } }
+
+/** Resolve one half-open clip in composition time. A bound data clip is
+ * sampled even when its own grayscale preview layer is hidden. */
+function sample(clip: RenderCompositionClip, source: RenderCompositionSource | undefined, fps: number, index: number) {
+  if (!source) throw new Error('A render in this timeline is unavailable.')
+  if (index < clip.start || index >= clip.start + renderClipLength(clip, source, fps)) return
+  const offset = Math.floor((index - clip.start) * source.fps / fps)
+  return { jobId: source.id, index: Math.min(clip.outFrame - 1, clip.inFrame + offset) }
+}
+
 /** Find the visible sample in each layer, in painter order. The last source
  * sample at or before the requested instant is used at mixed frame rates. */
 export function renderCompositionFrame(composition: RenderComposition, sources: ReadonlyMap<string, RenderCompositionSource>, index: number) {
-  const result: { jobId: string; index: number }[] = []
+  const result: RenderSample[] = []
   for (const layer of [...composition.layers].reverse()) {
     if (!layer.visible) continue
     const clip = layer.clips.find(clip => index >= clip.start && index < clip.start + renderClipLength(clip, sources.get(clip.jobId), composition.fps))
     if (!clip) continue
-    const source = sources.get(clip.jobId)
-    if (!source) throw new Error('A render in this timeline is unavailable.')
-    const offset = Math.floor((index - clip.start) * source.fps / composition.fps)
-    result.push({ jobId: source.id, index: Math.min(clip.outFrame - 1, clip.inFrame + offset) })
+    const frame: RenderSample = sample(clip, sources.get(clip.jobId), composition.fps, index)!
+    if (clip.pass) frame.pass = clip.pass
+    if (clip.opacity !== undefined) frame.opacity = clip.opacity
+    if (clip.blend) frame.blend = clip.blend
+    if (clip.maskClipId) {
+      const mask = composition.layers.flatMap(layer => layer.clips).find(other => other.id === clip.maskClipId)
+      if (!mask) throw new Error('The mask clip is unavailable.')
+      const matte = sample(mask, sources.get(mask.jobId), composition.fps, index)
+      if (!matte && !clip.invertMask) continue
+      if (matte) frame.mask = { ...matte, invert: !!clip.invertMask }
+    }
+    result.push(frame)
   }
   return result
 }

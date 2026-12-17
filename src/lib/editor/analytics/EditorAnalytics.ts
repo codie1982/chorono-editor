@@ -7,7 +7,7 @@ import { analyticsCommands, analyticsLocation, analyticsMilestones, analyticsWor
 export type AnalyticsChoice = 'unknown' | 'allowed' | 'denied' | 'dismissed'
 const outputFormats = ['editor-json', 'runtime-json', 'legacy-runtime-json', 'web-player-json', 'html', 'clipboard',
   'png', 'jpeg', 'webp', 'svg', 'sequence', 'lottie-json', 'dotlottie', 'after-effects', 'video', 'audio',
-  'glb', 'model-file', 'game-web', 'mp4'] as const
+  'glb', 'model-file', 'game-web', 'mp4', 'mov', 'webm'] as const
 export type OutputFormat = typeof outputFormats[number]
 export interface OutputDelivery {
   readonly format: OutputFormat

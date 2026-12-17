@@ -58,7 +58,7 @@ export function FitMenu({ hasSelection, fullscreen, motionPathVisible, actions, 
   ]
 
   return (
-    <div style={{ maxHeight }} className="absolute bottom-full right-0 mb-1 min-w-[200px] overflow-y-auto
+    <div data-viewport-fit-menu style={{ maxHeight }} className="absolute bottom-full right-0 mb-1 min-w-[200px] overflow-y-auto
                     bg-gray-900 border border-gray-700 rounded shadow-xl
                     py-1 z-50 select-none">
       {items.map((it, i) => {

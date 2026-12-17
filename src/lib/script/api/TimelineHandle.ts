@@ -6,6 +6,7 @@ import type { CurveModifier } from '../../animation/modifiers/types'
 import { copyScriptData } from './scriptData'
 import { ensureLayerInTimeline } from '../../timeline/keyframeOps'
 import { assertTimelineEditTarget } from '../../timeline/authoring/timelinePropertyScope'
+import { assertFollowPathOffsetKey } from '../../timeline/authoring/followPathKeys'
 import { prepareTimelineKeyEdit, type TimelineKeyEdit } from '../../timeline/authoring/editTimelineKeys'
 import { prepareLayerPositionOffset } from '../../editor/viewportTransformEdits'
 
@@ -53,7 +54,8 @@ export class TimelineHandle {
   /** Shallowly configure one full target path; supplied arrays/objects replace
    * that field. Existing layer owners enter explicit timeline membership in
    * the same command. Feature-owned internal targets are rejected in the 2D
-   * authoring scope. Undo restores the complete original timeline. */
+   * authoring scope. Replaced Follow Path offset keys obey the same binding
+   * and finite-pixel rules as individual keys. Undo restores the original timeline. */
   track(target: string, patch: Partial<Omit<Track, 'target'>>): this {
     const prev = this.data
     const existing = prev.tracks.find(t => t.target === target)
@@ -62,6 +64,8 @@ export class TimelineHandle {
       label: `Update track ${target}`,
       execute: scene => {
         assertTimelineEditTarget(scene, this.id, target, this.ctx.timelineContext)
+        if (patch.keyframes && target.includes('.followPath.offset'))
+          for (const key of patch.keyframes) assertFollowPathOffsetKey(scene, target, key.value)
         const updated = { ...scene, timelines: scene.timelines.map(t => t.id !== this.id ? t : { ...t, tracks: existing ? t.tracks.map(tr => tr.target === target ? next : tr) : [...t.tracks, next] }) }
         const layerId = /^layers\.([^.]+)\./.exec(target)?.[1]
         return layerId && scene.layers.some(layer => layer.id === layerId) ? ensureLayerInTimeline(updated, this.id, layerId) : updated

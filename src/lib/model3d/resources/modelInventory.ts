@@ -1,4 +1,5 @@
-import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
+import { cartoonFilm } from '../material/toonSurface'
+import { MeshBasicMaterial, AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { ModelInventory, ModelMaterial, ModelNodeInfo } from '../content/types'
 import { indexModelMaterialSlots } from './indexModelMaterialSlots'
@@ -47,6 +48,15 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     alphaMode: material.alphaTest > 0 ? 'mask' : material.transparent ? 'blend' : 'opaque',
     alphaCutoff: material.alphaTest || .5, doubleSided: material.side === DoubleSide,
     normalStrength: material.normalScale.x, aoStrength: material.aoMapIntensity,
+  }
+  // KHR_materials_unlit still owns its glTF slot and base texture. Keep the
+  // original unlit appearance until the author explicitly enables lighting.
+  for (const [id, material] of Array.from(materials)) if (material instanceof MeshBasicMaterial) defaults[id] = {
+    toon:{...cartoonFilm,family:'unlit',outline:0},color:'#'+material.color.getHexString(),
+    roughness:1,metalness:0,opacity:material.opacity,map:textureIds.get(material.map!)??-1,
+    normalMap:-1,roughnessMap:-1,metalnessMap:-1,aoMap:-1,emissiveMap:-1,
+    alphaMode:material.alphaTest>0?'mask':material.transparent?'blend':'opaque',
+    alphaCutoff:material.alphaTest||.5,doubleSided:material.side===DoubleSide,
   }
   const nodes: ModelNodeInfo[] = []
   root.traverse(node => {

@@ -17,7 +17,7 @@ const vector = (v: any, scale = false): boolean => !!v && ['x', 'y', 'z'].every(
 const color = (v: unknown): boolean => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 /** Create an owned baseline from immutable import inventory. Stable IDs are glTF
  * indices, scoped to the SHA-256 of the exact imported bytes, never node names. */
-export function contentInstance(assetId: string, inventory: ModelInventory, name = 'Model'): ModelContentInstance {
+export function contentInstance(assetId: string, inventory: Pick<ModelInventory, 'revision' | 'nodes' | 'materials'>, name = 'Model'): ModelContentInstance {
   return { assetId, revision: inventory.revision, name, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1,
     nodes: Object.fromEntries(inventory.nodes.map(n => [n.id, { position: { ...n.position }, rotation: { ...n.rotation }, scale: { ...n.scale }, visible: n.visible }])),
     materials: structuredClone(inventory.materials) }

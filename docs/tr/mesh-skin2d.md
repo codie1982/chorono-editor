@@ -393,3 +393,188 @@ iptal edildiğinde veya temas girdileri değiştiğinde daha önce uygulanan
 harita korunur. Aynı haritada farklı hızlarda partikül kayıtları varsa ara
 tick'lerde yalnızca o anda ilerleyen kayıtlar okunur.
 Örnekleme ve Apply yaşam döngüsü için [simülasyon kitapçığı](references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf) s. 9, 24–26 ve 44–46.
+
+## v0.6.3 · Mesh2D bağlantıları ve seçim kapsamı
+
+**Edit Mesh → Edge (2)** içinde tek bir dörtgenin karşılıklı iki kenarını
+veya kesintisiz bir dörtgen şeridinin uçlarını seçin. **Connect Edges** ile
+önizlemeyi açın. **Segments** her dörtgende oluşacak yeni iç kenar sayısıdır
+(1–32). **Pinch** aralığı merkez etrafında daraltır, negatif değer genişletir.
+**Slide** kalan serbest payın yüzdesi kadar kaydırır. İkisi de −99 ile 99
+arasındadır. Kenar dışına taşan dağılım, belirsiz şerit, komşu iki kenar,
+gizli çizim köşegeni ve farklı UV'li çakışan uçlar reddedilir. Üçgende
+**Split Edge** kullanın. **Apply** tek Undo adımı yazar. **Cancel** ve Esc
+taslağı kapatır. Hızlı araç ve sağ tık komutları mevcut değerlerle doğrudan
+uygular. Değişiklikler mevcut Edit Mesh satırında yeniden oynatılır.
+
+**Vertex (1) → Add Vertex** açıkken kenara veya yüz içine tıklayın. Kenara
+iki komşunun paylaştığı tek nokta eklenir. İçerideki nokta eski üçgenin
+barycentric UV koordinatını alır. Her tıklama ayrı geri alınır. Esc aracı
+kapatır. Sahipsiz nokta eklenmez. **Connect Vertices** bir dörtgenin
+karşılıklı iki köşesini birleştirir. **Collapse Vertices** ortak bir kenarın
+iki ucunu orta noktaya taşır. **Break Vertices** ayrılacak tek yüzün tüm
+köşeleri seçiliyken paylaşılan noktaları aynı konum ve UV ile çoğaltır.
+**Delete Vertex** noktaya bağlı yüzleri kaldırır, boşluğu doldurmaz.
+
+**Smooth** bileşen düzeyinde seçili ortak köşelere birer kez Laplace
+gevşetmesi uygular. Kenarlar, yüzler ve sınırlar aynı köşeyi paylaşıyorsa
+komşu yüzler de hareket eder. **Keep boundary** dış sınırı ve delikleri
+korur. Pin ve Unpin yalnız seçili köşeleri değiştirir. Mevcut pin, Skin,
+deformasyon veya Z bağı kaldırılmadan topoloji değiştirilemez.
+
+| Kapsam | Kullanılabilen işlemler |
+| --- | --- |
+| Vertex, Edge, Face, Border | Seçilen köşelere Smooth, düzlemsel deformasyonlar ve Edit Mesh dönüşümleri |
+| Object veya katman | Smooth, Subdivision, Edit Mesh, UV Map, Deformation Clip, Dynamic Mesh, düzlemsel deformasyonlar ve Mirror |
+| Perspective | Mevcut 2.5D dönüşümler |
+| Flat görünüm | Texture alanından doku seçimi, etkin UV Map satırında Edit UV veya T |
+
+MCP `edit_mesh2d_topology` ve SceneAPI `layer.geometry2d('edit_mesh2d_topology', options)`
+aynı doğrulamayı kullanır. `ids` ve `topologyHash` güncel seçimden gelir.
+`connectEdges` için `segments`, `pinch`, `slide` verilebilir. `addVertex` bir
+yüz kimliği ve yerel piksel cinsinden `x`, `y` alır. Kenar için
+`split_mesh2d_edge` kullanılır. Diğer yeni eylemler `connectVertices`,
+`collapseVertices`, `breakVertices` ve `deleteVertex` köşe kimliklerini
+alır. Bağlantı değişiklikleri statik kaynak komutlarıdır. Timeline, FX,
+Wire ve State Machine bu yapısal seçimleri anahtarlamaz.
+
+[Mesh2D Topology v1](references/mesh2d-topology-v1.pdf) s. 4–15, 19,
+25–29 ve 32–33 ile uyumlu olarak X sağa, Y aşağı yerel piksellerde
+pozitif işaretli alan korunur. `MeshSelectionRoutes` karşılıklı kenarları,
+`MeshUVSampler` yüz içi UV'yi, `MeshModelingTopology` geçerliliği denetler.
+Sürekli bir kenarda konum ve UV aynı `(1−t)a + tb` katsayılarını kullanır.
+Yüz köşesi başına yeni UV kaydı oluşturulmaz. 400 × 200 px tek dörtgende
+3 kesit x=100, 200, 300 px ve U=0,25 / 0,50 / 0,75 verir. Sonuç 10 köşe,
+4 dörtgen ve 80.000 px² alandır. Bu örnek `quadEditing.test.ts` içinde
+ters seçim, komşu yüz ve dikiş reddi ile birlikte sınanır.
+
+### Kenar, yüz ve sınır işlemleri
+
+Edit Mesh panelinde işlem seçildiğinde önizleme hazırlanır. Apply tek bir
+geçmiş kaydı oluşturur. Cancel geçici sonucu bırakır. Hızlı viewport araçları
+geçerli ayarlarla doğrudan uygulanır. MCP ve SceneAPI için aynı komutun adı
+`edit_mesh2d_topology` olarak kalır. Örneğin tek bir kenardan kesim başlatmak
+için güncel `topologyHash` ve `ids: [edgeId]` ile
+`action: 'loopCut', segments: 2` gönderilir.
+
+- **Edge** içinde `divideEdge` bir kenara ara noktalar ekler. `loopCut` tek
+  kenardan karşı kenarlar üzerinden açık dörtgen şeridini bulur. İkisi de
+  Connect ile aynı Segments, Pinch ve Slide ayarlarını kullanır. Üçgende Split
+  Edge kullanılabilir. `slideEdge` iki komşu dörtgenin raylarını izler.
+  `slide` yüzdesinin işareti yönü seçer. `chamferEdge` iki ucunda da serbest
+  sınır bulunan iki dörtgen arasına bir şerit ekler. `extrudeEdge` bir sınır
+  kenarını dışarı taşır. `bridgeEdges` karşılıklı iki açık kenarı birleştirir.
+  `collapseEdge` uçları kaynaştırır. `removeEdge` iki üçgenin ortak köşegenini
+  kaldırıp tek dörtgen üretir.
+- **Face** içinde `insetFace` dışbükey yüzün içine bir çerçeve ekler.
+  `extrudeFace` ayrık yüzü düzlemde genişletir. Z derinliğini değiştirmez.
+  `subdivideFace` merkezi köşelere bağlar. `triangulateFace` mevcut köşegeni
+  gerçek kenara dönüştürür. `flipFace` dörtgenin köşegenini değiştirir.
+  Mesh2D pozitif yüz yönünü zorunlu tutar. `detachFace` ortak köşeleri
+  kopyalar. `mapFaceUV` gerektiğinde aynı ayırmayı yapar ve yüzün yerel
+  kutusunu 0–1 UV aralığına eşler. Böylece komşu yüzlerin UV'leri korunur.
+- `assignFaceMaterial` bir yüz kimliği ve `color` veya `textureAssetId` alır.
+  Tek yüzlü nesnede görünüm yerinde değişir. v1 her mesh için tek malzeme
+  sakladığından birden çok yüz varsa seçili yüz kendi standart Mesh2D
+  katmanına taşınır. Üst nesne, konum, UV ve çizim sırası korunur. Ayrılan
+  parça bağımsızdır. Animasyonlu kaynakta bu ayırma reddedilir.
+- **Border** iç veya dış döngüyü tek tıklamayla seçer. `extrudeBorder`
+  tek döngüyü genişletir. `bridgeBorders` eşit sayıda köşeye sahip bir
+  delikle içindeki tek adayı bağlar. `createBorderShape` seçilen sınırdan
+  kapalı, bağımsız bir spline oluşturur. Bu üç işlem API üzerinden Border ID
+  alır. Fill için `fillFrom: 'border'` kullanılır. Mesafeler yerel pikseldir.
+  Bağlı Skin, pin, deformasyon veya uzamsal kaynaklar otomatik çözülmez.
+
+[Mesh2D Topology v1](references/mesh2d-topology-v1.pdf) s. 4–20 ve 25–33
+için ortak doğrulama `MeshModelingTopology`, `MeshUVSampler` ve
+`Mesh2DBoundaryRingExtractor` ile yapılır. Yeni dış UV değeri komşu üçgenin
+afin devamıdır. Offset köşesindeki birim normaller n ve m için öteleme
+`d(n+m)/(1+n·m)` olur. Payda 1e−8 altındaysa köşe reddedilir.
+`componentTools.test.ts` 100×100 px yüzün 10 px dışarı taşındığında
+14.400 px² verdiğini ve ada köprüsünün 82.500 px² yüzeyi 90.000 px²
+yaptığını doğrular. `meshConstruction.test.ts` ayrıca geri alma, yeniden
+oynatma, taşınabilir kayıt ve derlenmiş çalışma zamanı çıktısını denetler.
+
+### Düzlemsel modifier'lar
+
+`edit_2d_modifier_stack` kaydı üzerinden erişilen `meshBend`, `meshTwist`,
+`meshTaper`, `meshSqueeze`, `meshStretch`, `meshSkew`, `meshWave`,
+`meshNoise`, `meshRipple`, `meshRelax` ve `meshUVWarp` tüm nesneye veya
+seçilen köşelere uygulanır. `meshMirror` tüm nesneyi yerel eksene göre
+yansıtır. Aynı köşe kimlikleri ve UV değerleriyle yüz yönünü düzeltir.
+Kopya veya örtük dikiş kaynağı oluşturmaz. Bu işlemler Flat görünümdeki
+düzleme aittir. Mevcut Perspective 2.5D işlemleri bağımsız kalır.
+
+`planarDeform.ts` içinde yerel pivot çevresindeki eksen boyunca uzaklık s,
+enine uzaklık v, etki mesafesi L yerel pikseldir. Bend eğriliği
+`k = angleRad/L` ve merkez çizgisi `(sin(ks)/k, (1−cos(ks))/k)`
+ile hesaplanır. Etki aralığı dışında teğet devam eder. Twist açısı
+merkezden L'ye doğrusal azalır. Göreli miktarlar yüzde, açılar derece,
+dalga boyu yerel piksel, UV Warp genliği UV birimidir. Sıfır etki girdiyi
+korur. Yüz katlanması ve sınır kesişimi doğrulamadan geçmez.
+Relax sınırı sabit tutarak ters uzunluk ağırlıklı komşu ortalamasına yaklaşır.
+
+[Simülasyon ve Deformasyon v1.1](references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf)
+s. 3, 24–25, 37 ve 52'deki tekrarlanabilirlik koşuluna uygun olarak Wave,
+Noise ve Ripple verilen fazı doğrudan değerlendirir. Noise aynı seed ve fazda
+aynı sonucu üretir. Bu statik fonksiyonlar zaman adımı veya fizik önbelleği
+tutmaz. Faz animasyonu kayıtlı modifier parametre kanalını kullanır.
+`PlanarMeshModifier.test.ts` 400 px etki mesafesi ve 90° için 800/π px
+yarıçapı, iki ekseni, sınır korumasını, seed tekrarını ve iki ardışık
+yansımanın ilk geometriye dönüşünü bağımsız olarak sınar.
+
+### FFD kafesi ve modifier listesi
+
+Edit & Modifiers içinde bir satır seçince tek ayar formu listenin altında
+açılır. Arama kutusuna modifier adını veya kategorisini yazıp Enter'a basın.
+Uzun listede 4, 6, 10 veya 16 komşu satır gösterilebilir. Tüm satırları
+açmak için Show all kullanılır. Sürükleme veya ok düğmeleri sıralamayı
+değiştirir. Adı değiştirmek için çift tıklayın. Sağ tık menüsünde çoğaltma
+yeni kimlik üretir, tanımlı değerleri kopyalar ve anahtarlarla Wire
+bağlantılarını ilk satırda bırakır. Execute Stack mevcut sonucu yeniden
+değerlendirir. Collapse stack sonucu düzenlenebilir kaynak olarak sabitler.
+Bekleyen taslak önce uygulanmalı veya iptal edilmelidir.
+
+Bir Mesh2D seçip Flat görünümde Add modifiers → FFD / Lattice kullanın.
+2×2 ile 6×6 arasındaki hazır seçenekler ve 2–8 arası özel satır ve sütun
+değerleri kontrol noktalarını sayar. Edit Lattice ile açılan kafeste
+Shift ile çoklu seçim, Alt ile geçici Snap iptali yapılır. Sayısal X ve Y
+değerleri yerel piksel cinsindendir. Reset Lattice taslağı sıfırlar.
+Cancel kaynağı korur. Apply Lattice işlemi tek Undo adımıdır. UV Map
+formundaki Link scale ratio iki ekseni tek işlemde orantılı günceller.
+
+| Düzey | FFD etki alanı |
+| --- | --- |
+| Object | Kafesin tamamı ve tüm geometri |
+| Vertex | Yalnız seçili köşeler |
+| Edge, Face, Border | Seçimdeki farklı köşeler birer kez, komşu yüzlerle paylaşılanlar dahil |
+
+`src/lib/geometry/mesh2d/modeling/lattice.ts` girdi sınırlarına göre köşeyi
+(u,v) aralığına normalize eder. Genişlik ve yükseklik 10⁻⁸ px'i geçmelidir.
+C sütun, R satır için yer değiştirme
+`Δ = Σᵢⱼ Bᵢ^(C−1)(u) Bⱼ^(R−1)(v) ΔPⱼᵢ` olarak hesaplanır.
+Bernstein ağırlıkları Pascal bağıntısı ile hesaplanır. Eşit (+12,−8)
+ötelemeler aynı sonucu verir. 3×3 kafeste merkez kontrolü +40 px hareket
+ettiğinde merkez köşenin X konumu 40×0,5×0,5 = 10 px artar. Kafes yeni
+köşe eklemez. Tek dörtgende orta kontrolün etkisi görülmeyebilir. Önce
+Connect Edges veya Subdivision ile ara köşe üretilebilir.
+
+[Mesh2D Topology v1](references/mesh2d-topology-v1.pdf) §§1–3, 8.2–14
+ve Ek B, s. 4–8 ve 18–33 kapsamındaki topoloji, UV ve sınır sözleşmeleri
+kullanılır. Kafes girişindeki bağlantı kimliği değişirse işlem reddedilir.
+Geçersiz yüzler, kesişen sınırlar ve 2048 köşeyi aşan sınır kontrolleri
+değişiklik yayımlanmadan durur. Simülasyon ve Deformasyon v1.1 s. 3,
+24–25, 37, 52 kapsamında her kare önceki kareden bağımsız hesaplanır.
+CPU konumları üretir. Çizim katmanı aynı konumları tüketir.
+
+| Yüzey | Sözleşme |
+| --- | --- |
+| Timeline ve Wire | Örnek kanal `modifierStack.<id>.settings.p0_0X`. Sıfır tabanlı satır, sütun ve X/Y ekseni kalıcıdır. Yalnız etkin kafes adresleri sunulur. |
+| FX ve State Machine | Sayısal alanda tek seferlik hesap kullanılabilir. Canlı bağımsız formül ve doğrudan yapısal değişiklik sunulmaz. State Machine ilgili sahne zaman çizelgesinin anahtarlarını oynatabilir. |
+| MCP ve SceneAPI | `edit_2d_modifier_stack` içinde `{kind:'add',type:'meshFFD'}`. Satır kimliğini yeniden okuyup `{kind:'settings',modifierId,values:{p0_0X:12}}` veya `{kind:'duplicate',modifierId}` uygulayın. QuickJS aynı işlemi `layer.geometry2d('edit_2d_modifier_stack',{operation})` ile çağırır. |
+| Çözünürlük | `columns` ve `rows` yapısaldır. Değişiklik için sıfırlanmış kafes gerekir. Anahtar veya Wire varsa mevcut kafesi koruyup ayrı FFD ekleyin. |
+| Kayıt ve çıktı | Sahne JSON'u kontrol değerlerini ve kanalları saklar. Raster kareler değerlendirilmiş sonucu kullanır. Runtime JSON statik geometriyi kabul eder. Animasyonlu modifier için kareyi sabitleyin veya raster dışa aktarın. |
+
+`MeshLattice.test.ts` E6 akışında bir dörtgende üç Connect kesimi,
+UV Map, FFD, yeniden açma, ters zaman sırası, yeniden sıralama, devreden
+çıkarma, geri alma ve çıktı sınırlarını denetler.

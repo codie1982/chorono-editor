@@ -30,6 +30,7 @@ export class ResidentResourceCache<T> {
   private readonly entries = new Map<string, Entry<T>>()
   private readonly retained = new Set<Entry<T>>()
   private readonly tickets = new WeakSet<ResourceReservation>()
+  private readonly unpinned = new Set<() => void>()
   private readonly local: ResourceBudget
   private readonly allocator: ResourceAllocator
   private readonly maxIdleMs: number
@@ -83,6 +84,26 @@ export class ResidentResourceCache<T> {
     const entry: Entry<T> = { key: null, source, value, ticket, pins: 0, releasedAt: 0, failed: false }
     this.retained.add(entry); this.tryDrop(entry)
   }
+  /** Wait for protected bytes to fall far enough to retry a failed reservation.
+   * This is a notification, never a reservation. Resolve also on timeout (ms)
+   * or cancellation. The caller rechecks its signal and both budget scopes.
+   * Only final pin releases can make a retained value reclaimable. */
+  waitForUnpin(bytes: number, timeoutMs: number, signal: AbortSignal): Promise<void> {
+    const fits = () => this.local.getSnapshot().protectedBytes + bytes <= this.maxBytes
+    if (signal.aborted || fits()) return Promise.resolve()
+    return new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        this.unpinned.delete(check)
+        resolve()
+      }
+      const check = () => { if (fits()) finish() }
+      const timer = setTimeout(finish, timeoutMs)
+      this.unpinned.add(check)
+      signal.addEventListener('abort', finish, { once: true })
+    })
+  }
   /** Cache hit owns one pin; diagnostics/peek never refresh idle lifetime. */
   acquire(key: string): ResourceLease<T> | undefined { const entry = this.entries.get(key); return entry ? this.pin(entry) : undefined }
   /** Remove only the exact current value. Late cancelled delivery cannot evict
@@ -122,8 +143,11 @@ export class ResidentResourceCache<T> {
       if (released) return
       released = true; entry.pins--
       if (entry.pins) return
-      if (entry.key === null || this.maxIdleMs === 0) { this.tryDrop(entry); return }
-      entry.releasedAt = Date.now(); entry.ticket.allowReclaim(() => this.drop(entry)); this.scheduleCleanup()
+      if (entry.key === null || this.maxIdleMs === 0) this.tryDrop(entry)
+      else {
+        entry.releasedAt = Date.now(); entry.ticket.allowReclaim(() => this.drop(entry)); this.scheduleCleanup()
+      }
+      this.unpinned.forEach(check => check())
     } }
   }
   /** Only lookup identity is invalidated while a consumer still owns a pin. */

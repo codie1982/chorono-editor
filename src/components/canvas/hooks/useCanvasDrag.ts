@@ -104,7 +104,7 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
         if (!prepared.ok) throw new Error(prepared.reason)
         drag.targets = prepared.targets
       }
-      const bounds = prepareBounds(depth25DInspectionScene(base,editor.viewportProjection??(base.composition.depth25d?.enabled?'perspective':'flat2d')), drag, start.timeMs ?? 0, start.overrides, start.snapLayerIds, start.meshDeformations)
+      const bounds = prepareBounds(depth25DInspectionScene(base,editor.viewportProjection??(base.composition.depth25d?.enabled?'perspective':'flat2d')), drag, start.timeMs ?? 0, start.overrides, start.snapLayerIds, start.meshDeformations, start.engineRef.current?.geometryKinds)
       const movingVertices = drag.kind === 'meshGeometry' ? drag.vertexIds ?? drag.originalLayer.mesh2d?.geometry.topology.vertexIds
         : drag.kind === 'splinePoint' ? drag.pointIds ?? [drag.pointId]
         : drag.kind === 'splineGeometry' ? drag.pointIds : undefined
@@ -160,7 +160,7 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
           }
           const snap = live.snapRef.current
           const zoom = Math.min(1 / scale.sx, 1 / scale.sy), engine = live.engineRef.current
-          const context = { canvasWidth: live.compositionRef.current.width, canvasHeight: live.compositionRef.current.height,
+          const context = { ...bounds.snapContext, canvasWidth: live.compositionRef.current.width, canvasHeight: live.compositionRef.current.height,
             otherLayers: bounds.others, parentBounds: bounds.parents, customGuides: readSceneGuides(snapshot).guides, zoom }
           return previewGeometryDrag({ base: snapshot, drag, event, delta,
             snap: { grid: snap.master && snap.grid, pixel: snap.master && snap.pixel, size: snap.size },
@@ -226,6 +226,7 @@ function prepareBounds(
   overrides?: OverrideMap,
   snapLayerIds?: ReadonlySet<string>,
   meshDeformations?: MeshDeformationBindings,
+  kinds?: SnapEngine['geometryKinds'],
 ): DragWorldBounds {
   if (drag.kind !== 'move' && drag.kind !== 'resize' && !(drag.kind === 'scaleAxis' && drag.selectionResize)) return { moving: null, others: [] }
   const roots = drag.kind === 'resize' ? [drag.layerId] : drag.targets?.map(target => target.id) ?? (drag.kind === 'move' ? drag.movingLayers.map(mover => mover.id) : [drag.layerId])
@@ -236,6 +237,6 @@ function prepareBounds(
     const value = layer ? bounds(layer) : null
     return value ? unionBounds(union, value) : union
   }, null)
-  const context = prepareSceneSnapContext(scene, timeMs, overrides, roots, snapLayerIds)
-  return { moving, others: context.otherLayers, parents: context.parentBounds }
+  const context = prepareSceneSnapContext(scene, timeMs, overrides, roots, snapLayerIds, false, false, kinds)
+  return { moving, others: context.otherLayers, parents: context.parentBounds, ...(kinds?.length && { snapContext: context }) }
 }

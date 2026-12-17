@@ -24,6 +24,8 @@ export interface ModifierField {
   readonly step?: number
   /** Whole-number input. Bounds still apply independently of the step size. */
   readonly integer?: boolean
+  /** Authoring structure, excluded from animated channels. */
+  readonly structural?: boolean
   /** Declared default for a scalar setting omitted from older recipe records. */
   readonly animationDefault?: number | boolean | string
   /** Saturate literal input at the field's inclusive UI limits. */

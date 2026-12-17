@@ -1,0 +1,16 @@
+import { scriptRenderTools } from './model3d/renderSchema'
+import { materialMethods } from './model3d/materialTools'
+import { imageMethods } from './image/tools'
+
+/** Closed QuickJS allowlist. Only the outer call may supply transport credentials. */
+export const desktopMethods = { render:scriptRenderTools, image:imageMethods, material:materialMethods, uv:{read:"get_model3d_uv",edit:"edit_model3d_uv"} } as const
+type Group = keyof typeof desktopMethods
+export type DesktopRequest = { name: string, input: Record<string,unknown> }
+
+/** Resolve only own properties from the advertised host operation groups. */
+export function desktopTool(op:string) {
+  const [,group,key] = op.split('.')
+  if (!Object.hasOwn(desktopMethods,group)) return
+  const methods:Readonly<Record<string,string>> = desktopMethods[group as Group]
+  if (Object.hasOwn(methods,key)) return methods[key]
+}

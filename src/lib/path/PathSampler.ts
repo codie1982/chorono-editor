@@ -60,13 +60,19 @@ export class PathLengthTable {
     const a = this.samples[lo]
     const b = this.samples[hi]
     const t = (length - a.length) / Math.max(1e-9, b.length - a.length)
+    // Interpolate directions across the ±180° seam. At an exact reversal
+    // the orientation is ambiguous, so use the incoming tangent.
+    let tx = a.tangentX + (b.tangentX - a.tangentX) * t
+    let ty = a.tangentY + (b.tangentY - a.tangentY) * t
+    const magnitude = Math.hypot(tx, ty)
+    if (magnitude < 1e-12) { tx = a.tangentX; ty = a.tangentY }
+    else { tx /= magnitude; ty /= magnitude }
     return {
       length,
       x: a.x + (b.x - a.x) * t,
       y: a.y + (b.y - a.y) * t,
-      tangentX: a.tangentX + (b.tangentX - a.tangentX) * t,
-      tangentY: a.tangentY + (b.tangentY - a.tangentY) * t,
-      angle:    a.angle    + (b.angle    - a.angle)    * t,
+      tangentX: tx, tangentY: ty,
+      angle: Math.atan2(ty, tx) * 180 / Math.PI,
     }
   }
 }
@@ -100,7 +106,11 @@ export class PathSampler {
     let prevDy   = 0
 
     const push = (x: number, y: number, dx: number, dy: number) => {
-      const len = Math.hypot(dx, dy) || 1
+      // A collapsed end handle has a zero derivative. Use the last chord
+      // or the previous direction for a repeated sample.
+      if (dx === 0 && dy === 0) { dx = x - prevX; dy = y - prevY }
+      if (dx === 0 && dy === 0) { dx = prevDx; dy = prevDy }
+      const len = Math.hypot(dx, dy)
       const ux  = dx / len
       const uy  = dy / len
       samples.push({
@@ -113,14 +123,25 @@ export class PathSampler {
       prevDx = ux; prevDy = uy
     }
 
-    for (const cmd of path.commands) {
+    for (let index = 0; index < path.commands.length; index++) {
+      const cmd = path.commands[index]
       switch (cmd.type) {
-        case 'M':
-          // Start a fresh subpath — emit the start point with a default tangent.
+        case 'M': {
           curX = startX = cmd.x
           curY = startY = cmd.y
-          push(curX, curY, prevDx, prevDy)
+          // The first distinct control point determines the outgoing tangent,
+          // even for a cubic whose first handle coincides with its anchor.
+          const next = path.commands[index + 1]
+          let dx = 0, dy = 0
+          if (next && next.type !== 'M' && next.type !== 'Z') {
+            if ('x1' in next) { dx = next.x1 - curX; dy = next.y1 - curY }
+            if (!dx && !dy && 'x2' in next) { dx = next.x2 - curX; dy = next.y2 - curY }
+            if (!dx && !dy) { dx = next.x - curX; dy = next.y - curY }
+          }
+          if (dx || dy) push(curX, curY, dx, dy)
+          else push(curX, curY, prevDx, prevDy)
           break
+        }
 
         case 'L':
           this.sampleLine(curX, curY, cmd.x, cmd.y, samplesPerCurve, (sx, sy, dx, dy) => {

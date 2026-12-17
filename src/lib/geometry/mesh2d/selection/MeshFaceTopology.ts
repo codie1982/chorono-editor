@@ -1,3 +1,4 @@
+import type { Mesh2DAdjacency } from '../Mesh2DAdjacencyBuilder'
 import type { Mesh2DGeometry, Mesh2DSource } from '../../../types/mesh2d'
 
 export interface MeshEditFace {
@@ -58,4 +59,12 @@ export function meshFaceQuads(geometry: Mesh2DGeometry, source?: Mesh2DSource): 
     cells.push(a, b, c, d)
   }
   return cells
+}
+
+
+/** Exclude renderer-only diagonals before using logical stable edge IDs
+ * for selection or replaying an Edit Mesh command. */
+export function meshLogicalEdges(adjacency: Mesh2DAdjacency, topology: MeshFaceTopology, ids: readonly string[]) {
+  return adjacency.edges.filter(edge => !topology.hiddenDiagonals.has(meshEdgeKey(...edge.vertices))).map(edge => ({
+    id: JSON.stringify(edge.vertices.map(i => ids[i])), a: edge.vertices[0], b: edge.vertices[1] }))
 }

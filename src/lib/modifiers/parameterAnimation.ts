@@ -34,6 +34,7 @@ function validSetting(field: ModifierField, value: unknown): value is ParameterV
 }
 
 function channelForField(record: ModifierRecord, field: ModifierField, modifierLabel: string): ModifierParameterChannel | null {
+  if (field.structural) return null
   const value = record.settings[field.key] ?? field.animationDefault
   return validSetting(field, value)
     ? { record, field, path: modifierParameterPath(record.id, field.key), value, label: `${record.name ?? modifierLabel} · ${field.label}` }

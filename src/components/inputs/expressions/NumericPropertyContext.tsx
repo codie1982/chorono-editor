@@ -6,7 +6,6 @@ import type { ExternalTimelineTime, OverrideMap } from '@/lib/evaluator'
 import type { ParamValueMap } from '@/lib/runtime/paramResolver'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import { assertExpressionTarget } from '@/lib/editor/inputExpressions/ExpressionAuthoringGuard'
-import { keyedChannelPalette } from '@/lib/timeline/keyedChannelPalette'
 import { sameKeyTime } from '@/lib/timeline/authoring/keyTimePolicy'
 import { authoringTime } from '@/lib/timeline/authoring/timelineNavigation'
 import type { ExpressionValueType } from '@/lib/core/expression/ExpressionValue'
@@ -69,19 +68,30 @@ export function formulaControlBlocked(input: NumericPropertyInput, kind: Express
   } catch { return true }
 }
 
+const corners = ['left top', 'right top', 'left bottom', 'right bottom']
+const cornerStyle: CSSProperties = {
+  backgroundImage: Array(8).fill('linear-gradient(#ff454d,#ff454d)').join(','),
+  backgroundSize: '8px 2px, 2px 8px',
+  backgroundPosition: corners.flatMap(position => [position, position]).join(','),
+  backgroundRepeat: 'no-repeat',
+  backgroundOrigin: 'border-box',
+  borderColor: 'transparent',
+}
+
 /** Mirror the active timeline's exact addressed key state on this control.
- * The dashed border distinguishes a keyed channel between keys from a solid
- * border at the current playhead. A description conveys both without color. */
+ * Leave the channel unmarked between keys. Short corner strokes keep
+ * the focus ring, fill and expression controls visible. */
 export function keyedPropertyProps(input: NumericPropertyInput | null): {
-  style?: CSSProperties; 'data-keyframe-state'?: 'animated' | 'key-at-playhead'; 'aria-description'?: string
+  style?: CSSProperties; 'data-keyframe-state'?: 'key-at-playhead'; 'aria-description'?: string
 } {
   const track = input?.keyedTracks?.get(input.path)
   if (!track) return {}
   const localTime = input?.keyTimeMs
   const exact = localTime !== undefined && track.keyframes.some(key => sameKeyTime(key.timeMs, localTime))
+  if (!exact) return {}
   return {
-    style: { borderColor: keyedChannelPalette(track.target).border, borderStyle: exact ? 'solid' : 'dashed' },
-    'data-keyframe-state': exact ? 'key-at-playhead' : 'animated',
-    'aria-description': exact ? 'Keyframe at playhead' : 'Animated property',
+    style: cornerStyle,
+    'data-keyframe-state': 'key-at-playhead',
+    'aria-description': 'Keyframe at playhead',
   }
 }

@@ -7,7 +7,7 @@
 // a layer-list right-click later.
 
 import type { Layer } from '@/lib/types'
-import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
+import { addableChannels } from '@/lib/timeline/authoring/keyableChannels'
 import { keyableChannels } from '@/lib/timeline/authoring/keyableChannels'
 import type { MenuItem } from '@/components/ui/ContextMenu'
 import { buildAddLayerMenu } from '@/components/layers/add/buildAddLayerMenu'
@@ -306,10 +306,8 @@ function buildAnimateSubmenu(
 ): MenuItem[] {
   const channels = selection.length > 1 ? selection.map(member =>
     new Set(keyableChannels(member, [], 'all', new Set()).map(channel => channel.path))) : null
-  const allowed = ANIMATABLE_PROPERTIES.filter(
-    (p) => selection.every(member => isPropertyAnimatableOn(p, member.type))
-      && (!channels || channels.every(paths => paths.has(p.path))),
-  )
+  const allowed = addableChannels(layer, new Set()).filter(p =>
+    !channels || channels.every(paths => paths.has(p.path)))
   const byGroup = new Map<string, typeof allowed>()
   for (const p of allowed) {
     const arr = byGroup.get(p.group) ?? []

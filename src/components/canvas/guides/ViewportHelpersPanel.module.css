@@ -12,8 +12,13 @@
 
 .group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .group legend, .heading { margin-bottom: 8px; font-weight: 600; }
-.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; }
-.tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); gap: 6px; }
+.category { margin-bottom: 6px; min-width: 0; }
+.category summary { cursor: pointer; padding: 5px 2px; color: var(--desktop-muted, #a9b8cc); }
+.category summary:focus-visible { outline: 2px solid var(--desktop-focus, #84c1ff); outline-offset: -2px; }
+.tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(114px, 100%), 1fr)); gap: 6px; }
+.tools .control { display: flex; align-items: center; gap: 6px; justify-content: flex-start; overflow-wrap: anywhere; }
+.tools .control[aria-pressed='true'] { box-shadow: inset 3px 0 var(--desktop-focus, #84c1ff); }
+@media (pointer: coarse) { .tools .control, .category summary { min-height: 44px; } }
 .control {
   min-width: 0;
   min-height: 30px;

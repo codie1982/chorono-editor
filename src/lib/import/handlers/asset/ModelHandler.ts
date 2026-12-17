@@ -21,7 +21,7 @@ export class ModelHandler extends BaseImportHandler {
    * survive until metadata validation finishes and release on every failure. */
   private async inspect(file: File, execution?: ImportExecution) {
     checkImportExecution(execution)
-    if (file.size > MAX_MODEL_BYTES) throw new Error('3D models must be at most 16 MiB.')
+    if (file.size > MAX_MODEL_BYTES) throw new Error(`3D models must be at most 16 MiB. This file is ${(file.size / 1024 ** 2).toFixed(1)} MiB. Keep the original and select a smaller self-contained GLB for preview.`)
     const input = await this.reader.readResponse(new Response(file.stream()), execution)
     try { checkImportExecution(execution); const info = readModelDocument(input.buffer); return { estimatedBytes: info.estimatedBytes, warnings: info.warnings, emptyScene: info.json.scenes?.[info.json.scene ?? 0]?.extras?.choronoEmptyScene === true } } finally { input.release() }
   }

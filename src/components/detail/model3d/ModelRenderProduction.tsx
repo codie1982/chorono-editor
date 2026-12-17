@@ -8,6 +8,8 @@ import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRend
 import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { planModelRenderSequence, type ModelRenderShot } from '@/lib/model3d/render/modelRenderSequence'
+import { ModelRenderLayers } from './ModelRenderLayers'
+import { deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderShots, type RenderCameraOption } from './ModelRenderShots'
 import { ModelRenderSequencePreview, type RenderSequenceSample } from './ModelRenderSequencePreview'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -16,6 +18,7 @@ import styles from './ModelRenderWorkspace.module.css'
 
 /** One job's source leases, held until its last frame is uploaded or preparation ends. */
 export interface ModelRenderCapture {
+  modelSourceHash?: string
   capture(timeMs: number, width: number, height: number, cameraId?: string): Promise<Uint8Array>
   release(): void
 }
@@ -45,11 +48,12 @@ export const renderEngineLabels: Record<DesktopRenderer, string> = {
 }
 
 /** Capture the current draft for the native queue with the selected output renderer. */
-export function ModelRenderProduction({ source, settings, environment, onEnvironment, disabled, blocker, cameraBlocker, cameras, renderer, engineSettings, cameraSettings, children }: {
+export function ModelRenderProduction({ source, settings, environment, onEnvironment, onBackground, disabled, blocker, cameraBlocker, cameras, renderer, engineSettings, cameraSettings, children }: {
   source: ModelRenderProductionSource
   settings: ModelRenderSettings
   environment?: ModelEnvironment
   onEnvironment(next: ModelEnvironment): void
+  onBackground(value: 'transparent' | 'opaque' | 'hdri'): void
   disabled?: boolean
   blocker: string
   cameraBlocker: string
@@ -62,6 +66,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const env = environment ?? defaultModelEnvironment()
   const [range, setRange] = useState<NonNullable<DesktopRenderJob['range']>>('frame')
   const [autoSave, setAutoSave] = useState(false)
+  const [passes, setPasses] = useState<RenderPass[]>(['beauty'])
+  const [jobCamera, setJobCamera] = useState('')
   const [shots, setShots] = useState<ModelRenderShot[]>([])
   const [renderScope, setRenderScope] = useState<'scene' | 'only' | 'exclude'>('scene')
   const [requestedTime, setRequestedTime] = useState<number>()
@@ -81,6 +87,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setRange(saved.range ?? (saved.frameCount > 1 ? 'animation' : 'frame'))
     if (saved.shots) setShots(saved.shots.map(({ cameraId, firstFrame, lastFrame }) => ({ cameraId, firstFrame, lastFrame })))
     setRenderScope(saved.target?.mode ?? 'scene')
+    setJobCamera(saved.cameraId ?? '')
+    setPasses(deliveredPasses(saved))
     setRequestedTime(saved.startMs)
     setAutoSave(saved.autoSave ?? false)
     setFps(saved.fps)
@@ -91,6 +99,10 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const target = renderScope !== 'scene' && source.selectedModel ? { ...source.selectedModel, mode: renderScope } : undefined
   const scopeError = renderScope !== 'scene' && !target ? 'Choose a model in Scene Explorer.'
     : target?.mode === 'only' && renderer !== 'cpu-embree' ? 'Choose CPU · Embree for a transparent model render.' : ''
+  const cameraId = jobCamera || source.cameraId
+  const camera = cameras.find(item => item.id === cameraId && item.renderable !== false)
+  const cameraError = jobCamera ? (camera ? '' : 'The camera for this job is unavailable.') : cameraBlocker
+  const background = settings.device === 'cpu' ? 'transparent' : env.visible && env.hdrHash ? 'hdri' : 'opaque'
   const sequence = range === 'animation'
   const cameraSequence = range === 'camera-sequence'
   const lastSourceFrame = source.durationMs > 0 ? Math.max(0, Math.ceil(source.durationMs * fps / 1000) - 1) : 1799
@@ -107,7 +119,9 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const renderBlocker = blocker || scopeError || (cameraSequence ? sequencePlan.error : cameraBlocker || rangeError)
+  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only')
+  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Alpha requires CPU and Mask requires Selected model.' : ''
+  const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
   /** Upload poses individually, then hand the immutable job to the queue.
@@ -131,15 +145,16 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       capture = await source.prepareCapture(shotOutput ? toMs(first) : startMs, fps,
         shotOutput ? last - first + 1 : count, controller.signal, target)
       controller.signal.throwIfAborted()
-      id = await api.begin(...source.scope, { settings, renderer, fps, frameCount: count,
+      id = await api.begin(...source.scope, { settings, renderer, fps, passes, frameCount: count,
+        modelSourceHash: capture.modelSourceHash,
         revision: source.revision, startMs: shotOutput ? toMs(shotOutput[0].firstFrame) : startMs,
-        cameraId: cameraSequence ? undefined : source.cameraId, target, range, shots: shotOutput,
-        cameraName: cameraSequence ? undefined : cameras.find(camera => camera.id === source.cameraId)?.name,
+        cameraId: cameraSequence ? undefined : cameraId, target, range, shots: shotOutput,
+        cameraName: cameraSequence ? undefined : camera?.name,
         name: source.name, autoSave,
         restoreJobId: source.recall?.job.id,
-        environment: target?.mode === 'only' ? { ...env, visible: false } : env })
+        environment: { ...env, visible: background === 'hdri' } })
       let index = 0
-      for (const shot of shotOutput ?? [{ cameraId: undefined, firstFrame: 0, frameCount: count }]) {
+      for (const shot of shotOutput ?? [{ cameraId, firstFrame: 0, frameCount: count }]) {
         for (let offset = 0; offset < shot.frameCount; offset++) {
           controller.signal.throwIfAborted()
           setStatus(`Preparing frame ${index + 1} of ${count}…`)
@@ -197,6 +212,13 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       <section className={styles.group} aria-label="Render scope">
         <h3 className={styles.groupTitle}>Render scope</h3>
         <div className={styles.fields}>
+          {!cameraSequence && <label className={styles.field}>Camera for this job
+            <select value={jobCamera} onChange={event => setJobCamera(event.target.value)}>
+              <option value="">Use active camera</option>
+              {jobCamera && !camera && <option disabled value={jobCamera}>Unavailable camera</option>}
+              {cameras.map(item => <option key={item.id} disabled={item.renderable === false} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           <label className={styles.field}>Objects
             <select value={renderScope} onChange={event => setRenderScope(event.target.value as typeof renderScope)}>
               <option value="scene">Full scene</option>
@@ -207,6 +229,15 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
           {renderScope !== 'scene' && (source.selectedModel
             ? <p className={styles.hint}>{source.selectedModel.name}</p>
             : <button type="button" className={styles.button} onClick={source.onChooseModel}>Open Scene Explorer</button>)}
+          <label className={styles.field}>Background
+            <select value={background} onChange={event => onBackground(event.target.value as typeof background)}>
+              <option value="transparent">Transparent · CPU</option>
+              <option value="opaque" disabled={renderScope === 'only'}>Opaque · GPU</option>
+              <option value="hdri" disabled={!env.hdrHash || renderScope === 'only'}>HDRI · GPU</option>
+            </select>
+          </label>
+          <p className={styles.hint}>{renderScope === 'only' ? 'Isolated models require Transparent · CPU.'
+            : 'Background selects the engine shown. Environment lighting stays active.'}</p>
         </div>
       </section>
       <section className={styles.group} aria-label="Render range">
@@ -239,6 +270,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
+      <ModelRenderLayers passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+        isolated={renderScope === 'only'} pixels={settings.width * settings.height} frames={count} />
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically
       </label>}
@@ -255,8 +288,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
           {env.hdrHash && <>
             <ModelNumber label="HDRI rotation (°)" value={env.rotationDegrees} min={0} max={360} step={1} onChange={rotationDegrees => set({ rotationDegrees })} />
             <ModelNumber label="HDRI strength" value={env.strength} min={0} max={10} onChange={strength => set({ strength })} />
-            {settings.device === 'gpu' && <label className={styles.check}><input type="checkbox" checked={env.visible}
-              onChange={event => set({ visible: event.target.checked })} /> Show HDRI background in GPU render</label>}
+            <p className={styles.hint}>Use Background in Render scope to show the HDRI.</p>
           </>}
           <label className={styles.split}>Sky color
             <input type="color" value={`#${env.skyColor.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`}

@@ -7,21 +7,6 @@ import { desktopSessions } from '../cli/lib/desktop.mjs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
-/** Open a named blank composition using the packaged editor's visible controls. */
-async function createScene(page) {
-  const mode = page.getByRole('navigation', { name: 'Editor mode' })
-  await mode.getByRole('button', { name: '2D Graphics & Animation', exact: true }).click()
-  const open = page.getByRole('button', { name: 'Open editor', exact: true })
-  const add = page.getByRole('button', { name: 'New 2D Viewport', exact: true })
-  await open.or(add).first().waitFor()
-  if (await open.isVisible()) await open.click()
-  await add.click()
-  const setup = page.getByRole('region', { name: 'New 2D scene' })
-  await setup.getByLabel('Scene name', { exact: true }).fill('Desktop MCP')
-  await setup.getByRole('button', { name: 'Create scene', exact: true }).click()
-  await page.getByTestId('canvas-viewport').waitFor()
-}
-
 /** Exercise only the disposable Electron profile created by smoke.mjs. The client
  * gets no renderer credentials. All pairing and disconnects use the dialog.
  * A supplied exercise owns its open scene and gets one paired session until
@@ -37,9 +22,12 @@ export async function exerciseDesktopMCP(page, profile, output, port, exercise) 
   const entry = { command: process.execPath, args: [join(root, 'dist/mcp/server.cjs')], cwd: root,
     env: { CHORONO_EDITOR_URL: origin, CHORONO_MCP_STATE_DIR: state, CHORONO_MCP_PROJECT_DIR: projects,
       CHORONO_PROJECT_ROOT: root, CHORONO_DESKTOP_SMOKE_PORT: port } }
-  const transport = new StdioClientTransport(entry)
+  // A portable get_scene reply includes embedded media. The SDK's default
+  // 10 MiB buffer disconnects on valid projects such as a 23 MiB film.
+  // Keep this disposable client bounded by the bridge's 48 MiB request budget.
+  const transport = new StdioClientTransport({ ...entry, maxBufferSize: 48 * 1024 * 1024 })
   const call = async (name, args = {}) => {
-    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 30000 })
+    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: ['render_2d','apply_model3d_render'].includes(name) ? 125000 : 30000 })
     if (result.isError) throw new Error(`${name}: ${result.content[0].text}`)
     return name === 'render_preview' ? result.content[0] : JSON.parse(result.content[0].text)
   }
@@ -54,7 +42,7 @@ export async function exerciseDesktopMCP(page, profile, output, port, exercise) 
     return sessions[0].id
   }
   try {
-    if (!exercise) await createScene(page)
+    if (!exercise) await page.getByTestId('canvas-viewport').waitFor()
     await page.getByRole('button', { name: 'MCP editor connection' }).click()
     await client.connect(transport)
     await call('get_capabilities', { summary: true })
@@ -67,7 +55,15 @@ export async function exerciseDesktopMCP(page, profile, output, port, exercise) 
       await page.getByRole('button', { name: 'MCP editor connection' }).click()
       await disconnect.click()
       await connect.waitFor()
-      assert.deepEqual((await call('list_sessions')).sessions, [])
+      // Transport closes asynchronously after the editor changes the button.
+      // Wait for the same session to disappear, including after large renders.
+      const deadline = Date.now() + 5000
+      let sessions = (await call('list_sessions')).sessions
+      while (sessions.length && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+        sessions = (await call('list_sessions')).sessions
+      }
+      assert.deepEqual(sessions, [])
       return
     }
     assert.equal(await desktopSessions(root, entry), 1)

@@ -16,7 +16,7 @@ export interface ShapePlacementOptions {
   onComplete: (id?: string) => void
   onWarning?: (message: string) => void
   snapPoint?: (point: { x: number; y: number }) => { x: number; y: number }
-  resolveSnap?: (point: Vec2) => SnapResult
+  resolveSnap?: (point: Vec2, origin?: Vec2) => SnapResult
 }
 
 /**
@@ -78,7 +78,7 @@ export function useShapePlacement(options: ShapePlacementOptions) {
         onClose: id => { session.current = null; setDraft(null); setSnappedPoint(undefined); latest.current.onComplete(id) },
         onWarning: message => latest.current.onWarning?.(message),
         snapPoint: point => latest.current.snapPoint?.(point) ?? point,
-        resolveSnap: point => latest.current.resolveSnap?.(point) ?? { snapped: false, point: latest.current.snapPoint?.(point) ?? point, delta: { x: 0, y: 0 }, guides: [] },
+        resolveSnap: (point, origin) => latest.current.resolveSnap?.(point, origin) ?? { snapped: false, point: latest.current.snapPoint?.(point) ?? point, delta: { x: 0, y: 0 }, guides: [] },
         onSnapPoint: setSnappedPoint,
       })
       session.current = next

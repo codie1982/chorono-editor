@@ -326,7 +326,7 @@ export interface Layer {
    * edits. Runtime projection materializes it onto ordinary Object paint. */
   splinePaintOverrides?: { version: 1; objects: Record<string, ShapeStyle | null> }
   /**
-   * Visual vs motion guide path. Defaults to 'visual' when type === 'path'.
+   * Path and Path Stroke default to 'visual' unless marked as a motion guide.
    * Motion paths are not rendered as visible strokes during playback — they
    * exist purely to drive `followPath` on other layers.
    */
@@ -769,6 +769,8 @@ export interface Composition {
 // ── Root Scene ────────────────────────────────────────────────────────────────
 
 export interface ChronoScene {
+  /** Only the compatibility canvas of a new image/model project may be hidden. */
+  implicitCanvas?: true
   formatVersion: '1.0.0'
   /** Mode discriminant. Identifies this as a 2D animation scene.
    *  Optional for backward compat — existing JSON without this field is

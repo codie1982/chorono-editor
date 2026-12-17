@@ -12,6 +12,9 @@
 //   5. Empty state        — when no particle layer is selected
 
 'use client'
+import { scaleEmitter, spreadEmitter } from '@/lib/particles/animation/emitterControls'
+import ScrubInput from '@/components/inputs/ScrubInput'
+import { useState } from 'react'
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 import { ParticleSimulationInspector } from './ParticleSimulationInspector'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
@@ -37,9 +40,40 @@ interface Props {
   timeMs?: number
   onSeek?: (timeMs: number) => void
   onPause?: () => void
+  onOpenGraph?: () => void
+  onPlay?: () => void
+  playing?: boolean
 }
 
-export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onSelectLayer, bake, session, timeMs, onSeek, onPause }: Props) {
+/** Separate graph surface. Opening and focusing never convert an emitter.
+ * Changing selection remounts all node drafts under the new layer id. */
+export function ParticleGraphWorkspace(props: Props) {
+  const { selectedLayer: layer, onLayerChange } = props
+  if (!layer?.particleEmitter || layer.instanceOf || layer.simulationOutput || layer.locked || layer.frozen)
+    return <p role="status" className="p-4 text-sm text-slate-300">Select an editable source emitter to use Particle Graph.</p>
+  const cfg = layer.particleEmitter
+  if (cfg.mode === 'simulation' && cfg.simulation)
+    return <ParticleSimulationPanel key={layer.id} {...props} layer={layer} />
+  return <section className="m-auto max-w-lg space-y-4 p-6 text-sm text-slate-300">
+    <h2 className="font-semibold text-white">Particle Graph · {layer.name}</h2>
+    <p>{cfg.simulation ? 'Resume the saved graph. Analytical settings remain available.' :
+      'A new graph starts with physics defaults. Preset motion and emission are kept separately. Return to the analytical emitter at any time.'}</p>
+    <button type="button" className="rounded bg-blue-700 px-3 py-2 text-white" onClick={() =>
+      onLayerChange(withParticleSimulation(layer, cfg.simulation ?? createParticleSimulation(crypto.randomUUID())))}>
+      {cfg.simulation ? 'Activate saved graph' : 'Create and activate graph'}
+    </button>
+  </section>
+}
+
+/** Compact analytical inspector. Product hosts provide a shared dock owner.
+ * Standalone hosts can use the same workspace as an independent full tab. */
+export default function ParticlePanel(props: Props) {
+  const { scene, selectedLayer, onLayerChange, onSelectLayer, session, timeMs, onSeek, onPause, onOpenGraph } = props
+  const [graphOpen, setGraphOpen] = useState(false)
+  if (graphOpen && !onOpenGraph) return <div className="flex h-full flex-col">
+    <button type="button" className="p-2 text-xs" onClick={() => setGraphOpen(false)}>Close graph</button>
+    <ParticleGraphWorkspace {...props} />
+  </div>
   if (selectedLayer?.simulationOutput) {
     const name = selectedLayer.simulationOutput === 'liquid' ? 'Liquid' : 'Smoke'
     return (
@@ -76,7 +110,7 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
       {session && <ParticleSimulationInspector scene={scene} session={session} layerId={selectedLayer.id} stepHz={source.settings.stepHz} totalTicks={source.settings.stepHz * source.settings.durationSeconds} timeMs={timeMs ?? 0} startMs={selectedLayer.startMs ?? 0} onSeek={onSeek} onPause={onPause} />}</div>
   }
 
-  if (selectedLayer.particleEmitter?.mode === 'simulation' && selectedLayer.particleEmitter.simulation) return <div className="h-full overflow-y-auto bg-gray-900"><PanelHeader title="Particle simulation" topic="editor/layers/particles/graph" /><ParticleSimulationPanel key={selectedLayer.id} scene={scene} layer={selectedLayer} onLayerChange={onLayerChange} session={session} bake={bake} timeMs={timeMs} onSeek={onSeek} onPause={onPause} /></div>
+  const graphActive = selectedLayer.particleEmitter?.mode === 'simulation'
 
   const cfg     = selectedLayer.particleEmitter
   const shape   = cfg?.emitter?.shape
@@ -87,17 +121,31 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
       <PanelHeader title="Particle Emitter" subtitle={selectedLayer.id} />
 
       <div className="flex flex-col gap-3 px-3 py-3">
-        {/* Preset picker */}
-        <ParticlePresetPicker layer={selectedLayer} onLayerChange={onLayerChange} />
         {!selectedLayer.instanceOf && <button type="button"
           className="min-h-9 self-start rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"
           title="Edit emission sources, collisions and bake in the Particle Graph"
-          onClick={() => onLayerChange(withParticleSimulation(
-            selectedLayer, cfg?.simulation ?? createParticleSimulation(crypto.randomUUID()),
-          ))}>
-          Use Particle Graph
+          onClick={onOpenGraph ?? (() => setGraphOpen(true))}>
+          Open Particle Graph
         </button>}
 
+        {graphActive ? <p className="text-xs text-slate-300">Graph active · Edit nodes, appearance and bake in Particle Graph.</p> : <>
+        <ParticlePresetPicker layer={selectedLayer} onLayerChange={onLayerChange} />
+        <fieldset className="space-y-2 text-xs" disabled={selectedLayer.locked || selectedLayer.frozen}>
+          <legend className="mb-1 font-semibold">Effect Scale</legend>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-300">Scale %</span>
+            <div className="min-w-0 flex-1"><ScrubInput fieldLabel="Effect Scale %" min={1} max={10000} step={1} resetValue={100}
+              value={100 * Math.abs(selectedLayer.transform.scaleX)} disabled={!selectedLayer.transform.scaleX}
+              onChange={v => onLayerChange(scaleEmitter(selectedLayer, v / (100 * Math.abs(selectedLayer.transform.scaleX))))} /></div>
+          </div>
+          {cfg?.animation.positionOffset && <div className="flex items-center gap-2">
+            <span className="text-slate-300">Spread</span>
+            {[.5, 1.5, 2].map(factor => <button key={factor} type="button"
+              className="min-h-8 rounded border border-slate-600 px-2 hover:bg-blue-800"
+              onClick={() => onLayerChange(spreadEmitter(selectedLayer, factor))}>×{factor}</button>)}
+          </div>}
+          <p className="text-slate-400">Scale keeps the aspect ratio. Spread changes travel distances.</p>
+        </fieldset>
         {/* Source Layer (only when emit shape is 'sourceLayer') */}
         {isFromLayer && (
           <SourceLayerPicker
@@ -116,6 +164,7 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
           numericControl={renderParticleTimelineNumber}
           filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance'}
         />
+        </>}
       </div>
     </div>
   )

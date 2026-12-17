@@ -142,12 +142,22 @@ function createExampleCatalog(fetcher = globalThis.fetch, { pageSize = 24 } = {}
       const { variants, ...details } = await example(collection, slug)
       return { ...details, variants: [...variants.values()].map(({ key, label }) => ({ key, label })) }
     },
-    /** Return source bytes as text for the established portable-project loader. */
-    async load(value) {
+    /** Resolve a published variant for a native size review. The URL remains in main. */
+    async metadata(value) {
       const { collection, slug, variant } = selection(value)
       const item = await example(collection, slug)
       const asset = item.variants.get(variant)?.project
       if (!asset) throw new Error('The selected example variant is no longer available.')
+      return { title: item.title, ...asset }
+    },
+    /** Return source text only if a reviewed immutable media ID still matches. */
+    async load(value, reviewed) {
+      const { collection, slug, variant } = selection(value)
+      const item = await example(collection, slug)
+      const asset = item.variants.get(variant)?.project
+      if (!asset) throw new Error('The selected example variant is no longer available.')
+      if (reviewed && (asset.url !== reviewed.url || asset.size !== reviewed.size))
+        throw Error('The published example changed. Review it again.')
       const response = await fetcher(asset.url, { redirect: 'error', signal: AbortSignal.timeout(20000) })
       if (!response.ok) {
         await response.body?.cancel()
@@ -157,6 +167,10 @@ function createExampleCatalog(fetcher = globalThis.fetch, { pageSize = 24 } = {}
       const json = await readJsonText(response, projectLimit, invalid, asset.size)
       let scene
       try { scene = JSON.parse(json) } catch { throw new Error(invalid) }
+      if (scene?.format === 'chorono-image' || scene?.kind === '3d' || scene?.kind === '2d') {
+        require('../project/document.cjs').describeDocument(scene)
+        return { title: item.title, json }
+      }
       if (!scene || typeof scene.formatVersion !== 'string' || !scene.formatVersion
           || !['width', 'height', 'durationMs', 'frameRate'].every(field => Number.isFinite(scene.composition?.[field]) && scene.composition[field] > 0)
           || !Array.isArray(scene.layers) || !Array.isArray(scene.timelines)) throw new Error(invalid)

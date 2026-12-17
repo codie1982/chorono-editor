@@ -1,7 +1,8 @@
 'use client'
 import { useState } from 'react'
+import { DEFAULT_PATH_STROKE } from '@/lib/defaults'
 import { setMesh2DTexture } from '@/lib/mesh2d'
-import type { Asset, GradientFill, Layer, ShapeStyle } from '@/lib/types'
+import type { Asset, GradientFill, Layer, PathStrokeStyle, ShapeStyle, StrokeCap } from '@/lib/types'
 import { LayerImageActions, type LayerImageActionHandlers } from '@/components/paint/LayerImageActions'
 import ColorInput from '@/components/inputs/ColorInput'
 import ScrubInput from '@/components/inputs/ScrubInput'
@@ -18,9 +19,8 @@ import { syncTextLayerSize } from '@/lib/text/measureText'
 
 const field = 'min-w-0 w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-slate-100'
 
-/** Compact appearance editor for the shape, shared spline paint or Mesh2D
- * appearance of one selected layer. Source changes use the editor's regular
- * layer update path and reuse existing paint and texture representations. */
+/** Edit the selected layer through its regular update path. Legacy Path Stroke
+ * layers render pathStroke.stroke and ignore any stale shape-style paint. */
 export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, onSelectStop, imageActions }: {
   layer: Layer; assets: readonly Asset[]; onChange(layer: Layer): void
   imageActions?: LayerImageActionHandlers
@@ -32,11 +32,12 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
   const isImage = layer.type === 'image'
   const isMesh = layer.type === 'mesh2d'
   const isSpline = layer.type === 'spline'
-  const hasPathStroke = isSpline || layer.type === 'path'
+  const hasLineCap = isSpline || layer.type === 'path'
+  const pathStroke = layer.type === 'pathStroke' ? layer.pathStroke : undefined
   const textured = isMesh && mesh?.kind === 'texture'
   const [pendingMeshImage, setPendingMeshImage] = useState(false)
   const meshImage = textured || pendingMeshImage
-  const hasFill = ['shape', 'spline', 'mesh2d', 'path', 'pathStroke'].includes(layer.type)
+  const hasFill = ['shape', 'spline', 'mesh2d', 'path'].includes(layer.type)
   const audio = layer.type === 'audio'
   const canEditImage = !!imageActions && canAssignLayerImage(layer)
   const imageSource = !isMesh && imageActions && canEditImage
@@ -47,9 +48,12 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
   const stopIndex = selectedStop !== null && gradient?.stops[selectedStop] ? selectedStop : 0
   const stop = gradient?.stops[stopIndex]
   const setStyle = (patch: Partial<ShapeStyle>) => onChange({ ...layer, style: { ...style, ...patch } })
+  const setPathStroke = (patch: Partial<PathStrokeStyle>) => {
+    if (pathStroke) onChange({ ...layer, pathStroke: { ...pathStroke, stroke: { ...pathStroke.stroke, ...patch } } })
+  }
   const setGradient = (gradient: GradientFill) => fill && setStyle({ fill: { ...fill, gradient } })
   const amount = (label: string, value: number, commit: (value: number) => void,
-    options: { min: number; max: number; step?: number; propertyPath?: string }) => (
+    options: { min: number; max?: number; step?: number; propertyPath?: string; resetValue?: number }) => (
     <div className="quick-appearance-field">
       <span>{label}</span><ScrubInput fieldLabel={label} value={value} onChange={commit} {...options} />
     </div>
@@ -102,7 +106,7 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
         onChange={color => setStyle({ fill: { ...fill, color } })} />}
       {!meshImage && gradient && fill && <>
         <GradientRamp gradient={gradient} onChange={setGradient} onSelect={onSelectStop} selectedStop={stopIndex} />
-        <div className="flex items-center gap-1">
+        <div className="quick-gradient-stop flex items-center gap-1">
           {stop && <div className="min-w-0 flex-1"><ColorInput fieldLabel={`Gradient stop ${stopIndex + 1} color`} value={stop.color}
             onChange={color => setGradient({ ...gradient, stops: gradient.stops.map((item, i) => i === stopIndex ? { ...item, color } : item) })} /></div>}
           <button type="button" aria-label="Add gradient stop" title="Add gradient stop" disabled={gradient.stops.length >= MAX_GRADIENT_STOPS}
@@ -138,6 +142,20 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
       <label className="flex items-center gap-2"><CheckboxControl checked={!!layer.audio.muted}
         onChange={event => onChange({ ...layer, audio: { ...layer.audio!, muted: event.target.checked } })} />Mute</label>
     </>}
+    {pathStroke && <>
+      <div className="grid min-w-0 gap-1"><span>Stroke color</span>
+        <ColorInput propertyPath="pathStroke.stroke.color" fieldLabel="Quick stroke color"
+          value={pathStroke.stroke.color} onChange={color => setPathStroke({ color })} />
+      </div>
+      {amount('Stroke width', pathStroke.stroke.width, width => setPathStroke({ width }),
+        { min: 0, step: 0.5, propertyPath: 'pathStroke.stroke.width', resetValue: DEFAULT_PATH_STROKE.width })}
+      <label className="quick-appearance-field"><span>Stroke cap</span>
+        <SelectControl className="w-full" value={pathStroke.stroke.cap ?? DEFAULT_PATH_STROKE.cap}
+          onChange={event => setPathStroke({ cap: event.target.value as StrokeCap })}>
+          <option value="butt">Flat</option><option value="round">Round</option><option value="square">Square</option>
+        </SelectControl>
+      </label>
+    </>}
     {hasFill && !isMesh && <>
       <label className="quick-appearance-field"><span>Stroke</span>
         <SelectControl className="w-full" value={strokeMode} onChange={event => setStyle({ stroke: withStrokeType(stroke, event.target.value as 'none' | 'solid') })}>
@@ -151,7 +169,7 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
           { min: 0, max: 500, propertyPath: 'style.stroke.width' })}
         {amount('Stroke opacity', stroke.opacity ?? 100, opacity => setStyle({ stroke: { ...stroke, opacity } }),
           { min: 0, max: 100, propertyPath: 'style.stroke.opacity' })}
-        {hasPathStroke && <label className="quick-appearance-field"><span>Line cap</span>
+        {hasLineCap && <label className="quick-appearance-field"><span>Line cap</span>
           <SelectControl className="w-full" value={stroke.lineCap ?? 'butt'} onChange={event => setStyle({ stroke: { ...stroke, lineCap: event.target.value as 'butt' | 'round' | 'square' } })}>
             <option value="butt">Flat</option><option value="round">Round</option><option value="square">Square</option>
           </SelectControl></label>}

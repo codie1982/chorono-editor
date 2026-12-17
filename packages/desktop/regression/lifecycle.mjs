@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { openGraphicsCanvas, resizeWindow } from '../smoke.mjs'
+import { finishSetup } from '../document-smoke.mjs'
+import { resizeWindow } from '../smoke.mjs'
 import { chooseCommand, fixture, open, snapshot } from './project.mjs'
 
 /** A long, looping timeline exposes an accidental start even on slower machines. */
@@ -36,6 +37,8 @@ async function assertPaused(page) {
 export const lifecycle = {
   '28': async function roundTrip3D(ctx) {
     await open(ctx)
+    await chooseCommand(ctx.page, 'File', 'Save as Folder Project…')
+    await finishSetup(ctx, 'Lifecycle source', 'Save Project Copy')
     const original = await snapshot(ctx)
     const { page } = ctx
     const modes = page.getByRole('navigation', { name: 'Editor mode' })
@@ -93,7 +96,11 @@ export const lifecycle = {
     const goHome = modes.getByRole('button', { name: 'Home', exact: true })
     await goHome.click()
     await modes.getByRole('button', { name: '2D Graphics & Animation', exact: true }).click()
-    await openGraphicsCanvas(page)
+    const gallery = page.getByRole('region', { name: '2D Viewports', exact: true })
+    await gallery.getByText('No 2D scenes in this project yet.', { exact: true }).waitFor()
+    assert.equal(await gallery.getByRole('list', { name: 'Project 2D viewports' }).getByRole('listitem').count(), 0)
+    await goHome.click()
+    await start.click()
     await assertPaused(page)
     const graphics = await snapshot(ctx, 'graphics')
     assert.deepEqual(graphics.layers, [])

@@ -23,6 +23,19 @@ function preview(drag: RotateState | ScaleAxisState, x: number, y: number, cfg =
     dimensions: { width: 1000, height: 1000 }, bounds: { moving: null, others: [] } })
 }
 describe('viewport transform snapping with Move disabled', () => {
+  it.each([true, false])('keeps Move alignment without a second pivot when snap is %s', enabled => {
+    const drag: MoveState = { kind: 'move', layerId: a.id, originalLayer: a, targets: prepare(['a']).targets,
+      movingLayers: [{ id: a.id, originalLayer: a, baseX: 0, baseY: 0 }],
+      startClientX: 0, startClientY: 0, width: 100, height: 100 }
+    const result = previewTransformDrag({ base, drag, event, delta: { x: 39, y: -19 }, zoom: 0.33,
+      pointerWorld: { x: 539, y: 481 }, dimensions: { width: 1920, height: 1080 },
+      bounds: { moving: { x: 500, y: 500, width: 100, height: 100 }, others: [] },
+      engine: new SnapEngine({ ...settings, enabled, targets: { ...settings.targets, grid: true } }) })
+    const { x, y } = result.scene.layers[0].transform
+    expect([500+x,500+y]).toEqual(enabled ? [540,480] : [539,481])
+    expect(result.snapPoint).toBeUndefined()
+    expect(result.guides.length > 0).toBe(enabled)
+  })
   it('axis-snaps command-drag copies without changing ordinary move behavior', () => {
     const target = prepare(['a']).targets
     const drag: MoveState = {

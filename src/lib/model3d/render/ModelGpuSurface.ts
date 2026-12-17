@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
+import { DEFAULT_VIEWPORT_GRAPHICS, type ModelViewportGraphics } from '../inspection/types'
 
 type FloatDrawingBuffer = WebGL2RenderingContext & {
   drawingBufferStorage?(format: number, width: number, height: number): void
@@ -25,21 +26,23 @@ export class ModelGpuSurface {
   private storage?: ResourceReservation
   private floatDrawingBuffer = false
 
-  /** Allocate only the context and lightweight Three descriptors. Actual pixel
-   * storage and the reflection map are admitted before the first draw. */
-  constructor() {
+  /** Request immutable context attributes and lightweight Three descriptors.
+   * Honor the same antialiasing preference in both the canvas and half-float
+   * target. Pixel storage and reflections are admitted before the first draw. */
+  constructor(graphics: ModelViewportGraphics = DEFAULT_VIEWPORT_GRAPHICS) {
+    const { antialias, powerPreference } = graphics
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
-    const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' })
+    const context = canvas.getContext('webgl2', { alpha: true, antialias, powerPreference })
     if (!context) throw new Error('Realtime 3D requires WebGL2.')
-    this.renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias: true })
+    this.renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias, powerPreference })
     this.renderer.outputColorSpace = SRGBColorSpace
     this.renderer.setClearColor(0, 0)
     this.renderer.toneMapping = ACESFilmicToneMapping
     if (context.getExtension('EXT_color_buffer_float') || context.getExtension('EXT_color_buffer_half_float')) {
       const samples = context.getInternalformatParameter(context.RENDERBUFFER, context.RGBA16F, context.SAMPLES) as Int32Array
       this.linearTarget = new WebGLRenderTarget(1, 1, {
-        type: HalfFloatType, samples: samples.includes(4) ? 4 : 0,
+        type: HalfFloatType, samples: antialias && samples.includes(4) ? 4 : 0,
         resolveDepthBuffer: false, resolveStencilBuffer: false,
       })
       this.output = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({

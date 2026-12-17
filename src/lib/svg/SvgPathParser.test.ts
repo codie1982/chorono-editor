@@ -186,6 +186,19 @@ describe('SvgPathParser', () => {
     ])
   })
 
+  it('preserves complete relative, quadratic and compound SVG for geometry callers', () => {
+    const d = 'm.5 -2e1 q 3 6 9 0 t 9 0 z M8 9 L10 20'
+    expect(p.parseComplete(d)).toEqual(p.parse(d))
+    expect(p.parseComplete(d)?.map(command => command.type)).toEqual(['M', 'Q', 'Q', 'Z', 'M', 'L'])
+    expect(p.parseComplete('  ')).toEqual([])
+  })
+
+  it.each(['L0 0', 'M1 2 L3', 'M1 2 L3 4?', 'M0 0 H1e-', 'M0,0,', 'M1,,4',
+    'M0 0 L10 20 Z 30 40', 'M0 0 A10 10 0 2 1 0 1', 'M0 0 H1e999', 'M1e308 0 h1e308'])(
+    'rejects partial or non-finite edits for %s', data => {
+      expect(p.parseComplete(data)).toBeUndefined()
+    })
+
   // ── Error handling ─────────────────────────────────────────────────────────
 
   it('starting with a number emits warning and returns []', () => {

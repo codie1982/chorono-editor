@@ -32,7 +32,8 @@ export default function ParticlePresetPicker({ layer, onLayerChange }: Props) {
     // time guarantees no shared references between layers + the registry.
     onLayerChange({
       ...layer,
-      particleEmitter: preset.createData(),
+      particleEmitter: { ...preset.createData(), ...(layer.particleEmitter?.simulation
+        ? { mode: 'simple', simulation: layer.particleEmitter.simulation } : {}) },
     } as Layer)
   }
 
@@ -55,7 +56,7 @@ export default function ParticlePresetPicker({ layer, onLayerChange }: Props) {
         ))}
       </select>
       <p className="text-[10px] text-gray-500 leading-snug">
-        Picking a preset overwrites all particle settings below.
+        Replaces analytical settings. Saved graphs are kept.
       </p>
     </div>
   )

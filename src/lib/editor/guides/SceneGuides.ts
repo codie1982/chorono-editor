@@ -1,5 +1,7 @@
 import type { ChronoScene } from '../../types'
 import type { EditorCommand } from '../commands-keyframe'
+import { guardHelperChanges } from './helperPermissions'
+import { resolveHelperLinks, samePositions } from '../../geometry/guides/helperLinks'
 import type { SceneGuide, SceneGuideData } from '../../geometry/guides/SceneGuide'
 
 export type { SceneGuide, SceneGuideData } from '../../geometry/guides/SceneGuide'
@@ -26,10 +28,20 @@ export function makeSceneGuidesCmd(base: ChronoScene, guides: readonly SceneGuid
  * settings and helper IDs use the same history guard and exact Undo. */
 export function makeSceneMeasurementsCmd(base: ChronoScene, value: SceneGuideData, label: string): EditorCommand {
   const previous = base.editorGuides, next = structuredClone(value)
+  if (next.helpers?.some(row => row.link !== undefined)) {
+    const original = new Map(base.editorGuides?.helpers?.map(row => [row.id, row]))
+    for (const row of next.helpers) {
+      const before = original.get(row.id)
+      if (row.link && before?.link && !samePositions(row, before)) throw new Error('Unlink this helper before moving it.')
+    }
+    next.helpers = Array.from(resolveHelperLinks(next.helpers))
+  }
   assertSceneGuides(next)
+  guardHelperChanges(base, next.helpers ?? [])
   return { label,
     execute: scene => {
       if (scene.editorGuides !== previous) throw new Error('The guides changed. Start the edit again from the current scene.')
+      if (scene !== base) guardHelperChanges(scene, next.helpers ?? [])
       return { ...scene, editorGuides: next }
     },
     undo: scene => {

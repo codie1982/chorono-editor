@@ -4,6 +4,15 @@ This module owns ephemeral authority to edit authored source. It reuses the
 existing ActionRegistry, editor document lifetime, transaction/undo engine and
 QuickJS authoring sandbox. It does not maintain another scene or history.
 
+The mounted Desktop bridge publishes `sourceDocument` with the committed 2D
+scene ID, history, generation and optional draft descriptor. Opening, closing
+or switching an unapplied editor invalidates prior tokens and script plans
+even when the revision is unchanged. During a draft, `get_scene` returns the
+committed scene with `writeBlocked: 'SOURCE_DRAFT_ACTIVE'` and no read token.
+The user owns the decision to apply or discard the draft. Read again after it
+closes. The editor rechecks the live ownership immediately before committing.
+Native model changes and 2D edits in one scene batch still share one Undo.
+
 ## Data flow and public boundaries
 
 1. `src/mcp/EditorConnection.ts` registers one genuine STDIO connection via the

@@ -29,7 +29,10 @@ ortada birleşik kare, altta katmanlar ve sağda çıkış ayarları bulunur. **
 without selected model** çıktısını Base’e, şeffaf model çıktısını Object’e ekle.
 Klip başlangıcını ayarla veya aynı kamera ve kare boyutu için **Align to base**
 kullan. Önizleme ve kodlama aynı kare örneklemesini ve alpha birleşimini kullanır.
-Birleşik sonuç PNG, PNG dizisi ZIP, MP4/H.264 veya WebM/VP9 olarak teslim edilir.
+**Source** ile orijinal iş, seçili katman veya görünür katmanlar seçilir.
+**Output type** içinde tek kare, numaralı PNG klasörü veya ZIP ve Video bulunur.
+İlk ve son kare dahil seçilir. Dosya sırası sıfırdan başlar. MP4 ve MOV
+H.264 veya H.265, WebM VP9 kullanır. Saydamlık için PNG seçin.
 Tek iş teslimi ayrıca JPEG, WebP ve mevcutsa ham RGBA32F sunar. Sıralanan klipler
 sahne kapsamındaki `composition.json` dosyasına sabit iş kimlikleriyle yazılır.
 Kodlama kareleri hedef diskte geçici alana toplar, başarılı çıktı dosyasını
@@ -107,24 +110,82 @@ ok tuşlarına basarak veya **Still duration (frames)** alanından süreyi
 değiştir. Klipler aynı katmanda birbirinin üzerine taşmaz. Önceki
 kompozisyonlar kayıtlı sürelerini korur.
 
-Bu işlemler masaüstü Render ve Export arayüzüne aittir. Kısayollar
-uygulama profiline, kompozisyon süreleri mevcut kompozisyon kaydına yazılır.
-Wire, State Machine, SceneAPI veya MCP sahne şemasına yeni alan eklenmez.
+**Render Layers** seçimleri `passes.cjs` ile işten önce doğrulanır.
+`render.json` v1 içinde `passVersion: 1` ve `passes` saklanır. Seçim
+belirtilmeyen yeni iş Beauty üretir. Eski CPU kayıtları Alpha önizlemesini
+korur. İzole CPU çıktısında Mask, aynı PNG'nin alfa bileşenini kullanır.
+`composition.json` v1 kliplerinde `pass` yoksa Beauty okunur. Opaklık ve
+karışım yalnız çizim sırasında değerlendirilir. Maske, başka bir işin veri
+klibini kaynak zamanında okur. Görüntüyü çizen ve dışa aktaran kod
+`drawRenderComposition` kullanır. Yazma sırasında önceki belge kilit altında
+karşılaştırılır. Kısayollar uygulama profiline aittir. [MCP ve Script
+komutları](../../../docs/tr/model3d-mcp-render.md) aynı çıktıları kullanır.
 
 ## Derleme ve doğrulama
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `a0730fd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. H.264 ve VP9 desteği paketlenen FFmpeg ile doğrulanır. 2D MP4 çıktısını macOS’ta AVFoundation, Windows ve Ubuntu’da paketlenmiş FFmpeg kodlar.
+Paketleme, `chorono-render` deposunun temiz `a0730fd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+`videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
+kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
+eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
+
+2D Render Settings içindeki Video profilleri aynı kodlayıcıyı kullanır.
+Örneğin **File → Export → Render** üzerinden zaman çizelgesini seçin,
+MP4, H.264 ve ses için 48 kHz seçerek dışa aktarın. `IntegratedVideoOutput`
+isteğe bağlı stereo PCM WAV ile tek bir kare planı kullanır. Masaüstünde
+açıkça seçilen bir 2D videonun tahmini RGBA boyutu (en × boy × kare × 4)
+ve ses toplamı arşiv sınırını geçerse `DesktopFrameStream` üzerinden
+`beginFrameStream`, sıralı `putComposite` ve `finishFrameStream` çağrılır.
+Her yazım onaylanınca kare serbest bırakılır. `frameStage.cjs` 3D bileşimle
+aynı geçici klasör yönetimini ve iptal yolunu kullanır. Ham kare hesabı ve
+toplam PNG boyutu ayrı ayrı en fazla 4 GiB, tek PNG en fazla 32 MiB olabilir.
+Yalnız doğrulanmış video geri gelir (arayüzde 128 MiB, MCP'de 24 MiB).
+Dosya yolu ve FFmpeg parametresi alınmaz. Eski istemciler, hazır arşivler
+ve kısa aktarımlar ZIP yolunu korur.
+
+**File → Save Scene JSON** bağlı bir sekansı da içeren kaynak sahneyi
+kaydeder. Editör oturumu, boyutu ve kesintisiz kare dizini doğrulanan
+bir sekans için en çok 32 MiB kabul eder. Diğer yerel varlıklarda 16 MiB
+sınırı korunur. Geçmiş ve Base64 içeriği dahil dosya 64 MiB'ı aşamaz.
+`SessionProjectOutput` medyayı geçmişte bir kez tutar. `outputJson` metin
+oluştururken kullandığı geçici alanı dosya Blob'u ayrılmadan önce bırakır.
+MCP'nin sahne aktarım sınırı korunur. Büyük bir proje için çıktı alınabilse
+de tam sahne okuma ve doğrulama sınırı aşılabilir.
+
+Küçük işler için `IntegratedVideoOutput` PNG dizisini ZIP'e yazar. Yerel `/api/render/2d-sequence` için v1 istek gövdesi
+ZIP ardından varsa WAV içerir. Toplam sınır 128 MiB. WAV uzunluğu
+44 + 4 × ceil(süreMs × örnekHızı / 1000). İptal ve bağlantı kaybı
+işe ait geçici alanı temizler. Tam ve kırpılmış aralıklar başlangıç dahil,
+bitiş hariçtir. Kare süresinin tam katı olmayan seçimlerde sabit kare
+hızlı video son görüntüyü bir sonraki sınıra kadar tutar. Seçilen sürenin
+üzerindeki fark 2D arayüzünde ve MCP uyarılarında milisaniye olarak görünür.
+Örnek kullanım için [MCP](../../../docs/tr/mcp.md) kılavuzuna bakın.
 
 `npm run desktop:build` sonrasında `npm run desktop:smoke -- --render-3d`
 OBJ içe aktarma, HDRI ile CPU sekansı, WebGL2 Toon kare ve tek modelin CPU
-şeffaf çıktısını denetler. Test ayrıca katmanlı önizleme, MP4 teslimi ve eski
-tek iş formatlarını kontrol eder. Kitaplık görünümleri, boyut ayarları ve
+şeffaf çıktısını denetler. Test ayrıca katmanlı önizleme, MP4 teslimi,
+seçili katmandan dört PNG, görünür katmanlardan MOV/HEVC ve eski tek iş
+formatlarını kontrol eder. Kitaplık görünümleri, boyut ayarları ve
 10 karelik bir işin kayıtlı HDRI ile yeniden render edilmesi de doğrulanır.
 Tarayıcı ve mevcut MCP tek kare yolu kendi
 yerel servis sözleşmesini, Timeline model örnek zamanını kullanır.
-Yerel iş kapsamı ve katmanlı teslim komutları masaüstü IPC yüzeyindedir.
+Klasör seçimi ve numaralı PNG dosyalarının yazımı masaüstü IPC
+üzerindendir. MCP ile aynı bağlantıya ait işler, gizli maskeler dahil,
+`render_2d` üzerinden ZIP veya video olarak teslim edilebilir. Doğrudan
+3D teslimi ses içermez. 2D kutuyu ses katmanlarıyla teslim etmek için
+2D kompozisyonunu kaynak seçin.
+
+```sh
+CHORONO_TEST_VIDEO=build/integrated-render npm run desktop:test
+CHORONO_TEST_VIDEO=build/integrated-render npm test -- src/lib/export/choronoRender/videoDelivery.test.ts
+node scripts/qa/v063-render.mjs build/qa-video --delivery
+```
+
+Testler için `ffprobe` gereklidir. Son komut paketli uygulamayı geçici
+bir profilde başlatır. Farklı bir paket konumu için
+`CHORONO_DESKTOP_OUTPUT_ROOT` değişkenini ayarlayın. Bu test, gerçek
+kamera ve maske çıktıları ile seçili ses katmanlarını ayrı ayrı sınar.
 Wire, State Machine ve SceneAPI model kaynak sözleşmeleri bu akıştan bağımsızdır.
 
 Simülasyon ve Deformasyon Kitapçığı 1.1, s.6, 12 ve 20’deki kaynak,
@@ -163,3 +224,22 @@ sekans önizlemesi ve gerçek kamera kesmesi doğrulandı. Export testinde
 10 karelik MP4 ayrı bir dekoderle sayıldı. Geçici boyut deneyinde
 13 B yakalama, 17 B PNG ve 23 B CPU ara dosyası 53 B verdi. Depo
 koşusunda 5.834 test ve MCP derlemesi geçti.
+
+#### Yerel sekans kabulü
+
+`scripts/qa/v063-ada.mjs` her aşamada yeni bir kanıt dizini ve tek bir
+yerel JSON girdi bekler. `CHORONO_DESKTOP_OUTPUT_ROOT` test paketini
+gösterir. Örneğin `node scripts/qa/v063-ada.mjs out-1 original.chorono.json prepare`
+ile başlayın. Üretilen `Ada-D3-Source.chorono.json` dosyasından `sample`
+ve `film` adımlarını ayrı klasörlerde çalıştırın. Tam dizinin
+`Ada-D3.chorono.json` dosyasından `export` ile arayüzü, `verify` ile
+yeniden kaydetmeyi, altı önizlemeyi ve MCP çıktısını kontrol edin. Bu
+testteki ffprobe yalnız bitmiş akışları okur. Test girdileri depoda yoktur.
+
+Daha önce kaydedilmiş yerel PNG'lere karşı bağlamayı tekrarlamak için
+`CHORONO_ADA_CAPTURE` ile ayrı bir test dizini gösterilebilir. Bu dizinde
+`film/Ada-Source.chorono.json` ve `native-png/` altında tamamlanmış
+`render.json` ile 192 sıralı PNG bulunmalıdır. Ardından
+`npm test -- src/components/canvas/model3d/modelBoxSequencePortable.test.ts`
+çalıştırılır. Girdi özeti ve her PNG doğrulanır. Test, mevcut bir dosyanın
+üzerine yazmadan `film/Ada-D3.chorono.json` üretir.

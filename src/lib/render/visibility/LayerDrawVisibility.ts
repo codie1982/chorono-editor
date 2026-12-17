@@ -15,7 +15,8 @@ export class LayerDrawVisibility {
   private readonly soloScope: ReadonlySet<string> | null
   private readonly masks = new Set<string>()
   /** One current evaluated layer array; no references to earlier frames. */
-  constructor(layers: readonly Layer[], private readonly timeMs: number, index?: LayerIndex) {
+  constructor(layers: readonly Layer[], private readonly timeMs: number, index?: LayerIndex,
+    private readonly previewedSourceId?: string | null) {
     this.soloScope = editorSoloScope(layers, true, index)
     layers.forEach(layer => layer.masks?.forEach(mask => this.masks.add(mask.maskLayerId)))
   }
@@ -23,13 +24,14 @@ export class LayerDrawVisibility {
   active(layer: Layer): boolean {
     return layerDrawActive(layer, this.timeMs)
   }
-  /** Ordinary scene traversal respects Solo, including nested group children. */
+  /** Suppression applies only to ordinary scene traversal, including nested
+   * groups. A guide remains available as geometry and for dependency draws. */
   sceneChild(layer: Layer): boolean {
-    return this.active(layer) && (!this.soloScope || this.soloScope.has(layer.id))
+    return layer.id !== this.previewedSourceId && layer.pathRole !== 'motion'
+      && this.active(layer) && (!this.soloScope || this.soloScope.has(layer.id))
   }
   /** Root walk only; explicit mask references bypass this gate. */
   root(layer: Layer): boolean {
     return this.sceneChild(layer) && !this.masks.has(layer.id)
-      && !(layer.type === 'path' && layer.pathRole === 'motion')
   }
 }

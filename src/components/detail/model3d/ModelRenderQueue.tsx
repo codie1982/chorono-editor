@@ -5,6 +5,7 @@ import { desktopRender, type DesktopRenderJob, type RenderScope } from '@/compon
 import ContextMenu from '@/components/ui/ContextMenu'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { formatBytes } from '@/lib/format/formatBytes'
+import { deliveredPasses } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderResultDialog } from './ModelRenderResultDialog'
 import { ModelOutputPreview } from './ModelOutputPreview'
 import { useRenderFrame } from './useRenderFrame'
@@ -133,6 +134,9 @@ export function ModelRenderQueue({ scope, jobs, job, frame, loading, error, onSe
         onOpen={() => { setSelection(undefined); onSelect(item.id) }} />)}
     </div> : <ModelOutputPreview scope={scope} job={job} frame={frame} onFrame={onFrame} onExport={onExport}>
       {job && <>
+        {job.state === 'completed' && <button type="button" className={styles.button} onClick={() => setInspect(job.id)}>
+          Show layers ({deliveredPasses(job).length})
+        </button>}
         <span className={styles.muted}>{formatBytes(job.imageBytes)} images</span>
         {job.state === 'completed' && <button type="button" className={styles.button} onClick={() => setInspect(job.id)}>Open output</button>}
         {active && <button type="button" className={styles.button} disabled={pending} onClick={() => void control('cancel')}>Cancel job</button>}

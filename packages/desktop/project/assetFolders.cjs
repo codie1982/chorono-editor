@@ -4,7 +4,7 @@ const path = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('./files.cjs')
 const { gameAssetLocation } = require('./gameFolders.cjs')
 
-const MODES = ['2d', '3d']
+const MODES = ['2d', '3d', 'image']
 const GROUPS = ['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos']
 const MODE_INDEX = 'assets/asset-modes.chorono.json'
 
