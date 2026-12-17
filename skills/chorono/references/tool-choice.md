@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the 0.6.3 `standard` catalog exposes 177 focused tools. Older clients or
+2.1.0 the 0.6.3 `standard` catalog exposes 181 focused tools. Older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -22,6 +22,10 @@ on scene layers. They cannot edit pixels in a draft. Game is reserved.
 | --- | --- | --- |
 | Find and select a folder document | `list_project_documents`, `select_project_document` | Match `kind` and `id`. A 3D or image selection can open an independent user draft. |
 | Organize 2D scenes | `edit_project_2d_scene` | Create opens the scene. Rename uses its history. Duplicate keeps focus. Only the latest removal can be restored by id within 15 seconds. |
+| Organize 3D scenes | `list_project_documents({modelId})`, `edit_project_3d_scene` | Pass edit.id for rename, duplicate, link, unlink or remove. Link by assetId and group (models, textures, images). Review shared boxes before setting reviewedSharedBoxes for removal. |
+| Inspect consumers | `get_project_dependencies` | List active records and collections. Use unusedOnly for cleanup or assetId for direct consumers and their other source IDs. Page with offset and limit. |
+| Organize assets | `edit_project_assets` | Supply edit.assetIds. Create with name, add or detach with collectionId, move from fromId to collectionId. QuickJS scene.editAssetCollection accepts the same edit. Desktop-only remove rechecks project references and keeps disk files and other canvas copies. |
+| Filter hierarchy | `query_scene_explorer` | Search by Explorer facets. Supply parentId, recursive and includeAncestors as needed. Use scene.explorer for reviewed edits. |
 | Diagnose 3D memory pressure | `get_project_asset_usage` | For a model, `modelMemory.residency` reports editor-wide estimated bytes. Check `admission.retry` for the last reservation. Leave other views and drafts intact. |
 | Review and refresh shared media | `get_project_asset_usage`, `reimport_asset` | Inspect all reported direct consumers and limitations. Pass the reviewed `sourceRevision` plus a fresh scene grant. |
 | Replace or clear active 2D editor layer selection | `select_layers` | Pass `documentEpoch` and explicit `layerIds` from `get_scene`. `[]` clears. Optional `primaryLayerId` must belong to the new selection. UI focus only, with no source revision, Undo entry or read-token consumption. |

@@ -294,6 +294,17 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('get_audio_state', 'Read live audio transport, decoded source status, effective source/gain/pan/rate and master meters. Does not mutate playback.', {}, [], true),
   extra('normalize_audio_clip', 'Measure the trimmed source peak and set clip gain to the requested peak dBFS (default -1). Returns actual normalization gain; automation must be removed first.', { layerId: { type: 'string', description: 'Existing audio clip layer id to normalize.' }, targetDbFS: { type: 'number', minimum: -24, maximum: 0, description: 'Target peak in dBFS, from -24 to 0; defaults to -1.' } }, ['layerId']),
   ...projectTools,
+  extra('query_scene_explorer',
+    'Read Scene Explorer hierarchy in authored order, including IDs, flags, track summaries and world bounds. Returns total, offset and nodes. Edit with scene.explorer in run_script.', {
+      search: { type: 'string', maxLength: 1024, description: 'Explorer facets, for example type:rect name:logo -is:hidden.' },
+      parentId: { anyOf: [{ type: 'string', minLength: 1, maxLength: 256 }, { type: 'null' }], description: 'Scope to children of this layer. Null means roots. Omit for all.' },
+      recursive: { type: 'boolean', description: 'Search all descendants of the specified parent.' },
+      includeAncestors: { type: 'boolean', description: 'Keep matched ancestor chains before paging.' },
+      timelineId: { type: 'string', minLength: 1, maxLength: 256, description: 'Timeline for animation filters and bounds. Defaults to selected or first.' },
+      timeMs: { type: 'number', minimum: 0, maximum: 3600000, description: 'Evaluation time in milliseconds. Defaults to zero.' },
+      offset: { type: 'integer', minimum: 0, description: 'Zero-based result offset.' },
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size. Defaults to 100.' },
+    }, [], true),
   selectLayersTool,
   extra('control_playback',
     'Play, pause, stop or seek the connected editor viewport and optionally change timeline selection, isolation or speed. Stop pauses and resets the playhead to zero. Does not create keyframes or an undo step. Returns JSON text with revision, action, selectedTimelineId and timeMs. Use render_preview to inspect pixels or get_runtime for live playback state.', {

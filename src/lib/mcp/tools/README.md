@@ -8,7 +8,7 @@ and profile configuration; `ToolCatalogIndex` owns immutable metadata, not scene
 state. It is composed once after `bootstrapMCPActions` from existing native
 ActionRegistry definitions and transport/file extras.
 
-The 0.6.3 C4 catalog has 177 standard entries, 195 implementations and nine
+The 0.6.3 E1 catalog has 181 standard entries, 199 implementations and nine
 aliases. Both profiles can call every implementation. Run
 `node scripts/mcp-catalog-check.mjs . artifacts/catalog` after `npm run mcp:build`
 to generate the current schema and route inventories for both profiles.
@@ -42,6 +42,17 @@ Read `get_scene` before every command that opens or changes a document.
   Create accepts optional complete settings in pixels, frames per second and
   milliseconds. The last removed entry and its media are retained for 15 seconds.
   Restore uses the id returned by remove. Scene Undo remains local to that scene.
+- `list_project_documents({modelId})` reports shared source IDs and independent
+  boxes. `edit_project_3d_scene` uses project commands to rename, duplicate,
+  link or unlink explicit folder members, and remove one record. Review
+  `modelUsage.boxes` before passing `reviewedSharedBoxes:true`.
+- `get_project_dependencies` reads `projectAssetIndex` once per request.
+  `edit_project_assets` shares the UI's unused-record guard and the canvas
+  collection command. Only collection operations are available in QuickJS.
+  A live project history is required for removal. Files are never unlinked.
+- `query_scene_explorer` uses the same read as `scene.explorer.query`.
+  Panel focus and selection are independent. For examples see
+  [Scripting](../../../../docs/en/scripting.md#canvas-collections-and-explorer).
 - `get_project_asset_usage` calls the editor's project reference index.
   Use the reviewed `assetId` and `sourceRevision` with `reimport_asset`, a file
   name, matching MIME type and raw base64 bytes. The import pipeline owns

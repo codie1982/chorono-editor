@@ -24,7 +24,7 @@ In the editor, right-click a selected object and use **Agent** for Copy selectio
 
 When Desktop reports `SOURCE_DRAFT_ACTIVE`, leave the draft open for its author. The author can apply it, save a new 3D scene or discard it. Check `currentRevision` when supplied and read `get_scene` again after the decision. On a model budget refusal, inspect `get_project_asset_usage` before retrying. Desktop already retries admission once.
 
-For folder projects, inspect `list_project_documents` and use the exact kind and id with `select_project_document`. Manage canvases via `edit_project_2d_scene`. Review `get_project_asset_usage` before `reimport_asset`. Keep these operations outside batches and QuickJS. Navigation and edits each require a fresh scene grant. Use `list_projects` for portable files.
+For folder projects, inspect `list_project_documents` and use the exact kind and id with `select_project_document`. Manage canvases via `edit_project_2d_scene`. Review `list_project_documents({modelId})` before `edit_project_3d_scene` and `get_project_dependencies` before `edit_project_assets`. Read `query_scene_explorer` before scripted hierarchy edits. Review `get_project_asset_usage` before `reimport_asset`. Keep these operations outside batches and QuickJS. Navigation and edits each require a fresh scene grant. Use `list_projects` for portable files.
 
 When `catalog.domains` is present, search the same server with `get_capabilities({domain:'3d',category:'animation'})`. Follow the returned `route` and `target` using [tool choice](references/tool-choice.md). A workflow name never selects an editor or an Undo history.
 

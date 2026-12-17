@@ -84,6 +84,12 @@ import { makeClearRigidBakeCmd } from '../editor/commands-rigid-bake-lifecycle'
 import { RigidBakeOwnershipInspector } from '../physics/RigidBakeOwnership'
 import { FractureRenderColliderAnalyzer } from '../fracture/FractureRenderColliderAnalyzer'
 
+import { querySceneExplorer } from '../script/api/ExplorerAPI'
+import { readDependencies } from './project/dependencies'
+import { makeAssetCollectionCmd } from '../editor/commands-asset-collections'
+import { makeRemoveUnusedAssetsCmd } from '../editor/commands-project-assets'
+import { projectModelCommand } from './project/models'
+import { projectModelUsage } from '../editor/session/ProjectModelUsage'
 import { inspectProjectAsset, replacementFile } from './project/assets'
 import { publishAssetReimport } from '../editor/publishAssetReimport'
 import type { Project2DEdit } from '../editor/session/Project2DWorkspace'
@@ -203,6 +209,24 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return result
     }
     if (method === 'snapshot') return snapshot()
+    if (method === 'query_scene_explorer') {
+      const timelineId = before.timelines.find(t => t.id === host.selectedTimelineId)?.id ?? before.timelines[0]?.id
+      return { revision, documentEpoch, ...querySceneExplorer(before, { ...args, limit: args.limit ?? 100 }, timelineId) }
+    }
+    if (method === 'get_project_dependencies') {
+      return { revision, documentEpoch, ...readDependencies(editor.getCommittedHistory(), args) }
+    }
+    if (method === 'edit_project_assets') {
+      host.project?.assertReady?.()
+      if (args.edit.operation !== 'remove') {
+        const command = makeAssetCollectionCmd(before, args.edit)
+        const next = command.execute(before)
+        const result = next === before ? { revision, unchanged: true } : commit(next, command.label, commandAuthoringHints(command))
+        return { ...result, collectionId: command.collectionId }
+      }
+      const command = makeRemoveUnusedAssetsCmd(editor.getCommittedHistory(), args.edit.assetIds)
+      return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
     if (method === 'get_project_asset_usage') {
       return { revision, documentEpoch, ...inspectProjectAsset(editor.getCommittedHistory(), args.assetId) }
     }
@@ -223,7 +247,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         }, host.assets.media)
     }
     if (method === 'list_project_documents') {
-      return { documentEpoch, ...projectDocuments(editor.getCommittedHistory(), host.getSourceDocument?.().draft ?? null, revision) }
+      const history = editor.getCommittedHistory()
+      return { documentEpoch, ...projectDocuments(history, host.getSourceDocument?.().draft ?? null, revision),
+        ...(args.modelId ? { modelUsage: projectModelUsage(history, args.modelId) } : {}) }
+    }
+    if (method === 'edit_project_3d_scene') {
+      host.project?.assertReady?.()
+      const command = projectModelCommand(editor.getCommittedHistory(), args.edit)
+      const next = command.execute(before)
+      if (next === before) return { revision, unchanged: true }
+      return commit(next, command.label, commandAuthoringHints(command), undefined, 'apply_edit', '3d')
     }
     if (method === 'edit_project_2d_scene') {
       if (!host.project?.edit2D) throw new Error('Open this project in Desktop to manage 2D scenes.')

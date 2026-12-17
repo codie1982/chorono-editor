@@ -14,6 +14,7 @@ import { contextMenuAnchor, isContextKey, projectAction, projectMenuItems } from
 import { filterProjectTree, projectTreeIcon, projectTreeRows, type ProjectTreeRow } from './projectTreeRows'
 import type { useProject2DScenes } from './useProject2DScenes'
 import { HubAssetPicker } from './HubAssetPicker'
+import { ProjectDependencies, type DependencyRequest } from './ProjectDependencies'
 import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
 import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
@@ -25,6 +26,8 @@ export interface ProjectSceneTreeActions {
   create(): void
   open(id: string): void
   rename(id: string): void
+  duplicate(id: string): void
+  remove(id: string): void
   importFiles(id: string, group: ProjectModelAssetGroup): void
   reimportModel?(assetId: string): void
   importFile(id: string, group: ProjectModelAssetGroup, file: File): unknown
@@ -44,6 +47,8 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   onOpenGameLevel?(id: string): void
 }) {
   const menu = useContextMenu()
+  const [dependency, setDependency] = useState<DependencyRequest>()
+  const trigger = useRef<HTMLElement | null>(null)
   const [menuRoot, setMenuRoot] = useState(false)
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
@@ -168,12 +173,24 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     return success
   }
 
+  const review = (request: DependencyRequest) => setDependency({ ...request, trigger: trigger.current ?? undefined })
+  const unavailable = !canManage || !imageEditor
+  const libraryActions = [
+    projectAction('Dependency Viewer', 'layers', () => review({}), unavailable),
+    projectAction('Select Unused Assets', 'assets', () => review({ unused: true }), unavailable),
+  ]
   const menuItems: MenuItem[] = menuRoot
-    ? projects.project ? [...projectMenuItems(projects.project, projects, !canManage), projectAction('Refresh assets', 'refresh', projects.refreshTree, projects.busy)]
-      : [projectAction('Project Center', 'home', onHome)]
+    ? projects.project ? [...libraryActions, ...projectMenuItems(projects.project, projects, !canManage), projectAction('Refresh assets', 'refresh', projects.refreshTree, projects.busy)]
+      : [...libraryActions, projectAction('Project Center', 'home', onHome)]
     : !selected ? [] : [
+      ...(selected.asset ? [projectAction('Find References', 'link', () => review({ assetId: selected.asset!.id }), unavailable)] : []),
+      ...(selected.asset || selected.key === 'assets' ? libraryActions : []),
       ...(selectedScene ? [
         projectAction('Open viewport', 'arrow', () => (selected.scene2D ? scenes2D : sceneActions).open(sceneId), !canManage),
+        ...(!selected.scene2D && !selected.sceneFile ? [
+          projectAction('Duplicate 3D scene', 'copy', () => sceneActions.duplicate(sceneId), !canManage),
+          projectAction('Remove 3D scene…', 'minus', () => sceneActions.remove(sceneId), !canManage),
+        ] : []),
         ...(!selected.sceneFile ? [projectAction('Rename viewport…', 'edit', () => (selected.scene2D ? scenes2D : sceneActions).rename(sceneId), !canManage)] : []),
       ] : []),
       ...(selected.key === '2d-scenes' ? [projectAction('New 2D viewport…', 'plus', scenes2D.create, !canManage || !scenes2D.canCreate)] : []),
@@ -246,16 +263,17 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             data-project-cut={clip?.kind === 'move' && clip.source === file?.path || undefined}
             data-project-drop-target={!!folderPath && dropPath === folderPath || undefined}
             aria-current={node.key === activeBranch ? 'location' : current ? 'true' : undefined}
+            data-project-asset={node.asset?.id}
             data-project-scene-file={node.sceneFile ? file?.path : undefined}
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene && !query) toggle(node.key) }}
             onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openFile}
-            onContextMenu={event => { setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
+            onContextMenu={event => { trigger.current = event.currentTarget; setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
             onKeyDown={event => {
               if (isContextKey(event)) {
                 event.preventDefault(); event.stopPropagation()
-                setSelectedKey(node.key); setMenuRoot(false); menu.open(contextMenuAnchor(event.currentTarget))
+                trigger.current = event.currentTarget; setSelectedKey(node.key); setMenuRoot(false); menu.open(contextMenuAnchor(event.currentTarget))
                 return
               }
               const modifier = event.metaKey || event.ctrlKey
@@ -351,12 +369,12 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     }
   }
   return <section className="desktop-project-tree" aria-label="Project tree">
-    <header className="desktop-project-tree-title" onContextMenu={event => { setMenuRoot(true); menu.open(event) }}>
+    <header className="desktop-project-tree-title" onContextMenu={event => { trigger.current = event.currentTarget.querySelector('button[aria-haspopup]'); setMenuRoot(true); menu.open(event) }}>
       <WelcomeIcon name="assets" size={16} />
       <strong title={projects.project?.folder}>{projects.project?.name ?? scene.composition.id ?? 'Project'}</strong>
       {raw && <button type="button" className="desktop-project-button" aria-label="Open Raw folder" onClick={showRaw}>Raw</button>}
       <button type="button" className="desktop-menu-trigger" aria-label="Project actions" aria-haspopup="menu"
-        onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
+        onClick={event => { trigger.current = event.currentTarget; setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Hide Project panel" title="Hide Project panel" onClick={onClose}>×</button>}
     </header>
     {projectKey && canManage && <HubAssetPicker projectKey={projectKey}
@@ -375,6 +393,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
         if (success) expandFolder(destination)
       })
     }} />
+    {dependency && imageEditor && !unavailable && <ProjectDependencies request={dependency} editor={imageEditor} onClose={() => setDependency(undefined)} />}
     {folderRequest && <ProjectAssetFolderDialog request={folderRequest} tree={tree} error={projects.error}
       onClose={() => setFolderRequest(undefined)} onSubmit={submitFileOperation} />}
     {renderOutput && projectKey && <ModelRenderResultDialog scope={[projectKey, renderOutput.sceneId]} jobId={renderOutput.jobId}

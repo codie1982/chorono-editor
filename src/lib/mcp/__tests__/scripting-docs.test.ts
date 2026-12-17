@@ -11,10 +11,18 @@ describe('documented scripting workflows', () => {
     it(`runs the ${language} scene construction and safe editing examples in QuickJS`, async () => {
       const markdown = await readFile(path.resolve(`docs/${language}/scripting.md`), 'utf8')
       const blocks = Array.from(markdown.matchAll(/```js\n([\s\S]*?)```/g), match => match[1])
-      expect(blocks).toHaveLength(2)
+      expect(blocks).toHaveLength(3)
       const built = await runSafeScript(blocks[1], emptyScene())
       const edited = await runSafeScript(blocks[0], built.scene)
       assertScene(edited.scene)
+      const source = emptyScene()
+      source.assets = [{ id: 'prop', name: 'Prop', type: 'image', url: 'data:image/png;base64,AA==' }]
+      const organized = await runSafeScript(blocks[2], source)
+      assertScene(organized.scene)
+      expect(organized.scene.assetCollections).toMatchObject([
+        { name: language === 'en' ? 'Props' : 'Dekor', assetIds: ['prop'] },
+      ])
+      expect(organized.scene.assets).toEqual(source.assets)
       const hero = edited.scene.layers.find(layer => layer.name === 'Hero card')!
       expect(edited.scene.timelines.map(timeline => timeline.id)).toEqual(['intro', 'idle'])
       expect(hero.style?.fill?.color).toBe('#2563eb')

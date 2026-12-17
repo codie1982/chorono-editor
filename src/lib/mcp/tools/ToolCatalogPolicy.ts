@@ -48,7 +48,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'create_model3d_scene', 'get_model3d_mesh', 'get_model3d_material','edit_model3d_material', 'get_model3d_uv','edit_model3d_uv', 'edit_model3d_object', 'get_model3d_animation', 'edit_model3d_animation',
   'get_model3d_native_rig', 'edit_model3d_native_rig', 'get_model3d_wires', 'edit_model3d_wire',
   'list_wire_parameters', 'add_parameter_wire', 'get_runtime', 'control_playback', 'control_runtime', 'validate_scene',
-  'get_project_asset_usage', 'reimport_asset', 'edit_project_2d_scene', 'list_project_documents', 'select_project_document',
+  'get_project_asset_usage', 'edit_project_3d_scene', 'get_project_dependencies', 'edit_project_assets', 'query_scene_explorer', 'reimport_asset', 'edit_project_2d_scene', 'list_project_documents', 'select_project_document',
   'save_project', 'load_project', 'list_projects', 'import_asset', 'export_runtime',
   'export_svg', 'export_sequence', 'render_2d', 'export_audio', 'render_audio_preview',
   'set_audio_master','add_audio_clip','move_audio_clip','trim_audio_clip','split_audio_clip',

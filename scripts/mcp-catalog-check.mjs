@@ -84,7 +84,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 177 : 195)
+    assert.equal(tools.length, profile === 'standard' ? 181 : 199)
     assert.match(tools.find(tool => tool.name === 'list_sessions').description, /Chorono Desktop/)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
@@ -131,7 +131,7 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 195); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 199); assert.equal(typeof full.scripting, 'string')
     const routes = await inspectRoutes(call, tools, full, profile)
     const scripting = (await client.readResource({ uri: 'chorono://scripting' })).contents[0].text
     assert.equal(scripting, full.scripting)

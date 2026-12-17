@@ -6,7 +6,7 @@ import { SPLINE_TOOLS } from '../../spline/tools'
 /** Existing action IDs, grouped by workflow. Keep feature-owned tool families
  * together when a new action appears. Aliases are applied by the shared index. */
 export const motion2d = {
-  layers: ['select_layers', 'list_layers', 'describe_layer', 'create_object', 'update_layer',
+  layers: ['query_scene_explorer', 'select_layers', 'list_layers', 'describe_layer', 'create_object', 'update_layer',
     'offset_layer_position', 'clone_layer', 'array_layer', 'clone_layers', 'mirror_layers',
     'group_layers', 'ungroup_layer', 'delete_layer', 'update_composition', 'clear_scene',
     'add_layer', 'patch_object', 'measure_2d', 'edit_viewport_helpers', 'configure_depth25d'],

@@ -6,7 +6,8 @@ import type { Asset, ChronoScene } from '@/lib/types'
 import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
-import { makeDeleteGalleryImageCmd, makeDuplicateGalleryImageCmd, makeRenameGalleryImageCmd } from '@/lib/asset/imageDocument/galleryCommands'
+import { makeDuplicateGalleryImageCmd, makeRenameGalleryImageCmd } from '@/lib/asset/imageDocument/galleryCommands'
+import { makeRemoveUnusedAssetsCmd } from '@/lib/editor/commands-project-assets'
 import { resolveDocumentName } from '@/lib/editor/documentName'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import AssetThumbnail from '../panels/assets/AssetThumbnail'
@@ -91,8 +92,7 @@ export function TextureWorkspace({
       if (editor.isTransactionActive()) return
       try {
         const history = editor.getCommittedHistory()
-        const otherScenes = history.workspace2D?.scenes.flatMap(scene => scene.history ? [scene.history.present] : [])
-        const command = makeDeleteGalleryImageCmd(history.present, asset.id, otherScenes)
+        const command = makeRemoveUnusedAssetsCmd(history, [asset.id])
         if (!confirm(`Delete “${asset.name}” from the image collection?`)) return
         editor.dispatchCommand(command)
         setRecentDelete({ name: asset.name, result: editor.getScene() })

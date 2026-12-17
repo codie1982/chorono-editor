@@ -287,6 +287,7 @@ import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { DesktopUpdateNotice, useDesktopUpdates } from '@/components/desktop/DesktopUpdates'
 import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
+import { projectModelUsage } from '@/lib/editor/session/ProjectModelUsage'
 import { projectAssetUsage } from '@/lib/editor/session/ProjectAssetUsage'
 import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead, withProjectReimportedAssets } from '@/lib/editor/session/Project2DWorkspace'
 import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
@@ -2899,7 +2900,11 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const removeDesktopModel = (id: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
     const record = editor.getCommittedScene().projectModelScenes?.find(model => model.id === id)
-    if (!record || !confirm(`Remove “${record.name}” from this project?`)) return
+    if (!record) return
+    const { boxes } = projectModelUsage(editor.getCommittedHistory(), id)
+    const shared = boxes.map(box => box.sceneName + ' / ' + box.name)
+    const detail = shared.length ? '\n\nThese 2D boxes keep their shared assets:\n' + shared.join('\n') : ''
+    if (!confirm(`Remove “${record.name}” from this project?${detail}`)) return
     try { dispatchCommand(makeRemoveProjectModelCmd(id)) }
     catch (error) { toast.warning('Could not remove the 3D scene', { detail: (error as Error).message }) }
   }
@@ -2930,6 +2935,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     create: createDesktopModel,
     open: openDesktopProjectScene,
     rename: renameDesktopModel,
+    duplicate: duplicateDesktopModel,
+    remove: removeDesktopModel,
     importFiles: importSceneFolderFiles,
     reimportModel(id) {
       if (projectSceneCommandsBlocked || editor.isTransactionActive()) return

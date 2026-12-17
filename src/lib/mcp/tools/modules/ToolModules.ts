@@ -46,7 +46,7 @@ export function toolTarget(member: Membership, tool: ToolDefinition) {
     return { target: 'boxed3d' }
   }
   if (member.category === 'discovery') return { target: 'server' }
-  if (tool.name === 'get_project_asset_usage' || tool.name === 'reimport_asset') return { target: 'projectAsset' }
+  if (['get_project_asset_usage', 'reimport_asset', 'get_project_dependencies', 'edit_project_assets'].includes(tool.name)) return { target: 'projectAsset' }
   if (member.category === 'project') return { target: ['list_projects', 'load_project', 'save_project'].includes(tool.name) ? 'portableProject' : 'project' }
   return { target: 'scene' }
 }

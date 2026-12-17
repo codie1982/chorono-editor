@@ -131,6 +131,14 @@ export class AssetIndex {
     return result
   }
 
+  /** Snapshot all referenced IDs, including unresolved sources and inactive paint. */
+  referencedIds(): Set<string> {
+    const ids = new Set(this.index.keys())
+    this.documentOwners.forEach((_, id) => ids.add(id))
+    if (this.backgroundId) ids.add(this.backgroundId)
+    return ids
+  }
+
   /** Background ownership is distinct from layer IDs, including inactive paint. */
   hasCompositionReference(assetId: string): boolean { return this.backgroundId === assetId }
 

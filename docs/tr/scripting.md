@@ -241,3 +241,42 @@ MCP QuickJS içinde betik başına tek masaüstü işlemi gönderilir. Yanıt d�
 | `scene.material.read/edit` | get/edit_model3d_material |
 
 Örneğin `scene.image.open({name:"Mürekkep",width:256,height:256})` sonucundan draftId, draftRevision ve ilk katmanın kimliğini alın. İkinci betikte bu değerlerle `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` kullanın. Son revizyonla `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})` çağırın. Her betikte gerçek kimlikleri yeniden verin. Açık taslağı kullanmayacaksanız discard ile bırakın. Sınırlar [MCP kılavuzunda](mcp.md) açıklanmıştır.
+
+## Tuval koleksiyonları ve Scene Explorer
+
+**Project → Dependency Viewer** ile bir varlıktan onu kullanan kayda ve
+kaydın diğer kaynaklarına gidin. **Find References** seçili varlıktan başlar.
+**Select Unused Assets** açık ve kapalı tuvalleri, arka planı, 3D kayıtları,
+görsel kaynaklarını ve korunan simülasyon ve oyun kaynaklarını tarar.
+Koleksiyon üyeliği kullanım sayılmaz. Arama listeyi daraltır. İşlem için
+işaretlenen satırlar ile inceleme için vurgulanan satır bağımsızdır.
+
+`get_project_dependencies({assetId})` tüketicileri ve kaynak kimliklerini verir.
+Kimlik verilmezse etkin kitaplık ve koleksiyonlar listelenir. Silme öncesi
+`unusedOnly` ile inceleyin. `edit_project_assets` tek bir `edit` ve güncel
+sahne yetkisi alır. `remove` tüm tüketicileri yeniden denetler. Yalnız etkin
+tuvalin kullanılmayan kayıtlarını kaldırır. Diğer tuval kopyaları ve dosyalar
+korunur. Bu silme ve 3D proje düzeni Desktop MCP üzerinden yönetilir.
+
+QuickJS ve MCP aynı koleksiyon işlemlerini destekler. Örnek, en az bir
+varlık ile benzersiz bir koleksiyon adı gerektirir.
+
+```js
+const assetIds = [scene.assets[0].id]
+const collectionId = scene.editAssetCollection({operation:'create', name:'Dekor', assetIds})
+scene.log(collectionId, scene.assetCollections)
+```
+
+`add` ve `detach` için `collectionId`, `move` için `fromId` ve hedef
+`collectionId` verin. `assetIds` birbirinden farklı kimlikler içermelidir.
+Mevcut üyelik yinelenmez. Üyelikler tuvalin Undo geçmişinde tutulur.
+Animasyon kanalını, oynatıcıyı ve dışa aktarılan görüntüyü etkilemez.
+
+`query_scene_explorer({search:'type:rect',includeAncestors:true})` sahne
+sırasını korur. Kök için `parentId:null`, alt ağaç için `recursive:true`,
+değerlendirme için `timelineId` ve `timeMs` kullanın. Yanıt `total`,
+`offset` ve `nodes` içerir. Sayfa boyutu 1–200 satırdır. Script içinde
+`scene.explorer.query` kullanılır. `rename`, `reorder` veya `reparent`
+öncesi kimlikleri inceleyin. Kilitli hiyerarşi, döngü ve geçersiz sıra
+reddedilir. Dünya dönüşümü korunamıyorsa önce bake yapın. Yalnız yerel
+taşıma isteniyorsa `keepWorld:false` seçin.

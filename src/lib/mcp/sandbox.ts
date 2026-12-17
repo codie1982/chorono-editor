@@ -152,7 +152,7 @@ const facade = `
   };
   for (const method of ${JSON.stringify(rigBoneScriptMethods)}) scene[method] = (...args) => new Layer(call('scene.' + method, ...args));
   for (const collection of ['assets','assetCollections','parameters','triggers','bindings','parameterWires','stateMachines','initialState','particlePresets']) Object.defineProperty(scene, collection, { get() { return call('scene.' + collection); } });
-  for (const method of ['setInitialState','editEntity','wireParameters','removeStateMachine','updateParam','removeParam','updateTrigger','removeTrigger','updateWire','removeWire','addBinding','updateBinding','removeBinding']) scene[method] = (...args) => call('scene.' + method, ...args);
+  for (const method of ['editAssetCollection','setInitialState','editEntity','wireParameters','removeStateMachine','updateParam','removeParam','updateTrigger','removeTrigger','updateWire','removeWire','addBinding','updateBinding','removeBinding']) scene[method] = (...args) => call('scene.' + method, ...args);
   globalThis.scene = Object.freeze(scene);
   globalThis.console = Object.freeze({log: scene.log, warn: scene.log, error: scene.log});
 })();`
@@ -278,7 +278,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
           : op === 'scene.prepareDynamicMeshBake' ? { name: 'prepare_dynamic_mesh_bake', input: args[0] }
             : { name: 'prepare_physics_simulation_bake', input: args[0] }
       } else if (op === 'scene.configureDepth25D') value = api.configureDepth25D(args[0])
-      else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'wireParameters', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers', 'physicsWorld', 'editPhysicsWorld', 'editPhysicsSimulation'].includes(op.slice(6))) {
+      else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'wireParameters', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'editAssetCollection', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers', 'physicsWorld', 'editPhysicsWorld', 'editPhysicsSimulation'].includes(op.slice(6))) {
         value = (api[op.slice(6) as 'add'] as Function)(...args)
         if (value instanceof LayerHandle || value instanceof TimelineHandle || value instanceof StateMachineHandle) value = value.id
       } else if (op.startsWith('layer.')) {

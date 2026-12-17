@@ -1,3 +1,4 @@
+import { makeAssetCollectionCmd, type CollectionEdit } from '../../editor/commands-asset-collections'
 import { describeWireChannels, makeWireRef } from '../../wiring/WireAdmission'
 import { assertScript2DPath, isScript2DPath } from '../validation/Script2DScope'
 import { makeEditViewportHelperCmd, measureViewport, type MeasurementQuery, type ViewportHelperEdit } from '../../editor/guides/measurementCommands'
@@ -91,6 +92,7 @@ export interface SceneAPI {
   readonly parameterWires: ParameterWire[]
   readonly stateMachines: StateMachineDefinition[]
   readonly initialState: ChronoScene['initialState']
+  editAssetCollection(edit: CollectionEdit): string
   setInitialState(value: ChronoScene['initialState']): void
   editEntity(collection: ScriptEntityCollection, operation: ScriptEntityOperation, id: string, value?: Record<string, unknown>): void
   /** Read/update validated composition settings in px/ms/FPS. Optional timelineId
@@ -210,6 +212,13 @@ export function createSceneAPI(
     get parameterWires() { return copyScriptData(host.getScene().parameterWires ?? []) },
     get stateMachines() { return copyScriptData(host.getScene().stateMachines ?? []) },
     get initialState() { return copyScriptData(host.getScene().initialState) },
+    /** Return the collection ID so a script can reuse a new collection immediately. */
+    editAssetCollection(edit) {
+      const scene = host.getScene()
+      const command = makeAssetCollectionCmd(scene, copyScriptData(edit))
+      if (command.execute(scene) !== scene) host.applyCommand(command)
+      return command.collectionId
+    },
     setInitialState(value) {
       const previous = host.getScene().initialState
       const next = copyScriptData(value)

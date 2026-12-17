@@ -183,3 +183,42 @@ Inside MCP QuickJS, one script may send one Desktop operation. Its data is retur
 | `scene.material.read/edit` | get/edit_model3d_material |
 
 For example, run `scene.image.open({name:"Ink",width:256,height:256})`. Copy the returned draftId, draftRevision and first layer ID into a second request. Use `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` and the new revision for `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})`. Supply the actual IDs in each script. No bindings survive between scripts. Discard abandoned drafts. See [the MCP guide](mcp.md) for selection, mesh and surface limits.
+
+## Canvas collections and Explorer
+
+Choose **Project → Dependency Viewer** to inspect both directions of a reference.
+**Find References** starts at a library asset. **Select Unused Assets** checks
+only records with no consumer across committed canvases, backgrounds, standalone
+models, image sources and protected simulation or game sources. Collections
+organize IDs and do not count as consumers. Search narrows the list. Checkboxes
+control the action independently of the highlighted row.
+
+`get_project_dependencies({assetId})` returns consumers with their source IDs.
+Omit the ID to list the active library and collections. Use `unusedOnly` for
+a removal preview. `edit_project_assets` takes one `edit` and a fresh scene
+grant. Its `remove` operation rechecks all consumers and removes only unused
+records in the active canvas. Other canvas copies and disk files survive.
+Project-wide removal and 3D scene organization require Desktop MCP.
+
+QuickJS and MCP share collection operations. Choose an existing asset ID,
+a unique name and a fresh grant for the script plan.
+
+```js
+const assetIds = [scene.assets[0].id]
+const collectionId = scene.editAssetCollection({operation:'create', name:'Props', assetIds})
+scene.log(collectionId, scene.assetCollections)
+```
+
+Use `add` or `detach` with `collectionId`, or `move` with `fromId` and destination
+`collectionId`. Always supply distinct `assetIds`. Adding an existing member
+is harmless. Membership is canvas-local editor metadata with Undo. It has
+no animation channels, runtime behavior or exported effect.
+
+`query_scene_explorer({search:'type:rect',includeAncestors:true})` pages
+through authored rows. Use `parentId:null` for roots, `recursive:true` for
+descendants, `timelineId` and `timeMs` for evaluation. The tool returns
+`total`, `offset` and `nodes` with a page size of 1–200. Use
+`scene.explorer.query` in scripts. Review IDs before `rename`, `reorder` or
+`reparent`. Locked hierarchies, cycles and invalid sibling indices fail.
+Bake an unrepresentable world transform or explicitly choose a local move
+with `keepWorld:false` if that change is intended.
