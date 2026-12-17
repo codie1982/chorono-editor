@@ -32,6 +32,20 @@ interface VideoOptions extends Omit<SequenceExportOptions,'format'> {
   prepared?:{width:number;height:number;sequence:SequenceExportResult}
 }
 
+/** Validate the explicit encoder and audio contract before allocating frames
+ * or mixing. Legacy automatic delivery can still recover a PNG archive. */
+export function checkedVideoProfile(encoder: ChoronoRenderStatus | undefined, delivery?: VideoOptions['delivery']) {
+  const format=delivery?.format??'mp4'
+  const selected=videoProfile(format,delivery)
+  if(delivery) {
+    const supported=encoder?.profiles?.find(p=>p.format===format&&p.codec===selected.codec)
+    if(!encoder?.integrated||!encoder.available||!supported||delivery.sampleRate&&!supported.audio)
+      throw new Error('Requested video or audio profile unavailable. Choose PNG sequence or another profile.')
+    if(delivery.sampleRate&&format==='webm'&&delivery.sampleRate!==48000)throw new Error('WebM audio requires 48 kHz.')
+  }
+  return { format, selected }
+}
+
 /** Render once or consume a caller-owned PNG archive in the current scope.
  * Explicit video and audio settings must succeed as requested. Only legacy
  * callers recover the PNG archive on encoder failure. Abort publishes nothing. */
@@ -40,14 +54,7 @@ export async function renderVideoInScope(scene:ChronoScene,opts:VideoOptions,sco
   const start=opts.startTimeMs??0
   const durationMs=(opts.endTimeMs??scene.composition.durationMs)-start
   const delivery=opts.delivery?{...opts.delivery,durationMs}:undefined
-  const format=delivery?.format??'mp4'
-  const selected=videoProfile(format,delivery)
-  if(delivery) {
-    const supported=opts.encoder?.profiles?.find(p=>p.format===format&&p.codec===selected.codec)
-    if(!opts.encoder?.integrated||!opts.encoder.available||!supported||delivery.sampleRate&&!supported.audio)
-      throw new Error('Requested video or audio profile unavailable. Choose PNG sequence or another profile.')
-    if(delivery.sampleRate&&format==='webm'&&delivery.sampleRate!==48000)throw new Error('WebM audio requires 48 kHz.')
-  }
+  const { format, selected } = checkedVideoProfile(opts.encoder, delivery)
   const mix=delivery?.sampleRate?await mixForVideo(scene,start,durationMs,delivery.sampleRate,scope,signal):undefined
   /** Normalize the metadata and diagnostics for both integrated transports. */
   function movieOutput(blob:Blob,frameCount:number,warnings:string[]) {

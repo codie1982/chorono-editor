@@ -42,6 +42,8 @@ Generated scripts run only through the isolated MCP sandbox. It exposes synchron
 
 ## Choose the relevant reference
 
+- For selected keys and single markers or events, use stable IDs with `edit_timeline_keys` and `edit_timeline_item`. Clear Motion Blur only through `edit_motion_blur_bake` on the source. Review `preview_expression_bake` before applying the one-use result with fresh source authorization.
+- Use `export_2d` with `previewOnly:true` to check format losses. Plan video and PNG sequences with `previewOnly:true`, `startTimeMs` and exclusive `endTimeMs`. See [delivery](references/media-and-output.md).
 - Read [animation.md](references/animation.md) for keyframes, multiple timelines, modifiers, cloning, paths and procedural scripts.
 - Read [domains.md](references/domains.md) for 2D bone chains, Mesh2D authoring, rigid/Voronoi bake, particle configuration and life channels, spline points/handles/contours, and Scene Explorer hierarchy queries and edits.
 - Read [spline-editing.md](references/spline-editing.md) for explicit Point/Edge/Object edits, Continue/Auto Close, Attach/Detach, Offset/Chamfer/Fillet and Boolean plans.

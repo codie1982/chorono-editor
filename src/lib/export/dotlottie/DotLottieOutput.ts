@@ -15,12 +15,12 @@ import type { TextDownloadResult } from '../text'
 export function acquireDotLottieDownload(scene: ChronoScene, options: LottieExportOptions = {},
   execution: { signal?: AbortSignal; resources?: OutputResources } = {}): Promise<ResourceLease<TextDownloadResult>> {
   return assetSourcePool.withAssets(scene.assets, () => (execution.resources ?? editorOutputResources)
-    .run((scope, signal) => writePackage(scene, options, scope, signal), execution))
+    .run((scope, signal) => dotLottieInScope(scene, options, scope, signal), execution))
 }
 
 /** Run inside the existing output budget and preserve only referenced rasters,
  * deduplicated by native asset id. Image placement stays in Lottie geometry. */
-async function writePackage(scene: ChronoScene, options: LottieExportOptions, scope: OutputScope,
+export async function dotLottieInScope(scene: ChronoScene, options: LottieExportOptions, scope: OutputScope,
   signal: AbortSignal): Promise<TextDownloadResult> {
   scope.check(signal)
   const name = scene.composition.id || 'scene'

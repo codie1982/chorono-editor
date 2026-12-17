@@ -27,6 +27,7 @@ import { layerRegistry } from '../registry'
 import { makeAddAudioClipCmd, makePatchAudioClipCmd, makeMoveAudioClipCmd, makeTrimAudioClipCmd, makeSplitAudioClipCmd, makeSetAudioGainKeyCmd } from '../editor/commands-audio'
 import { dbToGain } from '../audio/audioClip'
 import { keyframeInputSchema } from '../animation/typedValueSchema'
+import { timelineItemCommand, timelineItemSchema } from '../timeline/authoring/timelineItem'
 import { prepareTimelineKeyEdit, timelineKeyEditSchema } from '../timeline/authoring/editTimelineKeys'
 import { prepareLayerPositionOffset } from '../editor/viewportTransformEdits'
 import { layerPatchSchema, particlePatchSchema } from './schema/registryPayloadSchemas'
@@ -142,9 +143,12 @@ export function bootstrapMCPActions(): Promise<void> {
         const next = patchModelPresentation(layer.data, p.patch ?? {}, p.box)
         layer.set({ model3d: next.model3d, ...(p.box ? { size: next.size } : {}) })
       })
+    register('edit_motion_blur_bake', 'Bake live Motion Blur to editable delayed trails or unbake the verified group. Target the original 2D layer. Rejects changed membership. One Undo step.', {
+      layerId, operation: { type: 'string', enum: ['bake','unbake'], description: 'Create trails or clear the owned group.' },
+    }, ['layerId','operation'], (p, api) => api.editMotionBlurBake(p.layerId, p.operation))
     register('update_timeline', 'Shallowly update one existing timeline in one undo step. Fields/arrays supplied in patch replace in full; id and tracks remain unchanged. Use update_track for track data. durationMs, marker and segment times are timeline-local milliseconds.', { timelineId, patch: { ...obj, description: 'Partial Timeline fields excluding id/tracks: durationMs, loop, pingPong, autoplay, workArea, layerIds, markers, segments or events. Read current arrays before replacement; omitted fields remain unchanged.' } }, ['timelineId', 'patch'], (p, api) => api.timeline(p.timelineId).set(p.patch))
     register('clone_timeline', 'Duplicate an animation including keyframes, curves, modifiers, events and segments with a new timeline id.', { timelineId, newId: str }, ['timelineId', 'newId'], (p, api) => { api.cloneTimeline(p.timelineId, p.newId) })
-    register('delete_timeline', 'Delete one timeline. Refuses timelines referenced by state machines.', { timelineId }, ['timelineId'], (p, api) => api.deleteTimeline(p.timelineId))
+    register('delete_timeline', 'Delete one timeline. Refuses timelines used by state machines or audio clips.', { timelineId }, ['timelineId'], (p, api) => api.deleteTimeline(p.timelineId))
     register('set_keyframes', 'Upsert individual keys on an existing explicit timeline and Layer property in one undo step; keys at other times remain. Unlike add_keyframes, the timeline must already exist and addressing uses layerId/property. New keys default to linear easing on the starting key. Exact-time updates preserve existing IDs, tangents, segment settings and omitted easing; explicit easing replaces it. Equality uses 1e-6 ms and neighbouring keys remain separate; use update_track only for intentional complete key-array replacement.', { timelineId, layerId, property: { ...str, description: 'Layer-relative source property path, e.g. transform.x or style.fill.color; no layers.<id> prefix.' }, keyframes: { type: 'array', description: 'Keys to upsert; the native key command owns time collision handling. An empty array is a no-op.', items: keyframeInputSchema() } }, ['timelineId', 'layerId', 'property', 'keyframes'], (p, api) => {
       if (!api.get(p.layerId)) throw new Error('Layer not found')
       const tl = api.timeline(p.timelineId)
@@ -152,8 +156,12 @@ export function bootstrapMCPActions(): Promise<void> {
     })
     register('update_track', 'Shallowly configure one track on an existing timeline, creating an empty track if absent. Each provided field replaces in full, including keyframes/controller/modifiers. Prefer set_keyframes for individual key upserts and add_modifier to append one modifier. One undo step.', { timelineId, target, patch: trackPatchSchema() }, ['timelineId', 'target', 'patch'], (p, api) => { api.timeline(p.timelineId).track(p.target, p.patch) })
     register('remove_track', 'Remove an animation track from an explicit timeline.', { timelineId, target }, ['timelineId', 'target'], (p, api) => { api.timeline(p.timelineId).removeTrack(p.target) })
+    actionRegistry.register<{ timelineId: string; edit: unknown }>({ id: 'mcp.editTimelineItem', toolName: 'edit_timeline_item',
+      description: 'Add, update or remove a single marker or event by stable ID in one Undo. Local times in milliseconds. Omitted fields and unrelated entries survive.',
+      parameters: { type: 'object', properties: { timelineId, edit: timelineItemSchema }, required: ['timelineId', 'edit'] },
+      toCommand: (args, scene) => timelineItemCommand(scene, args.timelineId, args.edit) })
     actionRegistry.register<{ timelineId: string; edit: unknown }>({ id: 'mcp.editTimelineKeys', toolName: 'edit_timeline_keys',
-      description: 'Move or delete exact key IDs on one Timeline, or toggle one layer property at an exact Timeline-local time. Moves are simultaneous and reject occupied destinations. Toggle removes the matching key within 1e-6 ms, otherwise uses an explicit value or samples the authored channel. One Undo step.',
+      description: 'Paste at timeMs, scale, stagger, alignToFrame, mirrorTiming, reverseValues, flatten, move or delete exact key IDs on one Timeline, or toggle one layer property at an exact Timeline-local time. Moves are simultaneous and reject occupied destinations. Toggle removes the matching key within 1e-6 ms, otherwise uses an explicit value or samples the authored channel. One Undo step.',
       parameters: { type: 'object', properties: { timelineId, edit: timelineKeyEditSchema }, required: ['timelineId', 'edit'] },
       toCommand: (args, scene) => prepareTimelineKeyEdit(scene, args.timelineId, args.edit) })
     actionRegistry.register<{ timelineId: string; layerId: string; delta: { x: number; y: number } }>({ id: 'mcp.offsetLayerPosition', toolName: 'offset_layer_position',

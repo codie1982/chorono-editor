@@ -222,3 +222,16 @@ descendants, `timelineId` and `timeMs` for evaluation. The tool returns
 `reparent`. Locked hierarchies, cycles and invalid sibling indices fail.
 Bake an unrepresentable world transform or explicitly choose a local move
 with `keepWorld:false` if that change is intended.
+
+## Timeline selections and baking
+
+Read the destination timeline and exact key IDs first. All times are local milliseconds, including fractions. For example, `scene.timeline('intro').editKeys({operation:'scale',pivotMs:0,factor:1.5,keys:[{target:'layers.card.transform.x',keyId:'k1'}]})` moves that key to 1.5 times its original time. The same edit object works in `edit_timeline_keys({timelineId,edit})`.
+
+- `stagger` uses `offsetMs` and `direction` of `forward` or `backward` in chronological order. Input order breaks ties. `alignToFrame` rounds to composition frames. `mirrorTiming` reflects times about the selection midpoint.
+- `reverseValues` reflects numeric values about the range midpoint. `flatten` copies the first value into the next key on the same numeric track.
+- `paste` takes existing key IDs, `timeMs` for the earliest copy and an optional `sourceTimelineId`. New IDs preserve spacing and curve data. Time transforms and paste reject occupied destinations by default. Use `collisionPolicy:'overwrite'` only for reviewed unselected destination keys.
+- `scene.timeline('intro').editItem({kind:'marker',operation:'add',id:'cut',timeMs:125.5,label:'Cut'})` adds a marker. Use `kind:'event'` with `name` and optional `payload` for events. Update individual fields with `operation:'update'` or remove by kind and ID with `operation:'remove'`. The native equivalent is `edit_timeline_item({timelineId,edit})`.
+
+Use `scene.editMotionBlurBake('card','bake')` with live blur enabled. Pass the same original ID and `'unbake'` to clear verified trails. Groups with missing ownership data or changed membership remain intact. MCP exposes `edit_motion_blur_bake({layerId,operation})`.
+
+To turn an Inspector formula into keys, call `const p = scene.previewExpressionBake({layerId:'card',path:'size.width',startMs:0,endMs:1000,fps:24,tolerance:0})`. Inspect `p.resultType` and `p.report`. Call `scene.applyExpressionBake(p.previewId)` in the same script before any other change. QuickJS uses saved parameter defaults. Review the dry run before applying its plan. For live parameters use `preview_expression_bake`, then `apply_expression_bake` with the preview ID and a fresh source read. A new preview replaces the old one. IDs expire after five minutes, cannot be reused and require unchanged source and parameters. State-owned expressions require state-specific recording.

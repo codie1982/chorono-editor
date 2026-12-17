@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the 0.6.3 `standard` catalog exposes 181 focused tools. Older clients or
+2.1.0 the 0.6.3 `standard` catalog exposes 196 focused tools. Older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -119,9 +119,9 @@ authorization. Its `callableInBatch` is false. QuickJS has no equivalent measure
 
 Specialized operations remain useful when they express a different workflow:
 for example native spline primitives produce editable point/handle topology,
-while general shapes do not. Discover `add_spline` and invoke it through a
-batch when using the standard catalog; procedural construction may instead use
-`scene.addSpline` through `run_script`. Do not convert a shape into an assumed
+while general shapes do not. Call `add_spline`, `add_path`, `assign_motion_path` and
+`trim_path` directly or inside a batch. Use `scene.addSpline` for procedural
+construction. A motion guide needs nonzero length. Do not convert a shape into an assumed
 editable spline merely because their rendered outlines look alike.
 
 `replace_layer_fields` is the clearer name for legacy `patch_object`; both

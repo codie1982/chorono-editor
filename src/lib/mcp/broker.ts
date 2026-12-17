@@ -1,3 +1,4 @@
+import { formatExtensions } from './output/formats'
 import { PreparedPlanStore, type PreparedPlan } from './plans/PreparedPlanStore'
 import type { AuthoringHints } from '../types/authoring'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
@@ -355,8 +356,14 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
     if (name === 'load_project') {
       return ask(session, 'apply_scene', { scene: await loadProject(args.name), expectedRevision: before!.revision, label: 'Load MCP project' }, 30000, authorization)
     }
-    if (['export_runtime', 'export_svg', 'export_sequence', 'render_audio_preview', 'export_audio'].includes(name)) {
+    if (['export_2d', 'export_runtime', 'export_svg', 'export_sequence', 'render_audio_preview', 'export_audio'].includes(name)) {
       const exported = await ask(session, name, args, 120000)
+      if (name === 'export_2d') {
+        if (args.previewOnly) return exported
+        if (exported.extension !== formatExtensions[args.format as keyof typeof formatExtensions])
+          throw new Error('Unexpected 2D format extension.')
+      }
+      if (name === 'export_sequence' && args.previewOnly) return exported
       const data = Buffer.from(exported.data, 'base64')
       const { data: _data, extension: _extension, ...metadata } = exported
       return { ...metadata, ...await writeArtifact(args.name ?? 'animation-' + Date.now(), exported.extension, data, false, 'exports'), revision: exported.revision, warnings: exported.warnings ?? [] }

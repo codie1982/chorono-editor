@@ -1,3 +1,5 @@
+import { editMotionBlurBake } from '../../editor/commands-motionblur'
+import { ExpressionBakeReview, type ExpressionRequest } from '../../editor/inputExpressions/ExpressionBakeReview'
 import { makeAssetCollectionCmd, type CollectionEdit } from '../../editor/commands-asset-collections'
 import { describeWireChannels, makeWireRef } from '../../wiring/WireAdmission'
 import { assertScript2DPath, isScript2DPath } from '../validation/Script2DScope'
@@ -129,6 +131,9 @@ export interface SceneAPI {
   /** Lay out copies of a layer in a pattern. Returns handles to the new copies. */
   array(source: LayerHandle | readonly string[], opts: FlatArrayParams, options?: PlacementTiming & { timelineId?: string }): LayerHandle[]
   measure(query: MeasurementQuery): ReturnType<typeof measureViewport>
+  applyExpressionBake(previewId: string): void
+  editMotionBlurBake(layerId: string, operation: 'bake' | 'unbake'): void
+  previewExpressionBake(request: ExpressionRequest): ReturnType<ExpressionBakeReview['preview']>
   editViewportHelpers(operation: ViewportHelperEdit): void
   /** Read the persisted Physics Scene or null. */
   physicsWorld(): ReturnType<typeof readPhysicsWorld>
@@ -181,6 +186,7 @@ export function createSceneAPI(
   options: SceneAPIHostOptions = {},
 ): SceneAPI {
   if (!options.nativeCommandAdapter) host = new ScriptSourceHost(host)
+  const expressionReview = new ExpressionBakeReview()
   let activeTimelineId: string | undefined
   function uniqueLayer<T extends { id: string }>(layer: T): T {
     while (host.getScene().layers.some(l => l.id === layer.id)) layer = { ...layer, id: scriptUid('layer') }
@@ -356,6 +362,9 @@ export function createSceneAPI(
     inspectFractureGeometry: input => copyScriptData(inspectFractureManifest(host.getScene(), input)),
     editPhysicsWorld: operation => host.applyCommand(makePhysicsWorldActionCommand(operation)),
     editPhysicsSimulation: operation => host.applyCommand(makeSimulationFamilyCommand(host.getScene(), operation)),
+    applyExpressionBake: previewId => host.applyCommand(expressionReview.consume(host.getScene(), previewId)),
+    editMotionBlurBake: (id, operation) => host.applyCommand(editMotionBlurBake(host.getScene(), id, operation)),
+    previewExpressionBake: request => expressionReview.preview(host.getScene(), request),
     editViewportHelpers: operation => host.applyCommand(makeEditViewportHelperCmd(host.getScene(), operation)),
     configureDepth25D: options => host.applyCommand(makeConfigureDepth25DSourceCmd(host.getScene(), options)),
 

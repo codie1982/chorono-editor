@@ -29,7 +29,7 @@ import type { ParamValueMap } from '../runtime/paramResolver'
 import {svgInScope} from '../export/vector/SVGOutput'
 import { renderSequenceOutput } from '../export/sequence/SequenceExportEngine'
 import { renderRasterFrame } from '../export/raster/renderRasterFrame'
-import { deliverVideo,inspectDelivery } from './videoDelivery'
+import { deliverVideo,inspectDelivery,planDelivery,maxDelivery } from './videoDelivery'
 import { exportDesktopRender } from './model3d/renderDelivery'
 import {selectRenderTimelines as filteredScene} from '../export/render/RenderTimelineSelection'
 import { probeChoronoRender, transferToChoronoRender } from '../export/choronoRender/ChoronoRenderBridge'
@@ -46,6 +46,7 @@ import { assetSourcePool } from '../asset/sources'
 import { releaseImportSources } from '../import/resources/importSources'
 import {acquirePortableScene,portableSceneInScope} from '../export/portable'
 import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJson,type OutputScope} from '../export/resources'
+import { exportComposition } from './output/exportComposition'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
 import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
@@ -84,6 +85,7 @@ import { makeClearRigidBakeCmd } from '../editor/commands-rigid-bake-lifecycle'
 import { RigidBakeOwnershipInspector } from '../physics/RigidBakeOwnership'
 import { FractureRenderColliderAnalyzer } from '../fracture/FractureRenderColliderAnalyzer'
 
+import { documentExpressionReview } from '../editor/inputExpressions/ExpressionBakeReview'
 import { querySceneExplorer } from '../script/api/ExplorerAPI'
 import { readDependencies } from './project/dependencies'
 import { makeAssetCollectionCmd } from '../editor/commands-asset-collections'
@@ -209,6 +211,18 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return result
     }
     if (method === 'snapshot') return snapshot()
+    if (method === 'preview_expression_bake' || method === 'apply_expression_bake') {
+      if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+      const review = documentExpressionReview(editor.getDocumentSignal())
+      const parameters = host.getLiveFrame().paramValues
+      if (method === 'preview_expression_bake')
+        return { revision, documentEpoch, ...review.preview(before, {
+          layerId: args.layerId, path: args.path, startMs: args.startMs, endMs: args.endMs,
+          fps: args.fps, tolerance: args.tolerance,
+        }, parameters, revision) }
+      const command = review.consume(before, args.previewId, parameters, revision)
+      return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
     if (method === 'query_scene_explorer') {
       const timelineId = before.timelines.find(t => t.id === host.selectedTimelineId)?.id ?? before.timelines[0]?.id
       return { revision, documentEpoch, ...querySceneExplorer(before, { ...args, limit: args.limit ?? 100 }, timelineId) }
@@ -469,6 +483,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       try { const runtime = defaultRuntimeExporter.export(before); return { revision, valid: true, warnings: runtime.warnings } }
       catch (error: any) { return { revision, valid: false, errors: error.validation?.errors ?? [(error as Error).message] } }
     }
+    if (method === 'export_2d') {
+      const result = await exportComposition(before, { format: args.format, timelineId: args.timelineId,
+        workArea: args.workArea, previewOnly: args.previewOnly }, scope, signal)
+      return { revision, ...result }
+    }
     if (method === 'export_runtime') {
       const runtime = await runtimePackageInScope(before,scope,signal)
       const json=outputJson(scope,runtime,{space:2,maxBytes:24*1024**2})
@@ -484,9 +503,13 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (before.stateMachines?.length && !args.timelineIds) throw new Error('Specify timelineIds to render fixed frames from a state-machine scene.')
       const scene = filteredScene(before, args.timelineIds)
       const fps = args.fps ?? scene.composition.frameRate
-      if (scene.composition.durationMs * fps / 1000 > 300 || scene.composition.width * scene.composition.height > LIMITS.previewPixels) throw new Error('Sequence limit: at most 300 frames and 4 MP per frame; reduce duration, FPS or resolution')
-      const exported = await renderSequenceOutput(scene,{ format:'png',fps,profile:args.profile },scope,signal,undefined,24*1024**2)
-      return { revision, extension: '.zip', data:(await outputBlobBase64(scope,exported.blob,24*1024**2,signal)).value,warnings:exported.warnings }
+      const { durationMs, width, height } = scene.composition
+      const { range, summary } = planDelivery(args, durationMs, fps, width, height)
+      if (args.previewOnly) return { revision, previewOnly: true, ...summary }
+      const exported = await renderSequenceOutput(scene, { format: 'png', fps, profile: args.profile, ...range },
+        scope, signal, undefined, maxDelivery)
+      return { revision, ...summary, extension: '.zip',
+        data: (await outputBlobBase64(scope, exported.blob, maxDelivery, signal)).value, warnings: exported.warnings }
     }
     if (method === 'render_2d') {
       const delivery=inspectDelivery(args)
@@ -499,7 +522,6 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const profile = args.profile ?? 'final-native'
       const outputWidth = Math.round(scene.composition.width * scale)
       const outputHeight = Math.round(scene.composition.height * scale)
-      const frameCount = intent === 'still' ? 1 : Math.max(1, Math.round(scene.composition.durationMs / 1000 * fps))
       if (!Number.isSafeInteger(scale) || outputWidth * outputHeight > LIMITS.previewPixels) {
         throw new Error('2D render limit: use an integer scale and at most 4,194,304 output pixels per frame')
       }
@@ -507,8 +529,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const status = requestedBackend === 'builtin'
         ? { available: false, message: 'Built-in renderer selected.' }
         : await probeChoronoRender(signal)
-      if (intent==='video'&&(status.integrated||delivery||args.container==='png-sequence'||
-        args.startTimeMs!==undefined||args.endTimeMs!==undefined)) {
+      if (intent === 'video' && (status.integrated || delivery || args.container === 'png-sequence')) {
         if(!status.integrated&&args.backend==='chorono')throw new Error('A Desktop profile is required.')
         const output=await deliverVideo(scene,args,status,scope,signal,{fps,width:outputWidth,height:outputHeight,
           duration:scene.composition.durationMs})
@@ -517,20 +538,22 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       }
       if (requestedBackend === 'chorono' && !status.available) throw new Error(status.message)
       const useChorono = requestedBackend !== 'builtin' && status.available && !status.integrated
+      const plan = intent === 'video' ? planDelivery(args, scene.composition.durationMs, fps, outputWidth,
+        outputHeight, { transfer: useChorono }) : undefined
       if (useChorono) {
         if (outputWidth > 4096 || outputHeight > 4096) throw new Error('Chorono Render accepts dimensions up to 4096 px')
         if (intent === 'video' && (outputWidth % 2 !== 0 || outputHeight % 2 !== 0)) throw new Error('MP4 requires even pixel dimensions')
-        if (frameCount > 1800) throw new Error('Chorono Render accepts at most 1800 frames per transfer')
+        if (args.previewOnly) return { revision, previewOnly: true, ...plan?.summary }
         const exported = await renderSequenceOutput(scene, {
           format: 'png', fps, scale, background, profile,
-          ...(intent === 'still' ? { startTimeMs: args.timeMs ?? host.currentTimeMs, frameCount: 1 } : {}),
+          ...(intent === 'still' ? { startTimeMs: args.timeMs ?? host.currentTimeMs, frameCount: 1 } : plan?.range),
         }, scope, signal)
         const transfer = await transferToChoronoRender(exported.blob, {
           title: args.name ?? (scene.composition.id.trim() || 'Chorono 2D scene'),
           fps,
           intent: intent === 'still' ? 'still' : 'mp4',
         }, signal)
-        return { revision, backend: 'chorono', intent, artifact: intent === 'still' ? 'png' : 'mp4',
+        return { revision, ...plan?.summary, backend: 'chorono', intent, artifact: intent === 'still' ? 'png' : 'mp4',
           frameCount: transfer.frameCount, transfer, warnings: exported.warnings }
       }
       if (intent === 'still') {
@@ -542,9 +565,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           data: (await outputBlobBase64(scope, rendered.blob, 24 * 1024 ** 2, signal)).value,
           warnings: [...rendered.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
       }
-      if (frameCount > 300) throw new Error('Built-in MCP video render accepts at most 300 frames; reduce duration or FPS, or start Chorono Render')
-      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background, profile }, scope, signal, undefined, 24 * 1024 ** 2)
-      return { revision, backend: 'builtin', intent, artifact: 'png-sequence', frameCount: exported.frameCount,
+      if (args.previewOnly) return { revision, previewOnly: true, ...plan?.summary }
+      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background, profile,
+        ...plan?.range }, scope, signal, undefined, maxDelivery)
+      return { revision, ...plan?.summary, backend: 'builtin', intent, artifact: 'png-sequence', frameCount: exported.frameCount,
         extension: '.zip', data: (await outputBlobBase64(scope, exported.blob, 24 * 1024 ** 2, signal)).value,
         warnings: [...exported.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
     }

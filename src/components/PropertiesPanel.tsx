@@ -41,7 +41,7 @@ import type { ExternalTimelineTime } from '@/lib/evaluator'
 import ColorInput  from '@/components/inputs/ColorInput'
 import GradientInput from '@/components/inputs/GradientInput'
 import { findWireForProperty, formatParameterRef } from '@/lib/wiring/helpers'
-import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd, motionBlurBakeReason } from '@/lib/editor/commands-motionblur'
+import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd, motionBlurBakeReason, motionBlurUnbakeReason } from '@/lib/editor/commands-motionblur'
 import { DEFAULT_MOTION_BLUR, DEFAULT_PATH_STROKE } from '@/lib/defaults'
 import { syncTextLayerSize } from '@/lib/text/measureText'
 import { centerOrigin, resizeCenteredOrigin } from '@/lib/editor/layerTransforms'
@@ -1635,7 +1635,7 @@ function LayerPropertiesPanel({
               const mb = layer.motionBlur
               const bakeSource = getScene?.() ?? scene
               const bakeReason = !bakeSource || !dispatchCommand ? 'Open the layer in the scene editor.'
-                : mb?.baked ? null : motionBlurBakeReason(bakeSource, layer)
+                : mb?.baked ? motionBlurUnbakeReason(bakeSource, layer) : motionBlurBakeReason(bakeSource, layer)
               const updateMB = (patch: Partial<import('@/lib/types/effects').MotionBlurConfig>) =>
                 update({ motionBlur: { ...(mb ?? DEFAULT_MOTION_BLUR), ...patch } })
               return (

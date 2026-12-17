@@ -357,6 +357,9 @@ export interface Layer {
   effectsChain?: PluginEffect[]
   /** Temporal trail effect driven by layer velocity. See renderMotionBlurTrails. */
   motionBlur?: MotionBlurConfig
+  /** Editor-only receipt on a generated group. Old groups without a receipt
+   * still play, but automatic removal cannot safely infer their children. */
+  motionBlurBake?: { sourceId: string; trailIds: string[] }
   /** Authoring segment measured from the anchor of an independent Group. */
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D

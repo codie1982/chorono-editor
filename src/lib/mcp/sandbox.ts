@@ -52,7 +52,7 @@ const facade = `
     get data() { return call('timeline.data', this.id); }
     key(layer, ...args) { call('timeline.method', this.id, 'key', typeof layer === 'string' ? layer : layer.id, ...args); return this; }
   }
-  for (const method of ['set','track','removeTrack','modifier','bake','editKeys','offsetLayerPosition']) Timeline.prototype[method] = function(...args) { call('timeline.method', this.id, method, ...args); return this; };
+  for (const method of ['set','track','removeTrack','modifier','bake','editKeys','editItem','offsetLayerPosition']) Timeline.prototype[method] = function(...args) { call('timeline.method', this.id, method, ...args); return this; };
   class Machine {
     constructor(id) { this.id = id; }
     get data() { return call('machine.data', this.id); }
@@ -128,6 +128,9 @@ const facade = `
     editPhysicsWorld: operation => call('scene.editPhysicsWorld', operation),
     editPhysicsSimulation: operation => call('scene.editPhysicsSimulation', operation),
     preparePhysicsSimulationBake: request => call('scene.preparePhysicsSimulationBake', request),
+    previewExpressionBake: request => call('scene.previewExpressionBake', request),
+    applyExpressionBake: id => call('scene.applyExpressionBake', id),
+    editMotionBlurBake: (layerId, operation) => call('scene.editMotionBlurBake', layerId, operation),
     editViewportHelpers: operation => call('scene.editViewportHelpers', operation),
     mirror: (...args) => call('scene.mirror', ...args).map(id => new Layer(id)),
     addEmitter: (...args) => new Layer(call('scene.addEmitter', ...args)),
@@ -186,7 +189,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
   const layerMethods = new Set(['geometry2d', 'rig2d', 'get', 'set', 'patch', 'font', 'stroke', 'shapeParam', 'parent', 'interactive', 'followPath', 'editEffect', 'editMask', 'assignImage', 'setSplineDimension', 'configureParticles', 'key', 'audioGain', 'audioFades', 'moveAudio', 'trimAudio', 'splitAudio'])
   const layerProperties = new Set(['data', 'pos', 'opacity', 'rotation', 'scale', 'size', 'fill', 'text', 'cornerRadius', 'blendMode', 'name', 'type'])
   const sceneCollections = new Set(['assets', 'assetCollections', 'parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines', 'initialState', 'particlePresets'])
-  const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key', 'editKeys', 'offsetLayerPosition'])
+  const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key', 'editKeys', 'editItem', 'offsetLayerPosition'])
   const particleProperties = new Set(['data', 'presets', 'motionModifiers'])
   const particleMethods = new Set(['getPreset', 'simulation', 'editGraph', 'patch', 'applyPreset', 'emission', 'visual', 'animation', 'random', 'rendering', 'appearance', 'seed', 'life', 'lifeKey', 'removeLifeKey', 'clearLife', 'addMotionModifier', 'updateMotionModifier', 'removeMotionModifier'])
   const splineProperties = new Set(['data', 'bounds'])
@@ -278,7 +281,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
           : op === 'scene.prepareDynamicMeshBake' ? { name: 'prepare_dynamic_mesh_bake', input: args[0] }
             : { name: 'prepare_physics_simulation_bake', input: args[0] }
       } else if (op === 'scene.configureDepth25D') value = api.configureDepth25D(args[0])
-      else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'wireParameters', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'editAssetCollection', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers', 'physicsWorld', 'editPhysicsWorld', 'editPhysicsSimulation'].includes(op.slice(6))) {
+      else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'wireParameters', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'editAssetCollection', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'previewExpressionBake', 'applyExpressionBake', 'editMotionBlurBake', 'editViewportHelpers', 'physicsWorld', 'editPhysicsWorld', 'editPhysicsSimulation'].includes(op.slice(6))) {
         value = (api[op.slice(6) as 'add'] as Function)(...args)
         if (value instanceof LayerHandle || value instanceof TimelineHandle || value instanceof StateMachineHandle) value = value.id
       } else if (op.startsWith('layer.')) {

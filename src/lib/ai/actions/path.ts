@@ -3,6 +3,7 @@
 // layer follow a path (followPath) and optionally animates progress 0→1;
 // trim_path reveals part of a stroke.
 
+import { isFollowPathSource } from '../../path/followPathSource'
 import { errorCmd } from './_shared'
 import type { Layer } from '@/lib/types'
 import { pathFromPoints } from '@/lib/types/path'
@@ -54,7 +55,7 @@ export function registerPathActions(reg: ActionRegistry): void {
         points: {
           type: 'array',
           description: 'Array of [x,y] pairs, e.g. [[0,0],[100,50],[200,0]]',
-          items: { type: 'array', items: { type: 'number' } },
+          minItems: 2, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
         },
         closed:      { type: 'boolean', description: 'Close the path into a loop (default false)' },
         role:        { type: 'string', enum: PATH_ROLE_ENUM, description: 'visual or motion (default visual)' },
@@ -72,7 +73,9 @@ export function registerPathActions(reg: ActionRegistry): void {
       if (scene.layers.some((l) => l.id === p.id)) {
         return errorCmd(`layer id "${p.id}" already exists`)
       }
-      const pts = p.points.map(([x, y]) => [Number(x) || 0, Number(y) || 0] as [number, number])
+      if (p.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)))
+        return errorCmd('Each path point must be a finite [x,y] pair.')
+      const pts = p.points.map(([x, y]) => [x, y] as [number, number])
       const base = p.role === 'motion' ? newMotionPathLayer() : newBezierPathLayer()
       const layer: Layer = {
         ...base,
@@ -90,6 +93,7 @@ export function registerPathActions(reg: ActionRegistry): void {
             } } }
           : {}),
       }
+      if (p.role === 'motion' && !isFollowPathSource(layer)) return errorCmd('A motion guide must have nonzero length.')
       return makeAddLayerCmd(layer)
     },
   })

@@ -7,7 +7,7 @@ import { ZipWriter } from '../../export/sequence/ZipWriter'
 import { probeChoronoRender } from '../../export/choronoRender/ChoronoRenderBridge'
 import type { MCPHost } from '../editor'
 import type { JsonObject } from '../protocol'
-import { deliverVideo,deliveryRange,inspectDelivery,maxDelivery } from '../videoDelivery'
+import { deliverVideo,planDelivery,checkMoviePlan,inspectDelivery,maxDelivery } from '../videoDelivery'
 import { lookupDesktopRender,type DesktopRenderRef } from './desktopRender'
 
 /** Export a verified retained job or layer without changing the edit or
@@ -38,13 +38,22 @@ export async function exportDesktopRender(host:MCPHost,refs:DesktopRenderRef[],a
   const fps=snapshot?.fps??job.fps
   const total=snapshot?renderCompositionLength(snapshot,jobs):job.frameCount
   const duration=total*1000/fps
-  const plan=deliveryRange(args,duration,fps,true)
+  const {width,height}=job.settings
+  const {summary:plan}=planDelivery(args,duration,fps,width,height,{explicit:true})
   const first=Math.round(plan.startTimeMs*fps/1000)
   if(Math.abs(first*1000/fps-plan.startTimeMs)>1e-6||first+plan.frameCount>total)
     throw new Error('Start on an output frame boundary.')
-  const {width,height}=job.settings
-  if(width*height>4194304)throw new Error('Output exceeds the MCP pixel limit.')
   const status=video?await probeChoronoRender(signal):{available:false,message:''}
+  checkMoviePlan(status, video, plan)
+  if (snapshot) {
+    for (let i = 0; i < plan.frameCount; i++)
+      if (renderCompositionFrame(snapshot, jobs, first + i).some(frame => !ids.has(frame.jobId)))
+        throw new Error('Include every sampled job in renderJobIds.')
+  }
+  if (args.previewOnly) {
+    await check()
+    return { ...plan, previewOnly: true, outputRevision: args.expectedOutputRevision, renderSource: args.renderSource }
+  }
   const canvas=acquireOutputCanvas(scope,width,height)
   const zip=new ZipWriter({scope,maxBytes:maxDelivery})
   const read=(id:string,index:number)=>{

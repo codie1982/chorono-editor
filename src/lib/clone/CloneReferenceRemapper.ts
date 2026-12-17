@@ -32,6 +32,8 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
     ...(layer.followPath ? { followPath: { ...layer.followPath, pathLayerId: ref(layer.followPath.pathLayerId) } } : {}),
     ...(layer.masks ? { masks: layer.masks.map(mask => ({ ...mask, maskLayerId: ref(mask.maskLayerId) })) } : {}),
     ...(layer.repeater ? { repeater: { ...layer.repeater, sourceLayerId: ref(layer.repeater.sourceLayerId) } } : {}),
+    ...(layer.motionBlurBake ? { motionBlurBake: { sourceId: ref(layer.motionBlurBake.sourceId),
+      trailIds: layer.motionBlurBake.trailIds.map(ref) } } : {}),
     ...(layer.motionBlur?.bakedGroupId ? { motionBlur: { ...layer.motionBlur, bakedGroupId: ref(layer.motionBlur.bakedGroupId) } } : {}),
     ...(layer.particleEmitter && (area || simulation || prototype?.kind === 'sceneLayer') ? { particleEmitter: { ...layer.particleEmitter,
       emitter: { ...layer.particleEmitter.emitter, area: { ...area,

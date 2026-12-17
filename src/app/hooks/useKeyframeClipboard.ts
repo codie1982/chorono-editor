@@ -1,20 +1,11 @@
 'use client'
 import { useCallback, useEffect, useRef } from 'react'
-import type { ChronoScene, Keyframe } from '@/lib/types'
-import { nextKfId } from '@/lib/defaults'
-import { makePasteKfCmd, type KfInsertion } from '@/lib/editor/commands-keyframe'
+import type { ChronoScene } from '@/lib/types'
+import { makePasteKfCmd } from '@/lib/editor/commands-keyframe'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import type { KeyCollisionPolicy } from '@/lib/timeline/authoring/keyframeBatch'
 import type { TimelineAuthoringContext } from '@/lib/timeline/authoring/TimelineAuthoringContext'
-import { collectKeyframeClipboard } from '@/lib/timeline/keyframeClipboard'
-
-interface ClipboardEntry {
-  timelineId: string
-  target: string
-  kf: Keyframe
-  /** Offset (ms) from the earliest selected keyframe's timeMs */
-  relativeMs: number
-}
+import { collectKeyframeClipboard, clipboardInsertions, type KeyframeClipboardEntry } from '@/lib/timeline/keyframeClipboard'
 
 interface Params {
   scene: ChronoScene
@@ -42,7 +33,7 @@ interface ClipboardReturn {
  * stashing the live params in a ref that is updated each render.
  */
 export function useKeyframeClipboard(params: Params): ClipboardReturn {
-  const clipboardRef = useRef<ClipboardEntry[]>([])
+  const clipboardRef = useRef<KeyframeClipboardEntry[]>([])
   const paramsRef    = useRef(params)
   useEffect(() => { paramsRef.current = params })
 
@@ -60,27 +51,11 @@ export function useKeyframeClipboard(params: Params): ClipboardReturn {
     const entries = clipboardRef.current
     if (entries.length === 0) return new Set()
 
-    const insertions: KfInsertion[] = []
-    const newIds = new Set<string>()
-
-    for (const entry of entries) {
-      if (targets && !targets.has(entry.target)) { paramsRef.current.onError?.('A copied channel is outside the current selection. Nothing was pasted.'); return new Set() }
-      const destTimelineId = selectedTimelineId ?? entry.timelineId
-      const tl = scene.timelines.find((t) => t.id === destTimelineId)
-      if (!tl || !tl.tracks.some((t) => t.target === entry.target)) { paramsRef.current.onError?.('A copied track is missing in the destination timeline. Nothing was pasted.'); return new Set() }
-
-      const newId = nextKfId()
-      newIds.add(newId)
-      insertions.push({
-        copiedFrom: ['key', entry.timelineId, entry.target, entry.kf.id],
-        timelineId: destTimelineId,
-        target:     entry.target,
-        kf: { ...entry.kf, id: newId, timeMs: currentTimeMs + entry.relativeMs },
-      })
+    try {
+      const insertions = clipboardInsertions(scene, entries, selectedTimelineId, currentTimeMs, targets)
+      dispatchCommand(makePasteKfCmd(insertions, { collisionPolicy: paramsRef.current.collisionPolicy, context: paramsRef.current.context }))
+      return new Set(insertions.map(item => item.kf.id))
     }
-
-    if (insertions.length === 0) return new Set()
-    try { dispatchCommand(makePasteKfCmd(insertions, { collisionPolicy: paramsRef.current.collisionPolicy, context: paramsRef.current.context })); return newIds }
     catch (error) { paramsRef.current.onError?.((error as Error).message); return new Set() }
   }, [])
 

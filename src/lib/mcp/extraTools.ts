@@ -1,3 +1,4 @@
+import { formatExtensions } from './output/formats'
 import { PARTICLE_TOOLS } from './particles/tools'
 import { outputOptions, renderOptions } from './model3d/renderSchema'
 import { materialTools } from './model3d/materialTools'
@@ -20,6 +21,12 @@ const timelineIds = {
   description: 'Nonempty list of existing timeline ids to evaluate together, bypassing state machines. Omit to use normal scene evaluation; [] is invalid for rendering/evaluation/export.',
 }
 const parameters = { type: 'object', description: 'Map of scene parameter ids to values, for this evaluation only; values must match the scene parameter types.' }
+const sequenceRange = {
+  startTimeMs: { type: 'number', minimum: 0, description: 'First composition time in ms. Retained outputs require an output frame boundary.' },
+  endTimeMs: { type: 'number', exclusiveMinimum: 0, description: 'Exclusive range end in ms. Defaults to source duration.' },
+  previewOnly: { type: 'boolean', description: 'Plan a sequence or video without sampling frames or writing files. Reports totalRawBytes and frame times. Compressed size depends on content.' },
+  maxRawBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Optional aggregate RGBA8 and stereo WAV byte budget. Reject larger jobs before the first frame. Separate from the encoded file limit.' },
+}
 const exportName = {
   type: 'string',
   description: 'Output basename, optionally including the output extension. Starts with a letter/digit; at most 100 characters before extension, using letters, digits, dots, underscores or hyphens. No paths or "..". Omit for animation-<timestamp>. Existing files are never overwritten.',
@@ -294,6 +301,17 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('get_audio_state', 'Read live audio transport, decoded source status, effective source/gain/pan/rate and master meters. Does not mutate playback.', {}, [], true),
   extra('normalize_audio_clip', 'Measure the trimmed source peak and set clip gain to the requested peak dBFS (default -1). Returns actual normalization gain; automation must be removed first.', { layerId: { type: 'string', description: 'Existing audio clip layer id to normalize.' }, targetDbFS: { type: 'number', minimum: -24, maximum: 0, description: 'Target peak in dBFS, from -24 to 0; defaults to -1.' } }, ['layerId']),
   ...projectTools,
+  extra('preview_expression_bake', 'Preview conversion of one live Inspector formula into keys. Samples current parameter values, up to 20000 samples. Replaces the last document preview. Inspect resultType and report before apply_expression_bake.', {
+    layerId: { type: 'string', minLength: 1, description: 'Existing source layer ID.' },
+    path: { type: 'string', minLength: 1, description: 'Layer-relative live formula path, such as size.width.' },
+    startMs: { type: 'number', minimum: 0, description: 'Inclusive composition start in milliseconds.' },
+    endMs: { type: 'number', minimum: 0, description: 'Inclusive composition end in milliseconds.' },
+    fps: { type: 'number', exclusiveMinimum: 0, maximum: 240, description: 'Samples per second.' },
+    tolerance: { type: 'number', minimum: 0, maximum: 1, description: 'Fraction of sampled value range. Zero keeps all samples.' },
+  }, ['layerId','path','startMs','endMs','fps','tolerance'], true),
+  extra('apply_expression_bake', 'Consume a reviewed preview within five minutes. Create one timeline and remove only the sampled formula. Refuse changed source or parameters. One Undo. Fresh get_scene grant required.', {
+    previewId: { type: 'string', minLength: 1, description: 'Single-use ID returned by preview_expression_bake.' },
+  }, ['previewId']),
   extra('query_scene_explorer',
     'Read Scene Explorer hierarchy in authored order, including IDs, flags, track summaries and world bounds. Returns total, offset and nodes. Edit with scene.explorer in run_script.', {
       search: { type: 'string', maxLength: 1024, description: 'Explorer facets, for example type:rect name:logo -is:hidden.' },
@@ -338,6 +356,13 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Find saved .chorono.json files under mcp/projects in the desktop profile. Returns JSON text with projects: [{name,bytes,modifiedAt}]; an empty directory returns []. Symlinks/non-regular files are excluded. Requires the local editor server but no paired window. Use load_project with a returned name; this does not list exports.', {}, [], true),
   extra('load_project',
     'Replace the connected editor scene with a saved .chorono.json file from the configured project directory, as one undoable edit. Returns JSON text with revision and scene summaries. Missing, invalid, oversized or symlinked files fail before applying. Use list_projects to find names and save_project to preserve the current scene first; not for importing SVG or runtime JSON.', { name: projectName }, ['name']),
+  extra('export_2d', 'Convert one editable timeline or a whole web scene using the desktop converters. Use previewOnly for a compatibility check, byte count, losses and requirements. Writes a new file under exports (24 MiB limit), returning path, hash and report. Unsupported content blocks export. HTML needs a CDN. After Effects needs Chorono Bridge.', {
+    name: exportName,
+    format: { type: 'string', enum: Object.keys(formatExtensions), description: 'Desktop delivery format. Lottie JSON is vector-only. dotLottie and After Effects packages can include raster media.' },
+    timelineId: { type: 'string', minLength: 1, description: 'Editable formats only. Defaults to the first timeline. Specify a timeline for state-machine scenes.' },
+    workArea: { type: 'boolean', description: 'Use selected timeline in/out bounds for editable formats. Defaults to the complete timeline.' },
+    previewOnly: { type: 'boolean', description: 'Run the converter without writing a file. Check supported, losses, requirements and warnings.' },
+  }, ['format']),
   extra('export_runtime',
     'Export validated, optimized runtime JSON for Chorono players from the connected scene, embedding local blob media. The player payload preserves visual layers/visibility, assets, timelines, parameters, wires, state machines and initial state; editor guides, authoring provenance and physics ownership recipes are omitted because committed physics already plays through ordinary tracks. Writes .runtime.json under the configured project directory/exports. Returns JSON text with path, bytes, sha256, revision and warnings; inspect warnings for conversion loss. Existing filenames fail. Use save_project for editable source, export_svg for a vector frame, or export_sequence for raster frames.', { name: exportName }),
   extra('export_svg',
@@ -347,7 +372,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     }),
   extra('export_sequence',
     'Render PNG animation frames into a ZIP from the connected scene, using composition duration/resolution. Writes .zip in the configured project directory/exports without overwriting. Returns JSON text with path, bytes, sha256, revision and warnings. Limited to 300 frames, 4,194,304 pixels/frame and a 24 MiB ZIP; exceeding limits fails. No audio or MP4 encoding. Use render_preview for one frame or save_project for editable source.', {
-      name: exportName,
+      ...sequenceRange, name: exportName,
       fps: { type: 'number', minimum: 1, maximum: 60, description: 'Frames per second; defaults to composition.frameRate. Reduce duration, resolution or FPS if export limits are exceeded.' },
       timelineIds, profile:renderProfile,
     }),
@@ -406,8 +431,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       bitrateKbps:{type:'integer',minimum:100,maximum:100000,description:'Target video bitrate in kilobits per second instead of a quality preset.'},
       includeAudio:{type:'boolean',description:'Include a stereo mix of authored audio layers. Requires a non-silent mix and a supported video container.'},
       sampleRate:{type:'integer',enum:[44100,48000],description:'Stereo sample rate in Hz with includeAudio. Default 48000. WebM requires 48000.'},
-      startTimeMs:{type:'number',minimum:0,description:'First composition time in ms for video or sequence. Retained outputs use their own clock and require a frame boundary.'},
-      endTimeMs:{type:'number',exclusiveMinimum:0,description:'Exclusive end of the video or sequence range in ms. Defaults to the source duration.'},
+      ...sequenceRange,
       renderJobIds:{type:'array',minItems:1,maxItems:32,uniqueItems:true,items:{type:'string',pattern:'^[a-f0-9-]{36}$',description:'Owned Desktop job ID.'},description:'Retained output jobs, including any mask dependencies. Supply renderSource and expectedOutputRevision. No 2D audio.'},
       renderSource:{type:'string',enum:['original','layer','composition'],description:'Original single job, selected clip layer, or visible composition. All sampled jobs must belong to this connection.'},
       renderClipId:{type:'string',minLength:1,maxLength:100,description:'For layer delivery, a clip ID from the first job identifying the layer to isolate.'},

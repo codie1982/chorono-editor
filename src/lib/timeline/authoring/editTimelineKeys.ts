@@ -1,3 +1,4 @@
+import { selectionCommand, selectionSchemas, type SelectionEdit } from './selectionEdit'
 import Ajv from 'ajv'
 import type { AIToolProperty } from '../../ai/types'
 import { animatableValueSchema } from '../../animation/typedValueSchema'
@@ -11,7 +12,7 @@ import { assertTimelineEditTarget } from './timelinePropertyScope'
 interface KeyIdentity { target: string; keyId: string }
 interface KeyMove extends KeyIdentity { fromMs: number; timeMs: number }
 
-export type TimelineKeyEdit =
+export type TimelineKeyEdit = SelectionEdit
   | { operation: 'move'; keys: KeyMove[] }
   | { operation: 'delete'; keys: KeyIdentity[] }
   | { operation: 'toggle'; layerId: string; property: string; timeMs: number; value?: AnimatableValue }
@@ -26,6 +27,7 @@ const timeMs = { type: 'number', minimum: 0, description: 'Timeline-local millis
 export const timelineKeyEditSchema: AIToolProperty = {
   description: 'One atomic exact-key operation on the existing Timeline.',
   anyOf: [
+    ...selectionSchemas(identity),
     { type: 'object', additionalProperties: false, required: ['operation', 'keys'], properties: {
       operation: { type: 'string', enum: ['move'], description: 'Move existing keys simultaneously.' },
       keys: { type: 'array', minItems: 1, maxItems: 1000, description: 'Existing key IDs with current and destination times.', items: {
@@ -57,12 +59,16 @@ const validateEdit = new Ajv({ strict: false }).compile<TimelineKeyEdit>(timelin
  * whole edit. Existing channel metadata and other Timeline owners survive. */
 export function prepareTimelineKeyEdit(scene: ChronoScene, timelineId: string, edit: unknown,
   context?: TimelineAuthoringContext): EditorCommand {
-  if (!validateEdit(edit)) throw new Error('Invalid timeline key edit. Supply a typed move, delete or toggle.')
+  if (!validateEdit(edit)) throw new Error('Invalid timeline key edit. Supply a valid operation and exact key selection.')
   const timeline = scene.timelines.find(item => item.id === timelineId)
   if (!timeline) throw new Error('The Timeline no longer exists.')
+  const sourceId = edit.operation === 'paste' ? edit.sourceTimelineId ?? timelineId : timelineId
+  if (context?.kind === 'content' && sourceId !== timelineId) throw new Error('Cannot paste from outside the current clip.')
+  const source = scene.timelines.find(t => t.id === sourceId)
+  if (!source) throw new Error('Unknown source timeline.')
   const tracks = new Map<string, Track>()
   const ambiguousTargets = new Set<string>()
-  for (const track of timeline.tracks) {
+  for (const track of source.tracks) {
     if (tracks.has(track.target)) ambiguousTargets.add(track.target)
     tracks.set(track.target, track)
   }
@@ -94,7 +100,7 @@ export function prepareTimelineKeyEdit(scene: ChronoScene, timelineId: string, e
   }), { context })
 
   const keysByTrack = new Map<string, Map<string, Keyframe | null>>()
-  const deletions = edit.keys.map(({ target, keyId }) => {
+  const selection = edit.keys.map(({ target, keyId }) => {
     checkTarget(target)
     let indexed = keysByTrack.get(target)
     if (!indexed) {
@@ -105,7 +111,7 @@ export function prepareTimelineKeyEdit(scene: ChronoScene, timelineId: string, e
     const kf = indexed.get(keyId)
     if (!kf) throw new Error(`Key '${keyId}' is missing, repeated or ambiguous on '${target}'.`)
     indexed.delete(keyId)
-    return { timelineId, target, kf }
+    return { timelineId: sourceId, target, kf }
   })
-  return makeBulkDeleteKfCmd(deletions, context)
+  return edit.operation === 'delete' ? makeBulkDeleteKfCmd(selection, context) : selectionCommand(scene, edit, selection, timelineId, context)
 }

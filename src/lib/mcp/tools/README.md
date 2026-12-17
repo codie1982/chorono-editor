@@ -8,7 +8,7 @@ and profile configuration; `ToolCatalogIndex` owns immutable metadata, not scene
 state. It is composed once after `bootstrapMCPActions` from existing native
 ActionRegistry definitions and transport/file extras.
 
-The 0.6.3 E1 catalog has 181 standard entries, 199 implementations and nine
+The 0.6.3 E2 catalog has 196 standard entries, 204 implementations and nine
 aliases. Both profiles can call every implementation. Run
 `node scripts/mcp-catalog-check.mjs . artifacts/catalog` after `npm run mcp:build`
 to generate the current schema and route inventories for both profiles.
@@ -130,3 +130,9 @@ Spline source operation schemas live with editor/spline/operations; transport de
 [desktopRequests.ts](../desktopRequests.ts) limits QuickJS to registered image, UV, material and render operations. A plan stores the operation, never a function or a caller-supplied transport credential. The broker resolves connection ownership and validates arguments again on Apply. Only the scene Apply of an image draft enters scene history. Draft snapshots remain under [the image store](../../asset/imageDocument/ImageDocumentStore.ts) and expire on discard, publication, document replacement or inactivity.
 
 UV reads and edits use [native geometry actions](../../editor/geometryAuthoring/Model3DUvActions.ts) and can participate in a batch when advertised. Material operations lease an imported inventory before resolving a slot and therefore run separately. Pixel drafts, UV topology, graph structure and static Toon settings have no timeline, Wire or state-machine channels. Existing keyed surface factors retain their existing contracts. See [MCP usage](../../../../docs/en/mcp.md) and [QuickJS examples](../../../../docs/en/scripting.md).
+
+### 2D output and review ownership
+
+The motion2d timeline and path catalogs advertise the existing track and path actions directly. Selection edits and marker or event changes use the validated commands in `timeline/authoring`. The Inspector and QuickJS share conversion and Motion Blur ownership checks. The document abort signal owns one temporary expression review. A script keeps its own review for the duration of the run. Neither review is serialized into the project. Baking publishes ordinary layers or typed keys, so player evaluation, FX, wire parameters and state-machine channel registration are unchanged.
+
+`output/exportComposition.ts` invokes the same budgeted format writers as the UI. The broker verifies the suffix against `output/formats.ts`. `planDelivery` in `videoDelivery.ts` resolves source times before rendering. Use `export_sequence({fps:24,startTimeMs:2000,endTimeMs:5000,previewOnly:true})` for the 72-frame plan. Preview and export are independent reads of the current revision. Compare revisions if a document may have changed. File delivery never runs in QuickJS.

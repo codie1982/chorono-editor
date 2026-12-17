@@ -132,6 +132,7 @@ export function makeBakeMotionBlurCmd(
     }
   }
 
+  group.motionBlurBake = { sourceId: sourceLayer.id, trailIds: trailLayers.map(trail => trail.id) }
   const addedLayerIds  = [group.id, ...trailLayers.map(l => l.id)]
   const addedLayersAll = [group, ...trailLayers]
 
@@ -160,6 +161,34 @@ export function makeBakeMotionBlurCmd(
   }
 }
 
+/** Validate both ends of the link and the exact original membership before
+ * deleting generated layers. A renamed trail is safe. Legacy groups, extra
+ * children and partial copies stay editable and are never guessed by name. */
+export function motionBlurUnbakeReason(scene: ChronoScene, source: Layer): string | null {
+  const mb = source.motionBlur
+  if (!mb?.baked || !mb.bakedGroupId) return 'Choose a baked Motion Blur source.'
+  const group = scene.layers.find(layer => layer.id === mb.bakedGroupId)
+  if (group?.type !== 'group' || group.motionBlurBake?.sourceId !== source.id)
+    return 'Cannot verify this Motion Blur group owner. The layers were kept.'
+  const ids = new Set(group.motionBlurBake.trailIds)
+  const children = scene.layers.filter(layer => layer.parentId === group.id)
+  if (ids.size !== mb.trailCount || children.length !== ids.size || ids.has(source.id) || ids.has(group.id) ||
+      children.some(child => !ids.has(child.id)) || scene.layers.some(layer => layer.parentId && ids.has(layer.parentId)))
+    return 'Motion Blur group membership changed. Restore the original trails before clearing.'
+  if ([source, group, ...children].some(layer => layer.locked || layer.frozen))
+    return 'Unlock and unfreeze the source, group and trails before clearing.'
+  return null
+}
+
+/** Both automation paths use the Inspector's admission and snapshot commands. */
+export function editMotionBlurBake(scene: ChronoScene, layerId: string, operation: 'bake' | 'unbake'): EditorCommand {
+  const layer = scene.layers.find(item => item.id === layerId)
+  if (!layer || !['bake','unbake'].includes(operation)) throw new Error('Choose a layer and bake or unbake.')
+  const reason = operation === 'bake' ? motionBlurBakeReason(scene, layer) : motionBlurUnbakeReason(scene, layer)
+  if (reason) throw new Error(reason)
+  return (operation === 'bake' ? makeBakeMotionBlurCmd : makeUnbakeMotionBlurCmd)(scene, layerId)!
+}
+
 /**
  * Removes a baked motion blur group and restores real-time mode.
  * Returns null if the layer is not baked.
@@ -169,7 +198,7 @@ export function makeUnbakeMotionBlurCmd(
   layerId: string,
 ): EditorCommand | null {
   const sourceLayer = scene.layers.find(l => l.id === layerId)
-  if (!sourceLayer?.motionBlur?.baked) return null
+  if (!sourceLayer?.motionBlur?.baked || motionBlurUnbakeReason(scene, sourceLayer)) return null
 
   const groupId     = sourceLayer.motionBlur.bakedGroupId
   const sceneBefore = scene
@@ -178,7 +207,9 @@ export function makeUnbakeMotionBlurCmd(
     label: `Clear Motion Blur Bake — ${sourceLayer.name}`,
 
     execute(s: ChronoScene): ChronoScene {
-      // Remove group + all its children
+      if (s.layers !== sceneBefore.layers || s.timelines !== sceneBefore.timelines)
+        throw new Error('The source changed before clearing Motion Blur.')
+      // Membership is exact for this reviewed source.
       const groupChildIds = groupId
         ? s.layers.filter(l => l.parentId === groupId).map(l => l.id)
         : []

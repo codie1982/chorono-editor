@@ -7,6 +7,7 @@ import { copyScriptData } from './scriptData'
 import { ensureLayerInTimeline } from '../../timeline/keyframeOps'
 import { assertTimelineEditTarget } from '../../timeline/authoring/timelinePropertyScope'
 import { assertFollowPathOffsetKey } from '../../timeline/authoring/followPathKeys'
+import { timelineItemCommand } from '../../timeline/authoring/timelineItem'
 import { prepareTimelineKeyEdit, type TimelineKeyEdit } from '../../timeline/authoring/editTimelineKeys'
 import { prepareLayerPositionOffset } from '../../editor/viewportTransformEdits'
 
@@ -35,6 +36,13 @@ export class TimelineHandle {
   key(layer: LayerHandle | string, property: string, timeMs: number, value: AnimatableValue, easing?: EasingType | EasingDefinition): this {
     const handle = new LayerHandle(typeof layer === 'string' ? layer : layer.id, { ...this.ctx, resolveTimelineId: () => this.id })
     handle.key(property, timeMs, value, easing)
+    return this
+  }
+
+  /** Edit one stable marker or event without replacing sibling entries. */
+  editItem(edit: unknown): this {
+    if (this.ctx.timelineContext?.kind === 'content') throw new Error('Item editing requires an outer timeline.')
+    this.ctx.host.applyCommand(timelineItemCommand(this.ctx.host.getScene(), this.id, edit))
     return this
   }
 

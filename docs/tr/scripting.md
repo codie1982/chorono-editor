@@ -280,3 +280,16 @@ değerlendirme için `timelineId` ve `timeMs` kullanın. Yanıt `total`,
 öncesi kimlikleri inceleyin. Kilitli hiyerarşi, döngü ve geçersiz sıra
 reddedilir. Dünya dönüşümü korunamıyorsa önce bake yapın. Yalnız yerel
 taşıma isteniyorsa `keepWorld:false` seçin.
+
+## Zaman çizelgesinde seçim ve anahtara dönüştürme
+
+Önce hedef zaman çizelgesini ve anahtar kimliklerini okuyun. Zamanlar kesirli olabilen yerel milisaniyelerdir. Örneğin `scene.timeline('intro').editKeys({operation:'scale',pivotMs:0,factor:1.5,keys:[{target:'layers.card.transform.x',keyId:'k1'}]})` anahtarın zamanını 1,5 ile çarpar. MCP üzerinden aynı düzenlemeyi `edit_timeline_keys({timelineId,edit})` ile gönderin.
+
+- `stagger` için `offsetMs` ile `forward` veya `backward` yönünü `direction` alanında verin. Sıralama zamana göre yapılır. Eşitlikte giriş sırası korunur. `alignToFrame` en yakın kareye yuvarlar. `mirrorTiming` zamanları seçimin orta noktasına göre yansıtır.
+- `reverseValues` sayısal değerleri aralığın ortasına göre yansıtır. `flatten` aynı sayısal izdeki ardışık iki anahtardan ilkinin değerini ikinciye yazar.
+- `paste` mevcut anahtar kimliklerini, ilk kopyanın hedefi için `timeMs` ve isteğe bağlı `sourceTimelineId` alır. Kopyalar yeni kimliklerle aralık ve eğrileri korur. Zaman düzenleme ve yapıştırma dolu hedefi varsayılan olarak reddeder. Yalnız gözden geçirdiğiniz seçilmemiş hedeflerin üzerine yazmak için `collisionPolicy:'overwrite'` kullanın.
+- `scene.timeline('intro').editItem({kind:'marker',operation:'add',id:'cut',timeMs:125.5,label:'Kesme'})` tek işaret ekler. Olay için `kind:'event'`, `name` ve gerekirse `payload` verin. Aynı kimlik ve türle `operation:'update'` yalnız verilen alanları düzenler, `operation:'remove'` kaydı kaldırır. MCP karşılığı `edit_timeline_item({timelineId,edit})`.
+
+Canlı Motion Blur açıkken `scene.editMotionBlurBake('card','bake')` izleri düzenlenebilir katmanlara çevirir. Aynı kaynak kimliği ve `'unbake'` ile yalnız doğrulanmış grup temizlenir. Sahipliği bilinmeyen veya üyeleri değişmiş gruplar korunur. MCP karşılığı `edit_motion_blur_bake({layerId,operation})`.
+
+Inspector formülü için `const p = scene.previewExpressionBake({layerId:'card',path:'size.width',startMs:0,endMs:1000,fps:24,tolerance:0})` ile türü ve örnekleme raporunu alın. `p.resultType` ve `p.report` uygun olduğunda aynı betikte başka değişiklik yapmadan `scene.applyExpressionBake(p.previewId)` çağırın. QuickJS kayıtlı parametre varsayılanlarını kullanır. Önce kuru çalıştırmanın sonucunu inceleyin. Canlı değerler için MCP'de `preview_expression_bake` sonrasında yeni kaynak okuması ve önizleme kimliğiyle `apply_expression_bake` çağırın. Son önizleme beş dakika geçerli ve tek kullanımlıktır. Kaynak veya parametreler değişirse yeniden önizleyin. Durum makinesine bağlı ifadeler duruma özgü kayıt gerektirir.
