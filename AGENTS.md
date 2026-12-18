@@ -2,9 +2,9 @@
 
 ## Mandatory branch and worktree preflight
 
-- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `codex/v0.6.3/hub-sync-consent`. An ordinary implementation, fix, documentation or refactor request inherits this target.
+- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `v0.6.3`. An ordinary implementation, fix, documentation or refactor request inherits this target.
 - Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. Use the existing target checkout if present. Never reset another worktree, move its local changes or duplicate a checkout.
-- **Use the primary working directory for v0.6.3. Do not create a linked worktree for this version.** For ordinary development, if the target branch is not checked out and the primary checkout is clean on `main`, run `git switch --no-overwrite-ignore codex/v0.6.3/hub-sync-consent` there. When the version branch is an ancestor of local `main`, run `git merge --ff-only main` to pick up the integrated changes. Preserve any divergent commits. For an authorized local integration, switch the clean primary checkout back to `main` before merging and leave it on `main` afterwards.
+- **Use the primary working directory for v0.6.3. Do not create a linked worktree for this version.** For ordinary development, if the target branch is not checked out and the primary checkout is clean on `main`, run `git switch --no-overwrite-ignore v0.6.3` there. When the version branch is an ancestor of local `main`, run `git merge --ff-only main` to pick up the integrated changes. Preserve any divergent commits. For an authorized local integration, switch the clean primary checkout back to `main` before merging and leave it on `main` afterwards.
 - In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
 - Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.
 - Sync direction is `main` into the active version branch. Version development goes back to `main` only as part of a user-authorized integration/release. An earlier merge or cleanup request does not authorize future development on `main`.
@@ -20,7 +20,7 @@
 
 ## Version branches and release flow
 
-- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z` by default. Work on the target version's branch by default. The explicitly selected v0.6.3 branch is `codex/v0.6.3/hub-sync-consent`.
+- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z` by default. Work on the target version's branch by default. The explicitly selected v0.6.3 branch is `v0.6.3`.
 - Create temporary feature or fix branches from the target version branch when isolation is useful. Merge completed work into that version branch after its checks pass. Use the same version branch as the base for feature PRs.
 - Run the combined regression suite on the integrated version branch and record the acceptance results against its commit. Apply release fixes there and rerun the affected checks on the updated candidate.
 - During an explicitly authorized GitHub release, merge the accepted version branch into GitHub's `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
