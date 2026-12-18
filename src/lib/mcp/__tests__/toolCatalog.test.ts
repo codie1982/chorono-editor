@@ -39,8 +39,8 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('publishes focused workflows while retaining the historical discovery profile', async () => {
     const standard = await getToolCatalog(), legacy = await getToolCatalog('legacy')
-    expect(standard).toHaveLength(201)
-    expect(legacy).toHaveLength(209)
+    expect(standard).toHaveLength(204)
+    expect(legacy).toHaveLength(212)
     expect(new Set(standard.map(tool => tool.name)).size).toBe(standard.length)
     expect(standard.map(tool => tool.name)).toEqual(expect.arrayContaining([
       'get_handoff_context', 'get_scene', 'select_layers', 'get_layer', 'create_layer', 'upsert_keyframes', 'edit_timeline_keys', 'offset_layer_position', 'render_preview',
@@ -58,6 +58,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
       'get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job',
       'commit_bake_job', 'inspect_physics_bake', 'clear_physics_bake', 'update_model3d', 'export_audio', 'undo',
       'edit_particle_graph', 'get_mesh2d_skin', 'configure_depth25d', 'edit_model3d_modifier_stack', 'transfer_model3d_mesh',
+      'get_model3d_character', 'edit_model3d_character', 'export_model3d_character',
       'inspect_model3d_ik', 'set_model3d_ik', 'list_model3d_render_jobs', 'export_model3d_glb', 'export_model3d_layers', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render', 'apply_model3d_render',
       'create_model3d_scene', 'get_model3d_mesh', 'edit_model3d_object', 'get_model3d_animation', 'edit_model3d_animation',
       'get_model3d_native_rig', 'edit_model3d_native_rig', 'get_model3d_wires', 'edit_model3d_wire',
@@ -92,10 +93,10 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('separates lightweight and exact-schema discovery from the old full response', async () => {
     const full = await getCapabilities() as any
-    expect(full.tools).toHaveLength(209)
+    expect(full.tools).toHaveLength(212)
     expect(full.scripting).toContain('scene.add')
     expect(full.catalog).toMatchObject({ version: 1, profile: 'standard' })
-    expect(full.catalog.advertisedToolNames).toHaveLength(201)
+    expect(full.catalog.advertisedToolNames).toHaveLength(204)
     expect(await getCapabilities('standard', { toolName: 'start_model3d_render' })).toMatchObject({ callableInBatch: false, advertised: true })
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', timeMs: 250 })).resolves.toBeDefined()
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', settings: { width: 64 } })).rejects.toThrow('Invalid arguments')

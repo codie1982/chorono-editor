@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { ModelMixer } from './ModelMixer'
 import type { Timeline } from '@/lib/types'
 import { detailButton } from '../DetailWorkspaceShell'
 import type { ModelClipEditor } from '../ModelContentTimeline'
@@ -33,6 +34,7 @@ export function ModelClipCrossfade({ model }: { model: ModelClipEditor }) {
     if (active && !open) model.endCrossfade()
   }}>
     <summary className="w-fit cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-cyan-300">Crossfade</summary>
+    {!active && <ModelMixer model={model}/>}
     {crossfade ? <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
       <span className="min-w-0 break-words">{clipName(timeline)} → {clipName(crossfade.destination)}</span>
       <span className="text-slate-400">{crossfade.overlapMs} ms overlap</span>

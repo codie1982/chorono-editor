@@ -559,3 +559,16 @@ Marks use normalized GLB UV0. Last stamp wins. A value of zero protects eyes
 or brows. Source occlusion needs a bound linear red channel. Null removes
 the region. Use CPU Toon PNG to inspect. Ordinary GLB viewers, GPU preview,
 Timeline, Wire and state actions cannot reproduce or drive these static controls.
+
+### Character delivery
+
+Use `export_model3d_character({ownerId, instanceId, assetRevision, rate:24})`
+or `scene.model.package` for a full dependency check, bake and reopen.
+Inspect warnings, excludedTracks, dependencies, poses and clips. Resolve
+missing assets, outside wires or moving contact props before retrying.
+The isolated package omits surrounding actors, placement and cameras.
+Use write:true and a fresh name only for requested output. Report the path
+and SHA-256. The broker caps transfer at 32 MiB. Use the native package
+writer for larger results. Preview live 2D links in the editor. Bake their
+XY before switching to rendered media. Live cuts and followers require
+editor rendering and do not add Web Player support.

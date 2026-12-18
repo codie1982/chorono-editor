@@ -300,6 +300,8 @@ export interface Layer {
   /** Generated spline child. Point topology is evaluated, never directly keyed. */
   booleanResultFor?: string
   /** Versioned source for the boxed 3D adapter; independent of the 2D transform. */
+  /** Live projection of an imported bone onto a 2D layer anchor. */
+  modelJoint?: import('../model3d/animation/jointLink').JointLink
   model3d?: Model3DData
   /** Thin 3D instance exposed-input overrides; shared node/clip definitions remain inherited. */
   model3dInputValues?: Record<string, number | boolean>

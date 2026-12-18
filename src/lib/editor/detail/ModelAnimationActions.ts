@@ -2,7 +2,11 @@ import type { ActionRegistry } from '../../ai/ActionRegistry'
 import type { AIToolProperty } from '../../ai/types'
 import { handleEasingSchema } from '../../animation/typedValueSchema'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
-import { nextKfId } from '../../defaults'
+import { prepareDopeSheetEdit } from '../../dope-sheet/timeOperations'
+import { makeAddMarkerCmd, makeDeleteMarkerCmd, makeUpdateMarkerCmd } from '../commands-timeline'
+import { bakeModelMix, prepareModelMix, type ModelMix } from '../../model3d/animation/modelMixer'
+import { sampleModelCrossfade } from '../../model3d/animation/modelCrossfade'
+import { newMarker, nextKfId } from '../../defaults'
 import { evaluateTrack } from '../../evaluator'
 import { channelRange, modelChannels, sampleModelChannel } from '../../model3d/animation/modelChannels'
 import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimation'
@@ -20,7 +24,12 @@ import { addModelClip, ModelClipDraft } from './ModelClipDraft'
 
 type ClipSettings = { name?: string; durationMs?: number; loop?: boolean }
 type KeyInput = { timeMs: number; value: AnimatableValue; easing?: EasingDefinition | EasingDefinition['type'] }
+type Preview = {toId:string;overlapMs:number}
 type Edit =
+  | {operation:'mixdown';clipId:string;name:string;fps:number;mix:ModelMix}
+  | {operation:'dope_time';clipId:string;kind:'insert-time'|'delete-time'|'reverse-time';properties:string[];startMs:number;endMs:number}
+  | {operation:'note';clipId:string;id:string;label:string;timeMs:number}
+  | {operation:'remove_note';clipId:string;id:string}
   | ({ operation: 'create_clip'; clipId: string } & ClipSettings)
   | ({ operation: 'configure_clip'; clipId: string } & ClipSettings)
   | { operation: 'delete_clip'; clipId: string }
@@ -48,7 +57,22 @@ function operation(name: Edit['operation'], fields: Record<string, AIToolPropert
     required: ['operation', 'clipId', ...required] }
 }
 
+const paths={type:'array',minItems:1,maxItems:256,uniqueItems:true,items:property,description:'Exact keyed model3d paths on this clip.'}
+const mixSchema={type:'object',description:'Ordered private clips. Later strips have higher priority.',additionalProperties:false,required:['root','strips'],properties:{
+  root:{enum:['scene','clip'],description:'Scene removes model placement translation from mixdown.'},
+  strips:{type:'array',minItems:1,maxItems:32,description:'Rows in low to high priority order.',items:{type:'object',additionalProperties:false,
+    required:['clipId','inMs','outMs','startMs','speed','repeats','curve','fadeMs'],properties:{
+      clipId,inMs:localMs,outMs:localMs,startMs:localMs,fadeMs:localMs,mask:paths,
+      repeats:{type:'integer',minimum:1,maximum:100,description:'Number of complete source cycles.'},
+      speed:{type:'number',exclusiveMinimum:0,maximum:16,description:'Source seconds per output second.'},
+      curve:{enum:['linear','smooth'],description:'Fade-in curve over fadeMs.'},
+    }}}
+}}
 const editSchema = { description: 'One private clip or key operation.', anyOf: [
+  operation('mixdown',{mix:mixSchema,name:settings.name,fps:{type:'number',minimum:1,maximum:120,description:'Keys per second plus endpoint.'}},['mix','name','fps']),
+  operation('dope_time',{kind:{enum:['insert-time','delete-time','reverse-time'],description:'Ripple insert/delete, or reflect the keys.'},properties:paths,startMs:localMs,endMs:localMs},['kind','properties','startMs','endMs']),
+  operation('note',{id:clipId,label:{type:'string',minLength:1,maxLength:120,description:'Note text.'},timeMs:localMs},['id','label','timeMs']),
+  operation('remove_note',{id:clipId},['id']),
   operation('create_clip', settings, []),
   operation('configure_clip', settings, []),
   operation('delete_clip', {}, []),
@@ -73,7 +97,17 @@ const editSchema = { description: 'One private clip or key operation.', anyOf: [
 
 /** Read the private clip source and optionally sample authored overrides at
  * explicit clip-local milliseconds. No editor playhead or scene is changed. */
-function inspectAnimation(scene: ChronoScene, id: string, requestedClip?: string, timeMs?: number) {
+function inspectAnimation(scene: ChronoScene, id: string, requestedClip?: string, timeMs?: number, crossfade?:Preview, mix?:ModelMix) {
+  if(crossfade || mix) {
+    const {layer}=editableModelOwner(scene,id)
+    const draft=new ModelClipDraft(scene,layer).initial
+    const from=draft.timelines.find(t=>t.id===requestedClip),to=draft.timelines.find(t=>t.id===crossfade?.toId)
+    if(timeMs===undefined || crossfade && mix)throw Error('Choose one preview and supply timeMs.')
+    const compiled=mix && prepareModelMix(draft.layers[0],draft.timelines,mix)
+    if(!compiled && (!from || !to || from===to))throw Error('Choose two different private clips.')
+    const frame=compiled?compiled.sample(timeMs):sampleModelCrossfade(draft.layers[0],from!,to!,crossfade!.overlapMs,timeMs)
+    return {ownerId:id,timeMs,values:Object.fromEntries(Array.from(frame,([path,v])=>[parseTrackTarget(path)!.propertyPath,v]))}
+  }
   const { model } = resolveModelOwner(scene, id)
   const animation = model.version >= 2 ? model.animation : undefined
   const selectedId = requestedClip ?? (timeMs !== undefined ? animation?.activeClipId : undefined)
@@ -103,7 +137,8 @@ function editAnimation(source: ChronoScene, id: string, edit: Edit) {
   const draft = session.initial
   const clip = draft.timelines.find(item => item.id === edit.clipId)
   let next: ChronoScene
-  if (edit.operation === 'create_clip') {
+  if(edit.operation==='mixdown')next=bakeModelMix(draft,edit.mix,edit.clipId,edit.name,edit.fps)
+  else if (edit.operation === 'create_clip') {
     if (clip) throw new Error('A private clip already uses that ID.')
     next = addModelClip(session, undefined, { id: edit.clipId, name: edit.name, durationMs: edit.durationMs, loop: edit.loop }).execute(draft)
   } else {
@@ -116,6 +151,21 @@ function editAnimation(source: ChronoScene, id: string, edit: Edit) {
       next = { ...draft, timelines: draft.timelines.map(item => item !== clip ? item : {
         ...item, ...(name !== undefined && { name: name.trim() }), ...(durationMs !== undefined && { durationMs }), ...(loop !== undefined && { loop }),
       }) }
+    } else if(edit.operation==='dope_time'){
+      const plan=prepareDopeSheetEdit(draft,clip!.id,edit.properties.map(p=>'layers.'+id+'.'+p),
+        {kind:edit.kind,range:{startMs:edit.startMs,endMs:edit.endMs}},{context:contentTimelineContext(draft,id,clip!.id)})
+      next=plan?.command.execute(draft)??draft
+    } else if(edit.operation==='note' || edit.operation==='remove_note'){
+      const marker=clip!.markers?.find(m=>m.id===edit.id)
+      if(edit.operation==='remove_note'){
+        if(!marker)throw Error('Missing clip note.')
+        next=makeDeleteMarkerCmd(clip!.id,marker).execute(draft)
+      }else{
+        const label=edit.label.trim(),timeMs=boundedKeyTime(edit.timeMs,clip!.durationMs)
+        if(!label)throw Error('Enter note text.')
+        next=(marker?makeUpdateMarkerCmd(clip!.id,marker.id,{label:marker.label,timeMs:marker.timeMs},{label,timeMs})
+          :makeAddMarkerCmd(clip!.id,{...newMarker(timeMs,label),id:edit.id})).execute(draft)
+      }
     } else next = editClipKeys(draft, id, clip!, edit)
   }
   const model = session.model(next)
@@ -163,11 +213,12 @@ function editClipKeys(draft: ChronoScene, id: string, clip: Timeline,
 
 /** Advertise private 3D clip operations under the existing MCP source guard. */
 export function registerModelAnimationActions(registry: ActionRegistry): void {
-  registry.register<{ ownerId: string; clipId?: string; timeMs?: number }>({
+  registry.register<{ ownerId: string; clipId?: string; timeMs?: number; crossfade?:Preview; mix?:ModelMix }>({
     id: 'model3d.inspectAnimation', toolName: 'get_model3d_animation',
     description: 'List private 3D clips and keyable channels for a source model. Request clipId for exact keys or timeMs to sample authored overrides in clip-local milliseconds. Read-only.',
-    parameters: { type: 'object', properties: { ownerId, clipId, timeMs: localMs }, required: ['ownerId'] },
-    read: (args, scene) => JSON.stringify(inspectAnimation(scene, args.ownerId, args.clipId, args.timeMs)),
+    parameters: { type: 'object', properties: { ownerId, clipId, timeMs: localMs, mix:mixSchema,
+      crossfade:{type:'object',description:'Sample from clipId to toId using absolute timeMs.',additionalProperties:false,required:['toId','overlapMs'],properties:{toId:clipId,overlapMs:{...localMs,minimum:1}}} }, required: ['ownerId'] },
+    read: (args, scene) => JSON.stringify(inspectAnimation(scene, args.ownerId, args.clipId, args.timeMs,args.crossfade,args.mix)),
   })
   registry.register<{ ownerId: string; edit: Edit }>({
     id: 'model3d.editAnimation', toolName: 'edit_model3d_animation',

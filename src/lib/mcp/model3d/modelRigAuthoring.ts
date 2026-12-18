@@ -1,3 +1,4 @@
+import { contactCues } from '../../model3d/rig/footContacts'
 import { withModelContent } from '../../model3d/content/modelContent'
 import type { ModelInventory } from '../../model3d/content/types'
 import { modelIkChain, withModelIk, type ModelIkSettings } from '../../model3d/rig/modelRigSource'
@@ -57,6 +58,7 @@ export function inspectModelIk(scene: ChronoScene, address: ModelRigAddress, sig
     })
     const instance = data.content?.instances[address.instanceId]
     return { ownerId: address.ownerId, instanceId: address.instanceId, assetRevision: inventory.revision, chains,
+      ...(instance?.rig?.ik.contacts && {contactCues:contactCues(instance.rig.ik.contacts)}),
       ik: structuredClone(instance?.rig?.ik ?? null), poseDriver: structuredClone(instance?.poseDriver ?? null) }
   })
 }

@@ -78,6 +78,7 @@ export class ThreeModelBackend {
         } catch (error) { pose.dispose(); throw error }
       },
       inspector: {
+        projectJoint:(data,link,w,h,lookup)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h)},
         projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
         pickUvFace: (data, target, x, y, w, h, view, lookup) => {

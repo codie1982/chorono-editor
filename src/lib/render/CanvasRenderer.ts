@@ -38,6 +38,8 @@ import { GroupLodFrame, type GroupLodOptions } from './lod/GroupLodFrame'
 import { StaticGroupLodCache, staticGroupLodCache } from './lod/StaticGroupLodCache'
 import { resolveLayerWorldBounds, createLayerWorldBoundsResolver, type LayerWorldBoundsResolver } from '@/lib/geometry/resolveLayerWorldBounds'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
+import { projectJointLinks } from '../model3d/animation/jointLink'
+import { modelResourceLookup } from '../model3d/inspection/modelResourceLookup'
 import { prepareRenderFrame } from './prepareRenderFrame'
 import { projectFrameFonts, projectFrameFontOverrides } from './media/projectFrameFonts'
 import { LayerDrawVisibility, layerDrawActive } from './visibility/LayerDrawVisibility'
@@ -142,8 +144,9 @@ export class CanvasRenderer {
     this._renderedLayerCount = 0
     const prepared = prepareRenderFrame(scene, timeMs, options.overrides, options.paramValues)
     const { sourceScene } = prepared
-    const overrides = projectFrameFontOverrides(prepared.scene, prepared.overrides, assets.fonts)
-    scene = projectFrameFonts(prepared.scene,assets.fonts)
+    const projected=projectJointLinks(prepared.scene,prepared.timeMs,prepared.overrides,modelResourceLookup(assets),!!assets.finalOutput)
+    const overrides = projectFrameFontOverrides(projected.scene, projected.overrides, assets.fonts)
+    scene = projectFrameFonts(projected.scene,assets.fonts)
     const layerIndex=scene===prepared.scene?prepared.index:new LayerIndex(scene.layers)
     const { composition, layers } = scene
     const paramValues = options.paramValues ?? new Map()
@@ -461,8 +464,9 @@ export class CanvasRenderer {
     if (this._mbRenderingSet.size === 0) this._renderedLayerCount = 0
     const prepared = prepareRenderFrame(scene, options.timeMs, options.overrides, options.paramValues)
     const { sourceScene } = prepared
-    const overrides = projectFrameFontOverrides(prepared.scene, prepared.overrides, assets.fonts)
-    scene = projectFrameFonts(prepared.scene,assets.fonts)
+    const projected=projectJointLinks(prepared.scene,prepared.timeMs,prepared.overrides,modelResourceLookup(assets),!!assets.finalOutput)
+    const overrides = projectFrameFontOverrides(projected.scene, projected.overrides, assets.fonts)
+    scene = projectFrameFonts(projected.scene,assets.fonts)
     // Temporal renders always restart from the authored layer, not the
     // previously materialized current frame supplied by a motion-blur caller.
     // Lexical ownership keeps recursive temporal calls from replacing the

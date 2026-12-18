@@ -10,6 +10,10 @@ import { transformAxisFrame, type TransformSpace } from '@/lib/canvas/math/trans
 import { booleanOwner } from '@/lib/editor/boolean/operationPlan'
 import { projectBooleanOperations } from '@/lib/booleanOperations/projectOperations'
 import { useEditorDisplayAvailable } from '@/components/editorDisplay/useEditorDisplay'
+import { JointLinkControls } from './canvas/model3d/JointLinkControls'
+import { projectJointLinks } from '@/lib/model3d/animation/jointLink'
+import { modelResourceLookup } from '@/lib/model3d/inspection/modelResourceLookup'
+import { prepareRenderFrame } from '@/lib/render/prepareRenderFrame'
 import { ModelBoxViewControls, type ModelPreviewControls } from './canvas/model3d/ModelPreviewPanel'
 import { isModelBoxLocked } from '@/lib/model3d/source/modelBoxSizing'
 import { detailUnavailableReason, hasItemDetailEntry } from '@/lib/editor/detail'
@@ -569,8 +573,20 @@ export default function SceneCanvas({
   const viewportProjection = editor.viewportProjection ?? (scene.composition.depth25d?.enabled?'perspective':'flat2d')
   const inspectionScene = useMemo(()=>depth25DInspectionScene(displayScene,viewportProjection),[displayScene,viewportProjection])
   const spatialView = hasSpatial25D(inspectionScene)
-  const geometryScene = useMemo(() => projectFrameFonts(projectBooleanOperations(inspectionScene), assets.fonts), [inspectionScene, assets])
-  const geometryOverrides = useMemo(() => overrides && projectFrameFontOverrides(scene, overrides, assets.fonts), [scene, overrides, assets])
+  // Picking and handles need the same projected XY as the canvas. Keep the
+  // renderer on the original overrides so offsets are applied only once.
+  const linkedPreview = useMemo(() => {
+    if (hideEditorUI || !inspectionScene.layers.some(layer => layer.modelJoint)) return
+    const frame = prepareRenderFrame(inspectionScene, timeMs, overrides)
+    return projectJointLinks(frame.scene, timeMs, frame.overrides, modelResourceLookup(assets))
+  }, [inspectionScene, timeMs, overrides, assets, hideEditorUI])
+  const geometryScene = useMemo(() => {
+    const visible = linkedPreview ? { ...inspectionScene, layers: inspectionScene.layers.map((layer, i) =>
+      layer.modelJoint && linkedPreview.scene.layers[i]?.hidden ? { ...layer, hidden: true } : layer) } : inspectionScene
+    return projectFrameFonts(projectBooleanOperations(visible), assets.fonts)
+  }, [inspectionScene, assets, linkedPreview])
+  const pickingOverrides = linkedPreview?.overrides ?? overrides
+  const geometryOverrides = useMemo(() => pickingOverrides && projectFrameFontOverrides(scene, pickingOverrides, assets.fonts), [scene, pickingOverrides, assets])
   const meshFrameQuery = useMemo(() => ({ meshDeformations: assets.meshDeformations, particleFrames: assets.particleFrames }), [assets])
   const geometrySceneRef = useRef(geometryScene)
   useEffect(() => { geometrySceneRef.current = geometryScene }, [geometryScene])
@@ -781,12 +797,17 @@ export default function SceneCanvas({
   // Use the displayed pose for viewport overlays and selection, including a
   // drag preview that has yet to commit its source transform.
   const displayOverrides = useMemo(() => {
+    if (linkedPreview && !dragOverrides.size) return linkedPreview.overrides
     const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
     if (dragOverrides.size === 0) return frame
     const merged: OverrideMap = new Map(frame)
     dragOverrides.forEach((value, key) => merged.set(key, value))
+    if (linkedPreview) {
+      const preview = prepareRenderFrame(inspectionScene, timeMs, merged)
+      return projectJointLinks(preview.scene, timeMs, preview.overrides, modelResourceLookup(assets)).overrides
+    }
     return merged
-  }, [overrides, scene, timeMs, dragOverrides])
+  }, [overrides, scene, timeMs, dragOverrides, linkedPreview, inspectionScene, assets])
 
   const frameGeometryOverrides = useMemo(() => projectFrameFontOverrides(scene, displayOverrides, assets.fonts), [scene, displayOverrides, assets])
   const canInspectAppliedFracture = !hideEditorUI && !isPlaying && viewportProjection === 'flat2d' && !contentInspection
@@ -2319,6 +2340,8 @@ export default function SceneCanvas({
               : <>
                 {quickLayer.model3d && modelPreview && <ModelBoxViewControls key={quickLayer.id} compact controls={modelPreview}
                   layer={quickLayer} assets={scene.assets} onChange={onQuickAppearanceChange} />}
+                {editor.dispatchCommand && <JointLinkControls key={'joint:'+quickLayer.id} layer={quickLayer} scene={editor.getScene()} assets={assets}
+                  timeMs={timeMs} timelineId={selectedTimeline?.id} dispatch={editor.dispatchCommand}/>}
                 <QuickAppearancePanel key={quickLayer.id} layer={quickLayer} assets={scene.assets}
                   onChange={onQuickAppearanceChange} imageActions={imageActions} selectedStop={selectedGradientStop} onSelectStop={selectGradientStop} />
                 {onEditMask && <QuickLayerMasks key={'mask:' + quickLayer.id} layer={quickLayer} layers={scene.layers} onEdit={operation => onEditMask(quickLayer.id, operation)} />}

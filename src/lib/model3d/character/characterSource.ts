@@ -37,7 +37,11 @@ function characterTextureSets(model: Model3DData, from: string, to: string) {
 export function projectCharacterScene(model: Model3DData, source: Pick<ChronoScene, 'assets'>, instanceId: string): ChronoScene {
   const instance = model.content?.instances[instanceId]
   if (!instance) throw new Error('Select an imported character to package.')
-  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, wires: _wires,
+  if(instance.rig?.ik.contacts?.some(c=>c.propId))throw Error('Rebind foot contacts to ground before isolating a character from its moving platform.')
+  if (instance.rig?.ik.contacts?.length && (instance.scale !== 1 ||
+    [...Object.values(instance.position), ...Object.values(instance.rotation)].some(value => value !== 0)))
+    throw Error('Reset instance placement and recheck foot anchors before packaging ground contacts.')
+  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
     measurement, ...presentation } = model
   const sets = characterTextureSets(model, instanceId, 'primary')
   const clipSource = model.animation

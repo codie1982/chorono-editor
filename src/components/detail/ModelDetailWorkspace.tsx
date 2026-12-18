@@ -233,6 +233,7 @@ import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorks
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import { FootContacts } from './model3d/rig/FootContacts'
 import { withModelIk, type ModelIkSettings } from '@/lib/model3d/rig/modelRigSource'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelCurveEditor } from './ModelCurveEditor'
@@ -590,6 +591,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
   const instanceId = (selectedNode || selectedAssembly) && selection ? selection.instanceId : 'primary'
   const instance = inspectorData.content?.instances[instanceId]
+  const authoredIk=draft.scene.layers[0]?.model3d?.content?.instances[instanceId]?.rig?.ik
   const authoredDriver = draft.scene.layers[0]?.model3d?.content?.instances[instanceId]?.poseDriver
   const reportPoseDriver = useCallback((value: ModelRigProjection['poseDriverMeasurement']) => {
     const revision = instance?.revision
@@ -2346,6 +2348,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
           ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
       }} />
+    {rigTask==='pose' && authoredIk && <FootContacts key={instanceId+authoredIk.tipId} ik={authoredIk}
+      props={inspectorData.modeling?.objects??[]} save={editRigIk} timeMs={model.playback.currentTimeMs}/>}
     {rigTask === 'pose' && characterPoseControls}
     {poseDriverControls}
   </ModelRigInspector></> : taskInspector[workspace]
@@ -2735,6 +2739,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             recall: renderRecall,
             previewVisible: !renderReview,
             onSequencePreview: showRenderSequenceSample,
+            boxShots:data.boxShots,
+            onBoxShots:boxShots=>model.change('Set live 2D camera cuts',scene=>{
+              const layer=scene.layers[0]
+              const {boxShots:old,...base}=layer.model3d!
+              return {...scene,layers:[{...layer,model3d:boxShots?{...base,boxShots}:base}]}
+            }),
             durationMs: Math.max(
               model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
               ...(data.simulation?.systems ?? []).map(system => system.source.settings.durationSeconds * 1000),

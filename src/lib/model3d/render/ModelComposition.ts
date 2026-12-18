@@ -120,7 +120,7 @@ export class ModelComposition {
         working.rigGuides = undefined
       } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
         editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
-        editView?.uvTexturePreview)
+        editView?.uvTexturePreview,data)
       const isolatedNodes = isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId))
       working.pose.setInspectionIsolation(isolatedNodes?.has(MODEL_INSTANCE_NODE_ID) ? undefined : isolatedNodes)
       working.pose.setShadows(shadows)
@@ -208,6 +208,19 @@ export class ModelComposition {
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
   }
+  /** Project one bind-revision joint socket from glTF node-local XYZ to
+   * y-down box pixels. Reject stale IDs before reading a replacement node. */
+  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
+    const entry=this.poses.get(link.instanceId)
+    const node=entry?.pose.getNode(link.jointId)
+    if(!entry||entry.source.inventory.revision!==link.assetRevision||node?.type!=='Bone')
+      throw Error('Rebind the missing or changed 3D joint.')
+    const {x,y,z}=link.socket
+    const point=node.localToWorld(new Vector3(x,y,z)).project(this.camera)
+    const visible=visibleInHierarchy(node)&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
+    return {x:(point.x+1)*width/2,y:(1-point.y)*height/2,visible}
+  }
+
   /** Acquire a prepared occurrence pose from the existing composition cache. */
   private poseEntry(id: string, instance?: ModelContentInstance, lookup?: ModelResourceLookup) {
     const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined

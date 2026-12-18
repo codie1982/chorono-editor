@@ -313,6 +313,24 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if(editor.getRevision()!==revision||editorDocumentEpoch(editor)!==documentEpoch)
         throw new Error('Source changed during delivery. Render again.')
     }
+    if(method==='export_model3d_character'){
+      await validateToolCall(method,args)
+      const {exportCharacter}=await import('./model3d/characterExport')
+      const {summary,bytes}=await exportCharacter(before,args as Parameters<typeof exportCharacter>[1],signal??editor.getDocumentSignal())
+      guardDelivery()
+      return {...summary,revision,...(bytes&&{data:outputBase64(scope,bytes,32*1024**2,signal).value})}
+    }
+    if(method==='get_model3d_character'||method==='edit_model3d_character'){
+      await validateToolCall(method,args)
+      const documentSignal=editor.getDocumentSignal()
+      const loadSignal=signal?AbortSignal.any([signal,documentSignal]):documentSignal
+      const {inspectCharacter,editCharacter}=await import('./model3d/characterAuthoring')
+      if(method==='get_model3d_character')return {revision,...await inspectCharacter(before,args as Parameters<typeof inspectCharacter>[1],loadSignal)}
+      const next=await editCharacter(before,args as Parameters<typeof editCharacter>[1],loadSignal)
+      ensureWritable()
+      if(next===before)return {revision,changed:false}
+      return {...commit(next,'Edit 3D character'),changed:true}
+    }
     if (method==='export_model3d_glb') {
       await validateToolCall(method,args)
       const formats=Array.from(new Set(['glb',...await host.render?.api.formats?.()??[]]))

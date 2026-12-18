@@ -1,7 +1,7 @@
 import type { ModelContentInstance, ModelInventory, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
-export const FACE_MORPH_CHANNELS = ['eyeBlink.L', 'eyeBlink.R', 'mouthSmile.L', 'mouthSmile.R'] as const
+export const FACE_MORPH_CHANNELS = ['eyeBlink.L', 'eyeBlink.R', 'mouthSmile.L', 'mouthSmile.R','viseme.AA','viseme.O','viseme.MBP'] as const
 export const FACE_CHANNELS = ['jawOpen', 'eyeLookX', 'eyeLookY', ...FACE_MORPH_CHANNELS] as const
 export type FaceMorphChannel = typeof FACE_MORPH_CHANNELS[number]
 export type FaceChannel = typeof FACE_CHANNELS[number]
@@ -27,9 +27,9 @@ export function faceChannelRange(channel: FaceChannel): readonly [number, number
   return [channel === 'eyeLookX' || channel === 'eyeLookY' ? -1 : 0, 1]
 }
 
-/** Fresh neutral source values for all seven controls. */
+/** Fresh neutral source values for all controls including optional visemes. */
 export function neutralFaceValues(): Record<FaceChannel, number> {
-  return { jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0 }
+  return { jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0, 'viseme.AA':0,'viseme.O':0,'viseme.MBP':0 }
 }
 
 /** Return the IDs on which the facial adapter will write local joint deltas. */
@@ -64,6 +64,8 @@ export function assertModelFaceSource(instance: ModelContentInstance): void {
     || !record(face.morphs) || !only(face.morphs, FACE_MORPH_CHANNELS)
     || !record(face.values) || !only(face.values, FACE_CHANNELS)) throw new Error('Invalid or stale face rig binding.')
   for (const channel of FACE_CHANNELS) {
+    // Old neutral profiles predate viseme roles and have no such keys.
+    if(channel.startsWith('viseme.') && !Object.hasOwn(face.values,channel) && !Object.hasOwn(face.morphs,channel))continue
     if (!scalar(face.values[channel], ...faceChannelRange(channel))) throw new Error('Face control lies outside its normalized range.')
   }
   if (face.jaw !== undefined && (!validRotation(face.jaw, 90) || !only(face.jaw, ['nodeId', 'axis', 'degrees']) || !nodeId(face.jaw.nodeId)))

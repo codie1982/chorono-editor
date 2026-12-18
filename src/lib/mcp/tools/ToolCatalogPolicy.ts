@@ -52,7 +52,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'discard_spline_edit', 'batch_actions', 'render_preview', 'evaluate_frame',
   'get_model3d_texture','edit_model3d_texture',
   'open_image_document','get_image_document','edit_image_document','apply_image_document','discard_image_document',
-  INSPECT_MODEL_IK, SET_MODEL_IK, 'export_model3d_glb','list_model3d_render_jobs','export_model3d_layers','start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render', 'apply_model3d_render',
+  'get_model3d_character','edit_model3d_character','export_model3d_character',INSPECT_MODEL_IK, SET_MODEL_IK, 'export_model3d_glb','list_model3d_render_jobs','export_model3d_layers','start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render', 'apply_model3d_render',
   'create_model3d_scene', 'get_model3d_mesh', 'get_model3d_material','edit_model3d_material', 'get_model3d_uv','edit_model3d_uv', 'edit_model3d_object', 'get_model3d_animation', 'edit_model3d_animation',
   'get_model3d_native_rig', 'edit_model3d_native_rig', 'get_model3d_wires', 'edit_model3d_wire',
   'list_wire_parameters', 'add_parameter_wire', 'get_runtime', 'control_playback', 'control_runtime', 'validate_scene',

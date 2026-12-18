@@ -249,6 +249,12 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       throw new Error('Unknown render operation.')
     }
     const runDesktop = async (tool: string, input: JsonObject) => {
+      if(tool==='export_model3d_character'){
+        const {data,...metadata}=await ask(session,tool,input,120000)
+        clients.verify(client)
+        if(!data)return metadata
+        return {...metadata,...await writeArtifact(input.name??'character-'+Date.now(),'.chorono-character.json',Buffer.from(data,'base64'),false,'exports')}
+      }
       if (tool==='export_model3d_glb') {
         const {data,...metadata}=await ask(session,tool,input,120000)
         clients.verify(client)

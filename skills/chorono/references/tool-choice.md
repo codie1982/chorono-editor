@@ -278,3 +278,16 @@ evaluated placement, UV and materials as elements of the target.
 `{kind:'detach-element',faceIds}` moves whole connected elements to a new
 object and leaves at least one behind. Both bake evaluated modifier stacks
 and publish a single Undo. Resolve external object bindings first.
+
+### Character animation
+
+1. Read the current scene, then `get_model3d_character({ownerId, instanceId:"primary"})`. Check roles, bones, morphs, diagnostic and assetRevision. Never guess a jaw from a body bone. Copy the revision for `edit_model3d_character`. Supply a new readToken and expectedRevision for every source edit.
+2. The edit kind may be bind_face, pose, save_pose, apply_pose, neutral, clear_face, driver or clear_driver. Use distinct available targets for eyeBlink.L/R, mouthSmile.L/R and optional viseme.AA, viseme.O, viseme.MBP. Supply exact bound role names as a save_pose mask. Driver rotations use {kind:"quaternion",x,y,z,w} with unit norm. Inspect driverAngle in degrees.
+3. Use `get_model3d_animation` for crossfade or mix samples in ms. `edit_model3d_animation` supports mixdown to a new clip, dope_time, note and remove_note. Later strips win within their keyed masks. Choose one root owner. Compare the start, overlap and end. Preserve the source clips.
+4. Use `get_model3d_native_rig` with testBend, then `edit_model3d_native_rig` with operation set_weights and stable vertexIds. Inspect the result. For imported two-bone IK use `inspect_model3d_ik` and `set_model3d_ik`. Contacts are non-overlapping free, plant or slide ranges in ms with local metre anchors. A propId targets a native object. Consume each plant cue once.
+5. In edit_model3d_character, attach uses layerId, jointId and socket in bone coordinates. The default xyMode "pin" suspends existing XY curves. Choose "offset" only to add their change from base. Inspect followers with timeMs for the parent-local pixel translation and visibility. Use camera_cuts with fps and continuous source shots from zero. Preview either side of a cut. Use detach at timeMs, bake_link with timelineId and fps, or clear_link to restore original curves. Use clear_cuts to remove the sequence.
+
+QuickJS exposes scene.model.character, editCharacter, animation, editAnimation,
+rig, editRig, ik, setIk and package. Use one host request per script.
+For example, `scene.model.character({ownerId:"box",instanceId:"primary",timeMs:500})`
+reads the current sampled face after replacing the example IDs.

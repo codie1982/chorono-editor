@@ -102,6 +102,14 @@ describe('3D project MCP authoring', () => {
     const read = inspect(linked, 'get_model3d_native_rig', { objectId: 'Cube' })
     expect(read.skeletons).toEqual([])
     expect(read.bones.map((bone: { id: string }) => bone.id)).toEqual(['bone_1', 'bone_2'])
+    const group={operation:'set_weights',objectId:'Cube',boneId:'bone_2',weight:.25,vertexIds:read.vertices.map((v:{id:string})=>v.id)}
+    const painted=edit(linked,'edit_model3d_native_rig',group)
+    const bent=inspect(painted,'get_model3d_native_rig',{objectId:'Cube',testBend:{boneId:'bone_2',axis:'x',angle:45}})
+    expect(bent.vertices.some((v:any)=>v.rest.z!==v.bent.z)).toBe(true)
+    for(const v of bent.vertices)expect(v.weights.map((w:any)=>w.weight)).toEqual([.25,.75])
+    expect(()=>edit(linked,'edit_model3d_native_rig',{...group,vertexIds:[...group.vertexIds,'bad']})).toThrow()
+    expect(()=>edit(linked,'edit_model3d_native_rig',{...group,lockedBoneIds:['bad']})).toThrow()
+    expect(inspect(linked,'get_model3d_native_rig',{objectId:'Cube'})).toEqual(read)
     const weighted = edit(linked, 'edit_model3d_native_rig', { operation: 'set_weight', objectId: 'Cube', vertexId: read.vertices[0].id, boneId: 'bone_2', weight: .25 })
     expect(inspect(weighted, 'get_model3d_native_rig', { objectId: 'Cube' }).vertices[0].weights)
       .toEqual([{ boneId: 'bone_2', weight: .25 }, { boneId: 'bone_1', weight: .75 }])
@@ -179,4 +187,40 @@ it('exposes the same mesh, object and converter preflight through isolated scrip
     await expect(script('exchange',{format:'unavailable'})).rejects.toThrow(/converter/)
     expect(app.historyLength()).toBe(1)
   } finally {await app.close()}
+})
+
+it('samples transitions and bakes a masked three-strip mix into a separate owner clip',async()=>{
+  const api='edit_model3d_animation',read='get_model3d_animation'
+  let scene=addCube(fixture())
+  for(const [i,clipId] of Array.from(['a','b','palm'].entries())){
+    scene=edit(scene,api,{operation:'create_clip',clipId,durationMs:1000})
+    for(const property of [x,y])scene=edit(scene,api,{operation:'upsert_keys',property,clipId,keys:[{timeMs:0,value:10*i},{timeMs:1000,value:10*i}]})
+  }
+  const crossfade={toId:'b',overlapMs:500}
+  for(const [timeMs,value] of [[500,0],[750,5],[1000,10]])expect(inspect(scene,read,{clipId:'a',timeMs,crossfade}).values[x]).toBe(value)
+  const strips=['a','b','palm'].map((clipId,i)=>({clipId,inMs:0,outMs:1000,speed:1,startMs:i===1?500:0,
+    curve:'smooth',fadeMs:i===1?500:0,repeats:i===1?1:2,...(i===2&&{mask:[y]})}))
+  const mix={strips,root:'clip'}
+  expect(inspect(scene,read,{mix,timeMs:750}).values).toMatchObject({[x]:5,[y]:20})
+  const positioned=edit(scene,api,{operation:'upsert_keys',clipId:'a',property:'model3d.position.x',
+    keys:[{timeMs:0,value:0},{timeMs:1000,value:10}]})
+  const trimmed={...strips[0],inMs:100,outMs:900,speed:2,repeats:2}
+  for(const [timeMs,value] of [[0,1],[200,5],[400,1],[800,9]]){
+    const query={mix:{strips:[trimmed],root:'clip'},timeMs}
+    expect(inspect(positioned,read,query).values['model3d.position.x']).toBeCloseTo(value)
+    expect(inspect(positioned,read,{...query,mix:{...query.mix,root:'scene'}}).values['model3d.position.x']).toBeUndefined()
+  }
+  const args={operation:'mixdown',clipId:'result',name:'Result',fps:24,mix}
+  await validateToolCall(api,{ownerId:projectId,edit:args},{withinBatch:true})
+  const baked=edit(scene,api,args)
+  expect(inspect(baked,read,{clipId:'result',timeMs:750}).values).toMatchObject({[x]:5,[y]:20})
+  expect(inspect(scene,read).clips).toHaveLength(3)
+  expect(()=>edit(scene,api,{...args,mix:{...mix,strips:[{...strips[0],mask:['bad']}]}})).toThrow(/mask/)
+  const note=edit(baked,api,{operation:'note',clipId:'a',id:'step',label:'Step',timeMs:100})
+  expect(inspect(note,read,{clipId:'a'}).clip.markers[0].label).toBe('Step')
+  const changed=edit(note,api,{operation:'remove_note',clipId:'a',id:'step'})
+  const rev=edit(changed,api,{operation:'dope_time',kind:'reverse-time',startMs:0,endMs:1000,properties:[x],clipId:'a'})
+  expect(inspect(rev,read,{clipId:'a'}).clip.tracks[0].keyframes[0].id).toEqual(inspect(scene,read,{clipId:'a'}).clip.tracks[0].keyframes[1].id)
+  const ripple=edit(rev,api,{operation:'dope_time',kind:'delete-time',startMs:250,endMs:500,properties:[x],clipId:'a'})
+  expect(inspect(ripple,read,{clipId:'a'}).clip.tracks.map((t:any)=>t.keyframes.at(-1).timeMs)).toEqual([750,1000])
 })

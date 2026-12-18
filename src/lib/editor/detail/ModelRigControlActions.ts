@@ -1,5 +1,7 @@
 import type { ActionRegistry } from '../../ai/ActionRegistry'
 import type { AIToolProperty } from '../../ai/types'
+import { previewNativeSkinTestPose, type NativeSkinTestPose } from '../../model3d/modeling/organic/nativeSkinTestPose'
+import { evaluatePolyObject } from '../../model3d/modeling/poly/evaluatePolyObject'
 import { nativeSkinInputMesh, withNativeSkin } from '../../model3d/modeling/organic/nativeSkinCommands'
 import { nativeSkinRecord } from '../../model3d/modeling/organic/nativeRigState'
 import { setNativeInfluence } from '../../model3d/modeling/organic/nativeSkinBinding'
@@ -17,6 +19,7 @@ type SkinEdit =
   | { operation: 'move_joint'; rigId: string; boneId: string; part: 'head' | 'tail'; position: ModelVector; moveBranch?: boolean }
   | { operation: 'delete_unbound_branch'; rigId: string; boneId: string }
   | { operation: 'bind_skin'; rigId: string; objectId: string; weights: ModelRigBindWeights; boneId?: string }
+  | { operation:'set_weights'; objectId:string; boneId:string; vertexIds:string[]; weight:number; lockedBoneIds?:string[] }
   | { operation: 'set_weight'; objectId: string; vertexId: string; boneId: string; weight: number; lockedBoneIds?: string[] }
   | { operation: 'set_pose'; objectId: string; boneId: string; poseDelta: BoneTransform }
   | { operation: 'delete_bound_branch'; objectId: string; boneId: string }
@@ -46,6 +49,9 @@ const skinEdit = { description: 'One explicit native skeleton or Skin operation.
     moveBranch: { type: 'boolean', description: 'Translate connected descendants with the selected joint.' } }, ['rigId', 'boneId', 'part', 'position']),
   operation('delete_unbound_branch', { rigId, boneId }, ['rigId', 'boneId']),
   operation('bind_skin', { rigId, objectId, weights: { enum: ['distance', 'bone', 'empty'], description: 'Initialize by distance, full weight to one bone, or leave vertices unweighted.' }, boneId }, ['rigId', 'objectId', 'weights']),
+  operation('set_weights',{objectId,boneId,vertexIds:{type:'array',minItems:1,maxItems:4096,uniqueItems:true,items:id,description:'Stable vertex IDs from the current Skin input.'},
+    weight:{type:'number',minimum:0,maximum:1,description:'One normalized weight per selected vertex.'},
+    lockedBoneIds:{type:'array',maxItems:32,uniqueItems:true,items:id,description:'Preserve these deform influences.'}},['objectId','boneId','vertexIds','weight']),
   operation('set_weight', { objectId, vertexId: { ...id, description: 'Vertex ID from the active Skin input mesh.' }, boneId,
     weight: { type: 'number', minimum: 0, maximum: 1, description: 'Normalized influence for the selected deform bone.' },
     lockedBoneIds: { type: 'array', maxItems: 32, uniqueItems: true, items: id, description: 'Influences to leave unchanged during normalization.' } }, ['objectId', 'vertexId', 'boneId', 'weight']),
@@ -90,18 +96,26 @@ function updateSkin(data: Model3DData, edit: SkinEdit): Model3DData {
   if (edit.operation === 'delete_bound_branch') return withNativeSkin(data, edit.objectId, removeNativeSkinBoneBranch(source, edit.boneId))
   if (edit.operation === 'set_pose') return withNativeSkin(data, edit.objectId, { ...source,
     bones: source.bones.map(bone => bone.id === edit.boneId ? { ...bone, poseDelta: edit.poseDelta } : bone) })
-  if (!nativeSkinInputMesh(object).vertices.some(vertex => vertex.id === edit.vertexId)) throw new Error('The Skin input vertex no longer exists.')
-  const weights = setNativeInfluence(source.weights[edit.vertexId] ?? [], source.bones, edit.boneId, edit.weight, new Set(edit.lockedBoneIds))
-  return withNativeSkin(data, edit.objectId, { ...source, weights: { ...source.weights, [edit.vertexId]: weights } })
+  const vertices=new Set(nativeSkinInputMesh(object).vertices.map(v=>v.id))
+  const locked=new Set(edit.lockedBoneIds)
+  for(const id of Array.from(locked))if(!source.bones.some(b=>b.id===id&&b.deform))throw Error('Unknown locked bone.')
+  const weights={...source.weights}
+  for(const vertexId of edit.operation==='set_weights'?edit.vertexIds:[edit.vertexId]){
+    if(!vertices.has(vertexId))throw Error('The Skin input vertex no longer exists.')
+    weights[vertexId]=setNativeInfluence(source.weights[vertexId]??[],source.bones,edit.boneId,edit.weight,locked)
+  }
+  return withNativeSkin(data,edit.objectId,{...source,weights})
 }
 
 /** Register source-only native rig and numeric 3D Wire workflows. Temporary
  * viewport gestures and test poses remain editor-session state. */
 export function registerModelRigControlActions(registry: ActionRegistry): void {
-  registry.register<{ ownerId: string; objectId?: string; vertexOffset?: number }>({
+  registry.register<{ ownerId: string; objectId?: string; vertexOffset?: number; testBend?:NativeSkinTestPose }>({
     id: 'model3d.inspectNativeRig', toolName: 'get_model3d_native_rig',
     description: 'Read unbound skeletons and skinned object IDs. With objectId, also read its active native Skin and a page of input vertex IDs with weights.',
     parameters: { type: 'object', properties: { ownerId, objectId: { ...objectId, description: 'Optional native skinned mesh ID.' },
+      testBend:{type:'object',description:'Return evaluated vertex positions for a temporary local bend in degrees.',required:['boneId','axis','angle'],additionalProperties:false,
+        properties:{boneId,axis:{enum:['x','y','z'],description:'Local axis.'},angle:{type:'number',minimum:-180,maximum:180,description:'Additive bend degrees.'}}},
       vertexOffset: { type: 'integer', minimum: 0, description: 'Zero-based offset into the Skin input vertices.' } }, required: ['ownerId'] },
     read: (args, scene) => {
       const { model } = resolveModelOwner(scene, args.ownerId)
@@ -109,10 +123,14 @@ export function registerModelRigControlActions(registry: ActionRegistry): void {
       const object = objects.find(item => item.id === args.objectId), skin = nativeSkinRecord(object)?.settings.source
       if (args.objectId && (!object || !skin)) throw new Error('Choose an existing object with an active native Skin.')
       const vertices = object && skin ? nativeSkinInputMesh(object).vertices : []
+      const test=args.testBend
+      if(test && (!object||!skin?.bones.some(b=>b.id===test.boneId)))throw Error('Choose an existing bone for the bend.')
+      const bent=test && object?previewNativeSkinTestPose(model,object.id,test).modeling!.objects.find(o=>o.id===object.id):undefined
+      const evaluated=bent?new Map(evaluatePolyObject(bent).mesh.vertices.map(v=>[v.id,v.position])):undefined
       const offset = args.vertexOffset ?? 0
       return JSON.stringify({ skeletons: model.rigSkeletons?.skeletons ?? [], objectIds: objects.filter(item => nativeSkinRecord(item)).map(item => item.id),
         ...(skin && { bones: skin.bones, bind: skin.bind.inputFingerprint, vertexCount: vertices.length, offset,
-          vertices: vertices.slice(offset, offset + 100).map(vertex => ({ id: vertex.id, weights: skin.weights[vertex.id] ?? [] })) }) })
+          vertices: vertices.slice(offset, offset + 100).map(vertex => ({ id: vertex.id, ...(test && {rest:vertex.position,bent:evaluated?.get(vertex.id)}), weights: skin.weights[vertex.id] ?? [] })) }) })
     },
   })
   registry.register<{ ownerId: string; edit: SkinEdit }>({

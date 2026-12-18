@@ -118,6 +118,7 @@ export interface ModelInspector {
   /** Read the visible imported node's pose without configuring the viewport or drawing. */
   importedPositionFrame?(data: Model3DData, selection: ModelSelection, resources?: ModelResourceLookup): ModelImportedPositionFrame | undefined
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
+  projectJoint?(data:Model3DData,link:import('../animation/jointLink').JointLink,width:number,height:number,resources?:ModelResourceLookup):{x:number;y:number;visible:boolean}
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
   pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,

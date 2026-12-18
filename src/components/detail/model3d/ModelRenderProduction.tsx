@@ -37,6 +37,8 @@ export interface ModelRenderProductionSource {
   onChooseModel(): void
   onReview(id: string): void
   previewVisible: boolean
+  boxShots?:import('@/lib/model3d/animation/boxShots').BoxShots
+  onBoxShots?(sequence?:import('@/lib/model3d/animation/boxShots').BoxShots):void
   onSequencePreview(sample?: RenderSequenceSample): void
   startRequest?: { consume(): void }
 }
@@ -71,10 +73,10 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const [ao, setAo] = useState({ radius: 1, samples: 16 })
   const [passes, setPasses] = useState<RenderPass[]>(['beauty'])
   const [jobCamera, setJobCamera] = useState('')
-  const [shots, setShots] = useState<ModelRenderShot[]>([])
+  const [shots, setShots] = useState<ModelRenderShot[]>(source.boxShots?.shots??[])
   const [renderScope, setRenderScope] = useState<'scene' | 'only' | 'exclude'>('scene')
   const [requestedTime, setRequestedTime] = useState<number>()
-  const [fps, setFps] = useState(30)
+  const [fps, setFps] = useState(source.boxShots?.fps??30)
   const [rangeEnd, setRangeEnd] = useState<number>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -284,6 +286,11 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             step={1} integer onChange={setRangeEnd} />}
           {cameraSequence && <ModelRenderShots shots={shots} cameras={cameras} lastFrame={lastSourceFrame}
             items={sequencePlan.items} frameCount={sequencePlan.frameCount} onChange={setShots} />}
+          {cameraSequence && source.onBoxShots && <div className="flex flex-wrap gap-1 text-xs">
+            <button type="button" className="rounded border border-slate-500 p-1" disabled={!!sequencePlan.error||!!disabled||busy}
+              onClick={()=>source.onBoxShots?.({fps,shots})}>Use cuts in 2D box</button>
+            {source.boxShots&&<button type="button" disabled={!!disabled||busy} onClick={()=>source.onBoxShots?.()}>Clear 2D cuts</button>}
+          </div>}
           {cameraSequence && <ModelRenderSequencePreview shots={sequencePlan.items} fps={fps} count={sequencePlan.frameCount}
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>

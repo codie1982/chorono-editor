@@ -27,6 +27,8 @@ export interface Model3DData {
   /** Authored cameras and lights; absent in older files. */
   sceneObjects?: import('./source/modelSceneObjects').ModelSceneObjects
   /** Optional 2D box picture source. Legacy absence uses the active output camera. */
+  /** Optional live, continuous camera cuts on the 2D box clock. */
+  boxShots?: import('./animation/boxShots').BoxShots
   boxView?: import('./source/modelBoxView').ModelBoxView
   assetId: string
   position: { x: number; y: number; z: number }

@@ -13,6 +13,7 @@ import styles from '../ModelTaskWorkspace.module.css'
 export function ModelRigDiagnostic({ status }: { status?: ModelRigProjection['ikStatus'] }) {
   const issue = status === 'unsupported-transform' ? 'IK requires positive, uniform transforms'
     : status === 'degenerate-chain' ? 'IK chain has a collapsed link'
+    : status === 'straight-knee' ? 'Foot IK · Straight knee, check the pole direction'
     : status === 'clamped' ? 'IK target is outside reach' : undefined
   return issue ? <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">{issue}</p> : null
 }

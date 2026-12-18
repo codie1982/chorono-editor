@@ -102,7 +102,7 @@ describe('A4 imported face controls', () => {
     eyes: { leftId: 'n2', rightId: 'n3', horizontal: { axis: 'y', degrees: 40 }, vertical: { axis: 'x', degrees: 20 } },
     morphs: { 'eyeBlink.L': { nodeId: 'n0', index: 0 }, 'eyeBlink.R': { nodeId: 'n0', index: 1 },
       'mouthSmile.L': { nodeId: 'n0', index: 2 }, 'mouthSmile.R': { nodeId: 'n0', index: 3 } },
-    values: { jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
+    values: { ...neutralFaceValues(), jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
   }
   /** Decode the same embedded skin and morph fixture used by the numerical and persistence checks. */
   async function prepare() {

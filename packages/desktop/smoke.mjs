@@ -1585,11 +1585,14 @@ async function exercisePoseDriver(application, page, profile, screenshot) {
   for (const { position, joints } of instance.poseDriver.samples)
     assert.ok(Math.abs(joints[targetId].z - Math.sin(position * Math.PI / 4)) < 1e-6)
 
-  const [reopen] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
-  await reopen.setFiles(path)
-  await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
-  await mode.click()
-  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).click()
+  // Accept only the isolated profile's workspace replacement prompt.
+  // A portable 3D document can open directly into its saved viewport.
+  await openUvVerificationProject(page, path)
+  if (!await nav.isVisible()) {
+    const gallery = page.getByRole('list', { name: 'Project 3D scenes' })
+    if (!await gallery.isVisible()) await mode.click()
+    await gallery.getByRole('button', { name, exact: true }).click()
+  }
   await chooseTask()
   await readout(angle, solvedAngle)
   await readout(position, '0.500')
@@ -1599,6 +1602,8 @@ async function exercisePoseDriver(application, page, profile, screenshot) {
 /** Exercise drawing, portable skeleton binding and the locked Rig viewport rail. */
 async function exerciseManualRig(application, page, profile) {
   await resizeWindow(application, page, 1600, 1000)
+  // A new 3D viewport requires a project folder. Keep it inside the test profile.
+  await beginFolder({ application, page, profile }, 'Manual rig checks')
   await page.getByRole('navigation', { name: 'Editor mode', exact: true })
     .getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
   const name = 'Manual Rig'
@@ -9907,6 +9912,10 @@ export async function smoke(exercise) {
       return
     }
 
+    if (process.argv.includes('--manual-rig')) {
+      await exerciseManualRig(application, page, profile)
+      return
+    }
     if (process.argv.includes('--first-image') || process.argv.includes('--first-model')) {
       const image = process.argv.includes('--first-image')
       const path = await beginFolder({ application, page, profile }, 'First', image ? 'Image Editor' : '3D Modeling & Animation')
@@ -10094,10 +10103,6 @@ export async function smoke(exercise) {
     }
     if (process.argv.includes('--scene-wire')) {
       await exerciseSceneWire(application, page, profile, process.argv.includes('--screenshot'))
-      return
-    }
-    if (process.argv.includes('--manual-rig')) {
-      await exerciseManualRig(application, page, profile)
       return
     }
     if (process.argv.includes('--pose-driver')) {

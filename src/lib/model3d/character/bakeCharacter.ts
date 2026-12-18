@@ -51,8 +51,8 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
       for (let frame = 0; frame < samples; frame++) {
         check()
         const time = samples > 1 ? clip.durationMs * frame / (samples - 1) : 0
-        const evaluated = prepareRenderFrame(scene, time).index.get(layer.id)!.model3d!.content!.instances.primary
-        pose.sample(evaluated)
+        const sampled = prepareRenderFrame(scene, time).index.get(layer.id)!.model3d!
+        pose.sample(sampled.content!.instances.primary,0,false,'primary',undefined,undefined,undefined,undefined,sampled)
         let offset = frame * stride
         for (const { node, object } of adapters) {
           object.position.toArray(values, offset)
