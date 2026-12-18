@@ -1,7 +1,7 @@
 import { sequenceFingerprint } from './reader'
 import { assetSourcePool } from '../../../asset/sources'
 import type { Asset } from '../../../types'
-import { deliveredPasses } from '../renderPasses'
+import { deliveredPasses, type RenderPass } from '../renderPasses'
 import { assertMatchingClock, assertSequenceClock, type CoveragePass, type SequenceClock,
   type SequenceManifest } from './manifest'
 
@@ -13,7 +13,7 @@ export interface SequenceJob extends SequenceClock {
   completed: number
   settings: {width:number; height:number; device:string; format:string}
   target?: {mode:string}
-  passes?: readonly ('beauty'|'mask'|'alpha')[]
+  passes?: readonly RenderPass[]
 }
 
 export interface SequenceMask {job: SequenceJob; pass: CoveragePass; invert?: boolean}
@@ -44,7 +44,8 @@ export function checkSequence(job: SequenceJob, hash: string, cameras: ReadonlyS
 export async function packSequence(ownerId: string, job: SequenceJob, read: (index:number)=>Promise<Uint8Array>,
   check:()=>void, progress?:(done:number)=>void) {
   const {width,height} = job.settings
-  const passes = deliveredPasses(job)
+  // This portable archive contains PNG pixels only. Native planes stay with the render job.
+  const passes = deliveredPasses(job).filter(p => p === 'beauty' || p === 'alpha' || p === 'mask')
   const parts:Blob[] = []
   const entries:SequenceManifest['entries'][number][]=[]
   let offset=0

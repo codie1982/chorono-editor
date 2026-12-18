@@ -21,12 +21,19 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     const gpu = {...input,settings:{...defaultModelRenderSettings(),device:'gpu',shader:'toon',toonProfile:'material'}}
     expect(await app.call('start_model3d_render',{...gpu,checkOnly:true})).toMatchObject({supportedPasses:input.passes})
     await expect(app.call('start_model3d_render',{...gpu,settings:{...gpu.settings,shader:'pbr'},checkOnly:true})).rejects.toThrow(/CPU/)
+    const data = { ...input, target: { mode: 'visible', instanceId: 'primary' },
+      passes: ['beauty','objectId','materialId','visibleMask','depth','normal'] }
+    const checked = await app.call('start_model3d_render', { ...data, checkOnly: true })
+    expect(checked).toMatchObject({ passes: data.passes, addedFrameFiles: 6 })
+    expect(checked.estimatedUncompressedBytes).toBe(48 * checked.settings.width * checked.settings.height)
+    await expect(app.call('start_model3d_render', { ...data, target: input.target, checkOnly: true })).rejects.toThrow(/visible/)
+    await expect(app.call('start_model3d_render', { ...data, settings: gpu.settings, checkOnly: true })).rejects.toThrow(/CPU/)
     const code = 'scene.render.capabilities(' + JSON.stringify(input) + ')'
     const plan = await app.call('run_script', { code, dryRun: true })
     expect(plan.pendingRender.input).toMatchObject({ checkOnly: true, ...input })
     const { planId, revision: expectedRevision, readToken } = plan
     const result = await app.call('apply_script_plan', { planId, expectedRevision, readToken })
-    expect(result).toMatchObject({ checkOnly: true, cameraId: 'cameraB', supportedPasses: input.passes, addedFrameFiles: 0 })
+    expect(result).toMatchObject({ checkOnly: true, cameraId: 'cameraB', supportedPasses: [...input.passes,'objectId','materialId','depth','normal'], addedFrameFiles: 0 })
     expect(await app.call('start_model3d_render', { ...input, checkOnly: true })).toMatchObject({ passes: result.passes })
     await expect(app.call('run_script', { code: code + ';' + code })).rejects.toThrow(/one host operation/)
     await expect(app.call('run_script', { code: code + ';scene.addRect({})' })).rejects.toThrow()

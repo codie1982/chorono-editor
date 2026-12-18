@@ -10,7 +10,7 @@ import toolPaths from './toolPaths.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const run = promisify(execFile)
-const renderRevision = 'a0730fd'
+const renderRevision = '102bb96'
 
 /** Bundle pinned Render workers, native executables and the local encoder.
  * Builds consume dependencies compiled on the same OS and CPU as Electron. */
@@ -55,6 +55,8 @@ async function bundle3D(source, output) {
   const install = join(source, 'build', 'install')
   const renderer = toolPaths.nativeTool(output, 'chorono-render')
   const installedRenderer = join(install, 'bin', basename(renderer))
+  const { stdout } = await run(installedRenderer, ['data-pass-version'])
+  if (stdout.trim() !== '1') throw Error('Rebuild and install the pinned CPU renderer for data planes v1.')
   await copyFile(installedRenderer, renderer)
   const linked = join(install, process.platform === 'win32' ? 'bin' : 'lib')
   for (const filename of await readdir(linked)) if (/\.dylib$|\.so(?:\.|$)|\.dll$/i.test(filename))

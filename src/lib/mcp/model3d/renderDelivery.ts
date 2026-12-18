@@ -47,7 +47,7 @@ export async function exportDesktopRender(host:MCPHost,refs:DesktopRenderRef[],a
   checkMoviePlan(status, video, plan)
   if (snapshot) {
     for (let i = 0; i < plan.frameCount; i++)
-      if (renderCompositionFrame(snapshot, jobs, first + i).some(frame => !ids.has(frame.jobId)))
+      if (renderCompositionFrame(snapshot, jobs, first + i).some(frame => !ids.has(frame.jobId) || (frame.mask && !ids.has(frame.mask.jobId))))
         throw new Error('Include every sampled job in renderJobIds.')
   }
   if (args.previewOnly) {
@@ -56,9 +56,9 @@ export async function exportDesktopRender(host:MCPHost,refs:DesktopRenderRef[],a
   }
   const canvas=acquireOutputCanvas(scope,width,height)
   const zip=new ZipWriter({scope,maxBytes:maxDelivery})
-  const read=(id:string,index:number)=>{
+  const read=(id:string,index:number,variant?:'maskCoverage')=>{
     if(!ids.has(id))throw new Error('Include every sampled job in renderJobIds.')
-    return api.frame(...location,id,index)
+    return api.frame(...location,id,index,variant)
   }
   try {
     for(let i=0;i<plan.frameCount;i++) {

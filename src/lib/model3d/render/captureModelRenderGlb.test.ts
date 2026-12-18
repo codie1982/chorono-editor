@@ -31,6 +31,12 @@ it.each([[40, 40], [500, 300]])('exports camera B at 100 × 100 regardless of 2D
   layer.transform = { ...layer.transform, x, y }
   const before = structuredClone(scene)
   const bytes = await prepareModelRenderGlb(scene, layer.id, 0, layer.model3d!.render!, undefined, 'cameraB')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))))
+  expect(json.nodes.some((node: any) => node.extras?.choronoRenderInstance === 'primary')).toBe(true)
+  expect(json.nodes.find((node: any) => node.mesh !== undefined).extras).toMatchObject({
+    choronoRenderSlots: [0], choronoMaterialSlots: { ownerId: expect.any(String) },
+  })
   const gltf = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
   expect(gltf.cameras[0].type).toBe('OrthographicCamera')
   expect(gltf.scene.getObjectByProperty('type', 'Mesh')).toBeDefined()

@@ -61,3 +61,30 @@ it('retains GPU alpha only on a transparent WebGL2 Toon manifest',()=>{
   for(const wrong of [{shader:'pbr'},{toonProfile:'legacy'},{renderer:'gpu-webgpu-clustered'}])
     expect(()=>deliveredPasses({...job,settings:{...settings,...wrong}})).toThrow()
 })
+
+it('preserves PNG-only jobs and gates native data on the CPU and visible target', () => {
+  const passes = ['beauty', 'depth', 'materialId', 'normal', 'visibleMask', 'objectId'] as const
+  const capture = { ...base, passVersion: 2, passes, target: { mode: 'visible' } }
+  expect(deliveredPasses(capture)).toEqual(['beauty','objectId','materialId','visibleMask','depth','normal'])
+  expect(() => deliveredPasses({ ...capture, passVersion: 1 })).toThrow(/manifest/)
+  expect(() => renderPasses(passes, false, false, true, true)).toThrow(/CPU/)
+  expect(() => renderPasses(passes, true, false)).toThrow(/visible/)
+  expect(() => renderPasses(['beauty'], true, false, false, true)).toThrow(/visible/)
+  expect(() => renderPasses(['beauty','normal','normal'], true, false)).toThrow()
+  expect(() => renderPasses(['beauty','ao'], true, false)).toThrow()
+})
+
+it('composites a visible mask from the same job and never inserts raw data as color', () => {
+  const capture = { ...base, passVersion: 2, passes: ['beauty','visibleMask','depth'] as const, target: { mode: 'visible' } }
+  const lookup = new Map([[capture.id, capture]])
+  const composition: RenderComposition = placeRenderLayers(empty, lookup, capture.id, ['beauty','visibleMask']).composition
+  const matte = composition.layers[0].clips[0]
+  const beauty = composition.layers.at(-1)!.clips[0]
+  beauty.maskClipId = matte.id
+  validateRenderComposition(composition, lookup)
+  expect(renderCompositionFrame(JSON.parse(JSON.stringify(composition)), lookup, 1)).toMatchObject([
+    { pass: 'beauty', mask: { jobId: capture.id, index: 1, pass: 'visibleMask' } },
+  ])
+  expect(() => placeRenderLayers(empty, lookup, capture.id, ['beauty','depth'])).toThrow()
+  expect(empty.layers.every(layer => !layer.clips.length)).toBe(true)
+})

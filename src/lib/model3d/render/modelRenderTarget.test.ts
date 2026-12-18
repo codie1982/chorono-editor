@@ -12,6 +12,7 @@ it('isolates and excludes a picked model without deleting references or changing
     position: origin, rotation: origin, scale: 1, color: '#ffffff' }
   const model: Model3DData = { ...initial, modeling: { version: 1, objects: [box, { ...box, id: 'model', referenceOf: 'source' }] } }
   const target = { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: 'model', name: 'Box' }
+  expect(filterModelRenderTarget(model, { ...target, mode: 'visible' })).toBe(model)
   const placement = filterModelRenderTarget(model, { ...target, mode: 'only' })
   expect(placement.modeling?.objects.map(object => [object.id, object.referenceOf, object.renderable])).toEqual([
     ['source', undefined, false], ['model', 'source', undefined],

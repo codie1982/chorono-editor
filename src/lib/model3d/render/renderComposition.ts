@@ -1,4 +1,4 @@
-import { deliveredPasses, type RenderPass } from './renderPasses'
+import { compositable, deliveredPasses, type RenderPass } from './renderPasses'
 
 /** Serializable edit of completed Render jobs. Capture and output indices are
  * zero-based, source ranges are half-open, and layers are ordered top-first. */
@@ -89,14 +89,14 @@ export function validateRenderComposition(composition: RenderComposition, source
       const source = sources.get(clip.jobId)
       if (!source) throw new Error('A render in this timeline is unavailable.')
       if (clip.pass && clip.pass !== 'beauty' &&
-        (!source.settings || !deliveredPasses({ ...source, settings: source.settings }).includes(clip.pass)))
+        (!compositable(clip.pass) || !source.settings || !deliveredPasses({ ...source, settings: source.settings }).includes(clip.pass)))
         throw new Error('This channel was not rendered.')
       if (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1) ||
         clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend))
         throw new Error('Invalid clip opacity or blend mode.')
       if (clip.maskClipId) {
         const mask = clips.get(clip.maskClipId)
-        if (!mask || !['alpha', 'mask'].includes(mask.pass ?? '') || mask.jobId === clip.jobId ||
+        if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass ?? '') || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') ||
             clip.pass && clip.pass !== 'beauty') throw new Error('Choose a coverage clip from another output or detach the mask first.')
       }
       if (clip.inFrame < 0 || clip.outFrame > source.frameCount || clip.outFrame <= clip.inFrame || clip.hold < 1)
@@ -108,7 +108,7 @@ export function validateRenderComposition(composition: RenderComposition, source
 }
 
 type Sample = { jobId: string; index: number }
-export type RenderSample = Sample & Pick<RenderCompositionClip, 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean } }
+export type RenderSample = Sample & Pick<RenderCompositionClip, 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean; pass?: 'visibleMask' } }
 
 /** Resolve one half-open clip in composition time. A bound data clip is
  * sampled even when its own grayscale preview layer is hidden. */
@@ -136,7 +136,7 @@ export function renderCompositionFrame(composition: RenderComposition, sources: 
       if (!mask) throw new Error('The mask clip is unavailable.')
       const matte = sample(mask, sources.get(mask.jobId), composition.fps, index)
       if (!matte && !clip.invertMask) continue
-      if (matte) frame.mask = { ...matte, invert: !!clip.invertMask }
+      if (matte) frame.mask = { ...matte, ...(mask.pass === 'visibleMask' && { pass: mask.pass }), invert: !!clip.invertMask }
     }
     result.push(frame)
   }

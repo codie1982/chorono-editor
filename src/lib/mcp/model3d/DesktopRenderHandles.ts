@@ -40,8 +40,9 @@ export class DesktopRenderHandles {
 
   /** Resolve progress through the paired editor. Never expose private scope
    * identifiers. Session serialization prevents duplicate export writes. */
-  async inspect(job: Handle, cancel: boolean, send: (args: JsonObject) => Promise<JsonObject>, previewIndex?: number, previewPass?: string) {
-    const { data, ...status } = await send({ ref: job.ref, cancel, previewPass, previewIndex: previewIndex ?? (previewPass ? 0 : undefined), download: !job.saved && job.summary.frameCount === 1 })
+  async inspect(job: Handle, cancel: boolean, send: (args: JsonObject) => Promise<JsonObject>, previewIndex?: number, previewPass?: string, pixel?: {x: number; y: number}) {
+    if (pixel && !previewPass) throw Error('Select a data previewPass for pixel readback.')
+    const { data, ...status } = await send({ ref: job.ref, cancel, previewPass, pixel, previewIndex: previewIndex ?? (previewPass ? 0 : undefined), download: !job.saved && job.summary.frameCount === 1 })
     if (status.state === 'complete' && data && !job.saved) {
       const bytes = Buffer.from(data, 'base64')
       if (!bytes.length || bytes.length > 32 * 1024 * 1024) throw new Error('Invalid desktop render size.')

@@ -143,7 +143,8 @@ await smoke(async ctx=>{
       settings:{...ada.model3d.render,width,height,format:'png',device:'cpu',shader:'toon',samples:8},
       passes:['beauty','alpha']}
     const helpers={call,write,read,ada,options,ctx,dir,evidence,render}
-    if(phase==='prepare')await prepare(helpers)
+    if(phase==='planes')await (await import('./v063-ada-planes.mjs')).inspectPlanes(helpers)
+    else if(phase==='prepare')await prepare(helpers)
     else if(phase==='film'||phase==='sample') {
       const owner={ownerId:ada.id,instanceId:'primary'}
       const {assetRevision,slots:[{nodeId,slotId,materialId}]}=await call('get_model3d_material',owner)

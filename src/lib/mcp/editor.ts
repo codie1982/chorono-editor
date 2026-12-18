@@ -53,7 +53,7 @@ import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
 import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import { applyRenderOutput, readOutputEdits } from './model3d/renderOutput'
 import { coverageThumbnail } from '../model3d/render/coveragePreview'
-import { estimatedFrameBytes, supportedPasses, deliveredPasses } from '../model3d/render/renderPasses'
+import { isDataPass, estimatedFrameBytes, supportedPasses, deliveredPasses } from '../model3d/render/renderPasses'
 import { withRenderOptions } from './model3d/renderOptions'
 import { preparationStatus } from './model3d/renderUpload'
 import { renderOptions } from './model3d/renderSchema'
@@ -332,8 +332,12 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         if (args.previewIndex >= output.frameCount) throw new Error('Choose a completed frame index.')
         const pass = args.previewPass ?? 'beauty'
         if (!result.readyPasses.includes(pass)) throw new Error('This channel was not rendered.')
-        const image = await api.frame(...owner, output.id, args.previewIndex, 'thumbnail')
-        const bytes = pass === 'beauty' ? image : await coverageThumbnail(image)
+        if (args.pixel) {
+          if (!isDataPass(pass) || !api.sample) throw Error('Choose an available CPU data channel for pixel readback.')
+          result.pixel = { ...args.pixel, ...await api.sample(...owner, output.id, args.previewIndex, pass, args.pixel.x, args.pixel.y) }
+        }
+        const image = await api.frame(...owner, output.id, args.previewIndex, isDataPass(pass) ? { thumbnail: pass } : 'thumbnail')
+        const bytes = pass === 'alpha' || pass === 'mask' ? await coverageThumbnail(image) : image
         result.preview = { pass, index: args.previewIndex, pngBase64: outputBase64(scope, bytes, 2 * 1024 ** 2, signal).value }
       }
       if (args.download) {
@@ -441,10 +445,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const base = desktopStill(before, args.layerId, settings, revision, timeMs)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs)
         if (args.checkOnly) return { checkOnly: true, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu' || !!request.transparentToon, request.target?.mode === 'only'),
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible'),
           passes: request.passes, target: request.target, cameraId: request.cameraId, shots: request.shots,
-          estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu'),
-          derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: 0 }
+          estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes),
+          derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: (request.passes?.filter(isDataPass).length ?? 0) +
+            Number(request.passes?.some(pass => pass === 'objectId' || pass === 'materialId') ?? false) }
         return submitDesktopRender(host, host.render, before, args.layerId, request, signal)
       }
       const glb = await prepareModelRenderGlb(before, args.layerId, timeMs, settings, signal)

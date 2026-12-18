@@ -215,8 +215,8 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       if (name === 'get_model3d_render_job' || name === 'cancel_model3d_render') {
         const identity = clients.verify(client)
         const native = renders.find(args.jobId, identity.id, session.id)
-        if (native) return renders.inspect(native, name === 'cancel_model3d_render', input => ask(session, 'inspect_desktop_render', input), args.previewIndex, args.previewPass)
-        if (args.previewIndex !== undefined || args.previewPass) throw new Error('Frame previews require a Desktop output.')
+        if (native) return renders.inspect(native, name === 'cancel_model3d_render', input => ask(session, 'inspect_desktop_render', input), args.previewIndex, args.previewPass, args.pixel)
+        if (args.previewIndex !== undefined || args.previewPass || args.pixel) throw new Error('Frame previews require a Desktop output.')
         return name === 'get_model3d_render_job'
           ? getModelRenderJob(args.jobId, identity.id, session.id)
           : cancelModelRenderJob(args.jobId, identity.id, session.id)

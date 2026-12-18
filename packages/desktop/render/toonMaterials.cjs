@@ -1,3 +1,4 @@
+const { captureBindings } = require('./captureBindings.cjs')
 const { createHash } = require('node:crypto')
 const { readFile, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
@@ -79,39 +80,20 @@ async function bindToonMaterials(root,signal) {
   const path = join(root,'source-record.json')
   const record = JSON.parse(await readFile(path,{signal,encoding:'utf8'}))
   const scene = record.layer.scene
-  const asset = scene.assets.find(a=>a.kind==='glb')
-  if (asset?.path!=='assets/model.glb') throw Error('Unexpected render source layout.')
-  const glb = await readFile(join(root,asset.path),{signal})
-  const end = 20+glb.readUInt32LE(12)
-  const doc = JSON.parse(glb.toString('utf8',20,end))
-  const ctx = {doc,root,scene,signal,bin:glb.subarray(end+8),images:new Map()}
+  const { doc, bin, primitives } = await captureBindings(root, scene, signal)
+  const ctx = {doc, root, scene, signal, bin, images:new Map()}
   const ids = new Map()
   let assigned = 0
-  for (const node of scene.nodes.filter(n=>n.assetId===asset.id)) {
-    const queue = [Number(node.sourceNode.split('/').at(-1))]
-    const visited = new Set()
-    while (queue.length) {
-      const index = queue.pop()
-      if (visited.has(index)) throw Error('Invalid repeated GLB node.')
-      visited.add(index)
-      const n = doc.nodes[index]
-      queue.push(...n.children??[])
-      if (n.mesh===undefined) continue
-      const nid = 'n_'+hash([node.id,asset.sha256,'/nodes/'+index].join('\0')).slice(0,32)
-      for (const [i,primitive] of doc.meshes[n.mesh].primitives.entries()) {
-        const source = doc.materials?.[primitive.material], t = source?.extras?.choronoToon
-        if (!t || t.family==='pbr') continue
-        if (!ids.has(primitive.material)) {
-          const id = 'slot_'+primitive.material
-          scene.materials.push(await material(source,id,t,ctx))
-          ids.set(primitive.material,id)
-        }
-        const pointer = '/meshes/'+n.mesh+'/primitives/'+i
-        const primitiveOccurrenceId = 'p_'+hash(nid+'\0'+pointer).slice(0,32)
-        node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(primitive.material),outline:null})
-        assigned++
-      }
+  for (const {node, primitive, primitiveOccurrenceId} of primitives) {
+    const source = doc.materials?.[primitive.material], t = source?.extras?.choronoToon
+    if (!t || t.family==='pbr') continue
+    if (!ids.has(primitive.material)) {
+      const id = 'slot_'+primitive.material
+      scene.materials.push(await material(source,id,t,ctx))
+      ids.set(primitive.material,id)
     }
+    node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(primitive.material),outline:null})
+    assigned++
   }
   if (assigned) await writeFile(path,JSON.stringify(record),{signal})
   return assigned

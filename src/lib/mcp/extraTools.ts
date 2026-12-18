@@ -289,7 +289,9 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     }, ['layerId']),
   extra('apply_model3d_render', 'Use a completed Desktop frame or sequence with optional coverage, or restore Live Preview in the original 2D box. Add, edit or remove Export clips with expectedOutputRevision. Does not alter the original PNG.', outputOptions, ['jobId','operation']),
   extra('get_model3d_render_job', 'Read the status of a Chorono Render job started by this MCP connection. The first completed Desktop still read saves one verified PNG in exports. Stills return a path, size, SHA-256 and warnings. Desktop sequences return frame counts and shots. This does not modify the scene.', {
-    previewPass: { type: 'string', enum: ['beauty', 'alpha', 'mask'], description: 'Preview a delivered channel. Defaults to Beauty. Supplying this alone selects frame zero.' },
+    pixel: { type: 'object', additionalProperties: false, required: ['x','y'], description: 'Exact data plane pixel at top-left origin. Requires a CPU data previewPass.',
+      properties: { x: { type: 'integer', minimum: 0, maximum: 2047 }, y: { type: 'integer', minimum: 0, maximum: 2047 } } },
+    previewPass: { ...renderOptions.passes.items, description: 'Preview a delivered channel. Defaults to Beauty. Supplying this alone selects frame zero.' },
     previewIndex: { type: 'integer', minimum: 0, maximum: 1799, description: 'Request a bounded PNG preview of this completed Desktop frame (zero-based).' },
     jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job id from start_model3d_render.' },
   }, ['jobId']),

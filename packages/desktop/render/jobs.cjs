@@ -5,7 +5,8 @@ const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
-const { supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
+const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
+const { isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const MAX_FRAME_SOURCE = 16 * 1024 ** 2
 const MAX_SOURCE_BYTES = 2 * 1024 ** 3
@@ -51,7 +52,7 @@ class RenderJobs {
       throw new Error('Invalid camera sequence.')
     }
 
-    if (target !== undefined && (!target || !['only', 'exclude'].includes(target.mode) ||
+    if (target !== undefined && (!target || !['only', 'exclude', 'visible'].includes(target.mode) ||
       !isLabel(target.instanceId) || !isLabel(target.nodeId) || !isLabel(target.name))) throw new Error('Invalid render model.')
     const transparentToon = request.transparentToon === true
     if (transparentToon && (!supportsTransparentToon(settings,renderer) || environment?.visible))
@@ -60,13 +61,13 @@ class RenderJobs {
       throw Error('Choose transparent GPU Toon or CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
-    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu') > MAX_OUTPUT_BYTES)
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible')
+    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES)
       throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
-    const passes = renderPasses(request.passes, renderer === 'cpu-embree' || transparentToon, target?.mode === 'only')
-    const state = { version: 1, passVersion: 1, passes, transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
+    const state = { version: 1, passVersion: passes.some(isDataPass) ? 2 : 1, passes, transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
       environment: environment ? this.vendor.validateEnvironment(environment) : null,
       target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,
@@ -129,7 +130,8 @@ class RenderJobs {
     }))
     return records.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ sourceHashes, frames, ...job }) => ({
       ...job, completed: frames.length, raw: frames.length > 0 && frames.every(frame => frame.raw),
-      imageBytes: frames.reduce((total, frame) => total + (frame.png?.byteLength || 0) + (frame.raw?.byteLength || 0), 0),
+      imageBytes: frames.reduce((total, frame) => total + (frame.png?.byteLength || 0) + (frame.raw?.byteLength || 0) +
+        Object.values(frame.planes ?? {}).reduce((size, file) => size + file.byteLength, 0), 0),
     }))
   }
 
@@ -256,6 +258,19 @@ class RenderJobs {
     } catch { return null }
   }
 
+  /** Inspect only retained channels in the caller's render scope. */
+  async sample(root, id, index, pass, x, y) {
+    return samplePlane(await this.#read(root, id), index, pass, x, y, this.vendor)
+  }
+
+  /** Read one linear plane, returning a display-only BGRA bitmap. */
+  async planeBitmap(root, id, index, pass, coverage) {
+    const job = await this.#read(root, id)
+    const { width, height } = job.state.settings
+    const data = await readPlane(job, index, pass, this.vendor)
+    return { width, height, bitmap: previewPlane(data, pass, coverage) }
+  }
+
   /** Resolve a verified frame from the rendered prefix of a scoped job. */
   async preview(root, id, index) {
     return this.artifact(await this.#read(root, id), index)
@@ -292,7 +307,7 @@ class RenderJobs {
     if (active?.root === root) return active
     const location = existsSync(join(root, id)) ? id : `temporary/${id}`
     const directory = projectPath(root, location)
-    const state = JSON.parse(await readBounded(projectPath(directory, manifest), 2 * 1024 ** 2))
+    const state = JSON.parse(await readBounded(projectPath(directory, manifest), 4 * 1024 ** 2))
     if (state.version !== 1 || state.id !== id || !Array.isArray(state.frames) || !Array.isArray(state.sourceHashes)) throw new Error('Invalid render manifest.')
     deliveredPasses(state)
     const { renderer, ...settings } = state.settings
@@ -325,6 +340,9 @@ class RenderJobs {
           try {
             await this.artifact(job, index)
             if (state.settings.device === 'cpu') await this.artifact(job, index, true)
+            const planes = deliveredPasses(state).filter(isDataPass)
+            for (const pass of planes) await readPlane(job, index, pass, this.vendor)
+            if (planes.some(identityPass)) await readPlane(job, index, 'identities', this.vendor)
             continue
           } catch { state.frames.length = index }
         }
@@ -334,7 +352,7 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
-            temporary, output: directory, index, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
+            temporary, output: directory, index, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
           state.frames.push(files)
           state.warnings = [...new Set([...state.warnings, ...warnings])].slice(0, 32)

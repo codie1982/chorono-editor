@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import type { DesktopRenderJob, RenderScope } from '@/components/desktop/desktopRender'
-import { deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { compositable, isDataPass, deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderResultDialog } from './ModelRenderResultDialog'
 import styles from './ModelRenderWorkspace.module.css'
 
@@ -17,20 +17,21 @@ export function ModelOutputLayers({ job, scope, disabled, add }: {
   const passes = deliveredPasses(job)
   const [selected, setSelected] = useState<RenderPass[]>(['beauty'])
   const [preview, setPreview] = useState<RenderPass>()
-  const all = selected.length === passes.length
+  const eligible = passes.filter(compositable)
+  const all = selected.length === eligible.length
   return <details style={{ gridColumn: '1 / -1', minWidth: 0, overflowWrap: 'anywhere' }}>
     <summary className="cursor-pointer py-1">Show layers ({passes.length})</summary>
     <div className={styles.fields}>
       <small>{job.cameraName} · {job.settings.width} × {job.settings.height} · PNG</small>
-      {passes.length > 1 && <label className={styles.check}>
+      {eligible.length > 1 && <label className={styles.check}>
         <input type="checkbox" checked={all} disabled={disabled} ref={input => { if (input) input.indeterminate = !all && !!selected.length }}
-          onChange={() => setSelected(all ? [] : passes)} />Select all
+          onChange={() => setSelected(all ? [] : eligible)} />Select all
       </label>}
       {passes.map(pass => <div key={pass} className="flex flex-wrap items-center gap-1">
-        <input type="checkbox" aria-label={'Add ' + passNames[pass]} disabled={disabled} checked={selected.includes(pass)}
-          onChange={event => setSelected(passes.filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
+        <input type="checkbox" aria-label={'Add ' + passNames[pass]} disabled={disabled || !compositable(pass)} checked={selected.includes(pass)}
+          onChange={event => setSelected(eligible.filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
         <button type="button" className={styles.button} onClick={() => setPreview(pass)}>{passNames[pass]}</button>
-        {pass !== 'beauty' && <small>Derived</small>}
+        {pass !== 'beauty' && <small>{isDataPass(pass) ? compositable(pass) ? 'Coverage' : 'Data · inspect' : 'Derived'}</small>}
       </div>)}
       <small>{job.target?.mode === 'only' ? 'Object' : 'Base'} · Coverage layers start hidden.</small>
       <button type="button" className={styles.button} disabled={disabled || !selected.length} onClick={() => add(selected)}>

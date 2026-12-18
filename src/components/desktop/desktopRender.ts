@@ -36,6 +36,7 @@ export interface DesktopRenderRequest {
 export interface DesktopRenderJob extends Omit<DesktopRenderRequest, 'renderer'> {
   settings: ModelRenderSettings & { renderer: DesktopRenderer }
   id: string
+  passVersion?: number
   createdAt: string
   state: 'preparing' | 'queued' | 'rendering' | 'completed' | 'cancelled' | 'failed' | 'interrupted'
   completed: number
@@ -82,7 +83,9 @@ interface DesktopRenderApi extends Partial<DesktopFrameStream>, Partial<Omit<Des
   removeMany(...args: [...RenderScope, string[]]): Promise<{ removed: string[]; blocked: { id: string; reason: string }[] }>
   temporarySize(...scope: RenderScope): Promise<number>
   live(...args: [...RenderScope, jobId: string, after?: string]): Promise<DesktopRenderLiveFrame | null>
-  frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail']): Promise<Uint8Array>
+  frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail' | import('@/lib/model3d/render/renderPasses').DataPass | 'maskCoverage' | { thumbnail: import('@/lib/model3d/render/renderPasses').DataPass }]): Promise<Uint8Array>
+  sample(...args: [...RenderScope, jobId: string, index: number, pass: import('@/lib/model3d/render/renderPasses').DataPass,
+    x: number, y: number]): Promise<{value: number | number[]; identity?: string[]; unit: string}>
   exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number, ({from:number; count:number; name:string} & VideoOptions)?]): Promise<{ name: string } | null>
   getComposition(...scope: RenderScope): Promise<RenderComposition | null>
   setComposition(...args: [...RenderScope, RenderComposition, (RenderComposition | null)?]): Promise<void>

@@ -3,7 +3,7 @@ import { frameAtTime } from '../../../frameSequence/frameMath'
 import { modelRenderShotSample, type ModelRenderShotOutput } from '../modelRenderSequence'
 import type { RenderPass } from '../renderPasses'
 
-export type CoveragePass = Exclude<RenderPass, 'beauty'>
+export type CoveragePass = Extract<RenderPass, 'alpha' | 'mask'>
 export interface SequenceView {
   kind: 'sequence'
   assetId: string

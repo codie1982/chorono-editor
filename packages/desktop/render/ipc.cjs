@@ -4,7 +4,7 @@ const { mkdir, realpath } = require('node:fs/promises')
 const { createHash, randomUUID } = require('node:crypto')
 const { basename, join } = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
-const { deliveredPasses } = require('./passes.cjs')
+const { isDataPass, deliveredPasses } = require('./passes.cjs')
 const { RenderJobs } = require('./jobs.cjs')
 const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
@@ -30,7 +30,7 @@ function validateComposition(value) {
       if (!clip || !text(clip.id, 100) || ids.has(clip.id) ||
         typeof clip.jobId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(clip.jobId) ||
         !integer(clip.start, 0, 1799) || !integer(clip.inFrame, 0, 1799) || !integer(clip.outFrame, clip.inFrame + 1, 1800) ||
-        (clip.pass !== undefined && !['beauty', 'alpha', 'mask'].includes(clip.pass)) ||
+        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask'].includes(clip.pass)) ||
         (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1)) ||
         (clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend)) ||
         (clip.maskClipId !== undefined && !text(clip.maskClipId, 100)) ||
@@ -43,7 +43,7 @@ function validateComposition(value) {
   for (const clip of clips.values()) {
     if (!clip.maskClipId) continue
     const mask = clips.get(clip.maskClipId)
-    if (!mask || !['alpha', 'mask'].includes(mask.pass) || mask.jobId === clip.jobId || clip.pass && clip.pass !== 'beauty')
+    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && clip.pass !== 'beauty')
       throw new Error('Invalid render mask.')
   }
   return { version: 1, fps: value.fps, layers: value.layers.map(({ id, name, visible, clips }) =>
@@ -227,11 +227,23 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     },
 
     live: async (project, scene, id, after) => jobs.live(await scope(project, scene), id, after),
+    sample: async (project, scene, id, index, pass, x, y) =>
+      jobs.sample(await scope(project, scene), id, index, pass, x, y),
     frame: async (project, scene, id, index, variant) => {
-      if (variant !== undefined && variant !== 'thumbnail') throw new Error('Choose a valid preview size.')
-      const bytes = await readBounded(await jobs.preview(await scope(project, scene), id, index), 32 * 1024 ** 2)
-      if (!variant) return new Uint8Array(bytes)
-      const image = nativeImage.createFromBuffer(bytes)
+      const thumb = variant?.thumbnail
+      let image
+      if (isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
+        const coverage = variant === 'maskCoverage'
+        const { bitmap, width, height } = await jobs.planeBitmap(await scope(project, scene), id, index,
+          coverage ? 'visibleMask' : thumb ?? variant, coverage)
+        image = nativeImage.createFromBitmap(bitmap, { width, height })
+        if (!thumb) return new Uint8Array(image.toPNG())
+      } else {
+        if (variant !== undefined && variant !== 'thumbnail') throw new Error('Choose a valid preview size.')
+        const bytes = await readBounded(await jobs.preview(await scope(project, scene), id, index), 32 * 1024 ** 2)
+        if (!variant) return new Uint8Array(bytes)
+        image = nativeImage.createFromBuffer(bytes)
+      }
       if (image.isEmpty()) throw new Error('The rendered preview could not be decoded.')
       const { width, height } = image.getSize()
       const scale = Math.min(1, 112 / width, 64 / height)

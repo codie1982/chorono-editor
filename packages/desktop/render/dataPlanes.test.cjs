@@ -1,0 +1,45 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { bindPlanes, previewPlane } = require('./dataPlanes.cjs')
+const { estimatedFrameBytes, renderPasses } = require('./passes.cjs')
+
+test('reordered draw groups retain their slot and instance across poses', () => {
+  const extras = { choronoRenderSlots: [1, 0, 1], choronoMaterialSlots: {
+    ownerId: 'mesh', meshId: 'g0', slots: [{id:'p0'}, {id:'p1'}],
+  } }
+  const primitives = ['a','a','a','b'].map((instance, i) => ({
+    instance, extras, primitiveOccurrenceId: 'p' + i, slot: i % 3,
+  }))
+  const channels = ['visibleMask', 'objectId', 'materialId']
+  const target = {mode: 'visible', instanceId:'a'}
+  const { bindings: b, identities } = bindPlanes(primitives, channels, target)
+  assert.deepEqual(b.p0, b.p2)
+  assert.equal(b.p0[0], b.p1[0])
+  assert.notEqual(b.p0[1], b.p1[1])
+  assert.notEqual(b.p0[0], b.p3[0])
+  assert.deepEqual(identities[b.p0[1]], ['a','mesh','p1'])
+  assert.equal(b.p0[2], true)
+  assert.equal(b.p3[2], false)
+  assert.deepEqual(bindPlanes(primitives.reverse(), channels, target).bindings, b)
+  assert.throws(() => bindPlanes([], channels, target), /missing/)
+  assert.throws(() => bindPlanes([{slot:0}], channels, target), /require captured/)
+})
+
+test('data previews preserve raw values and keep mask opacity separate', () => {
+  const normal = Buffer.alloc(24)
+  normal.writeFloatLE(-1, 0)
+  const before = Buffer.from(normal)
+  assert.deepEqual([...previewPlane(normal, 'normal')], [128,128,0,255,0,0,0,255])
+  assert.deepEqual(normal, before)
+  const mask = Buffer.alloc(4)
+  mask.writeFloatLE(.5)
+  assert.deepEqual([...previewPlane(mask, 'visibleMask', true)], [128,128,128,128])
+  assert.deepEqual([...previewPlane(mask, 'visibleMask')], [128,128,128,255])
+})
+
+test('charge only the requested planes, never derived alpha or isolated mask', () => {
+  const all = renderPasses(['beauty','alpha','visibleMask','depth','normal','objectId','materialId'], true, false, false, true)
+  assert.equal(estimatedFrameBytes(1280 * 720, 192, true, all), 48 * 1280 * 720 * 192)
+  assert.equal(estimatedFrameBytes(1280 * 720, 192, true, ['beauty','alpha','mask']), 20 * 1280 * 720 * 192)
+  assert.equal(estimatedFrameBytes(9, 3, false, ['beauty','alpha']), 108)
+})

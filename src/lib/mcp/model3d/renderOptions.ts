@@ -10,7 +10,7 @@ interface RenderOptions {
   passes?: RenderPass[]
   cameraId?: string
   background?: 'opaque' | 'transparent' | 'hdri'
-  target?: { mode: 'only' | 'exclude'; primitiveId?: string; instanceId?: string }
+  target?: { mode: 'only' | 'exclude' | 'visible'; primitiveId?: string; instanceId?: string }
   fps?: number
   frameCount?: number
   timeMs?: number
@@ -37,7 +37,7 @@ function resolveTarget(model: Model3DData, target: NonNullable<RenderOptions['ta
 /** Use the native queue budget even for checkOnly and before GLB capture. */
 function withinBudget(request: DesktopRenderRequest) {
   const { width, height, device } = request.settings
-  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu') > MAX_OUTPUT_BYTES)
+  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu', request.passes) > MAX_OUTPUT_BYTES)
     throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
   return request
 }
@@ -55,7 +55,7 @@ export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData
   if (!transparentToon && (cpu !== (background === 'transparent') || (!cpu && options.target?.mode === 'only')))
     throw new Error('Transparent or isolated model output requires CPU or WebGL2 Toon (material or ramp). Opaque and HDRI backgrounds require GPU.')
   if (background === 'hdri' && !base.environment?.hdrHash) throw new Error('Choose an HDRI in Render Settings first.')
-  const passes = renderPasses(options.passes, cpu || transparentToon, options.target?.mode === 'only')
+  const passes = renderPasses(options.passes, cpu, options.target?.mode === 'only', transparentToon, options.target?.mode === 'visible')
   const request = { ...base, fps, passes, transparentToon, target: options.target && resolveTarget(model, options.target),
     environment: base.environment && { ...base.environment, visible: background === 'hdri' } }
   const cameras = new Map(model.sceneObjects?.objects.filter(c => c.kind === 'camera' && c.renderable !== false).map(c => [c.id,c.name]))

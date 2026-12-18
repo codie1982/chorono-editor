@@ -66,7 +66,7 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
   const currentLayer = composition.layers.find(layer => layer.id === selectedLayer)
   const currentClip = currentLayer?.clips.find(clip => clip.id === selectedClip)
   const currentSource = currentClip && sources.get(currentClip.jobId)
-  const read = (id: string, i: number) => desktopRender()!.frame(project, scene, id, i)
+  const read = (id: string, i: number, variant?: 'maskCoverage') => desktopRender()!.frame(project, scene, id, i, variant)
 
   useEffect(() => {
     let active = true
@@ -108,7 +108,7 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
     scratch.height = target.height
     let timer: ReturnType<typeof setTimeout> | undefined
     Promise.resolve().then(() => drawRenderComposition(scratch, renderCompositionFrame(snapshot, sources, currentFrame),
-      (id, i) => desktopRender()!.frame(project, scene, id, i), controller.signal,isVideo)).then(() => {
+      read, controller.signal,isVideo)).then(() => {
       if (controller.signal.aborted) return
       const context = target.getContext('2d')
       context?.clearRect(0, 0, target.width, target.height)
@@ -281,7 +281,7 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
               {(!currentClip.pass || currentClip.pass === 'beauty') && <label className={render.field}>Mask
                 <select value={currentClip.maskClipId ?? ''} onChange={event => changeClip({ maskClipId: event.target.value || undefined, invertMask: false })}>
                   <option value="">None</option>
-                  {composition.layers.flatMap(layer => layer.clips.filter(clip => clip.jobId !== currentClip.jobId &&
+                  {composition.layers.flatMap(layer => layer.clips.filter(clip => clip.pass === 'visibleMask' || clip.jobId !== currentClip.jobId &&
                     (clip.pass === 'alpha' || clip.pass === 'mask')).map(clip =>
                     <option value={clip.id} key={clip.id}>{layer.name} · {sources.get(clip.jobId)?.name} · {clip.start}</option>))}
                 </select>

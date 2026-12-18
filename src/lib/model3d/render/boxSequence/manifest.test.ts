@@ -112,3 +112,12 @@ it('cancels a pending read before publishing a partial source',async()=>{
   },()=>abort.signal.throwIfAborted())).rejects.toThrow(/abort/i)
   await expect(packSequence('layer',job,async i=>i===44?new Uint8Array():png,()=>{})).rejects.toThrow(/frame 45/)
 })
+
+it('archives only actual PNG channels from a full-scene CPU data job', async () => {
+  const native = { ...job, frameCount: 2, completed: 2, shots: undefined, cameraId: 'a',
+    target: {mode: 'visible'}, passVersion: 2, passes: ['beauty','alpha','visibleMask','depth','normal'] as const }
+  const packed = await packSequence('owner', native, async () => png, () => {})
+  try {
+    expect(packed.asset.metadata?.modelSequence?.passes).toEqual(['beauty','alpha'])
+  } finally { packed.release() }
+})

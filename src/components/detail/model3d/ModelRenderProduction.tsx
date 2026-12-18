@@ -9,7 +9,7 @@ import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { planModelRenderSequence, type ModelRenderShot } from '@/lib/model3d/render/modelRenderSequence'
 import { ModelRenderLayers } from './ModelRenderLayers'
-import { supportsTransparentToon, deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { estimatedFrameBytes, MAX_OUTPUT_BYTES, supportsTransparentToon, deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderShots, type RenderCameraOption } from './ModelRenderShots'
 import { ModelRenderSequencePreview, type RenderSequenceSample } from './ModelRenderSequencePreview'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -89,7 +89,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     if (!saved) return
     setRange(saved.range ?? (saved.frameCount > 1 ? 'animation' : 'frame'))
     if (saved.shots) setShots(saved.shots.map(({ cameraId, firstFrame, lastFrame }) => ({ cameraId, firstFrame, lastFrame })))
-    setRenderScope(saved.target?.mode ?? 'scene')
+    setRenderScope(saved.target?.mode === 'visible' ? 'scene' : saved.target?.mode ?? 'scene')
     setJobCamera(saved.cameraId ?? '')
     setGpuAlpha(!!saved.transparentToon)
     setPasses(deliveredPasses(saved))
@@ -100,7 +100,9 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setError('')
     setStatus('')
   }, [source.recall])
-  const target = renderScope !== 'scene' && source.selectedModel ? { ...source.selectedModel, mode: renderScope } : undefined
+  const visible = renderScope === 'scene' && !!source.selectedModel
+  const mode = renderScope === 'scene' ? passes.includes('visibleMask') ? 'visible' : undefined : renderScope
+  const target: ModelRenderTarget | undefined = mode && source.selectedModel ? { ...source.selectedModel, mode } : undefined
   const scopeError = renderScope !== 'scene' && !target ? 'Choose a model in Scene Explorer.'
     : target?.mode === 'only' && renderer !== 'cpu-embree' && !transparentToon ? 'Choose Transparent · GPU Toon or CPU · Embree.' : ''
   const cameraId = jobCamera || source.cameraId
@@ -123,8 +125,10 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const available = supportedPasses(settings.device === 'cpu' || transparentToon, renderScope === 'only')
-  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Alpha requires transparent output and Mask requires Selected model.' : ''
+  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible)
+  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Visible Mask requires a selected model in the full scene.'
+    : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES
+      ? 'Estimated frame data exceeds 4 GiB. Reduce the range, channels or resolution.' : ''
   const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
@@ -280,7 +284,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
         </div>
       </section>
       <ModelRenderLayers transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
-        isolated={renderScope === 'only'} pixels={settings.width * settings.height} frames={count} />
+        isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically
       </label>}

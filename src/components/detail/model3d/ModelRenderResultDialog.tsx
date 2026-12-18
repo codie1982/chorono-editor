@@ -7,7 +7,7 @@ import { ImageEditorWorkspace } from '@/components/imageEditor/ImageEditorWorksp
 import { editImageDocument, imageId, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import type { Asset } from '@/lib/types'
 import { coveragePreview } from '@/lib/model3d/render/coveragePreview'
-import { deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { isDataPass, deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { modelRenderShotFrame } from '@/lib/model3d/render/modelRenderSequence'
 import { useRenderFrame } from './useRenderFrame'
 import styles from './ModelRenderWorkspace.module.css'
@@ -65,7 +65,9 @@ export function ModelRenderResultDialog({ scope, jobId, firstFrame = 0, firstPas
   const [sending, setSending] = useState(false)
   const [draft, setDraft] = useState<ImageDocumentSnapshot>()
   const channels = job ? deliveredPasses(job) : []
-  const frame = useRenderFrame(scope, job?.id, index)
+  const plane = isDataPass(channel) ? channel : undefined
+  const frame = useRenderFrame(scope, job?.id, index, plane)
+  const [sample, setSample] = useState<{ url: string; text: string }>()
   const source = frame?.url
   const alphaUrl = alpha && alpha.source === source ? alpha.url : undefined
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -76,25 +78,37 @@ export function ModelRenderResultDialog({ scope, jobId, firstFrame = 0, firstPas
       const item = jobs.find(job => job.id === jobId && job.state === 'completed')
       if (item && deliveredPasses(item).includes(firstPass)) {
         setJob(item)
-        setSelected(deliveredPasses(item))
+        setSelected(deliveredPasses(item).filter(pass => !isDataPass(pass)))
       }
       else setError('This render output is unavailable.')
     }).catch(error => { if (active) setError(error.message) })
     return () => { active = false }
   }, [jobId, projectKey, sceneId, firstPass])
   useEffect(() => {
-    if (channel === 'beauty' || !source || alphaUrl) return
+    if (isDataPass(channel) || channel === 'beauty' || !source || alphaUrl) return
     let active = true
     void renderAlpha(source).then(url => { if (active) setAlpha({ source, url }) })
       .catch(error => { if (active) setError(error.message) })
     return () => { active = false }
   }, [channel, source, alphaUrl])
   const shot = modelRenderShotFrame(job?.shots, index)
-  const url = channel === 'beauty' ? source : alphaUrl
+  const url = plane || channel === 'beauty' ? source : alphaUrl
+
+  /** Read an original data pixel, never a value from the color preview. */
+  const inspect = async (event: React.MouseEvent<HTMLImageElement>) => {
+    if (!job || !plane || !url) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = Math.floor((event.clientX - rect.left) * job.settings.width / rect.width)
+    const y = Math.floor((event.clientY - rect.top) * job.settings.height / rect.height)
+    try {
+      const result = await desktopRender()!.sample(...scope, job.id, index, plane, x, y)
+      setSample({ url, text: [x + ', ' + y, String(result.value), result.unit, result.identity?.join(' / ')].filter(Boolean).join(' · ') })
+    } catch (error) { setSample({ url, text: (error as Error).message }) }
+  }
 
   /** Freeze the selected frame and offer its channels as a new document. */
   const send = async () => {
-    if (!editor || !job || !source || sending) return
+    if (!editor || !job || !source || sending || plane) return
     setSending(true)
     try { setDraft(await renderImageDocument(source, selected.some(pass => pass !== 'beauty') ? alphaUrl ?? await renderAlpha(source) : undefined, job, selected)) }
     catch (error) { setError((error as Error).message) }
@@ -108,20 +122,21 @@ export function ModelRenderResultDialog({ scope, jobId, firstFrame = 0, firstPas
           {channels.map(pass => <button key={pass} className={styles.button} type="button" aria-pressed={channel === pass}
             onClick={() => setChannel(pass)}>{passNames[pass]}</button>)}
         </div>
-        {editor && channels.length > 1 && channels.map(pass => <label key={pass} className={styles.check}>
+        {editor && !plane && channels.length > 1 && channels.filter(pass => !isDataPass(pass)).map(pass => <label key={pass} className={styles.check}>
           <input type="checkbox" disabled={sending} checked={selected.includes(pass)} onChange={event => setSelected(
-            channels.filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
+            channels.filter(item => !isDataPass(item)).filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
           Add {passNames[pass]}
         </label>)}
-        {editor && <button type="button" className={styles.button} disabled={!source || sending || !selected.length} onClick={() => void send()}>Send to Image Editor</button>}
+        {editor && !plane && <button type="button" className={styles.button} disabled={!source || sending || !selected.length} onClick={() => void send()}>Send to Image Editor</button>}
         <button type="button" className={styles.button} onClick={onClose}>Close</button>
       </header>
       <div className={styles.stage}>
-        {url ? <img src={url} alt={`Render channel ${passNames[channel]}`} style={{ width: `min(100cqw, ${100 * job!.settings.width / job!.settings.height}cqh)`, height: 'auto' }} />
+        {url ? <img src={url} onClick={inspect} alt={`Render channel ${passNames[channel]}`} style={{ width: `min(100cqw, ${100 * job!.settings.width / job!.settings.height}cqh)`, height: 'auto' }} />
           : <p role={error || frame?.error ? 'alert' : 'status'}>{error || frame?.error || 'Loading frame…'}</p>}
       </div>
       {job && <div className={styles.previewBar}>
         <span>{job.settings.width} × {job.settings.height}</span>
+        {plane && <output>{sample && sample.url === url ? sample.text : 'Data preview · Click to inspect a raw pixel'}</output>}
         {shot && <span>{shot.cameraName} · Source frame {shot.sourceFrame}</span>}
         <label className={styles.scrubber}>Frame
           <input type="range" min={1} max={job.frameCount} value={index + 1} disabled={job.frameCount === 1 || sending}

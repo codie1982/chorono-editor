@@ -11,6 +11,7 @@ import type { MCPHost } from '../editor'
 import type { ChronoScene } from '../../types'
 
 type Queue = Pick<NonNullable<ReturnType<typeof desktopRender>>, 'begin' | 'put' | 'submit' | 'cancel' | 'list' | 'frame' | 'getComposition' | 'setComposition'>
+  & Partial<Pick<NonNullable<ReturnType<typeof desktopRender>>, 'sample'>>
 export interface DesktopRenderHost { api: Queue; projectKey?: string }
 export interface DesktopRenderRef {
   layerId: string

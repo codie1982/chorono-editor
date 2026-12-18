@@ -339,9 +339,19 @@ export class ModelComposition {
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>(), textures = new Set<Texture>()
     let particleGeometry: ReturnType<typeof createModelParticleRenderGeometry> | undefined
     try {
+      // Tag the cloned instance boundary, never the live pose or user GLB.
+      // A source node ID can recur in multiple instances of the same asset.
+      if (renderParticleFrames) for (const [id, { pose }] of Array.from(this.poses)) {
+        const copy = placement.children[this.placement.children.indexOf(pose.getMeasureRoot())]
+        if (copy) copy.userData.choronoRenderInstance = id
+      }
       if (renderParticleFrames) placement.remove(placement.children[this.placement.children.indexOf(this.particles.root)])
       placement.traverse(node => {
         if (!(node instanceof Mesh) && !(node instanceof Line)) return
+        // GLTFExporter emits one primitive per draw group, which can reuse
+        // the same material index. Persist slot order on this capture only.
+        if (renderParticleFrames) node.userData.choronoRenderSlots = Array.isArray(node.material)
+          ? node.geometry.groups.map((group: Mesh['geometry']['groups'][number]) => group.materialIndex ?? 0) : [0]
         const uvw = uvwBakePlans.get(node.geometry)
         node.geometry = node.geometry.clone(); geometries.add(node.geometry)
         const cloned = Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone()

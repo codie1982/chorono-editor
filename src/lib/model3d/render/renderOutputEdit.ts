@@ -1,6 +1,6 @@
 import { canonicalJson, hashCanonicalRecords } from '../../hash/CanonicalRecordHash'
 import { defaultStillHold, renderClipLength, type RenderComposition, type RenderCompositionSource } from './renderComposition'
-import { deliveredPasses, passNames, type RenderPass } from './renderPasses'
+import { compositable, deliveredPasses, passNames, type RenderPass } from './renderPasses'
 
 export const emptyComposition: RenderComposition = { version: 1, fps: 30, layers: [
   { id: 'object', name: 'Object', visible: true, clips: [] },
@@ -22,7 +22,7 @@ export function placeRenderLayers(composition: RenderComposition, sources: Reado
   jobId: string, selected: RenderPass[], start?: number, layerId?: string) {
   const job = sources.get(jobId)
   if (!job) throw new Error('The render output is unavailable.')
-  const passes = deliveredPasses(job).filter(pass => selected.includes(pass))
+  const passes = deliveredPasses(job).filter(pass => compositable(pass) && selected.includes(pass))
   if (!passes.length || passes.length !== selected.length) throw new Error('Choose existing render layers only.')
   const lane = composition.layers.find(layer => layer.id === layerId)
     ?? composition.layers.find(layer => layer.id === (job.target?.mode === 'only' ? 'object' : 'base'))

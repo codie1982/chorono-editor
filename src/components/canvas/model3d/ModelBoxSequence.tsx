@@ -44,7 +44,7 @@ export function JobSequence({job,jobs,hash,layer,disabled,apply}:{
   const masks=jobs.flatMap(item=>{
     try {
       return deliveredPasses(item).flatMap(pass=>{
-        if (pass==='beauty') return []
+        if (pass!=='alpha' && pass!=='mask') return []
         const value:SequenceMask={job:item,pass}
         checkSequence(job,hash,cameras,value)
         return [{id:item.id+pass,label:passNames[pass]+' · '+(item.id===job.id?'This render':(item.name??'Render')+' · '+item.id.slice(0,8)),value}]
@@ -62,7 +62,7 @@ export function StoredSequence({asset,assets,layer,hash,disabled,commit}:{
   const [error,setError]=useState('')
   const m=asset.metadata!.modelSequence!
   const masks=assets.flatMap(item=>(item.metadata?.modelSequence?.passes??[]).flatMap(pass=>{
-    if (pass==='beauty') return []
+    if (pass!=='alpha' && pass!=='mask') return []
     const value={assetId:item.id,pass}
     try {
       sequenceAssets({kind:'sequence',assetId:asset.id,mask:value},assets)

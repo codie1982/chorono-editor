@@ -3,7 +3,7 @@ import { desktopRender, type RenderScope } from '@/components/desktop/desktopRen
 
 /** Read one retained frame. The hook owns its temporary URL and ignores
  * late reads when the scene, job, frame or visibility changes. */
-export function useRenderFrame([project, scene]: RenderScope, jobId: string | undefined, index: number, variant?: 'thumbnail') {
+export function useRenderFrame([project, scene]: RenderScope, jobId: string | undefined, index: number, variant?: 'thumbnail' | import('@/lib/model3d/render/renderPasses').DataPass) {
   const [result, setResult] = useState<{ key: string; url?: string; error?: string }>()
   const key = jobId ? JSON.stringify([project, scene, jobId, index, variant]) : ''
   useEffect(() => {

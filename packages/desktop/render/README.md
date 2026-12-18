@@ -11,7 +11,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada a0730fd sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 102bb96 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -63,8 +63,8 @@ eder. Klasöre kaydedilmemiş projelerin işleri uygulama profilinde kalır.
 Çıktıyı çift tıklayarak Beauty görüntüsünü aç. CPU çıktısında **Alpha**
 kanalı, PNG’nin alfa kapsamasını gri tonlarda gösterir. **Send to Image
 Editor** seçili kareden düzenlenebilir bir görüntü açar. Beauty ve mevcutsa
-Alpha ayrı katmanlar olarak eklenir. Depth, Normal ve Object ID için motorun
-ayrı kanal üretimi gerekiyor. Editör modeli olarak açılan dosyalarda mevcut
+Alpha ayrı katmanlar olarak eklenir. CPU veri kanallarında önizlemeye
+tıklayarak özgün pikseli incele. Veri önizlemesi Image Editor'a aktarılmaz. Editör modeli olarak açılan dosyalarda mevcut
 16 MiB GLB sınırı uygulanır.
 
 Sahne kimliği kaydedilmeden oluşturulan eski işler Render Queue ve Export
@@ -113,7 +113,7 @@ değiştir. Klipler aynı katmanda birbirinin üzerine taşmaz. Önceki
 kompozisyonlar kayıtlı sürelerini korur.
 
 **Render Layers** seçimleri `passes.cjs` ile işten önce doğrulanır.
-`render.json` v1 içinde `passVersion: 1` ve `passes` saklanır. Seçim
+`render.json` v1 içinde yalnız PNG kullanan işlerde `passVersion: 1`, CPU veri kanallarıyla `passVersion: 2` ve `passes` saklanır. Seçim
 belirtilmeyen yeni iş Beauty üretir. Eski CPU kayıtları Alpha önizlemesini
 korur. İzole şeffaf CPU ve WebGL2 Toon çıktılarında Mask, aynı PNG'nin alfa bileşenini kullanır.
 `composition.json` v1 kliplerinde `pass` yoksa Beauty okunur. Opaklık ve
@@ -123,11 +123,36 @@ klibini kaynak zamanında okur. Görüntüyü çizen ve dışa aktaran kod
 karşılaştırılır. Kısayollar uygulama profiline aittir. [MCP ve Script
 komutları](../../../docs/tr/model3d-mcp-render.md) aynı çıktıları kullanır.
 
+### CPU veri katmanları
+
+**CPU · Embree → Full scene** içinde bir model seçip **Render Layers → Visible Mask**
+kutusunu aç. Diğer modellerin kapattığı yerler maskeden çıkar. Maskeyi Export
+içinde aynı işin Beauty klibine bağlayabilirsin. Depth ve Normal ile nesne ve
+malzeme kimlikleri **Show layers** altında incelenir. Bu kanal önizlemeleri
+görüntü kompozisyonuna eklenmez.
+
+`captureBindings.cjs` yakalanan GLB örneklerini Toon ve veri kanallarının
+kullandığı motor kimlikleriyle eşler. `dataPlanes.cjs` her poz için sabit nesne
+ve yuva kimliklerini eşler. Bağlanamayan geometri veya kimlik çakışması
+açık hata verir. `frameRenderer.cjs` seçili kanalları `render-data` ile hesaplar.
+Derinlik ve kimlikler piksel başına 4, Normal 12, görünür maske 4 bayt ekler.
+Tahmine kimlik sözlüğü, dosya üstbilgisi ve sıkıştırma dahil değildir. Dosyalar
+sol üstten başlayan satır sırasıyla little-endian float32 veya uint32 taşır.
+Sıfır arka plandır. Kimlik sözlüğü ve ham dosyalar kare bazında SHA-256 ile
+doğrulanır. Kurtarma ilk geçersiz pozdan başlar. Kimlik, Normal ve derinlik
+merkez ışınındaki ilk yüzeyi kullanır. Görünür maske tüm örneklerde öndeki
+yüzeylerden geçen ışık payını ve modelin alfa kapsamını birleştirir.
+
+`node scripts/qa/v063-render-planes.mjs` ile iki yüzeyde Toon, PBR, kimlik,
+hareket, örtüşme, Beauty eşitliği ve bozuk dosyadan kurtarmayı doğrula.
+Ada denemesi için `v063-ada.mjs` betiğinin `planes` adımı, paketli uygulamada
+MCP ve QuickJS ile aynı pikseli okur.
+
 ## Derleme ve doğrulama
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `a0730fd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `102bb96` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
