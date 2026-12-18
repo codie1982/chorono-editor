@@ -1,3 +1,4 @@
+import { FaceShadowFields } from './FaceShadowFields'
 import { ToonRegionFields } from './ToonRegionFields'
 import { cartoonFilm, defaultEdges, toonViews, type ToonSurface } from '@/lib/model3d/material/toonSurface'
 import { ModelNumber } from '../ModelNumber'
@@ -21,13 +22,13 @@ export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:
     <legend className="px-1">Material Output</legend>
     <label className="flex items-center justify-between gap-2">Surface
       <select aria-label="Surface family" className="rounded border border-slate-600 bg-slate-800 px-2 py-1"
-        value={value?.family??''} onChange={e=>e.target.value?update({family:e.target.value as ToonSurface['family']}):onChange(undefined)}>
+        value={value?.family??''} onChange={e=>e.target.value?update({family:e.target.value as ToonSurface['family'],face:e.target.value==='celToon'?t.face:null}):onChange(undefined)}>
         <option value="">From source</option><option value="pbr">PBR</option><option value="unlit">Unlit</option>
         <option value="softToon">Soft Toon</option><option value="celToon">Cel Toon</option>
       </select>
     </label>
     <button type="button" className="rounded border border-slate-600 px-2 py-1 hover:bg-slate-700" onClick={()=>onChange({...cartoonFilm})}>Cartoon Film</button>
-    {value && value.family!=='pbr' && <p className="text-slate-300">Choose CPU and Toon in Render Settings. The GPU preview uses the imported GLB surface.</p>}
+    {value && value.family!=='pbr' && <p className="text-slate-300">Choose CPU Toon for full material controls or GPU Geometry v4 for contours.</p>}
     {(value?.family==='celToon'||value?.family==='softToon') && <>
       {number('bands','Bands',2,5)}{number('threshold','First threshold',.01,.99)}
       {stops.map((s,i)=><ModelNumber key={i} label={'Transition '+(i+2)} value={s}
@@ -70,6 +71,7 @@ export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:
         </select>
       </label>
       {t.view && t.view!=='composite' && <p role="status">Output includes this diagnostic view. Choose Composite for the finished film.</p>}
+      {t.family==='celToon'&&<FaceShadowFields value={t.face} onChange={face=>update({face})}/>}
       <ToonRegionFields region={t.region} onChange={region=>update({region})}/>
       <details><summary>Render and GLB support</summary>
         <p>CPU Toon supports UV0 and UV1, linear mask data and two shaded colors. Base color is sRGB. Normal maps use linear data. Green direction is converted once during GLB capture.</p>

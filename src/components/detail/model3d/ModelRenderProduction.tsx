@@ -133,7 +133,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
   const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader)
-  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
+  const passError = passes.includes('indirectDiffuse') && !settings.toonGI?.enabled ? 'Enable Toon GI or clear Indirect Diffuse in Render Layers.'
+    : passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
     : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES
       ? 'Estimated frame data exceeds 4 GiB. Reduce the range, channels or resolution.' : ''
   const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
@@ -295,7 +296,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
-      <ModelRenderLayers focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+      <ModelRenderLayers indirect={settings.toonGI?.enabled} focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
         isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically

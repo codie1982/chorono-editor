@@ -3,17 +3,17 @@
  * @param {string|undefined} renderer */
 function supportsTransparentToon(settings,renderer) {
   return renderer==='gpu-webgl2'&&settings.device==='gpu'&&settings.shader==='toon'&&
-    ['material','ramp'].includes(settings.toonProfile)
+    ['geometry','material','ramp'].includes(settings.toonProfile)
 }
 
 /**
  * Single source of truth for data plane storage. The JS frontend and IPC
  * admit only these names. PNG-derived coverage consumes no extra disk.
- * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
+ * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'indirectDiffuse'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
  * @typedef {'beauty'|'alpha'|'mask'|DataPass} RenderPass
  */
 const planeFormats = {
-  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
+  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', indirectDiffuse:'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
 }
 
 /** @param {unknown} pass @returns {pass is DataPass} */
@@ -35,7 +35,7 @@ function inkSettings(value) {
 }
 
 /** @param {string} pass */
-function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
+function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','indirectDiffuse','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
 
 /** @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader]
@@ -52,7 +52,7 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
     if (visible) passes.push('visibleMask')
     passes.push('depth', 'normal', 'ao')
     passes.push('dof')
-    if (shader === 'toon') passes.push('clean','outline')
+    if (shader === 'toon') passes.push('clean','outline','indirectDiffuse')
     if (shader === 'pbr') passes.push('specular', 'reflection')
   }
   return passes

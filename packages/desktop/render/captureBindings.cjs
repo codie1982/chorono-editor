@@ -12,7 +12,7 @@ async function captureBindings(root, scene, signal) {
   const end = 20 + glb.readUInt32LE(12)
   const doc = JSON.parse(glb.toString('utf8', 20, end))
   const digest = parts => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 32)
-  const primitives = []
+  const primitives = [], heads = new Map()
   for (const node of scene.nodes.filter(n => n.assetId === asset.id)) {
     const queue = [{ index: Number(node.sourceNode.split('/').at(-1)) }]
     const visited = new Set()
@@ -23,8 +23,12 @@ async function captureBindings(root, scene, signal) {
       const n = doc.nodes[index]
       const instance = parent ?? n.extras?.choronoRenderInstance
       for (const child of n.children ?? []) queue.push({ index: child, parent: instance })
-      if (n.mesh === undefined) continue
       const nid = 'n_' + digest([node.id, asset.sha256, '/nodes/' + index])
+      if(n.extras?.choronoNode) {
+        const key=JSON.stringify([instance,n.extras.choronoNode])
+        heads.set(key,heads.has(key)?null:nid)
+      }
+      if (n.mesh === undefined) continue
       for (const [slot, primitive] of doc.meshes[n.mesh].primitives.entries()) {
         const pointer = '/meshes/' + n.mesh + '/primitives/' + slot
         primitives.push({ node, instance, extras: n.extras, slot, primitive,
@@ -32,7 +36,7 @@ async function captureBindings(root, scene, signal) {
       }
     }
   }
-  return { primitives, doc, bin: glb.subarray(end + 8) }
+  return { primitives, heads, doc, bin: glb.subarray(end + 8) }
 }
 
 module.exports = { captureBindings }

@@ -15,10 +15,12 @@ try {
     await api.finish({})
   } else {
     // The shared viewport initializes the studio's pane controls on scene load.
-    const panes = document.createElement('div')
-    panes.id = 'viewport-panes'
-    panes.hidden = true
-    document.body.append(panes)
+    if (!document.getElementById('viewport-panes')) {
+      const panes = document.createElement('div')
+      panes.id = 'viewport-panes'
+      panes.hidden = true
+      document.body.append(panes)
+    }
     viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'), settings.transparentToon === true)
     if (!viewport.gpuAvailable()) throw new Error('Hardware GPU rendering is unavailable.')
     await viewport.load(source)

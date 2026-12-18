@@ -12,7 +12,7 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
   const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
@@ -24,13 +24,18 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     pbrProfile: profile, pbrLighting: vendor.resolvePbrLighting(profile, {
       exposureEV: settings.pbrExposure, ambientScale: settings.pbrAmbient,
       directionalScale: settings.pbrDirectional, environmentIntensity: settings.pbrEnvironment,
-    }), toonProfile: { ramp: vendor.CURRENT_TOON_PROFILE, material: vendor.MATERIAL_TOON_PROFILE, legacy: vendor.LEGACY_TOON_PROFILE }[settings.toonProfile],
+    }), toonProfile: { geometry: vendor.GEOMETRY_TOON_PROFILE, ramp: vendor.RAMP_TOON_PROFILE, material: vendor.MATERIAL_TOON_PROFILE, legacy: vendor.LEGACY_TOON_PROFILE }[settings.toonProfile],
     environment: lighting, acceptWarnings: true,
   }
+  if (settings.device==='gpu' && settings.shader==='toon' && settings.toonProfile==='geometry' && !options.toonProfile)
+    throw Error('Geometry contours require an updated Chorono Render engine.')
   vendor.validateRenderer(options)
+  if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
   if (settings.device==='cpu' && settings.shader==='toon')
     await bindToonMaterials(join(temporary,'source',scene.id),signal)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
+  if (options.toonGI?.enabled && !prepared.job.quality.toonGI)
+    throw Error('Indirect lighting requires an updated Chorono Render engine.')
   signal.throwIfAborted()
   const root = join(temporary, 'package')
   const archive = join(temporary, 'package.zip')
@@ -45,9 +50,12 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     onLiveDirectory?.(nativeOutput)
     const job = join(root, 'job.json')
     await writeFile(job, JSON.stringify(prepared.job))
-    const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao)
+    if(settings.history && !history)throw Error('Stabilization requires an ordered CPU Toon job.')
+    if(history && !history.spec.cut)await rename(history.file,join(root,'previous.ink'))
+    const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao, history?.spec)
     const args = plan ? ['render-data', root, job, nativeOutput, plan.request] : ['render', root, job, nativeOutput]
     await run(binary, args, { signal, timeout: 15 * 60_000, maxBuffer: 16 * 1024 ** 2 })
+    if(history)await rename(join(nativeOutput,'next.ink'),history.file)
     const png = join(nativeOutput, vendor.frameName(0))
     vendor.checkPNG(await readFile(png), settings.width, settings.height)
     if (focus) {
@@ -61,8 +69,18 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     await rename(join(nativeOutput, vendor.frameName(0, 'rgba32f')), raw)
     await rename(png, frame)
   } else {
+    // Each Editor capture freezes one pose at package frame zero. Release
+    // the native scene before loading a second copy of the assets for WebGL.
+    let toonGI
+    if (prepared.job.quality.toonGI) {
+      if (renderer !== 'gpu-webgl2' || !options.toonGI?.enabled || !vendor.bakeToonGI)
+        throw Error('GPU indirect lighting requires an updated WebGL2 Toon renderer.')
+      await writeFile(join(root, 'job.json'), JSON.stringify(prepared.job), { signal })
+      toonGI = await vendor.bakeToonGI(binary, root, 0, signal)
+      signal.throwIfAborted()
+    }
     const assets = await Promise.all(prepared.scene.assets.map(async asset => ({ ...asset, bytes: await vendor.verifyRef(root, asset) })))
-    const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets,
+    const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets, toonGI,
       cameraIds: scene.cameraIds, cameraNames: scene.cameraNames, nodeNames: scene.nodeNames }
     const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]))
     if(transparentToon&&!backend?.transparentToon)throw Error('GPU transparency unavailable in this runtime. Choose CPU · Embree.')

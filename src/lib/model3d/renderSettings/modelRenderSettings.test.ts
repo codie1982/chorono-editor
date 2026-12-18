@@ -1,11 +1,61 @@
 import { describe, expect, it } from 'vitest'
-import { assertModelRenderSettings, balancedPbrLighting, defaultModelRenderSettings, liveGpuPbrSettings, modelRenderCliArgs } from './modelRenderSettings'
+import { activeToonGI, assertModelRenderSettings, balancedPbrLighting, defaultModelRenderSettings, liveGpuPbrSettings, modelRenderCliArgs } from './modelRenderSettings'
 import { emptyScene } from '../../defaults'
 import { newModelLayer, validateModel } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import '../../registry/bootstrap'
 
 describe('Chorono Render settings contract', () => {
+  it('opts in to WebGL geometry contours without migrating existing ramp jobs', () => {
+    const base=defaultModelRenderSettings()
+    expect(base.toonProfile).toBe('ramp')
+    const job={...base,shader:'toon',toonProfile:'geometry'} as const
+    expect(modelRenderCliArgs(job).slice(-2)).toEqual(['--toon-profile','geometry'])
+    expect(modelRenderCliArgs({...job,device:'cpu'})).not.toContain('geometry')
+  })
+  it('round trips Desktop temporal and reference controls and rejects unsupported requests',()=>{
+    const history={version:1,method:'ink-coverage',weight:.6,relativeDepth:.01,normalDegrees:20} as const
+    const reference={samples:8,seed:4294967295,maxDistance:10,saturation:.9,shadowMix:.5}
+    const toonGI={enabled:true,quality:'reference',strength:0,reference} as const
+    const settings={...defaultModelRenderSettings(),device:'cpu',shader:'toon',samples:8,history,toonGI} as const
+    const scene=emptyScene(), layer=newModelLayer('model','asset')
+    layer.model3d!.render=settings
+    scene.layers.push(layer)
+    expect(parseSceneJson(JSON.stringify(scene),true).layers[0].model3d?.render).toEqual(settings)
+    expect(()=>modelRenderCliArgs(settings)).toThrow(/Desktop/)
+    for(const patch of [{device:'gpu'},{samples:1},{history:{...history,weight:1}},
+      {toonGI:{...toonGI,reference:{...reference,samples:257}}},{toonGI:{...toonGI,strength:4.1}}]){
+      expect(()=>assertModelRenderSettings({...settings,...patch} as typeof settings)).toThrow()
+    }
+  })
+  it('keeps Toon GI opt-in, bounded and limited to compatible output profiles', () => {
+    const cpu = { ...defaultModelRenderSettings(), device: 'cpu', shader: 'toon' } as const
+    const toonGI = { enabled: true, quality: 'high', strength: 8 } as const
+    expect(modelRenderCliArgs({ ...cpu, toonGI }).slice(-4)).toEqual(['--gi-quality', 'high', '--gi-strength', '8'])
+    expect(modelRenderCliArgs({ ...cpu, toonGI: { ...toonGI, enabled: false } })).toEqual(modelRenderCliArgs(cpu))
+    const gpu = { ...cpu, device: 'gpu', toonGI } as const
+    const expected = ['--gi-quality', 'high', '--gi-strength', '8']
+    for (const toonProfile of ['ramp', 'geometry'] as const) {
+      expect(modelRenderCliArgs({ ...gpu, toonProfile }).slice(-6)).toEqual(['--toon-profile', toonProfile, ...expected])
+      expect(activeToonGI({ ...gpu, toonProfile }, 'gpu-webgl2')).toEqual({ quality: 'high', strength: 8 })
+    }
+    for (const toonProfile of ['legacy', 'material'] as const) {
+      expect(modelRenderCliArgs({ ...gpu, toonProfile })).not.toContain('--gi-quality')
+      expect(modelRenderCliArgs({ ...cpu, toonGI, toonProfile }).slice(-4)).toEqual(expected)
+    }
+    for (const renderer of ['gpu-webgpu-clustered', 'gpu-webgpu-chorono', 'cpu-embree'])
+      expect(activeToonGI(gpu, renderer)).toBeUndefined()
+    expect(modelRenderCliArgs({ ...gpu, shader: 'pbr' })).not.toContain('--gi-quality')
+    expect(modelRenderCliArgs({ ...gpu, toonGI: { ...toonGI, enabled: false } })).not.toContain('--gi-quality')
+    expect(modelRenderCliArgs({ ...cpu, toonGI, shader: 'pbr' })).not.toContain('--gi-quality')
+    for (const bad of [{ strength: 13 }, { strength: NaN }, { strength: 0 }, { extra: 1 }, { enabled: 1 }, { quality: 'ultra' }])
+      expect(() => assertModelRenderSettings({ ...cpu, toonGI: { ...toonGI, ...bad } } as typeof cpu)).toThrow()
+    const scene = emptyScene(), layer = newModelLayer('model', 'asset')
+    layer.model3d!.render = { ...cpu, toonGI }
+    scene.layers.push(layer)
+    expect(parseSceneJson(JSON.stringify(scene), true).layers[0].model3d?.render?.toonGI).toEqual(toonGI)
+  })
+
   it('uses the portable GPU PBR sliders and High AA for live draws', () => {
     const scene = emptyScene(), layer = newModelLayer('model', 'asset')
     const saved = { ...defaultModelRenderSettings(), antiAliasing: 'high', pbrExposure: 1.25,

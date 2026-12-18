@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DesktopRenderer } from '@/components/desktop/desktopRender'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
-import { balancedPbrLighting, defaultModelRenderSettings, legacyPbrLighting, modelRenderIntegerLimits, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
+import { balancedPbrLighting, defaultModelRenderSettings, legacyPbrLighting, modelRenderIntegerLimits, supportsToonGI, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { RenderMaterialLink, type RenderSlotSelection } from './material/RenderMaterialLink'
 import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
+import { InkHistoryFields } from './InkHistoryFields'
+import { ToonLightingSettings } from './ToonLightingSettings'
 import { ModelNumber } from './ModelNumber'
 import { ModelRenderProduction, renderEngineLabels, type ModelRenderCapture, type ModelRenderProductionSource } from './ModelRenderProduction'
 import styles from './ModelRenderWorkspace.module.css'
@@ -47,7 +49,12 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   const [result, setResult] = useState<{ url: string; name: string } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const resultUrl = useRef<string | null>(null)
-  const set = (patch: Partial<ModelRenderSettings>) => onChange({ ...data, render: { ...value, ...patch } })
+  const set = (patch: Partial<ModelRenderSettings>) => {
+    const next={...value,...patch}
+    if(!next.history||next.device!=='cpu'||next.shader!=='toon')delete next.history
+    if(next.device!=='cpu'&&next.toonGI?.quality==='reference')next.toonGI={enabled:false,quality:'balanced',strength:1}
+    onChange({...data,render:next})
+  }
   const checkConnection = useCallback(() => {
     setServiceState('checking')
     fetch('/api/model3d/render', { cache: 'no-store' }).then(response => response.json()).then(status => {
@@ -127,7 +134,8 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
         {!integrated && choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
       </div>
     </section>
-  const engineSettings = <section className={styles.group} aria-label="Renderer">
+  const engineSettings = <>
+  <section className={styles.group} aria-label="Renderer">
     <div className={styles.fields}>
       {integrated ? <label className={styles.field}>Render engine
         <select value={renderer} onChange={event => {
@@ -146,7 +154,12 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated} />
     </div>
   </section>
+    {supportsToonGI(value, renderer) &&
+      <ToonLightingSettings integrated={integrated} device={value.device} value={value.toonGI} onChange={toonGI => set({ toonGI })} />}
+  </>
   const settings = <>
+    {integrated && value.device==='cpu' && value.shader==='toon' &&
+      <InkHistoryFields value={value} onChange={history=>set({history})}/>}
     <details className={styles.group}>
       <summary>Quality <small>{value.device === 'cpu' ? `${value.samples} samples` : value.antiAliasing === 'high' ? 'High AA' : 'Standard AA'}</small></summary>
       <div className={styles.fields}>
@@ -159,7 +172,9 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
           ? 'CPU · Material Output controls the ramp per slot. Unassigned lit surfaces use Soft Toon. GPU profiles are inactive.'
           : 'CPU service · GLB materials only. Slot ramps require Desktop CPU. GPU profiles are inactive.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
-          [['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
+          [['geometry', 'Geometry contours · v4'], ['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
+        {value.device === 'gpu' && value.shader === 'toon' && value.toonProfile === 'geometry' &&
+          <p className={styles.hint}>Edit silhouette, depth and crease in Material Output. Requires WebGL2 float targets. Use CPU for blended surfaces and painted regions.</p>}
       </div>
     </details>
     {value.device === 'gpu' && value.shader === 'pbr' && <details className={styles.group}>

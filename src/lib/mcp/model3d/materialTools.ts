@@ -19,11 +19,21 @@ const region={type:'object',additionalProperties:false,required:['source','marks
     palette:{type:'array',minItems:1,maxItems:8,items:color,description:'Fixed sRGB palette in nearest-color tie order.'},
     amount:{...unit,description:'Linear color simplification amount. Zero preserves the base.'},
     ink:{...unit,description:'Regional outline contribution.'},light:color,shadow:color,threshold:unit}}
+const faceBits={type:'string',pattern:'^[a-f0-9]+$',minLength:4,maxLength:262144}
+const axis={type:'array',minItems:3,maxItems:3,items:{type:'number'}}
+const faceFields={version:{description:'Directional face mask settings version.',const:1},encoding:{description:'Signed distance field in texture space.',const:'directional-sdf-texel'},headId:{...id,description:'Stable head node ID on this instance or @surface for a rigid mesh.'},
+  keyId:{...id,description:'Directional light ID or @key for the key light.'},right:{...axis,description:'Local right axis of the head.'},forward:{...axis,description:'Local forward axis of the head.'},
+  amount:unit,size:{description:'Width and height of each square mask in texels.',type:'integer',minimum:4,maximum:1024,multipleOf:4},rangeTexels:{description:'Signed distance range in texels.',type:'integer',minimum:1,maximum:128},
+  softnessTexels:{description:'Width of the softened shadow boundary in texels.',type:'number',minimum:0,maximum:128},faceMask:{...faceBits,description:'Hexadecimal mask for the face region.'},protectMask:{...faceBits,description:'Hexadecimal mask for regions excluded from face shading.'},
+  directions:{description:'Masks indexed by the signed angle of the key light.',type:'array',minItems:3,maxItems:32,items:{type:'object',additionalProperties:false,required:['degrees','mask'],
+    properties:{degrees:{description:'Signed angle of the key light in degrees.',type:'number',minimum:-180,exclusiveMaximum:180},mask:{...faceBits,description:'Binary UV0 lit region, packed as four bits per hexadecimal digit.'}}}}}
 const toon = {type:'object',additionalProperties:false,minProperties:1,properties:{
   family:{type:'string',enum:surfaceFamilies},bands:{type:'integer',minimum:2,maximum:5},
   threshold:{type:'number',minimum:.01,maximum:.99},softness:unit,light:color,shadow:color,ink:color,
   stops:{type:'array',items:unit,maxItems:3,description:'Strictly increasing transitions above threshold and below 1. Supply bands minus two entries.'},
-  edges:{type:'object',additionalProperties:false,description:'CPU Toon outline sources. Union applied once per visible sample.',
+  face:{description:'CPU Cel Toon. Packed UV0 masks in row order, four pixels per hex digit. Null disables.',anyOf:[
+    {type:'null'},{type:'object',additionalProperties:false,properties:faceFields,required:Object.keys(faceFields)}]},
+  edges:{type:'object',additionalProperties:false,description:'CPU Toon and GPU Geometry outline sources. Union applied once per visible sample.',
     required:['version','silhouette','depth','normal','depthPercent','normalDegrees'],properties:{
       version:{const:1,description:'Edge selection format version.'},
       silhouette:{type:'boolean',description:'Background and instance boundaries.'},

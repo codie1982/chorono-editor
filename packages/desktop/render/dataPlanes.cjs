@@ -10,7 +10,8 @@ const identityPass = pass => pass === 'objectId' || pass === 'materialId'
 
 /** Resolve stable scene keys to unfiltered uint32 handles. Fail closed on a
  * collision, ambiguous slot or untagged geometry. Zero always means a miss. */
-function bindPlanes(primitives, passes, target) {
+function bindPlanes(primitives, passes, target, history = false) {
+  const groupCounts = new Map()
   const identities = {}, bindings = {}
   let found = false
   function handle(key) {
@@ -35,6 +36,17 @@ function bindPlanes(primitives, passes, target) {
       (instanceId !== '@primitive' || objectId === target.nodeId)
     found ||= selected
     bindings[primitiveOccurrenceId] = [handle([instanceId, objectId]), handle([instanceId, objectId, slotId]), selected]
+    if (history) {
+      const binding = bindings[primitiveOccurrenceId]
+      const ordinal = groupCounts.get(binding[1]) ?? 0
+      groupCounts.set(binding[1], ordinal + 1)
+      // Separate repeated draw groups in capture order. Retain the first
+      // material handle, and keep the extra handles private to the history.
+      if (ordinal) binding.push(handle([instanceId, objectId, slotId, ordinal]))
+    }
+  }
+  for (const binding of Object.values(bindings)) {
+    if (binding.length === 4) delete identities[binding[3]]
   }
   if (passes.includes('visibleMask') && !found) throw Error('The visible mask target is missing from the capture.')
   return { identities, bindings }
@@ -42,17 +54,17 @@ function bindPlanes(primitives, passes, target) {
 
 /** Prepare an explicit, per-frame CLI request. No data files or second GLB
  * read for legacy jobs. Native writes only the planes selected here. */
-async function preparePlanes(root, scene, selected, target, signal, ao) {
+async function preparePlanes(root, scene, selected, target, signal, ao, history) {
   const passes = selected.filter(isDataPass)
-  if (!passes.length) return
-  const needsIds = passes.some(pass => identityPass(pass) || pass === 'visibleMask')
+  if (!passes.length && !history) return
+  const needsIds = !!history || passes.some(pass => identityPass(pass) || pass === 'visibleMask')
   const { bindings, identities } = needsIds
-    ? bindPlanes((await captureBindings(root, scene, signal)).primitives, passes, target)
+    ? bindPlanes((await captureBindings(root, scene, signal)).primitives, passes, target, !!history)
     : { bindings: {} }
   const native = passes.filter(pass => pass !== 'dof')
   if (passes.includes('dof') && !native.includes('depth')) native.push('depth')
   const request = join(root, 'passes.json')
-  await writeFile(request, JSON.stringify({ version: 1, passes: native, bindings, ao }), { signal })
+  await writeFile(request, JSON.stringify({ version: 1, passes: native, bindings, ao, history }), { signal })
   return { request, passes, identities }
 }
 
@@ -117,7 +129,7 @@ async function samplePlane(job, index, pass, x, y, vendor) {
   }
   if (require('./passes.cjs').isColorPlane(pass)) return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
   if (pass === 'ao') return { value: bytes.readFloatLE(offset), unit: 'accessibility' }
-  if (pass === 'specular' || pass === 'reflection')
+  if (pass === 'indirectDiffuse' || pass === 'specular' || pass === 'reflection')
     return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGB' }
   if (pass === 'normal') return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'world XYZ' }
   return { value: bytes.readFloatLE(offset), unit: pass === 'depth' ? 'camera Z (scene units)' : 'coverage' }
@@ -140,7 +152,7 @@ function previewPlane(bytes, pass, coverage = false) {
         bitmap[p+1] = byte(.5 + y * .5)
         bitmap[p+2] = byte(.5 + x * .5)
       }
-    } else if (pass === 'specular' || pass === 'reflection') {
+    } else if (pass === 'indirectDiffuse' || pass === 'specular' || pass === 'reflection') {
       for (let c = 0; c < 3; c++) {
         const v = Math.max(0, bytes.readFloatLE(p * 3 + c * 4))
         bitmap[p + 2 - c] = byte(Math.pow(v / (1 + v), 1 / 2.2))

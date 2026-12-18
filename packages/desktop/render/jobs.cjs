@@ -3,6 +3,7 @@ const { mkdir, mkdtemp, readdir, rm, copyFile, rename, lstat, realpath } = requi
 const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
+const { shotHistory, resumeFrame } = require('./shotHistory.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
 const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
@@ -63,6 +64,7 @@ class RenderJobs {
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
     const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader)
+    if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
     const focus = bakeSettings(passes, request.focus)
     const ao = aoSettings(passes, request.ao)
     if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES)
@@ -344,30 +346,37 @@ class RenderJobs {
 
   async #render(job) {
     const { state, directory, controller: { signal } } = job
+    let scratch
     try {
       signal.throwIfAborted()
       state.state = 'rendering'
       await this.#save(job)
+      if(state.settings.history)scratch=await mkdtemp(join(directory,'.ink-'))
       const hdr = state.environment?.hdrHash ? await readBounded(projectPath(directory, 'environment.hdr'), 64 * 1024 ** 2) : null
-      for (let index = 0; index < state.frameCount; index++) {
+      // Verify the contiguous prefix before deciding where to warm up motion.
+      const planes = deliveredPasses(state).filter(isDataPass)
+      let verified = 0
+      for (; verified < state.frames.length; verified++) {
         signal.throwIfAborted()
-        // A resume retains only the contiguous, hash-verified prefix.
-        if (index < state.frames.length) {
-          try {
-            await this.artifact(job, index)
-            if (state.settings.device === 'cpu') await this.artifact(job, index, true)
-            const planes = deliveredPasses(state).filter(isDataPass)
-            for (const pass of planes) await readPlane(job, index, pass, this.vendor)
-            if (planes.some(identityPass)) await readPlane(job, index, 'identities', this.vendor)
-            continue
-          } catch { state.frames.length = index }
-        }
+        try {
+          await this.artifact(job, verified)
+          if (state.settings.device === 'cpu') await this.artifact(job, verified, true)
+          for (const pass of planes) await readPlane(job, verified, pass, this.vendor)
+          if (planes.some(identityPass)) await readPlane(job, verified, 'identities', this.vendor)
+        } catch { break }
+      }
+      signal.throwIfAborted()
+      const start = resumeFrame(state, verified)
+      state.frames.length = start
+      for (let index = start; index < state.frameCount; index++) {
+        signal.throwIfAborted()
         const temporary = await mkdtemp(join(directory, '.frame-'))
         try {
           const source = projectPath(directory, this.vendor.frameName(index, 'glb'))
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
+            history: scratch && shotHistory(state,index,join(scratch,'current.ink')),
             temporary, output: directory, index, focus: state.focus, ao: state.ao, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
           state.frames.push(files)
@@ -388,8 +397,10 @@ class RenderJobs {
       state.state = signal.aborted ? 'cancelled' : 'failed'
       state.error = String(error.message).slice(0, 3000)
     } finally {
-      try { await this.#save(job) }
-      finally { this.#active.delete(state.id) }
+      try {
+        if(scratch)await rm(scratch,{recursive:true,force:true})
+        await this.#save(job)
+      } finally { this.#active.delete(state.id) }
     }
   }
 }

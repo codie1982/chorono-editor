@@ -62,7 +62,7 @@ async function texture(info,channel,ctx) {
  * A surface override replaces the entire native material, including its maps. */
 async function material(source,id,t,ctx) {
   const p = source.pbrMetallicRoughness??{}, color = p.baseColorFactor??[1,1,1,1]
-  const advanced=t.family!=='unlit' && ['keyGain','fillGain','receiveShadow','castShadow','view','region','edges'].some(k=>t[k]!=null)
+  const advanced=t.family!=='unlit' && ['keyGain','fillGain','receiveShadow','castShadow','view','region','edges','face'].some(k=>t[k]!=null)
   const r=t.region
   const fromTexture=advanced && r?.source==='occlusion'
   if(fromTexture && !source.occlusionTexture) throw Error('Connect a linear Occlusion map for the Toon region or choose Paint.')
@@ -70,7 +70,7 @@ async function material(source,id,t,ctx) {
   return {id,family:t.family,...(advanced && {
     regionMap:fromTexture?await texture(source.occlusionTexture,'r',ctx):null,
     toonControls:{version:1,keyGain:t.keyGain??1,fillGain:t.fillGain??1,receiveShadow:t.receiveShadow??true,
-      castShadow:t.castShadow??true,view,...(t.edges && {edges:t.edges}),region:r?{marks:r.marks,palette:r.palette.map(rgb),amount:r.amount,ink:r.ink,
+      castShadow:t.castShadow??true,view,...(t.face && {face:{...t.face,shadow:rgb(t.shadow),light:rgb(t.light)}}),...(t.edges && {edges:t.edges}),region:r?{marks:r.marks,palette:r.palette.map(rgb),amount:r.amount,ink:r.ink,
         light:rgb(r.light),shadow:rgb(r.shadow),threshold:r.threshold}:null},
   }),baseColor:color.slice(0,3).map(srgb),shadeColor:[1,1,1],
     baseMap:await texture(p.baseColorTexture,'rgba',ctx),normalMap:await texture(source.normalTexture,'rgb',ctx),
@@ -90,19 +90,22 @@ async function bindToonMaterials(root,signal) {
   const path = join(root,'source-record.json')
   const record = JSON.parse(await readFile(path,{signal,encoding:'utf8'}))
   const scene = record.layer.scene
-  const { doc, bin, primitives } = await captureBindings(root, scene, signal)
+  const { doc, bin, primitives, heads } = await captureBindings(root, scene, signal)
   const ctx = {doc, root, scene, signal, bin, images:new Map()}
   const ids = new Map()
   let assigned = 0
-  for (const {node, primitive, primitiveOccurrenceId} of primitives) {
+  for (const {node, instance, primitive, primitiveOccurrenceId} of primitives) {
     const source = doc.materials?.[primitive.material], t = source?.extras?.choronoToon
     if (!t || t.family==='pbr') continue
-    if (!ids.has(primitive.material)) {
-      const id = 'slot_'+primitive.material
-      scene.materials.push(await material(source,id,t,ctx))
-      ids.set(primitive.material,id)
+    const headId=t.face && (t.face.headId==='@surface'?'@surface':heads.get(JSON.stringify([instance,t.face.headId])))
+    if(t.face && !headId)throw Error('Missing or ambiguous Face Shadow head node in this instance.')
+    const key=JSON.stringify([primitive.material,headId])
+    if (!ids.has(key)) {
+      const id = 'slot_'+primitive.material+(t.face?'_'+ids.size:'')
+      scene.materials.push(await material(source,id,t.face?{...t,face:{...t.face,headId}}:t,ctx))
+      ids.set(key,id)
     }
-    node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(primitive.material),outline:null})
+    node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(key),outline:null})
     assigned++
   }
   if (assigned) await writeFile(path,JSON.stringify(record),{signal})

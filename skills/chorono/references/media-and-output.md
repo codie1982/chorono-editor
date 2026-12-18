@@ -586,7 +586,7 @@ surface settings in a surface edit. Set a positive outline width and use
 Depth is relative camera Z (0–100 percent). Normal is the geometric crease
 angle (0–180 degrees). These controls do not use the display Normal pass.
 Use contour view to inspect edges, then return to composite. Leave edges
-absent to keep the previous profile. GPU does not bind these per-slot settings.
+absent to keep the previous profile. WebGL2 Toon profile geometry also binds per-slot edges on compatible opaque or masked materials.
 
 For post-render editing request CPU Toon PNG passes `["beauty","clean","outline"]`.
 Use a new source read before each write. Add only Beauty to the composition,
@@ -617,3 +617,60 @@ filmVignette, filmOutline (alpha) and filmLines (luma, alpha or both).
 Avoid a second outline on an already inked render. Grade and light first,
 then add lines. Inspect the chosen times with render_preview. Deliver raster
 frames for clients without these plug-ins.
+
+### Directional face shadows, temporal ink and indirect light
+
+Use `get_model3d_material` or `scene.material.read` to inspect the current
+slot first. In a surface edit set `toon.family` to `celToon`. Preserve the
+other fields. Use `toon.face:null` to disable face shading. A four-texel
+test pattern for one rigid surface is shown below.
+
+```js
+const face = {
+  version:1, encoding:"directional-sdf-texel", headId:"@surface", keyId:"@key",
+  right:[1,0,0], forward:[0,0,1], amount:1, rangeTexels:16, softnessTexels:1,
+  size:4, faceMask:"ffff", protectMask:"0000",
+  directions:[{degrees:-180,mask:"0000"},{degrees:-90,mask:"cccc"},
+              {degrees:0,mask:"ffff"},{degrees:90,mask:"3333"}]
+}
+```
+
+Replace the pattern with authored UV0 masks. For a rig supply a stable head
+node ID on that instance. The light must be directional. Use an unambiguous
+key or a resolved light ID. White means face area, protected area or light
+depending on the map. Encode rows from top left, four bits per lowercase
+hex digit, high bit first. The square side must be a multiple of four from
+4 to 1024. Supply 3–32 increasing yaw angles in [−180°,180°) with every gap
+under 180°, including the seam. Distances are in mask texels. CPU creates
+signed distances during capture. Check the head and the eyes at multiple
+times before requesting a long sequence.
+
+Desktop CPU Toon accepts the following fields in a complete render request.
+Use the current scene's layer, camera and full saved settings. For a host
+script call one method per invocation. Run a dry plan and apply its plan ID
+with the returned revision and token. The same input works with
+`start_model3d_render` and `checkOnly:true` for MCP preflight.
+
+```js
+scene.render.capabilities({
+  layerId, cameraId, timeMs:0, frameCount:8, fps:24, background:"transparent",
+  settings:{...savedSettings, device:"cpu", shader:"toon", format:"png", samples:8,
+    history:{version:1,method:"ink-coverage",weight:0.6,relativeDepth:0.01,normalDegrees:20},
+    toonGI:{enabled:true,quality:"reference",strength:1,
+      reference:{samples:8,seed:0,maxDistance:10,saturation:1,shadowMix:0.5}}},
+  passes:["beauty","clean","outline","indirectDiffuse"]
+})
+```
+
+After preflight use `scene.render.start` with the same request in a fresh
+script. A cut, including one with the same camera, starts empty history.
+Depth tolerance 0.01 means 1%. Omit history for independent frames. Choose
+at least two samples and at most 4,194,304 pixels. A single still starts
+empty. In this profile indirectDiffuse is 12 bytes per pixel of linear,
+premultiplied RGB before gain. Inspect or export it separately. Beauty
+already contains the final contribution. Reference accepts exactly one
+directional key and strength 0–4. For probe lighting use eco, balanced
+or high with strength 0.1–12 and omit the reference object. WebGL2 Toon
+supports probes with ramp and geometry. It cannot deliver this raw pass.
+Live viewport, Player and ordinary GLB viewers cannot reproduce the final
+CPU shading. Deliver rendered frames where exact appearance matters.

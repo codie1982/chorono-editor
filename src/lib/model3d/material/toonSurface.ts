@@ -1,4 +1,5 @@
-import type { ModelRenderSettings } from '../renderSettings/modelRenderSettings'
+import { validToonFace, type ToonFace } from './toonFace'
+import { supportsToonGI, type ModelRenderSettings } from '../renderSettings/modelRenderSettings'
 
 export const surfaceFamilies = ['pbr','unlit','softToon','celToon'] as const
 export const toonViews=['composite','base','normal','lighting','contour','mask'] as const
@@ -51,6 +52,7 @@ export interface ToonSurface {
   receiveShadow?:boolean
   castShadow?:boolean
   view?:typeof toonViews[number]
+  face?:ToonFace|null
   edges?:ToonEdges
   region?:ToonRegion|null
 }
@@ -63,6 +65,7 @@ export const cartoonFilm: Readonly<ToonSurface> = Object.freeze({
 export function validToonSurface(t:ToonSurface) {
   const range = (n:number,max=1)=>Number.isFinite(n) && n>=0 && n<=max
   const color=(c:string)=>typeof c==='string' && /^#[0-9a-f]{6}$/i.test(c)
+  if(t?.face!=null && (t.family!=='celToon'||!validToonFace(t.face)))return false
   const e=t?.edges
   if(e!==undefined && (!e || e.version!==1 || Object.keys(e).some(k=>!Object.hasOwn(defaultEdges,k))
     || ![e.silhouette,e.depth,e.normal].every(v=>typeof v==='boolean')
@@ -92,17 +95,25 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   const cpu = device==='cpu'
   const unsupported:string[] = []
   const slot=surface?.family==='celToon'||surface?.family==='softToon'
-  if(surface?.edges && !cpu) unsupported.push('Per-slot silhouette, camera Z and geometric crease controls require CPU Toon.')
+  const geometry=toon && !cpu && toonProfile==='geometry'
+  if(surface?.edges && !cpu && !geometry) unsupported.push('Per-slot edges require CPU Toon or GPU Geometry v4.')
+  if(surface?.face && (!toon || !cpu)) unsupported.push('Face Shadow requires CPU Cel Toon with UV0 and a directional key.')
   if(surface?.region && !cpu) unsupported.push('Painted regions, palette and diagnostic views require CPU Toon.')
   if (toon && cpu) unsupported.push('toonProfile is GPU-only. CPU uses material stops per key-light sample.')
   if (!toon && surface && surface.family!=='pbr' && surface.family!=='unlit') unsupported.push('PBR uses the retained PBR factors. Toon controls are dormant.')
   if (toon && surface?.family==='pbr') unsupported.push('A PBR slot uses Soft Toon in a Toon pass.')
   if (toon && !cpu && surface) unsupported.push('GPU GLB import does not bind per-slot CPU overrides. Use CPU PNG for authored stops.')
-  if (toon && !cpu && toonProfile!=='ramp') unsupported.push('GPU contour profiles do not evaluate the Cel ramp.')
-  return {requested:{device,shader,toonProfile,...(surface?.edges && {edges:surface.edges}),family:surface?.family??'inherit'},
-    effective:{shader,...(slot && {edges:cpu && toon && surface.outline>0 &&
+  if (toon && !cpu && toonProfile!=='ramp' && !geometry) unsupported.push('GPU contour profiles do not evaluate the Cel ramp.')
+  const face=surface?.face
+  const faceInfo=face && {headId:face.headId,keyId:face.keyId,size:face.size,directions:face.directions.length,amount:face.amount}
+  const {toonGI,history}=settings
+  const activeGI=toonGI?.enabled && supportsToonGI(settings)
+  if(toonGI?.enabled&&!activeGI)unsupported.push('Indirect lighting is inactive for this output profile.')
+  return {requested:{device,shader,toonProfile,...(faceInfo&&{face:faceInfo}),...(toonGI&&{toonGI}),...(history&&{history}),...(surface?.edges && {edges:surface.edges}),family:surface?.family??'inherit'},
+    effective:{shader,...(faceInfo&&{face:cpu&&toon&&surface?.family==='celToon'?faceInfo:null}),
+      ...(toonGI&&{toonGI:activeGI?toonGI:null}),...(history&&{history}),...(slot && {edges:(cpu || geometry) && toon && surface.outline>0 &&
       ['composite','contour'].includes(surface.view??'composite') ? surface.edges??defaultEdges : null}),profile:toon?(cpu?'toon-direct-v1.2':toonProfile):null,
-      family:surface?.family==='unlit'?'unlit':!toon?'pbr':!cpu?(toonProfile==='ramp'?'from GLB':'contours'):surface?.family==='pbr'?'softToon':surface?.family??'from GLB'},
+      family:surface?.family==='unlit'?'unlit':!toon?'pbr':!cpu?(toonProfile==='ramp'||geometry?'from GLB':'contours'):surface?.family==='pbr'?'softToon':surface?.family??'from GLB'},
     delivery:{project:'native',glb:'PBR or Unlit fallback. Dynamic ramps, regional ink and lighting require Chorono CPU Toon.',
       advanced:{height:'Needs texel scale and tangent conversion',surfaceMix:'Only two shaded Toon colors',coat:'unsupported',transmission:'unsupported',subsurface:'unsupported'}},
     unsupported}

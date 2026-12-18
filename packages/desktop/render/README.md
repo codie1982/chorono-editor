@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 13b0368 sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 0c8a44c sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `13b0368` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `0c8a44c` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -403,7 +403,7 @@ paketlenmiş uygulamada pencere, ölçüm ve GLB için
 
 Material Output içinde Toon konturunu açıp kaynakları ve eşikleri seçin.
 Derinlik pozitif kamera Z farkını yüzde olarak, yüzey açısı geometrik normalleri
-derece olarak kullanır. Bu seçenekler CPU Toon içindir. Ayar eklenmemiş
+derece olarak kullanır. Bu seçenekler CPU Toon ile WebGL2 Geometry v4 üzerinde çalışır. Ayar eklenmemiş
 materyal önceki varsayılanları korur. Kaynaklar tek konturda birleşir.
 
 Render Layers içinde Beauty yanında Clean ve Outline seçin. Her ek kanal
@@ -420,3 +420,45 @@ revizyon denetimi mevcut çıktı işinin sahibindedir.
 
 [MCP ve QuickJS örnekleri](../../../skills/chorono/references/media-and-output.md#toon-edges-and-film-effects)
 ve [2D efekt sözleşmesi](../../../src/lib/effects/film/README.md).
+
+### Toon dolaylı ışık
+
+Render settings → Toon altında **Indirect light (GI)** kutusunu işaretleyin.
+CPU · Embree ve GPU · WebGL2 (Color ramp v3 veya Geometry contours v4)
+bu ayarı destekler. Eco, Balanced ve High yansıma örneklerini belirler.
+Strength 0,1–12 aralığında çalışır. Varsayılan olarak kutu kapalıdır.
+Eski kayıtlar geçerlidir. Ayarlar saklıyken kutu kapatılabilir.
+Etkin CPU Toon işlerinde `quality.toonGI` motorun her zaman örneğinde
+bir kez seken ışığı hesaplamasını sağlar. WebGL2 çıktılarında Embree her kare
+için dolaylı ışığı örnekler. GPU bu değerleri yüzeylerin konumuna ve yönüne
+göre uygular. Canlı model görünümü, WebGPU ve eski Toon profilleri bu
+hesabı kullanmaz.
+
+### Geometry, yüz gölgesi ve sıralı kareler
+
+Quality → Toon profile → Geometry contours v4 ile WebGL2 derinlik ve
+geometrik normal konturu seçilir. Float render hedefi gerekir. Eski
+sahnelerin varsayılanı ramp v3 olarak kalır. Karışımlı saydamlık, yüz
+maskesi, bölge boyası ve tanı görünümleri için CPU Toon kullanın.
+
+CPU Toon → Reference tek yönlü ana ışıkla bir sekme hesaplar.
+Strength 0–4, ışın sayısı 1–256, seed işaretsiz 32 bit, mesafe sahne
+birimidir. Saturation renk katkısını, Shadow mix gölgedeki payı
+belirler. CPU Toon GI açıkken Render Layers içindeki Indirect Diffuse
+kanalı kazanç öncesi doğrusal RGB32F saklar. Piksel başına 12 bayt
+eklenir. Beauty aynı katkıyı işlenmiş olarak içerir. Bu kanalı ikinci kez
+toplamayın. Katman tek başına incelenip teslim edilebilir.
+
+Stabilize contours en az 2 örnek ve en fazla 2048² piksel ister.
+Her yeni çekimin ilk karesi geçmişsiz başlar. `shotHistory.cjs` çekimi,
+iş kimliğini ve ayarları ayırır. `dataPlanes.cjs` hareket için aynı
+slotu paylaşan çizim gruplarına ayrı tutamaç verir. `frameRenderer.cjs`
+önceki poz verisini tek işin geçici klasöründe devreder. `jobs.cjs`
+çıktıları doğrular ve kesintiye uğrayan çekimi ilk pozundan başlatır.
+Tamamlanan önceki çekimler korunur. Geçici dosya başarıda, iptalde ve
+hata durumunda bırakılmaz. Yalnızca mürekkep kapsamı süzülür. Clean ve
+alfa korunur. Aynı işte birden çok ham kanal 4 GiB sınırını aşabilir.
+Uzun sekans için Beauty seçin ve ham kanalları kısa çekimlerde deneyin.
+
+[Materyal hazırlama](../../../src/lib/model3d/material/WORKFLOW.md#yüz-gölgesi-ve-kontur-profili)
+ve [MCP ile Script örnekleri](../../../skills/chorono/references/media-and-output.md#directional-face-shadows-temporal-ink-and-indirect-light).

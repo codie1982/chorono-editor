@@ -58,6 +58,7 @@ export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData
     throw new Error('Transparent or isolated model output requires CPU or WebGL2 Toon (material or ramp). Opaque and HDRI backgrounds require GPU.')
   if (background === 'hdri' && !base.environment?.hdrHash) throw new Error('Choose an HDRI in Render Settings first.')
   const passes = renderPasses(options.passes, cpu, options.target?.mode === 'only', transparentToon, options.target?.mode === 'visible', settings.shader)
+  if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
   const request = { ...base, fps, passes, focus: bakeSettings(passes, options.focus), ao: aoSettings(passes, options.ao), transparentToon, target: options.target && resolveTarget(model, options.target),
     environment: base.environment && { ...base.environment, visible: background === 'hdri' } }
   const cameras = new Map(model.sceneObjects?.objects.filter(c => c.kind === 'camera' && c.renderable !== false).map(c => [c.id,c.name]))

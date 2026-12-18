@@ -63,7 +63,7 @@ async function* channelFiles(jobs, job, request, signal, gpuAlpha) {
     width,height,fps:state.fps, origin:'top-left', endian:'little', ao:state.ao, focus:state.focus, target:state.target,
     alpha:{beauty:'straight',dof:'premultiplied',clean:'premultiplied',outline:'visible ink strength',alpha:'Beauty alpha',mask:'isolated Beauty alpha'},
     units:{depth:'camera Z, scene units',normal:'world XYZ',ao:'accessibility',visibleMask:'coverage',
-      specular:'linear RGB premultiplied',reflection:'environment linear RGB premultiplied',dof:'linear RGBA premultiplied',
+      indirectDiffuse:'linear RGB indirect light before gain, premultiplied',specular:'linear RGB premultiplied',reflection:'environment linear RGB premultiplied',dof:'linear RGBA premultiplied',
       clean:'linear RGBA premultiplied without ink',outline:'linear RGBA premultiplied ink',
       objectId:'uint32 identity',materialId:'uint32 identity',beauty:'sRGB PNG',mask:'coverage',alpha:'coverage'},files }
   yield {path:'layers.json', data:Buffer.from(JSON.stringify(manifest))}

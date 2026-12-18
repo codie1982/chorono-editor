@@ -34,6 +34,18 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     const ink={...input,checkOnly:true,passes:['beauty','clean','outline'],settings:{...gpu.settings,device:'cpu'}}
     expect(await app.call('start_model3d_render',ink)).toMatchObject({passes:ink.passes,addedFrameFiles:2})
     await expect(app.call('start_model3d_render',{...ink,settings:gpu.settings})).rejects.toThrow(/CPU/)
+    expect((await app.call('start_model3d_render',ink)).supportedPasses).not.toContain('indirectDiffuse')
+    const history={version:1,method:'ink-coverage',weight:.6,relativeDepth:.01,normalDegrees:20}
+    const reference={samples:8,seed:42,maxDistance:10,saturation:1,shadowMix:.5}
+    const toonGI={enabled:true,quality:'reference',strength:0,reference}
+    const bounce={...ink,passes:['beauty','indirectDiffuse'],settings:{...ink.settings,samples:8,history,toonGI}}
+    expect(await app.call('start_model3d_render',bounce)).toMatchObject({passes:bounce.passes,settings:{history,toonGI},shaderReport:{effective:{history,toonGI}}})
+    const script=await app.call('run_script',{code:'scene.render.capabilities('+JSON.stringify(bounce)+')',dryRun:true})
+    expect(script.pendingRender.input).toMatchObject(bounce)
+    expect(await app.call('apply_script_plan',{planId:script.planId,expectedRevision:script.revision,readToken:script.readToken}))
+      .toMatchObject({passes:bounce.passes,settings:{history,toonGI},shaderReport:{effective:{history,toonGI}}})
+    await expect(app.call('start_model3d_render',{...bounce,settings:ink.settings})).rejects.toThrow(/GI/)
+    await expect(app.call('start_model3d_render',{...bounce,settings:{...bounce.settings,device:'gpu'}})).rejects.toThrow()
     const light = { ...input, checkOnly: true, passes: ['beauty','ao','specular','reflection'],
       settings: { ...defaultModelRenderSettings(), device: 'cpu', shader: 'pbr' }, ao: { radius: 4, samples: 32 } }
     expect(await app.call('start_model3d_render', light)).toMatchObject({ ao: light.ao, passes: light.passes })

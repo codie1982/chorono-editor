@@ -203,3 +203,33 @@ göz ve kaş gibi bölgeleri geri alır. Otomatik ten sınıflandırması yoktur
 `toonMaterials.cjs` üzerinden doğrulanmış slot ayarlarını iletir. Çıktı
 pikselindeki konturu yalnız CPU üretir. `scripts/qa/v063-e5.mjs` geçici
 bir projede aynı kamera ve zamanda altı görünümü doğrular.
+
+### Yüz gölgesi ve kontur profili
+
+Material Output → Cel Toon → Face Shadow SDF bölümünde önce kare maske
+çözünürlüğünü seçin. Rijit yüz için `@surface`, rig için aynı instance
+içindeki baş düğümünün kalıcı kimliğini girin. `@key` tek bir yönlü ana
+ışığa bağlanır. Şablon tek bir önden UV adası içindir. Üretim maskesinde
+saç ve kıyafetleri yüz alanından çıkarın. Göz ve dudakları koruma alanında
+beyaz yapın. Yön maskelerindeki beyaz aydınlık bölgedir. PNG yüklenirken
+kırmızı ve alfa kanallarının ikisi de en az 128 olmalıdır. Eşleşmeyen
+boyutlar ve geçersiz yön dizileri uygulanmaz. Apply masks değişikliği
+materyal komutuna verir. Cancel düzenleme kopyasını bırakır.
+
+`toonFace.ts` maskeleri UV0 üst sol başlangıçlı, satır sıralı ve bayt
+sırasından bağımsız saklar. Dört piksel bir hex basamağına soldan sağa
+yazılır. İlk pikselin ağırlığı 8'dir. `captureBindings.cjs` her pozda
+baş kimliğini o instance'ın GLB düğümüne çözer. `toonMaterials.cjs`
+bu bağı renklerle birlikte motora taşır. Yakın iki yönün işaretli
+uzaklıkları kareye özgüdür. Sahne ve Undo yalnızca kaynak maskeleri taşır.
+Özellik, bağımsız Image belgesine canlı bağlantı oluşturmaz.
+
+Baş ve ışık animasyonu mevcut pozlardan gelir. Maske, açı tablosu, motor,
+GI ve geçmiş ayarları statiktir. Timeline, FX kanalı, Wire, State Machine
+ve Player bunlara yazmaz. Sayı kutusundaki hesaplama tek seferliktir.
+Inspector ile aynı doğrulama MCP ve QuickJS'de geçerlidir.
+[Örnekler](../../../../skills/chorono/references/media-and-output.md#directional-face-shadows-temporal-ink-and-indirect-light).
+WebGL2 Geometry v4 derinlik ve geometrik normal konturunu kullanır.
+CPU yüz gölgesini, boyanmış bölgeleri ve tanı görünümünü bu profilde
+kullanmayın. GLB veya Player tesliminde görünümü korumak için render
+dizisi alın.

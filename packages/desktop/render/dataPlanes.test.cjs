@@ -14,6 +14,11 @@ test('reordered draw groups retain their slot and instance across poses', () => 
   const target = {mode: 'visible', instanceId:'a'}
   const { bindings: b, identities } = bindPlanes(primitives, channels, target)
   assert.deepEqual(b.p0, b.p2)
+  const tracked = bindPlanes(primitives, channels, target, true)
+  assert.deepEqual(tracked.identities, identities)
+  assert.deepEqual(tracked.bindings.p2.slice(0,3), b.p0)
+  assert.notEqual(tracked.bindings.p2[3], b.p0[1])
+  assert.deepEqual(tracked.bindings, bindPlanes(primitives, channels, target, true).bindings)
   assert.equal(b.p0[0], b.p1[0])
   assert.notEqual(b.p0[1], b.p1[1])
   assert.notEqual(b.p0[0], b.p3[0])

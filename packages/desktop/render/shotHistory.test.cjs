@@ -1,0 +1,16 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const {shotHistory,resumeFrame}=require('./shotHistory.cjs')
+test('even same-camera cuts discard prior motion',()=>{
+  const job={id:'a',revision:1,frameCount:4,settings:{history:{weight:.6}},shots:Array(2).fill({frameCount:2,cameraId:'a'})}
+  const frames=[0,1,2,3].map(i=>shotHistory(job,i,'cache').spec)
+  assert.deepEqual(frames.map(f=>f.cut),[true,false,true,false])
+  assert.equal(frames[0].token,frames[1].token)
+  assert.notEqual(frames[1].token,frames[2].token)
+  assert.notEqual(frames[0].token,shotHistory({...job,revision:2},0,'cache').spec.token)
+  assert.throws(()=>shotHistory(job,4,'cache'))
+  assert.deepEqual([0,1,2,3,4].map(n=>resumeFrame(job,n)),[0,0,2,2,4])
+  assert.equal(resumeFrame({...job,shots:[]},3),0)
+  assert.equal(resumeFrame({...job,settings:{}},3),3)
+  assert.throws(()=>resumeFrame(job,5))
+})

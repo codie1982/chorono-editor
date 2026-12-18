@@ -94,7 +94,8 @@ it('round trips M14 and MAT63 through native read, QuickJS and Undo',async()=>{
     const region={source:'paint',marks:[{u:.3,v:.45,radius:.1,value:.5}],palette:['#fadaba'],amount:.4,ink:.15,
       threshold:.37,shadow:'#778899',light:'#ffffff'}
     const edges={version:1,silhouette:true,depth:false,normal:true,depthPercent:1.2,normalDegrees:47}
-    const toon={edges,family:'celToon',bands:4,stops:[.58,.75],keyGain:1.3,fillGain:.7,receiveShadow:true,castShadow:false,view:'mask',region}
+    const {newToonFace}=await import('../../model3d/material/toonFace')
+    const toon={edges,face:newToonFace(4),family:'celToon',bands:4,stops:[.58,.75],keyGain:1.3,fillGain:.7,receiveShadow:true,castShadow:false,view:'mask',region}
     const edit={...target,assetRevision,materialId,edit:{kind:'surface',toon}}
     await app.call('run_script',{code:'scene.material.edit('+JSON.stringify(edit)+')'})
     expect((await read()).surface.toon).toMatchObject(toon)

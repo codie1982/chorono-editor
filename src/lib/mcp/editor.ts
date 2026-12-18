@@ -505,7 +505,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const base = desktopStill(before, args.layerId, settings, revision, timeMs)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs)
         if (args.checkOnly) return { checkOnly: true, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader),
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader)
+            .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
           passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
           estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes),
           derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: (request.passes?.filter(isDataPass).length ?? 0) +
