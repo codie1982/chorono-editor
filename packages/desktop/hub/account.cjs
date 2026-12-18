@@ -91,7 +91,8 @@ function desktopAccount({ profile, safeStorage, openBrowser, openAlternate, focu
 
   async function send(path, options, session, epoch) {
     if (epoch !== generation || !session?.access) throw new Error('Sign in to Chorono.')
-    const response = await fetcher(config.api + path, {
+    const url = path.startsWith('/render/') ? new URL('../render/' + path.slice(8), config.api + '/').href : config.api + path
+    const response = await fetcher(url, {
       ...options, redirect: 'error',
       signal: AbortSignal.any([options.signal ?? AbortSignal.timeout(90000), requests.signal]),
       headers: { ...options.headers, Authorization: 'Bearer ' + session.access },
@@ -281,7 +282,8 @@ function desktopAccount({ profile, safeStorage, openBrowser, openAlternate, focu
     stop() { generation++; pending?.finish(); requests.abort() },
     /** Use a fixed API origin and retry one expired bearer request. */
     async request(path, options = {}, expectedUser = identity?.id) {
-      if (path !== '/dashboard' && path !== '/activity' && !/^\/search\/(?:projects|assets)\?/.test(path) &&
+      if (!/^\/render\/(?:events|capabilities|jobs(?:\/[a-z0-9_-]+)*(?:\/frame_\d{6}\.png|\/frames\.zip|\/video\.mp4)?)$/.test(path) &&
+          path !== '/dashboard' && path !== '/activity' && !/^\/search\/(?:projects|assets)\?/.test(path) &&
           !/^\/(?:me|decisions|launch|projects-assets|projects|library)(?:[/?]|$)/.test(path)) throw new Error('Invalid Hub resource.')
       const epoch = generation
       await restore()

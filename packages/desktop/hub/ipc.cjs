@@ -18,12 +18,14 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, window, origin, profile, projects, installedProduction, appVersion }) {
   const contents = window.webContents
   const send = (...args) => { if (!contents.isDestroyed()) contents.send(...args) }
-  let sync, choices, launch, downloads, activity
+  let sync, choices, launch, downloads, activity, renders, renderOwner
   let signingInFromGuest = false
   const account = desktopAccount({
     profile, safeStorage, openAlternate, openBrowser: url => shell.openExternal(url),
     focus: () => { if (window.isMinimized()) window.restore(); window.show(); window.focus() },
     changed: state => {
+      if (renderOwner !== state.profile?.id) renders?.reset()
+      renderOwner = state.profile?.id
       downloads?.invalidate()
       launch?.accountChanged()
       activity?.accountChanged()
@@ -108,7 +110,9 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
     choices.start()
   }
   const home = createHomeReader(account, sync)
+  renders = require('./render.cjs').renderBridge(account, () => require('electron').app.getPath('downloads'), dir => shell.openPath(dir))
   const commands = {
+    ...renders.commands,
     dashboard: home.summary,
     search: home.search,
     setLaunchSharing: (allowed, matching) => {
@@ -183,6 +187,7 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
     activity?.stop()
     choices?.stop()
     downloads.invalidate(true)
+    renders.reset()
     sync.stop()
     account.stop()
   })

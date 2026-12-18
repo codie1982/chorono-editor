@@ -35,7 +35,7 @@ export interface HubOverview {
   recent: CloudProject[] | null; linked: { key: string; id: string }[]
 }
 export type CloudResults = { projects?: Page<CloudProject>; assets?: Page<CloudAsset>; error?: string }
-export type HubBridge = {
+export type HubBridge = import('@/lib/model3d/render/server/client').RenderBridge & {
   dashboard(owner: string): Promise<HubOverview>
   status(): Promise<HubStatus>
   signIn(): Promise<HubStatus>

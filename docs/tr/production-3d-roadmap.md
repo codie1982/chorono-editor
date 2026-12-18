@@ -1,5 +1,9 @@
 # Chorono 3D — geliştirme yol haritası
 
+**18 Aralık 2026 · Sunucuda render pilotu.** Web ve Electron için [CPU Embree
+ile sunucuda render](server-render.md) seçeneği, SSE ilerlemesi, kare indirme
+ve kullanıcının son işlerine yeniden bağlanma eklendi.
+
 **5 Aralık 2026 · IK / Rig ve Animation çalışma alanları.** **IK / Rig**,
 seçili modelde iskelet, ağırlık ve poz/yüz kurulumunu açar. **Animation**,
 sahnenin kliplerini ve kayıtlı rig kontrollerini gösterir.

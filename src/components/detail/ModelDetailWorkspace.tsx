@@ -2690,6 +2690,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             },
           } : undefined}
           prepareRenderCapture={prepareRenderCapture} renderTimeMs={model.playback.currentTimeMs}
+          projectName={session.layer.name} durationMs={Math.max(model.durationMs,
+            ...(data.simulation?.systems ?? []).map(system => system.source.settings.durationSeconds * 1000))}
           onAddCameraFromView={() => {
             if (stale || draft.isTransactionActive() || data.sceneObjects?.objects.some(object => object.kind === 'camera')
               || (data.sceneObjects?.objects.length ?? 0) >= 64) return
