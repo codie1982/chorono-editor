@@ -59,6 +59,8 @@ function applyClipChange(next: RenderComposition, sources: Map<string,DesktopRen
     } else {
       if ((args.visible !== undefined || args.layerIndex !== undefined) && layer.clips.some(item => item.jobId !== job.id))
         throw new Error('This layer is shared with another job.')
+      if (args.clearInk) delete clip.ink
+      if (args.ink) clip.ink = args.ink
       if (args.clearFocus) delete clip.focus
       if (args.focus) clip.focus = args.focus
       if (args.visible !== undefined) layer.visible = args.visible

@@ -4,9 +4,7 @@ const { readFile, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 
 const hash = value => createHash('sha256').update(value).digest('hex')
-const rgb = hex => [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
-const linear = n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4
-const srgb = n => n <= .0031308 ? n*12.92 : 1.055*n**(1/2.4)-.055
+const {rgb,linear,srgb} = require('./linearColor.cjs')
 
 /** The CPU integrator selects the left stop at u >= position for Cel.
  * Stops multiply linear light per sample (handbook 11.05, 19.01).
@@ -64,7 +62,7 @@ async function texture(info,channel,ctx) {
  * A surface override replaces the entire native material, including its maps. */
 async function material(source,id,t,ctx) {
   const p = source.pbrMetallicRoughness??{}, color = p.baseColorFactor??[1,1,1,1]
-  const advanced=t.family!=='unlit' && ['keyGain','fillGain','receiveShadow','castShadow','view','region'].some(k=>t[k]!=null)
+  const advanced=t.family!=='unlit' && ['keyGain','fillGain','receiveShadow','castShadow','view','region','edges'].some(k=>t[k]!=null)
   const r=t.region
   const fromTexture=advanced && r?.source==='occlusion'
   if(fromTexture && !source.occlusionTexture) throw Error('Connect a linear Occlusion map for the Toon region or choose Paint.')
@@ -72,7 +70,7 @@ async function material(source,id,t,ctx) {
   return {id,family:t.family,...(advanced && {
     regionMap:fromTexture?await texture(source.occlusionTexture,'r',ctx):null,
     toonControls:{version:1,keyGain:t.keyGain??1,fillGain:t.fillGain??1,receiveShadow:t.receiveShadow??true,
-      castShadow:t.castShadow??true,view,region:r?{marks:r.marks,palette:r.palette.map(rgb),amount:r.amount,ink:r.ink,
+      castShadow:t.castShadow??true,view,...(t.edges && {edges:t.edges}),region:r?{marks:r.marks,palette:r.palette.map(rgb),amount:r.amount,ink:r.ink,
         light:rgb(r.light),shadow:rgb(r.shadow),threshold:r.threshold}:null},
   }),baseColor:color.slice(0,3).map(srgb),shadeColor:[1,1,1],
     baseMap:await texture(p.baseColorTexture,'rgba',ctx),normalMap:await texture(source.normalTexture,'rgb',ctx),

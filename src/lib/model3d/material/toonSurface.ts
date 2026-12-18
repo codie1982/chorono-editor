@@ -2,6 +2,18 @@ import type { ModelRenderSettings } from '../renderSettings/modelRenderSettings'
 
 export const surfaceFamilies = ['pbr','unlit','softToon','celToon'] as const
 export const toonViews=['composite','base','normal','lighting','contour','mask'] as const
+export interface ToonEdges {
+  version:1
+  silhouette:boolean
+  depth:boolean
+  normal:boolean
+  depthPercent:number
+  normalDegrees:number
+}
+/** Legacy CPU values, stored only after a source or threshold is edited. */
+export const defaultEdges:Readonly<ToonEdges>=Object.freeze({
+  version:1,silhouette:true,depth:true,normal:true,depthPercent:1,normalDegrees:45,
+})
 export interface RegionMark { u:number; v:number; radius:number; value:number }
 export interface ToonRegion {
   source:'paint'|'occlusion'
@@ -39,6 +51,7 @@ export interface ToonSurface {
   receiveShadow?:boolean
   castShadow?:boolean
   view?:typeof toonViews[number]
+  edges?:ToonEdges
   region?:ToonRegion|null
 }
 export const cartoonFilm: Readonly<ToonSurface> = Object.freeze({
@@ -50,6 +63,10 @@ export const cartoonFilm: Readonly<ToonSurface> = Object.freeze({
 export function validToonSurface(t:ToonSurface) {
   const range = (n:number,max=1)=>Number.isFinite(n) && n>=0 && n<=max
   const color=(c:string)=>typeof c==='string' && /^#[0-9a-f]{6}$/i.test(c)
+  const e=t?.edges
+  if(e!==undefined && (!e || e.version!==1 || Object.keys(e).some(k=>!Object.hasOwn(defaultEdges,k))
+    || ![e.silhouette,e.depth,e.normal].every(v=>typeof v==='boolean')
+    || !range(e.depthPercent,100) || !range(e.normalDegrees,180))) return false
   const r=t?.region
   if (r!=null && (typeof r!=='object' || !['paint','occlusion'].includes(r.source) ||
     Object.keys(r).some(k=>!['source','marks','palette','amount','ink','light','shadow','threshold'].includes(k)) ||
@@ -74,14 +91,17 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   const toon = shader==='toon'
   const cpu = device==='cpu'
   const unsupported:string[] = []
+  const slot=surface?.family==='celToon'||surface?.family==='softToon'
+  if(surface?.edges && !cpu) unsupported.push('Per-slot silhouette, camera Z and geometric crease controls require CPU Toon.')
   if(surface?.region && !cpu) unsupported.push('Painted regions, palette and diagnostic views require CPU Toon.')
   if (toon && cpu) unsupported.push('toonProfile is GPU-only. CPU uses material stops per key-light sample.')
   if (!toon && surface && surface.family!=='pbr' && surface.family!=='unlit') unsupported.push('PBR uses the retained PBR factors. Toon controls are dormant.')
   if (toon && surface?.family==='pbr') unsupported.push('A PBR slot uses Soft Toon in a Toon pass.')
   if (toon && !cpu && surface) unsupported.push('GPU GLB import does not bind per-slot CPU overrides. Use CPU PNG for authored stops.')
   if (toon && !cpu && toonProfile!=='ramp') unsupported.push('GPU contour profiles do not evaluate the Cel ramp.')
-  return {requested:{device,shader,toonProfile,family:surface?.family??'inherit'},
-    effective:{shader,profile:toon?(cpu?'toon-direct-v1.2':toonProfile):null,
+  return {requested:{device,shader,toonProfile,...(surface?.edges && {edges:surface.edges}),family:surface?.family??'inherit'},
+    effective:{shader,...(slot && {edges:cpu && toon && surface.outline>0 &&
+      ['composite','contour'].includes(surface.view??'composite') ? surface.edges??defaultEdges : null}),profile:toon?(cpu?'toon-direct-v1.2':toonProfile):null,
       family:surface?.family==='unlit'?'unlit':!toon?'pbr':!cpu?(toonProfile==='ramp'?'from GLB':'contours'):surface?.family==='pbr'?'softToon':surface?.family??'from GLB'},
     delivery:{project:'native',glb:'PBR or Unlit fallback. Dynamic ramps, regional ink and lighting require Chorono CPU Toon.',
       advanced:{height:'Needs texel scale and tangent conversion',surfaceMix:'Only two shaded Toon colors',coat:'unsupported',transmission:'unsupported',subsurface:'unsupported'}},

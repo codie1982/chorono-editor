@@ -271,11 +271,15 @@ class RenderJobs {
   async planeBitmap(root, id, index, pass, coverage) {
     const job = await this.#read(root, id)
     const { width, height } = job.state.settings
-    if (pass === 'dof' || pass?.focus) {
+    const { isColorPlane, inkSettings } = require('./passes.cjs')
+    if (isColorPlane(pass) || pass?.ink || pass?.focus) {
       const display = job.state.frames[index]?.display ?? { exposureEV: 0, toneMap: job.state.settings.shader === 'pbr' ? 'reinhard' : 'none' }
-      const data = pass === 'dof' ? await readPlane(job, index, pass, this.vendor) :
-        await refocus(await readBounded(await this.artifact(job, index, true), width*height*16),
-          await readPlane(job, index, 'depth', this.vendor), width, height, pass.focus)
+      const plane = name => readPlane(job,index,name,this.vendor)
+      if (pass?.ink) inkSettings(pass.ink)
+      let data = isColorPlane(pass) ? await plane(pass) :
+        await readBounded(await this.artifact(job,index,true),width*height*16)
+      if (pass?.ink) data = await require('./ink.cjs').reink(data,await plane('clean'),await plane('outline'),pass.ink)
+      if (pass?.focus) data = await refocus(data,await plane('depth'),width,height,pass.focus)
       return { width, height, bitmap: focusBitmap(data, display) }
     }
     const data = await readPlane(job, index, pass, this.vendor)

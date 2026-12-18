@@ -22,6 +22,7 @@ export type { TintEffectDefinition        } from './TintEffect'
 export type { VignetteEffectDefinition    } from './VignetteEffect'
 
 // Auto-register built-in effects.
+import { filmPlugins } from './film/filmPass'
 import { effectRegistry }    from './EffectRegistry'
 import { blurEffect }        from './BlurEffect'
 import { glowEffect }        from './GlowEffect'
@@ -42,6 +43,7 @@ export function bootstrapEffects(): void {
   effectRegistry.register(innerGlowEffect)
   effectRegistry.register(tintEffect)
   effectRegistry.register(vignetteEffect)
+  for (const plugin of filmPlugins) effectRegistry.register(plugin)
 }
 
 bootstrapEffects()

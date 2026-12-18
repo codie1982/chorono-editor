@@ -33,7 +33,7 @@ export function placeRenderLayers(composition: RenderComposition, sources: Reado
   const clips = passes.map(pass => ({ pass, id: crypto.randomUUID(), jobId, start: position, inFrame: 0,
     outFrame: job.frameCount, hold: job.frameCount === 1 ? defaultStillHold(composition.fps) : 1 }))
   const coverage = clips.filter(clip => clip.pass !== 'beauty').map(clip => ({
-    id: crypto.randomUUID(), name: passNames[clip.pass], visible: clip.pass === 'dof' && !passes.includes('beauty'), clips: [clip],
+    id: crypto.randomUUID(), name: passNames[clip.pass], visible: ['clean','outline','dof'].includes(clip.pass) && !passes.includes('beauty') && clip.pass===passes.find(p=>['clean','outline','dof'].includes(p)), clips: [clip],
   }))
   const first = clips[0]
   const layers = composition.layers.map(layer => layer === lane && first.pass === 'beauty'

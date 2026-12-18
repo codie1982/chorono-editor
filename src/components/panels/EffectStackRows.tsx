@@ -12,8 +12,8 @@ const action = 'border-transparent bg-transparent hover:bg-slate-700'
 
 /** Stack rows share the active layer's effect ordering, enabled flags and
  * settings. Expanded rows use the same settings adapter as Quick Appearance. */
-export function EffectStackRows({ layer, selectedId, onEdit, onSelect, disabled: unavailable }: {
-  layer: Layer; selectedId?: string; onEdit(edit: EffectEdit): void; onSelect(id: string): void; disabled?: boolean
+export function EffectStackRows({ layer, layers, selectedId, onEdit, onSelect, disabled: unavailable }: {
+  layer: Layer; layers?:readonly Layer[]; selectedId?: string; onEdit(edit: EffectEdit): void; onSelect(id: string): void; disabled?: boolean
 }) {
   const rows = layer.effectsChain ?? []
   const panelId = useId()
@@ -51,7 +51,7 @@ export function EffectStackRows({ layer, selectedId, onEdit, onSelect, disabled:
             disabled={disabled} onClick={() => onEdit({ kind: 'remove', id: effect.id })} />
         </div>
         {expanded && <fieldset id={settingsId} aria-label={`${name} settings`} disabled={disabled} className="min-w-0 basis-full space-y-2 border-t border-slate-700 px-2 pb-2 pt-2">
-          <EffectSettings effect={effect} onChange={params => { if (!disabled) onEdit({ kind: 'update', id: effect.id, params }) }} />
+          <EffectSettings layers={layers} effect={effect} onChange={params => { if (!disabled) onEdit({ kind: 'update', id: effect.id, params }) }} />
         </fieldset>}
       </div>
     })}

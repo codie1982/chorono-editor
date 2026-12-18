@@ -10,7 +10,7 @@ import toolPaths from './toolPaths.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const run = promisify(execFile)
-const renderRevision = '1ebabbd'
+const renderRevision = '13b0368'
 
 /** Bundle pinned Render workers, native executables and the local encoder.
  * Builds consume dependencies compiled on the same OS and CPU as Electron. */

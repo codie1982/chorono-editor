@@ -1,4 +1,4 @@
-import { focusSettings, compositable, deliveredPasses, type RenderPass } from './renderPasses'
+import { inkSettings, focusSettings, compositable, deliveredPasses, type RenderPass } from './renderPasses'
 
 /** Serializable edit of completed Render jobs. Capture and output indices are
  * zero-based, source ranges are half-open, and layers are ordered top-first. */
@@ -16,12 +16,14 @@ export interface RenderCompositionLayer {
 }
 
 export type RenderFocus = Parameters<typeof focusSettings>[0]
-export type FrameVariant = 'maskCoverage' | 'dof' | { focus: RenderFocus }
+export type RenderInk = Parameters<typeof inkSettings>[0]
+export type FrameVariant = 'maskCoverage' | 'dof' | 'outline' | 'clean' | { focus?: RenderFocus; ink?: RenderInk }
 
 export interface RenderCompositionClip {
   id: string
   jobId: string
   focus?: RenderFocus
+  ink?: RenderInk
   pass?: RenderPass
   opacity?: number
   blend?: 'source-over' | 'screen' | 'multiply'
@@ -95,6 +97,12 @@ export function validateRenderComposition(composition: RenderComposition, source
       if (clip.pass && clip.pass !== 'beauty' &&
         (!compositable(clip.pass) || !source.settings || !deliveredPasses({ ...source, settings: source.settings }).includes(clip.pass)))
         throw new Error('This channel was not rendered.')
+      if (clip.ink !== undefined) {
+        inkSettings(clip.ink)
+        const channels=source.settings && deliveredPasses({...source,settings:source.settings})
+        if ((clip.pass??'beauty')!=='beauty'|| !channels?.includes('clean') || !channels.includes('outline'))
+          throw Error('To edit ink, select Beauty with retained Clean and Outline.')
+      }
       if (clip.focus !== undefined) {
         if ((clip.pass ?? 'beauty') !== 'beauty' || !source.settings ||
           !deliveredPasses({ ...source, settings: source.settings }).includes('depth'))
@@ -107,7 +115,7 @@ export function validateRenderComposition(composition: RenderComposition, source
       if (clip.maskClipId) {
         const mask = clips.get(clip.maskClipId)
         if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass ?? '') || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') ||
-            clip.pass && !['beauty','dof'].includes(clip.pass)) throw new Error('Choose a coverage clip from another output or detach the mask first.')
+            clip.pass && !['beauty','dof','clean','outline'].includes(clip.pass)) throw new Error('Choose a coverage clip from another output or detach the mask first.')
       }
       if (clip.inFrame < 0 || clip.outFrame > source.frameCount || clip.outFrame <= clip.inFrame || clip.hold < 1)
         throw new Error('Choose a valid source frame range.')
@@ -118,7 +126,7 @@ export function validateRenderComposition(composition: RenderComposition, source
 }
 
 type Sample = { jobId: string; index: number }
-export type RenderSample = Sample & Pick<RenderCompositionClip, 'focus' | 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean; pass?: 'visibleMask' } }
+export type RenderSample = Sample & Pick<RenderCompositionClip, 'ink' | 'focus' | 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean; pass?: 'visibleMask' } }
 
 /** Resolve one half-open clip in composition time. A bound data clip is
  * sampled even when its own grayscale preview layer is hidden. */
@@ -138,6 +146,7 @@ export function renderCompositionFrame(composition: RenderComposition, sources: 
     const clip = layer.clips.find(clip => index >= clip.start && index < clip.start + renderClipLength(clip, sources.get(clip.jobId), composition.fps))
     if (!clip) continue
     const frame: RenderSample = sample(clip, sources.get(clip.jobId), composition.fps, index)!
+    if (clip.ink) frame.ink = clip.ink
     if (clip.focus) frame.focus = clip.focus
     if (clip.pass) frame.pass = clip.pass
     if (clip.opacity !== undefined) frame.opacity = clip.opacity

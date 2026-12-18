@@ -25,6 +25,9 @@ export interface EffectPlugin<T extends EffectDefinition = EffectDefinition> {
   /** Pure visual effect maps fully transparent input to transparent output.
    * Opt-in permits zero-alpha paint culling, never spatial/temporal culling. */
   readonly alphaSafe?: boolean
+  /** Consecutive rows sharing this implementation can retain float color
+   * and emission until the next backend boundary. Same ownership as apply. */
+  applyBatch?(input:HTMLCanvasElement, rows:readonly EffectDefinition[], surfaces?:CanvasSurfaceAllocator):HTMLCanvasElement
   /** Project absolute pixel parameters into a scaled offscreen surface. Effects
    * with only normalized parameters can use their original definition. */
   toBacking?(effect: T, backing: RenderBacking): T
@@ -74,11 +77,16 @@ export class EffectRegistry {
       else canvas.width = canvas.height = 0
     }
     try {
-      for (const eff of effects) {
+      for (let i=0;i<effects.length;i++) {
+        const eff=effects[i]
         if (!eff.enabled) continue
         const plugin = this.byType.get(eff.type)
         if (!plugin) continue
-        const next = region && surfaces && plugin.applyRegion
+        const first=i
+        if(plugin.applyBatch)while(i+1<effects.length && (!effects[i+1].enabled ||
+            this.byType.get(effects[i+1].type)?.applyBatch===plugin.applyBatch))i++
+        const next = plugin.applyBatch ? plugin.applyBatch(current,effects.slice(first,i+1).filter(row=>row.enabled),surfaces)
+          : region && surfaces && plugin.applyRegion
           ? plugin.applyRegion(current, eff, region, surfaces) : plugin.apply(current, eff, surfaces)
         if (surfaces && next !== current && !surfaces.owns(next)) {
           // Plugin contract transfers a new output; dispose it on rejection.

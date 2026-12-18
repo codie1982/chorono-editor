@@ -38,7 +38,7 @@ async function renderImageDocument(scope: RenderScope, frame: number, source: st
   for (let index = 0; index < selected.length; index++) {
     const pass = selected[index]
     const url = pass === 'beauty' ? await imageData(await (await fetch(source)).blob())
-      : pass === 'dof' || pass === 'visibleMask'
+      : pass === 'dof' || pass === 'outline' || pass === 'clean' || pass === 'visibleMask'
         ? await imageData(new Blob([new Uint8Array(await desktopRender()!.frame(...scope,job.id,frame,pass))], {type:'image/png'}))
         : (alpha ??= await renderAlpha(source))
     const channel = {name: passNames[pass], url}

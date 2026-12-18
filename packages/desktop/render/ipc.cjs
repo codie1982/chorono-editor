@@ -197,7 +197,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     frame: async (project, scene, id, index, variant) => {
       const thumb = variant?.thumbnail
       let image
-      if (variant?.focus || isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
+      if (variant?.ink || variant?.focus || isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
         const coverage = variant === 'maskCoverage'
         const { bitmap, width, height } = await jobs.planeBitmap(await scope(project, scene), id, index,
           coverage ? 'visibleMask' : thumb ?? variant, coverage)

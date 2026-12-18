@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { fakeEditor } from './support/fakeEditor'
 import { defaultModelRenderSettings } from '../../model3d/renderSettings/modelRenderSettings'
 import { modelBoxScene } from '../../model3d/__tests__/modelBoxScene'
+import { emptyComposition, placeRenderLayers } from '../../model3d/render/renderOutputEdit'
 import type { RenderComposition } from '../../model3d/render/renderComposition'
 import { editRenderOutput, readOutputEdits } from '../model3d/renderOutput'
 import type { DesktopRenderJob } from '../../../components/desktop/desktopRender'
@@ -30,6 +31,9 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     expect(checked.estimatedUncompressedBytes).toBe(48 * checked.settings.width * checked.settings.height)
     await expect(app.call('start_model3d_render', { ...data, target: input.target, checkOnly: true })).rejects.toThrow(/visible/)
     await expect(app.call('start_model3d_render', { ...data, settings: gpu.settings, checkOnly: true })).rejects.toThrow(/CPU/)
+    const ink={...input,checkOnly:true,passes:['beauty','clean','outline'],settings:{...gpu.settings,device:'cpu'}}
+    expect(await app.call('start_model3d_render',ink)).toMatchObject({passes:ink.passes,addedFrameFiles:2})
+    await expect(app.call('start_model3d_render',{...ink,settings:gpu.settings})).rejects.toThrow(/CPU/)
     const light = { ...input, checkOnly: true, passes: ['beauty','ao','specular','reflection'],
       settings: { ...defaultModelRenderSettings(), device: 'cpu', shader: 'pbr' }, ao: { radius: 4, samples: 32 } }
     expect(await app.call('start_model3d_render', light)).toMatchObject({ ao: light.ao, passes: light.passes })
@@ -57,7 +61,14 @@ it('checks layers without reserving an output and rejects mixed and forged reque
 it('updates only owned clips and rejects stale, incomplete and foreign edits without a write', async () => {
   const job: DesktopRenderJob = { id: 'owned', state: 'completed', frameCount: 1, fps: 30, startMs: 0, revision: 1,
     createdAt: '2026-12-17T00:00:00Z', completed: 1, raw: true, imageBytes: 1900, warnings: [], environment: null,
-    settings: { ...defaultModelRenderSettings(), device: 'cpu', renderer: 'cpu-embree' }, passes: ['beauty','alpha'] }
+    settings: { ...defaultModelRenderSettings(), device: 'cpu', renderer: 'cpu-embree',shader:'toon' }, passVersion:2,passes: ['beauty','alpha','clean','outline'] }
+  const insert = (passes: NonNullable<DesktopRenderJob['passes']>) =>
+    placeRenderLayers(emptyComposition, new Map([[job.id, job]]), job.id, [...passes]).composition
+  const visible = (value: RenderComposition) => value.layers.filter(layer => layer.visible)
+    .flatMap(layer => layer.clips.map(clip => clip.pass))
+  expect(visible(insert(['beauty','outline','clean']))).toEqual(['beauty'])
+  expect(visible(insert(['outline']))).toEqual(['outline'])
+  expect(visible(insert(['clean','outline']))).toEqual(['clean'])
   let saved: RenderComposition | null = null
   const setComposition = vi.fn(async (_project, _scene, value, previous) => {
     expect(previous).toEqual(saved)
@@ -83,11 +94,18 @@ it('updates only owned clips and rejects stale, incomplete and foreign edits wit
     edits:[{operation:'edit_clip',clipId:patch.clipId,opacity:.2},{operation:'edit_clip',clipId:'foreign',visible:false}]}
   await expect(edit(batch)).rejects.toThrow(/belonging/)
   expect(setComposition).toHaveBeenCalledTimes(2)
+  await expect(edit({...patch,expectedOutputRevision:changed.outputRevision,ink:{opacity:1}})).rejects.toThrow(/Beauty/)
   const grouped=await edit({...batch,edits:[batch.edits[0],{operation:'edit_clip',clipId:patch.clipId,visible:false}]})
   expect(grouped.clips[0]).toMatchObject({opacity:.2,visible:false})
   expect(setComposition).toHaveBeenCalledTimes(3)
   const removed = await edit({ ...patch, operation: 'remove_clip', expectedOutputRevision: grouped.outputRevision })
   expect(removed.clips).toHaveLength(1)
+  const ink={opacity:.4,color:'#1234aa'}
+  const target={...patch,clipId:removed.clips[0].id,expectedOutputRevision:removed.outputRevision}
+  const painted=await edit({...target,ink})
+  expect(painted.clips[0].ink).toEqual(ink)
+  const reset=await edit({...target,expectedOutputRevision:painted.outputRevision,clearInk:true})
+  expect(reset.clips[0].ink).toBeUndefined()
 })
 
 it('rejects incompatible operation fields and excessive CPU requests during preflight', async () => {

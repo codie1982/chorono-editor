@@ -105,7 +105,7 @@ export default function GeometryEditPanel(props: GeometryEditPanelProps) {
         onSplineSourceBaked={editing ? props.onSplineSourceBaked : undefined} />
         : !layer || multiple ? <p className="text-gray-400">Select one layer to edit its geometry and modifiers.</p> : null}
       {!multiple && layer && <LayerScreenFilters layer={layer} onChange={props.onLayerChange} disabled={props.conversionDisabled} />}
-      {!multiple && layer && props.onQuickSelect && props.onEditEffect && <EffectStackRows layer={layer}
+      {!multiple && layer && props.onQuickSelect && props.onEditEffect && <EffectStackRows layer={layer} layers={props.getScene().layers}
         onEdit={operation => props.onEditEffect?.(layer.id, operation)} disabled={props.conversionDisabled}
         selectedId={props.quickSelection?.kind === 'effect' ? props.quickSelection.id : undefined}
         onSelect={id => props.onQuickSelect?.({ kind: 'effect', id })} />}

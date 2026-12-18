@@ -27,6 +27,7 @@ import type { EditorOverlayPreferences } from '@/lib/registry/LayerRendererRegis
 import type { RenderContext, ParamValueMap, RenderMode } from './RenderContext'
 import { LayerSurfacePipeline } from './resources/LayerSurfacePipeline'
 import { planLayerSurfaceRegion } from './resources/planLayerSurfaceRegion'
+import { resolveFilmLights } from '@/lib/effects/film/lightPosition'
 import { effectRegistry } from '@/lib/effects'
 import { renderSurfacePool, type CanvasSurfaceProvider } from './resources/CanvasSurfacePool'
 import { resolveDisplayTransform } from './resolveDisplayTransform'
@@ -361,11 +362,12 @@ export class CanvasRenderer {
             } finally { offCtx.restore() }
           }
 
+          const rows=resolveFilmLights(layer.effectsChain??[],scene,timeMs,overrides,layerIndex)
           this.surfacePipeline.render({
             width: compW, height: compH, layer,
             region: !backing && this.optimizeSurfaceRegions ? planLayerSurfaceRegion({ layer, scene, index: layerIndex, overrides, timeMs,
               context: ctx, find: item => rendererRegistry.find(item), effects: effectRegistry }) ?? undefined : undefined,
-            effects: backing ? (layer.effectsChain ?? []).map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : layer.effectsChain ?? [],
+            effects: backing ? rows.map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : rows,
             masks: backing ? (layer.masks ?? []).map(mask => ({ ...mask, feather: (mask.feather ?? 0) * pixelScale })) : layer.masks ?? [],
             drawContent: cctx => {
               cctx.globalAlpha = Math.max(0, Math.min(1, opacity))*frozenMultiplier

@@ -279,12 +279,28 @@ export function ModelExportComposition({ output, onRerender }: { output: ModelOu
                   <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
                 </select>
               </label>
+              {(!currentClip.pass || currentClip.pass === 'beauty') && currentSource.passes?.includes('clean') &&
+                currentSource.passes.includes('outline') && <>
+                <label className={render.check}><input type="checkbox" checked={!!currentClip.ink}
+                  onChange={event=>changeClip({ink:event.target.checked?{opacity:1}:undefined})}/>Adjust ink</label>
+                {currentClip.ink && <>
+                  <ModelNumber label="Ink opacity" unit="%" min={0} max={100} step={1} resetValue={100}
+                    value={currentClip.ink.opacity*100} onChange={value=>changeClip({ink:{...currentClip.ink,opacity:value/100}})}/>
+                  <label className={render.check}><input type="checkbox" checked={!!currentClip.ink.color}
+                    onChange={event=>changeClip({ink:{opacity:currentClip.ink!.opacity,color:event.target.checked?'#241b30':undefined}})}/>
+                    Replace ink color</label>
+                  {currentClip.ink.color && <label className={render.field}>Ink color
+                    <input type="color" value={currentClip.ink.color}
+                      onChange={event=>changeClip({ink:{opacity:currentClip.ink!.opacity,color:event.target.value}})}/>
+                  </label>}
+                </>}
+              </>}
               {(!currentClip.pass || currentClip.pass === 'beauty') && currentSource.passes?.includes('depth') && <>
                 <label className={render.check}><input type="checkbox" checked={!!currentClip.focus}
                   onChange={event => changeClip({ focus: event.target.checked ? defaultFocus : undefined })} />Refocus using Depth / Z</label>
                 {currentClip.focus && <ModelFocusSettings value={currentClip.focus} change={focus => changeClip({ focus })} />}
               </>}
-              {(!currentClip.pass || currentClip.pass === 'beauty' || currentClip.pass === 'dof') && <label className={render.field}>Mask
+              {(!currentClip.pass || currentClip.pass === 'beauty' || ['clean','outline','dof'].includes(currentClip.pass)) && <label className={render.field}>Mask
                 <select value={currentClip.maskClipId ?? ''} onChange={event => changeClip({ maskClipId: event.target.value || undefined, invertMask: false })}>
                   <option value="">None</option>
                   {composition.layers.flatMap(layer => layer.clips.filter(clip => clip.pass === 'visibleMask' || clip.jobId !== currentClip.jobId &&

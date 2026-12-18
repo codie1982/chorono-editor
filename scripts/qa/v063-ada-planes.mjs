@@ -14,7 +14,7 @@ export async function inspectPlanes({ ctx, call, write, ada, options, dir, evide
   const script = (method, input) => write('run_script',
     { code: 'scene.render.' + method + '(' + JSON.stringify(input) + ')' })
   const check = await script('capabilities', request)
-  assert.deepEqual(check.supportedPasses, passes)
+  assert.deepEqual(check.supportedPasses, [...passes, 'clean', 'outline'])
   assert.equal(check.estimatedUncompressedBytes, 640 * 360 * 68)
   const job = await render(call, request, 'ada-planes')
   assert.deepEqual(job.readyPasses, passes)

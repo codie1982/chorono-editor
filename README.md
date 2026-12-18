@@ -36,7 +36,7 @@ After connecting, ask your agent to use **chorono** to create a scene, inspect p
 
 ## Build the desktop app from source
 
-Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `1ebabbd`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
+Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `13b0368`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
 
 ```sh
 git clone --branch v0.6.0 https://github.com/codie1982/chorono-editor.git

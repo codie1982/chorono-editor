@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 1ebabbd sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 13b0368 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `1ebabbd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `13b0368` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -398,3 +398,25 @@ Dönüştürücüler masaüstü model aktarımında seçilir.
 Gerçek motor ve kurtarma testi için `node scripts/qa/v063-render-planes.mjs`,
 paketlenmiş uygulamada pencere, ölçüm ve GLB için
 `node scripts/qa/v063-e3-workspace.mjs` çalıştırın.
+
+### CPU Toon katmanları ve kontur düzenleme
+
+Material Output içinde Toon konturunu açıp kaynakları ve eşikleri seçin.
+Derinlik pozitif kamera Z farkını yüzde olarak, yüzey açısı geometrik normalleri
+derece olarak kullanır. Bu seçenekler CPU Toon içindir. Ayar eklenmemiş
+materyal önceki varsayılanları korur. Kaynaklar tek konturda birleşir.
+
+Render Layers içinde Beauty yanında Clean ve Outline seçin. Her ek kanal
+piksel başına 16 bayt doğrusal önçarpılmış RGBA32F tutar. Tek pozu, örnekleme
+düzenini ve kesmeyi paylaşırlar. Clean çizgisiz yüzey, Outline sadece çizginin
+katkısıdır. Export içinde Beauty klibinde Adjust ink ile opaklık ve isteğe
+bağlı renk seçin. Aynı klibe tekrar Outline eklemek çizgiyi iki kez uygular.
+
+`ink.cjs` her doğrusal kanal için `C + p(B - C + T·Aᵢ - I)` hesaplar.
+C Clean, B Beauty, I Outline, Aᵢ Outline kapsamı ve T yeni renktir. Renk
+korunursa son iki terim birbirini götürür. Beauty alfası korunur. Derinlik
+odaklama bu işlemden sonra uygulanır. Özgün kanallar değişmez. İptal ve
+revizyon denetimi mevcut çıktı işinin sahibindedir.
+
+[MCP ve QuickJS örnekleri](../../../skills/chorono/references/media-and-output.md#toon-edges-and-film-effects)
+ve [2D efekt sözleşmesi](../../../src/lib/effects/film/README.md).

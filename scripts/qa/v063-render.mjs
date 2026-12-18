@@ -80,7 +80,8 @@ await smoke(async ctx => {
       return exerciseBoxSequence({page,call,write,read,script,dir,record,finish,settings,layerId,cameraId,cameraB,target})
     }
     const masked = { ...input, cameraId: cameraB, target, passes }
-    assert.deepEqual((await script('capabilities', masked)).supportedPasses, [...passes, 'objectId', 'materialId', 'depth', 'normal'])
+    assert.deepEqual((await script('capabilities', masked)).supportedPasses, [...passes, 'objectId', 'materialId', 'depth', 'normal',
+      'ao', 'dof', ...(settings.shader === 'pbr' ? ['specular', 'reflection'] : ['clean', 'outline'])])
     await assert.rejects(call('start_model3d_render', { ...input, passes }), /Mask/)
     const plan = await script('start', masked, true)
     assert.equal(plan.pendingRender.name, 'start_model3d_render')

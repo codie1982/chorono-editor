@@ -9,11 +9,11 @@ function supportsTransparentToon(settings,renderer) {
 /**
  * Single source of truth for data plane storage. The JS frontend and IPC
  * admit only these names. PNG-derived coverage consumes no extra disk.
- * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'specular'|'reflection'|'dof'} DataPass
+ * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
  * @typedef {'beauty'|'alpha'|'mask'|DataPass} RenderPass
  */
 const planeFormats = {
-  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', specular: 'f32', reflection: 'f32', dof: 'f32',
+  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
 }
 
 /** @param {unknown} pass @returns {pass is DataPass} */
@@ -22,7 +22,20 @@ function isDataPass(pass) {
 }
 
 /** @param {string} pass */
-function planeBytes(pass) { return pass === 'dof' ? 16 : isDataPass(pass) ? ['normal','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
+function isColorPlane(pass) { return pass === 'dof' || pass === 'clean' || pass === 'outline' }
+
+/** Validate post-render ink before updating a clip or touching frame data.
+ * @param {{opacity:number,color?:string}} value */
+function inkSettings(value) {
+  if (!value || typeof value !== 'object' || Object.keys(value).some(k=>k!=='opacity' && k!=='color') ||
+      !Number.isFinite(value.opacity) || value.opacity < 0 || value.opacity > 1 ||
+      (value.color !== undefined && (typeof value.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(value.color))))
+    throw Error('Choose ink opacity 0–1 and an optional #RRGGBB color.')
+  return value
+}
+
+/** @param {string} pass */
+function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
 
 /** @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader]
@@ -39,6 +52,7 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
     if (visible) passes.push('visibleMask')
     passes.push('depth', 'normal', 'ao')
     passes.push('dof')
+    if (shader === 'toon') passes.push('clean','outline')
     if (shader === 'pbr') passes.push('specular', 'reflection')
   }
   return passes
@@ -55,7 +69,7 @@ function renderPasses(values, cpu, isolated, transparentToon = false, visible = 
   if (!Array.isArray(values) || values[0] !== 'beauty' || values.length > available.length ||
       new Set(values).size !== values.length || values.some(value => !available.includes(value)) ||
       visible !== values.includes('visibleMask'))
-    throw new Error('Start with Beauty. Alpha requires transparency, Mask an isolated model, data layers CPU, Specular and environment Reflection CPU PBR and Visible Mask a visible target.')
+    throw new Error('Start with Beauty. Alpha requires transparency, Mask an isolated model, data layers CPU, Clean and Outline CPU Toon, Specular and environment Reflection CPU PBR and Visible Mask a visible target.')
   return available.filter(value => values.includes(value))
 }
 
@@ -110,5 +124,5 @@ function bakeSettings(passes, value) {
 }
 
 const MAX_OUTPUT_BYTES = 4 * 1024 ** 3
-module.exports = { focusSettings, bakeSettings, aoSettings, supportsTransparentToon, supportedPasses, renderPasses, deliveredPasses, estimatedFrameBytes,
+module.exports = { isColorPlane, inkSettings, focusSettings, bakeSettings, aoSettings, supportsTransparentToon, supportedPasses, renderPasses, deliveredPasses, estimatedFrameBytes,
   isDataPass, planeFormats, planeBytes, MAX_OUTPUT_BYTES }

@@ -572,3 +572,48 @@ and SHA-256. The broker caps transfer at 32 MiB. Use the native package
 writer for larger results. Preview live 2D links in the editor. Bake their
 XY before switching to rendered media. Live cuts and followers require
 editor rendering and do not add Web Player support.
+
+### Toon edges and film effects
+
+For a CPU Toon shot read the addressed material slot first. Preserve its existing
+surface settings in a surface edit. Set a positive outline width and use
+`view:"composite"`. The optional `toon.edges` object has this complete shape.
+
+```js
+{ version:1, silhouette:true, depth:true, normal:true, depthPercent:1, normalDegrees:45 }
+```
+
+Depth is relative camera Z (0–100 percent). Normal is the geometric crease
+angle (0–180 degrees). These controls do not use the display Normal pass.
+Use contour view to inspect edges, then return to composite. Leave edges
+absent to keep the previous profile. GPU does not bind these per-slot settings.
+
+For post-render editing request CPU Toon PNG passes `["beauty","clean","outline"]`.
+Use a new source read before each write. Add only Beauty to the composition,
+then edit its returned clip with the new output revision. Example host request
+
+```js
+scene.render.edit({jobId,expectedOutputRevision,operation:"edit_clip",clipId,
+  ink:{opacity:.55,color:"#512a48"}})
+```
+
+Opacity zero gives the clean surface. Omit color to retain the original hue.
+Use `clearInk:true` in place of ink to undo the override. Use Clean and
+Outline individually for inspection or delivery. Showing Outline over Beauty
+applies ink twice. These extra layers use 16 bytes/pixel each before encoding.
+
+For editable 2D finishing use `edit_2d_effect_stack` on a flat visual layer or
+pass the same operation to `scene.get(layerId).editEffect(operation)`.
+
+```js
+scene.get(layerId).editEffect({kind:"add",id:"keyLight",type:"filmLight",
+  params:{sourceId:guideId,gain:.6,spanX:.12,spanY:.2,color:"#ffc97a"}})
+```
+
+Use an existing visual anchor for guideId, including a joint follower, or omit
+sourceId for a fixed point. The effect receives light on the edited surface.
+Use contact with a dark tint for a ground shadow. Other rows are filmGrade,
+filmVignette, filmOutline (alpha) and filmLines (luma, alpha or both).
+Avoid a second outline on an already inked render. Grade and light first,
+then add lines. Inspect the chosen times with render_preview. Deliver raster
+frames for clients without these plug-ins.

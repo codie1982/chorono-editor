@@ -49,7 +49,7 @@ export function ModelOutputLayers({ job, scope, disabled, add }: {
         <input type="checkbox" aria-label={'Add ' + passNames[pass]} disabled={disabled || !compositable(pass)} checked={selected.includes(pass)}
           onChange={event => setSelected(eligible.filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
         <button type="button" className={styles.button} onClick={() => setPreview(pass)}>{passNames[pass]}</button>
-        {pass !== 'beauty' && <small>{pass === 'dof' ? 'Color · RGBA32F' : isDataPass(pass) ? compositable(pass) ? 'Coverage' : 'Data · inspect' : 'Derived'}</small>}
+        {pass !== 'beauty' && <small>{['dof','clean','outline'].includes(pass) ? 'Color · RGBA32F' : isDataPass(pass) ? compositable(pass) ? 'Coverage' : 'Data · inspect' : 'Derived'}</small>}
       </div>)}
       <small>{job.target?.mode === 'only' ? 'Object' : 'Base'} · Coverage layers start hidden.</small>
       <button type="button" className={styles.button} disabled={disabled || !selected.length} onClick={() => add(selected)}>

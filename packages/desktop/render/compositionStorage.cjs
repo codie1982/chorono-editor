@@ -19,12 +19,16 @@ function validateComposition(value) {
       if (!clip || !text(clip.id, 100) || ids.has(clip.id) ||
         typeof clip.jobId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(clip.jobId) ||
         !integer(clip.start, 0, 1799) || !integer(clip.inFrame, 0, 1799) || !integer(clip.outFrame, clip.inFrame + 1, 1800) ||
-        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask','dof'].includes(clip.pass)) ||
+        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask','dof','clean','outline'].includes(clip.pass)) ||
         (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1)) ||
         (clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend)) ||
         (clip.maskClipId !== undefined && !text(clip.maskClipId, 100)) ||
         (clip.invertMask !== undefined && typeof clip.invertMask !== 'boolean') ||
         !integer(clip.hold, 1, 1800)) throw new Error('Invalid composition clip.')
+      if (clip.ink !== undefined) {
+        if (clip.pass && clip.pass !== 'beauty') throw Error('Ink adjustments require Beauty.')
+        require('./passes.cjs').inkSettings(clip.ink)
+      }
       if (clip.focus !== undefined) {
         if (clip.pass && clip.pass !== 'beauty') throw Error('Focus requires Beauty and Depth.')
         require('./passes.cjs').focusSettings(clip.focus)
@@ -36,12 +40,12 @@ function validateComposition(value) {
   for (const clip of clips.values()) {
     if (!clip.maskClipId) continue
     const mask = clips.get(clip.maskClipId)
-    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && !['beauty','dof'].includes(clip.pass))
+    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && !['beauty','dof','clean','outline'].includes(clip.pass))
       throw new Error('Invalid render mask.')
   }
   return { version: 1, fps: value.fps, layers: value.layers.map(({ id, name, visible, clips }) =>
-    ({ id, name, visible, clips: clips.map(({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask, focus }) =>
-      ({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask, focus })) })) }
+    ({ id, name, visible, clips: clips.map(({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask, focus, ink }) =>
+      ({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask, focus, ink })) })) }
 }
 
 /** Check the ranges of changed tracks and any masks they reference before
@@ -70,7 +74,11 @@ async function verifyCompositionInputs(jobs,root,next,previous) {
     if (clip.focus && !passes.includes('depth')) throw Error('Focus requires retained Depth.')
     if (!passes.includes(pass)) throw Error('This channel was not rendered.')
     if (clip.outFrame>job.state.frameCount) throw Error('Invalid source frame range.')
-    const channels=clip.focus?['raw','depth']:[isDataPass(pass)?pass:'png']
+    if (clip.ink && (!passes.includes('clean') || !passes.includes('outline')))
+      throw Error('Render Clean and Outline first.')
+    const channels=clip.focus || clip.ink ? ['raw'] : [isDataPass(pass)?pass:'png']
+    if (clip.ink) channels.push('clean','outline')
+    if (clip.focus) channels.push('depth')
     for (let index=clip.inFrame;index<clip.outFrame;index++) {
       const frame=job.state.frames[index]
       for (const channel of channels) {

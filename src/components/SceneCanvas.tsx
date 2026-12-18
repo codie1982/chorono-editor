@@ -2333,7 +2333,7 @@ export default function SceneCanvas({
           timeMs={timeMs} timelineId={selectedTimeline?.id} keyTimeMs={motionTime} seekKeyTime={onSeekKeyframe} poseDraft={meshUVPose}>
           {!meshUVModifierId && (quickEffect || quickModifier) && <button type="button" className="text-left text-sky-300 hover:underline"
             onClick={onClearQuickStackTarget}>‹ Layer appearance</button>}
-          {quickEffect ? <EffectSettings key={quickEffect.id} effect={quickEffect}
+          {quickEffect ? <EffectSettings layers={scene.layers} key={quickEffect.id} effect={quickEffect}
             onChange={params => onEditEffect?.(quickLayer.id, { kind: 'update', id: quickEffect.id, params })} />
             : quickModifier && editor.dispatchCommand ? <QuickGeometrySettings key={quickModifier.id} layer={quickLayer}
               row={quickModifier} getScene={editor.getScene} dispatch={editor.dispatchCommand} isTransactionActive={editor.isTransactionActive} perspective={viewportProjection === 'perspective'} />

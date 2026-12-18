@@ -1,5 +1,5 @@
 import { ToonRegionFields } from './ToonRegionFields'
-import { cartoonFilm, toonViews, type ToonSurface } from '@/lib/model3d/material/toonSurface'
+import { cartoonFilm, defaultEdges, toonViews, type ToonSurface } from '@/lib/model3d/material/toonSurface'
 import { ModelNumber } from '../ModelNumber'
 
 /** Static slot output controls. Changing family retains dormant ramp and PBR
@@ -7,6 +7,7 @@ import { ModelNumber } from '../ModelNumber'
 export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:(next:ToonSurface|undefined)=>void}) {
   const t = value??cartoonFilm
   const update = (patch:Partial<ToonSurface>)=>onChange({...t,...patch})
+  const edges=t.edges??defaultEdges
   const stops=t.stops??Array.from({length:t.bands-2},(_,i)=>t.threshold+(1-t.threshold)*(i+1)/(t.bands-1))
   const number = (field:'bands'|'threshold'|'softness'|'specular'|'rim'|'outline',label:string,min=0,max=1) =>
     <ModelNumber label={label} min={min} max={max} value={t[field]} resetValue={cartoonFilm[field]}
@@ -36,7 +37,28 @@ export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:
       {value.family==='celToon' && number('softness','Softness')}
       {color('shadow','Shadow tint')}{color('light','Light tint')}
       {number('specular','Highlight')}{number('rim','Rim light')}{number('outline','Outline width',0,16)}
-      {t.outline>0 && color('ink','Outline color')}
+      {t.outline>0 && <>
+        {color('ink','Outline color')}
+        <details className="min-w-0 rounded border border-slate-700 px-2 py-1">
+          <summary className="cursor-pointer py-1 focus-visible:outline-sky-300">Outline sources · CPU</summary>
+          <div className="grid gap-2 py-1">
+            {(['silhouette','depth','normal'] as const).map(k=><div key={k} className="grid min-w-0 gap-1">
+              <label className="flex min-h-6 items-center gap-2">
+                <input type="checkbox" checked={edges[k]} onChange={e=>update({edges:{...edges,[k]:e.target.checked}})}/>
+                {{silhouette:'Silhouette & object boundaries',depth:'Depth breaks',normal:'Geometric creases'}[k]}
+              </label>
+              {k==='depth' && edges.depth && <ModelNumber label="Depth difference" min={0} max={100} step={.1} unit="%"
+                value={edges.depthPercent} resetValue={1} onChange={depthPercent=>update({edges:{...edges,depthPercent}})}/>}
+              {k==='normal' && edges.normal && <ModelNumber label="Face angle" min={0} max={180} step={1} unit="°"
+                value={edges.normalDegrees} resetValue={45} onChange={normalDegrees=>update({edges:{...edges,normalDegrees}})}/>}
+            </div>)}
+            <p className="text-slate-300" role="status">{edges.silhouette||edges.depth||edges.normal
+              ? 'Use Contour view to inspect the enabled sources together.' : 'All outline sources are off.'}</p>
+            <button type="button" className="justify-self-start rounded border border-slate-600 px-2 py-1 hover:bg-slate-700"
+              onClick={()=>update({edges:undefined})}>Reset sources</button>
+          </div>
+        </details>
+      </>}
       {(['keyGain','fillGain'] as const).map(k=><ModelNumber key={k} label={k==='keyGain'?'Key light':'Fill lights'}
         value={t[k]??1} min={0} max={4} step={.05} resetValue={1} onChange={v=>update({[k]:v})}/>)}
       {(['castShadow','receiveShadow'] as const).map(k=><label key={k} className="flex items-center gap-2">

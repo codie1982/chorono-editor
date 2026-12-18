@@ -291,3 +291,7 @@ QuickJS exposes scene.model.character, editCharacter, animation, editAnimation,
 rig, editRig, ik, setIk and package. Use one host request per script.
 For example, `scene.model.character({ownerId:"box",instanceId:"primary",timeMs:500})`
 reads the current sampled face after replacing the example IDs.
+
+For [Toon edges and film effects](media-and-output.md#toon-edges-and-film-effects)
+use material surface controls before CPU rendering, apply_model3d_render for
+retained ink, and edit_2d_effect_stack for optional layer effects.

@@ -25,18 +25,20 @@ export function ModelRenderLayers({ passes, onChange, cpu, shader, ao, onAo, foc
   return <details className={styles.group}>
     <summary>Render Layers <small>{passes.map(pass => passNames[pass]).join(' + ')}</small></summary>
     <div className={styles.fields}>
-      {supportedPasses(true, true, false, true, 'pbr').map(pass => {
+      {[...supportedPasses(true, true, false, true, 'pbr'), 'clean' as const, 'outline' as const].map(pass => {
         const checked = passes.includes(pass)
         return <label key={pass} className={styles.check}>
           <input type="checkbox" checked={checked} disabled={pass === 'beauty' || !checked && !available.includes(pass)}
             onChange={event => onChange(event.target.checked ? [...passes, pass] : passes.filter(item => item !== pass))} />
           {passNames[pass]} · {pass === 'beauty' ? 'RGBA' : pass === 'alpha' ? 'Transparent' : pass === 'mask' ? 'Selected model only'
             : !cpu ? 'CPU only' : pass === 'visibleMask' ? visibleTarget ?? 'Select a model in full scene'
+            : pass === 'clean' ? 'Toon · without ink' : pass === 'outline' ? 'Toon · ink only'
             : pass === 'dof' ? 'Baked color · RGBA32F' : pass === 'ao' ? 'Accessibility · float32'
             : pass === 'specular' ? 'PBR · direct light' : pass === 'reflection' ? 'PBR · environment only'
             : pass === 'depth' ? 'Camera Z · float32' : pass === 'normal' ? 'World XYZ · float32' : 'uint32'}
         </label>
       })}
+      {cpu && shader==='toon' && <p className={styles.hint}>Keep Clean and Outline to edit ink on Beauty before refocusing in Export. Enable outlines in Material Output first.</p>}
       {cpu && <p className={styles.hint}>Choose Depth / Z to adjust focus later in Export. Choose Depth of Field for a fixed color layer. Beauty stays sharp.</p>}
       {passes.includes('dof') && focus && onFocus && <ModelFocusSettings value={focus} change={onFocus} />}
       {passes.includes('ao') && ao && onAo && <>

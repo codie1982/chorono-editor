@@ -30,6 +30,9 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
       lowerId: ref(layer.twoBoneIK2d.lowerId), targetId: ref(layer.twoBoneIK2d.targetId) } : undefined } : {}),
     ...(layer.parentId ? { parentId: ref(layer.parentId) } : {}),
     ...(layer.followPath ? { followPath: { ...layer.followPath, pathLayerId: ref(layer.followPath.pathLayerId) } } : {}),
+    ...(layer.effectsChain?.some(row=>row.type==='filmLight') ? { effectsChain:layer.effectsChain.map(row=>
+      row.type==='filmLight' && typeof row.params.sourceId==='string' && row.params.sourceId
+        ? {...row,params:{...row.params,sourceId:ref(row.params.sourceId)}}:row) } : {}),
     ...(layer.masks ? { masks: layer.masks.map(mask => ({ ...mask, maskLayerId: ref(mask.maskLayerId) })) } : {}),
     ...(layer.repeater ? { repeater: { ...layer.repeater, sourceLayerId: ref(layer.repeater.sourceLayerId) } } : {}),
     ...(layer.motionBlurBake ? { motionBlurBake: { sourceId: ref(layer.motionBlurBake.sourceId),

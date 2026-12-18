@@ -6,8 +6,8 @@ export const renderOptions = {
     properties: {distance:{type:'number',minimum:.001,maximum:1e6}, radius:{type:'integer',minimum:1,maximum:24},protectEdges:{type:'boolean'}} },
   ao: { type: 'object', additionalProperties: false, required: ['radius','samples'], description: 'Only for AO. Scene radius and cosine hemisphere samples. Defaults to 1 and 16.',
     properties: { radius: { type:'number', minimum:.001, maximum:10000 }, samples:{type:'integer',minimum:1,maximum:128} } },
-  passes: { type: 'array', minItems: 1, maxItems: 11, uniqueItems: true, description: 'Start with beauty. alpha needs transparent CPU or WebGL2 Toon, mask an isolated model. CPU adds objectId, materialId, depth, normal, ao, PBR specular and environment reflection, and visibleMask (target.mode visible).',
-    items: { type: 'string', enum: ['beauty', 'alpha', 'mask', 'objectId', 'materialId', 'visibleMask', 'depth', 'normal', 'ao', 'dof', 'specular', 'reflection'] } },
+  passes: { type: 'array', minItems: 1, maxItems: 11, uniqueItems: true, description: 'Start with beauty. alpha needs transparent CPU or WebGL2 Toon, mask an isolated model. CPU adds objectId, materialId, depth, normal, ao, Toon clean and outline, PBR specular and environment reflection, and visibleMask (target.mode visible).',
+    items: { type: 'string', enum: ['beauty', 'alpha', 'mask', 'objectId', 'materialId', 'visibleMask', 'depth', 'normal', 'ao', 'dof', 'clean', 'outline', 'specular', 'reflection'] } },
   cameraId: { ...id, description: 'Enabled camera ID for this job only. Omit for the active camera or when supplying shots.' },
   background: { type: 'string', enum: ['transparent', 'opaque', 'hdri'], description: 'PNG background. Transparent requires CPU or WebGL2 Toon (material or ramp), opaque and hdri require GPU. HDRI needs an attached environment.' },
   target: { type: 'object', additionalProperties: false, required: ['mode'], description: 'Omit for the full scene. Choose exactly one primitiveId or imported instanceId. Isolation requires a transparent background.',
@@ -30,8 +30,12 @@ const singleEdit = {
   index: { ...frame, description: 'Zero-based frame for use_render or live_preview. Defaults to zero.' },
   expectedOutputRevision: { ...id, description: 'Required for composition edits. Read outputRevision from get_model3d_render_job.' },
   focus: { ...renderOptions.focus, description: 'Refocus a Beauty clip with retained Depth.' },
+  ink: {type:'object',additionalProperties:false,required:['opacity'],description:'Adjust Beauty ink before focus. Requires retained clean and outline.',
+    properties:{opacity:{type:'number',minimum:0,maximum:1,description:'0 restores Clean. 1 keeps full ink.'},
+      color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$',description:'Optional sRGB replacement. Omit to keep authored colors.'}}},
+  clearInk:{type:'boolean',description:'Restore the original Beauty ink.'},
   clearFocus: { type:'boolean', description: 'Remove post focus from this clip.' },
-  passes: { ...renderOptions.passes, maxItems: 5, items: { type: 'string', enum: ['beauty','alpha','mask','visibleMask','dof'] }, description: 'Required for add_layers. Subset of delivered IDs. Coverage clips start hidden.' },
+  passes: { ...renderOptions.passes, maxItems: 7, items: { type: 'string', enum: ['beauty','alpha','mask','visibleMask','dof','clean','outline'] }, description: 'Required for add_layers. Subset of delivered IDs. Coverage clips start hidden.' },
   clipId: { ...id, description: 'Clip id returned for this job. Required for edit_clip and remove_clip.' },
   start: { ...frame, maximum: 1799, description: 'Timeline frame index for add_layers or edit_clip.' },
   inFrame: { ...frame, maximum: 1799, description: 'First source frame, inclusive.' },
@@ -76,13 +80,14 @@ export function assertOutputEdit(input: Record<string, unknown>) {
   const common = ['expectedOutputRevision', 'clipId']
   const allowed = operation === 'use_sequence' ? ['maskPass','maskJobId','invertMask'] : box ? ['index'] : operation === 'add_layers' ? ['expectedOutputRevision', 'passes', 'start']
     : operation === 'remove_clip' ? common
-      : [...common, 'focus', 'clearFocus', 'start', 'inFrame', 'outFrame', 'hold', 'opacity', 'blend', 'visible', 'layerIndex', 'maskClipId', 'maskJobId', 'invertMask']
+      : [...common, 'focus', 'clearFocus', 'ink', 'clearInk', 'start', 'inFrame', 'outFrame', 'hold', 'opacity', 'blend', 'visible', 'layerIndex', 'maskClipId', 'maskJobId', 'invertMask']
   if (Object.keys(fields).some(field => !allowed.includes(field))) throw new Error('Incompatible render edit fields.')
   if (operation === 'use_sequence') {
     if (!fields.maskPass && (fields.maskJobId || fields.invertMask !== undefined)) throw new Error('Choose a sequence maskPass first.')
     return
   }
   if (box) return
+  if (fields.clearInk !== undefined && (!fields.clearInk || fields.ink)) throw Error('Choose ink or clearInk.')
   if (fields.clearFocus !== undefined && (!fields.clearFocus || fields.focus)) throw Error('Choose focus or clearFocus.')
   if (!fields.expectedOutputRevision) throw new Error('Read outputRevision and supply expectedOutputRevision.')
   if (operation === 'add_layers' ? !fields.passes : !fields.clipId) throw new Error('Choose delivered passes or an existing clip.')

@@ -31,6 +31,9 @@ async function pose(x) {
   for (const [id, z, size, color] of [['rear', -4, 3, 0x88bbaa], ['front', -2, .65, 0xbb8844]]) {
     const mesh = new Mesh(new PlaneGeometry(size, size), new MeshStandardMaterial({ color, metalness: .65, roughness: .4, side: 2 }))
     mesh.userData.choronoPrimitiveId = id
+    mesh.material.userData.choronoToon = {family:'celToon', bands:2, threshold:.37, softness:0,
+      shadow:'#787083', light:'#ffffff', specular:0, rim:0, outline:1, ink:id==='rear'?'#ff0000':'#0000ff',
+      edges:{version:1, silhouette:true, depth:false, normal:false, depthPercent:1.2, normalDegrees:47}}
     mesh.position.set(id === 'rear' ? 0 : x, 0, z)
     scene.add(mesh)
   }
@@ -64,7 +67,7 @@ async function start(passes, shader = 'toon') {
 
 console.log(root)
 const plain = await start(['beauty'])
-const rich = await start(layers)
+const rich = await start([...layers,'clean','outline'])
 const pbr = await start([...layers,'specular','reflection'], 'pbr')
 const baseline = await start(['beauty'], 'pbr')
 const reopened = new RenderJobs(vendor, runtime)
@@ -89,6 +92,17 @@ for (const job of [rich, pbr]) {
   assert.deepEqual((await sample('materialId', 32, 0, job)).identity, ['@primitive', 'rear', '0'])
   assert.equal((await sample('objectId', 32, 0, job)).value, (await sample('objectId', 64, 1, job)).value)
 }
+const line = await reopened.planeBitmap(root,rich,0,'outline')
+const clean = await reopened.planeBitmap(root,rich,0,'clean')
+const adjust = ink=>reopened.planeBitmap(root,rich,0,{ink})
+assert.ok(line.bitmap.some((v,i)=> i%4===2 && v>0) && line.bitmap.some((v,i)=>i%4===0 && v>0))
+assert.deepEqual((await adjust({opacity:0})).bitmap,clean.bitmap)
+const recolored = (await adjust({opacity:1,color:'#00ff00'})).bitmap
+assert.ok(!recolored.equals(clean.bitmap))
+assert.equal((await sample('outline',64)).value.length,4)
+for(let i=3;i<recolored.length;i+=4)assert.equal(recolored[i],clean.bitmap[i])
+const both = await reopened.planeBitmap(root,rich,0,{ink:{opacity:.3},focus:{distance:2,radius:12,protectEdges:true}})
+assert.ok(!both.bitmap.equals(recolored))
 const baked = await reopened.planeBitmap(root, rich, 0, 'dof')
 const post = distance => reopened.planeBitmap(root, rich, 0, {focus: { distance, radius: 12, protectEdges: true }})
 assert.deepEqual(baked.bitmap, (await post(2)).bitmap)

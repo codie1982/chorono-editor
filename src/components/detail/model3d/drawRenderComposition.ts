@@ -17,7 +17,8 @@ export async function drawRenderComposition(canvas: HTMLCanvasElement, frames: r
    * use native PNG coverage, never the opaque grayscale preview. */
   async function paint(target: CanvasRenderingContext2D, frame: RenderSample) {
     signal.throwIfAborted()
-    const png = await read(frame.jobId, frame.index, frame.pass === 'visibleMask' ? 'maskCoverage' : frame.pass === 'dof' ? 'dof' : frame.focus ? { focus: frame.focus } : undefined)
+    const png = await read(frame.jobId, frame.index, frame.pass === 'visibleMask' ? 'maskCoverage' : frame.pass === 'dof' || frame.pass === 'clean' || frame.pass === 'outline'
+      ? frame.pass : frame.focus || frame.ink ? { focus: frame.focus, ink:frame.ink } : undefined)
     signal.throwIfAborted()
     const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }))
     try {
@@ -34,7 +35,7 @@ export async function drawRenderComposition(canvas: HTMLCanvasElement, frames: r
     try {
       context.globalAlpha = frame.opacity ?? 1
       context.globalCompositeOperation = frame.blend ?? 'source-over'
-      if (!frame.mask && (!frame.pass || frame.pass === 'beauty' || frame.pass === 'dof')) {
+      if (!frame.mask && (!frame.pass || frame.pass === 'beauty' || frame.pass === 'dof' || frame.pass === 'clean' || frame.pass === 'outline')) {
         await paint(context, frame)
         continue
       }

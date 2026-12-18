@@ -115,7 +115,7 @@ async function samplePlane(job, index, pass, x, y, vendor) {
       !identity.every(id => typeof id === 'string' && id.length <= 512))) throw Error('Missing render identity.')
     return { value, identity: identity || undefined, unit: 'uint32' }
   }
-  if (pass === 'dof') return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
+  if (require('./passes.cjs').isColorPlane(pass)) return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
   if (pass === 'ao') return { value: bytes.readFloatLE(offset), unit: 'accessibility' }
   if (pass === 'specular' || pass === 'reflection')
     return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGB' }
