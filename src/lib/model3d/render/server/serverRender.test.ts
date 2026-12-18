@@ -45,11 +45,12 @@ describe('server CPU render',() => {
     const scene = sample(0)
     const send = vi.fn(async (_path:string,_options:unknown) => Response.json({jobId:'abc'}))
     const client = new RenderClient(send)
-    await client.submit(settings,scene,signal,vi.fn())
+    const toonGI = { quality:'high' as const, strength:2.5 }
+    await client.submit({ ...settings, toonGI },scene,signal,vi.fn())
     expect(send.mock.calls.map(([path])=>path)).toEqual(['/jobs','/jobs/abc/inputs/0','/jobs/abc/submit'])
     const request = send.mock.calls[0][1] as {key:string;body:string}
     expect(request.key).toHaveLength(36)
-    expect(JSON.parse(request.body)).toMatchObject({engine:'cpu-embree',frames:3,input:{sha256:await digest(scene),bytes:scene.length,type:'glb'}})
+    expect(JSON.parse(request.body)).toMatchObject({engine:'cpu-embree',frames:3,toonGI,input:{sha256:await digest(scene),bytes:scene.length,type:'glb'}})
     expect(send.mock.calls[1][1]).toEqual({method:'PUT',body:scene})
   })
 

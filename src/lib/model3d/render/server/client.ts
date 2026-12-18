@@ -2,6 +2,7 @@ import type { EditorRequest } from '@/lib/editor/account/webAccount'
 
 export type Format = 'png' | 'sequence' | 'mp4'
 export type Settings = {
+  toonGI?: { quality: 'eco' | 'balanced' | 'high'; strength: number }
   project: string; width: number; height: number; shader: 'pbr' | 'toon'; samples: number
   antiAliasing: 'standard' | 'high'; frames: number; fps: number; format: Format
   videoQuality?: 'compact' | 'balanced' | 'high'

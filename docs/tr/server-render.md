@@ -5,6 +5,16 @@ Yerel render varsayılandır. Sunucuyu seçmek yerel GPU ayarını değiştirmez
 Çıktı kamerasını seçin veya **Add Camera from View** ile görünümden oluşturun.
 Sunucuda CPU Embree, PBR veya Toon, standart veya yüksek AA ve piksel başına 1–256 örnek kullanılabilir.
 
+## Sunucuda Toon ışığı
+
+**Render on server → Shader → Toon** altında **Indirect light (GI)** kutusunu açın.
+Eco, Balanced veya High ile örnekleme kalitesini, **Strength** ile yansıyan ışığın
+şiddetini (0,1–12×) ayarlayın. CPU Embree her karede bir ışık sekmesi hesaplar.
+Panel önce sahnenin GI ayarlarını gösterir. Sunucudaki seçimler panel açıkken
+korunur ve yerel ayarları değiştirmez. Yerel Reference etkinse işe başlamadan
+önce bir sunucu kalitesi seçin veya GI kutusunu kapatın. PBR ve GI kapalı
+işlerde sunucuya GI parametresi gönderilmez.
+
 ## Oturum ve iş
 
 Masaüstünde **Home → Sign in**, web Editor'da sol üst menüden **Sign in to Chorono**

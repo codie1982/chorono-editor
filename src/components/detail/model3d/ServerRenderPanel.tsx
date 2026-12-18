@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
+import { ToonLightingSettings } from './ToonLightingSettings'
+import { activeToonGI, type ModelRenderSettings, type ToonGISettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { maxFrames, type Prepare } from '@/lib/model3d/render/server/capture'
 import type { Format, Settings } from '@/lib/model3d/render/server/client'
 import { useServerRender } from './useServerRender'
@@ -23,20 +24,26 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
   const [start,setStart] = useState(0)
   const [count,setCount] = useState<number>()
   const {width,height,shader,antiAliasing,samples} = settings
+  // Start from the scene preference. Remote overrides belong only to this panel.
+  const [override,setOverride] = useState<ToonGISettings>()
+  const lighting = override ?? settings.toonGI
+  const gi = activeToonGI({ ...settings, device:'cpu', toonGI:lighting }, 'cpu-embree')
   const still = format === 'png'
   const startMs = still ? timeMs : start
   const limit = maxFrames(width,height)
   const available = durationMs ? Math.max(1,Math.ceil((durationMs - start) * fps / 1000)) : limit
   const frames = still ? 1 : count ?? (durationMs ? available : Math.min(fps,limit))
-  const reason = blocker || (!prepare ? 'Scene capture is unavailable.' :
+  const reason = blocker || (gi?.quality === 'reference' ? 'Choose a server GI preset or turn GI off.' :
+    !prepare ? 'Scene capture is unavailable.' :
     format === 'mp4' && (width%2 || height%2) ? 'MP4 requires even width and height.' :
     frames > limit ? 'At this resolution the server accepts up to ' + limit + ' frames.' :
     frames > available || (!still && durationMs > 0 && start >= durationMs) ? 'Select a range within the animation.' : '')
   const { output, preview, progress } = render
   const pct = Math.max(0,Math.min(100,Math.round((progress?.fraction ?? 0)*100)))
   const submit = () => {
-    if (!prepare || reason || disabled) return
+    if (!prepare || reason || disabled || gi?.quality === 'reference') return
     void render.run({prepare,startMs,settings:{project:project.trim().slice(0,160) || 'Chorono', width,height,shader,
+      ...(gi && {toonGI:{quality:gi.quality,strength:gi.strength}}),
       samples,antiAliasing,frames,fps,format,...(format === 'mp4' && {videoQuality:quality})}})
   }
   const scroll = useRef<HTMLDivElement>(null)
@@ -90,6 +97,7 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
           </div>
         </section>
         {children}
+        {shader === 'toon' && <ToonLightingSettings server device="cpu" value={lighting} onChange={setOverride} />}
       </fieldset>
       {render.connected && <details className={styles.group}>
         <summary>Recent server jobs <small>{render.jobs.length}</small></summary>
