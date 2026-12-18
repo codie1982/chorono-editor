@@ -30,12 +30,16 @@ function validateComposition(value) {
       if (!clip || !text(clip.id, 100) || ids.has(clip.id) ||
         typeof clip.jobId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(clip.jobId) ||
         !integer(clip.start, 0, 1799) || !integer(clip.inFrame, 0, 1799) || !integer(clip.outFrame, clip.inFrame + 1, 1800) ||
-        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask'].includes(clip.pass)) ||
+        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask','dof'].includes(clip.pass)) ||
         (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1)) ||
         (clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend)) ||
         (clip.maskClipId !== undefined && !text(clip.maskClipId, 100)) ||
         (clip.invertMask !== undefined && typeof clip.invertMask !== 'boolean') ||
         !integer(clip.hold, 1, 1800)) throw new Error('Invalid composition clip.')
+      if (clip.focus !== undefined) {
+        if (clip.pass && clip.pass !== 'beauty') throw Error('Focus requires Beauty and Depth.')
+        require('./passes.cjs').focusSettings(clip.focus)
+      }
       ids.add(clip.id)
     }
   }
@@ -43,7 +47,7 @@ function validateComposition(value) {
   for (const clip of clips.values()) {
     if (!clip.maskClipId) continue
     const mask = clips.get(clip.maskClipId)
-    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && clip.pass !== 'beauty')
+    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && !['beauty','dof'].includes(clip.pass))
       throw new Error('Invalid render mask.')
   }
   return { version: 1, fps: value.fps, layers: value.layers.map(({ id, name, visible, clips }) =>
@@ -232,7 +236,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     frame: async (project, scene, id, index, variant) => {
       const thumb = variant?.thumbnail
       let image
-      if (isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
+      if (variant?.focus || isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
         const coverage = variant === 'maskCoverage'
         const { bitmap, width, height } = await jobs.planeBitmap(await scope(project, scene), id, index,
           coverage ? 'visibleMask' : thumb ?? variant, coverage)

@@ -43,3 +43,24 @@ test('charge only the requested planes, never derived alpha or isolated mask', (
   assert.equal(estimatedFrameBytes(1280 * 720, 192, true, ['beauty','alpha','mask']), 20 * 1280 * 720 * 192)
   assert.equal(estimatedFrameBytes(9, 3, false, ['beauty','alpha']), 108)
 })
+
+test('focus preserves a near edge, blurs the rear and rejects unconfirmed or invalid settings',async()=>{
+  const {refocus}=require('./focus.cjs')
+  const {bakeSettings,aoSettings}=require('./passes.cjs')
+  const raw=Buffer.alloc(7*16),depth=Buffer.alloc(7*4)
+  for(let i=0;i<7;i++){
+    raw.writeFloatLE(i===2||i===5?1:0,16*i)
+    raw.writeFloatLE(1,16*i+12)
+    depth.writeFloatLE(i===2?2:4,i*4)
+  }
+  const settings={distance:2,radius:4,protectEdges:true}
+  const near=await refocus(raw,depth,7,1,settings)
+  assert.equal(near.readFloatLE(32),1)
+  assert.ok(near.readFloatLE(80)>0&&near.readFloatLE(80)<1)
+  assert.equal(near.readFloatLE(92),1)
+  assert.throws(()=>bakeSettings(['beauty'],settings))
+  assert.throws(()=>bakeSettings(['beauty','dof']))
+  assert.throws(()=>aoSettings(['ao'],{samples:129,radius:1}))
+  await assert.rejects(refocus(raw,depth,7,1,{...settings,distance:0}))
+  await assert.rejects(refocus(raw,depth,7,1,settings,AbortSignal.abort()))
+})

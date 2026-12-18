@@ -46,6 +46,8 @@ export async function editRenderOutput(output: NativeOutput, args: JsonObject, g
     } else {
       if ((args.visible !== undefined || args.layerIndex !== undefined) && layer.clips.some(item => item.jobId !== job.id))
         throw new Error('This layer is shared with another job.')
+      if (args.clearFocus) delete clip.focus
+      if (args.focus) clip.focus = args.focus
       if (args.visible !== undefined) layer.visible = args.visible
       if (args.layerIndex !== undefined) {
         if (args.layerIndex >= next.layers.length) throw new Error('Choose an existing layer position.')

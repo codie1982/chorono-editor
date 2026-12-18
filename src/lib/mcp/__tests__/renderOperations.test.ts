@@ -28,16 +28,21 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     expect(checked.estimatedUncompressedBytes).toBe(48 * checked.settings.width * checked.settings.height)
     await expect(app.call('start_model3d_render', { ...data, target: input.target, checkOnly: true })).rejects.toThrow(/visible/)
     await expect(app.call('start_model3d_render', { ...data, settings: gpu.settings, checkOnly: true })).rejects.toThrow(/CPU/)
+    const light = { ...input, checkOnly: true, passes: ['beauty','ao','specular','reflection'],
+      settings: { ...defaultModelRenderSettings(), device: 'cpu', shader: 'pbr' }, ao: { radius: 4, samples: 32 } }
+    expect(await app.call('start_model3d_render', light)).toMatchObject({ ao: light.ao, passes: light.passes })
+    await expect(app.call('start_model3d_render', { ...light, ao: { radius: 1, samples: 0 } })).rejects.toThrow()
+    await expect(app.call('start_model3d_render', { ...light, settings: { ...light.settings, shader: 'toon' } })).rejects.toThrow(/PBR/)
     const code = 'scene.render.capabilities(' + JSON.stringify(input) + ')'
     const plan = await app.call('run_script', { code, dryRun: true })
     expect(plan.pendingRender.input).toMatchObject({ checkOnly: true, ...input })
     const { planId, revision: expectedRevision, readToken } = plan
     const result = await app.call('apply_script_plan', { planId, expectedRevision, readToken })
-    expect(result).toMatchObject({ checkOnly: true, cameraId: 'cameraB', supportedPasses: [...input.passes,'objectId','materialId','depth','normal'], addedFrameFiles: 0 })
+    expect(result).toMatchObject({ checkOnly: true, cameraId: 'cameraB', supportedPasses: [...input.passes,'objectId','materialId','depth','normal','ao','dof','specular','reflection'], addedFrameFiles: 0 })
     expect(await app.call('start_model3d_render', { ...input, checkOnly: true })).toMatchObject({ passes: result.passes })
     await expect(app.call('run_script', { code: code + ';' + code })).rejects.toThrow(/one host operation/)
     await expect(app.call('run_script', { code: code + ';scene.addRect({})' })).rejects.toThrow()
-    await expect(app.call('run_script', { code: 'scene.render.start({layerId:"box",passes:["ao"]})', dryRun: true })).rejects.toThrow(/Invalid arguments/)
+    await expect(app.call('run_script', { code: 'scene.render.start({layerId:"box",passes:["unknown"]})', dryRun: true })).rejects.toThrow(/Invalid arguments/)
     await expect(app.call('run_script', { code: 'scene.render.cancel({sessionId:"other"})' })).rejects.toThrow(/authorization/)
     const edit = { operation: 'use_render', jobId: '00112233-4455-6677-8899-aabbccddeeff' }
     await expect(app.rawCall('apply_model3d_render', edit)).rejects.toMatchObject({ code: 'EXPECTED_REVISION_REQUIRED' })

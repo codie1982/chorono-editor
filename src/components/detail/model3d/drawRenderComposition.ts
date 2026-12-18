@@ -4,7 +4,7 @@ import { visualizeCoverage } from '@/lib/model3d/render/renderPasses'
 /** Draw ordered, verified PNG frames in one raster. Each decoded bitmap is
  * released before loading the next layer. Transparent PNGs use source-over. */
 export async function drawRenderComposition(canvas: HTMLCanvasElement, frames: readonly RenderSample[],
-  read: (jobId: string, index: number, variant?: 'maskCoverage') => Promise<Uint8Array>, signal: AbortSignal, opaque = false): Promise<void> {
+  read: (jobId: string, index: number, variant?: import('@/lib/model3d/render/renderComposition').FrameVariant) => Promise<Uint8Array>, signal: AbortSignal, opaque = false): Promise<void> {
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Unable to open the composition canvas.')
   const { width, height } = canvas
@@ -17,7 +17,7 @@ export async function drawRenderComposition(canvas: HTMLCanvasElement, frames: r
    * use native PNG coverage, never the opaque grayscale preview. */
   async function paint(target: CanvasRenderingContext2D, frame: RenderSample) {
     signal.throwIfAborted()
-    const png = await read(frame.jobId, frame.index, frame.pass === 'visibleMask' ? 'maskCoverage' : undefined)
+    const png = await read(frame.jobId, frame.index, frame.pass === 'visibleMask' ? 'maskCoverage' : frame.pass === 'dof' ? 'dof' : frame.focus ? { focus: frame.focus } : undefined)
     signal.throwIfAborted()
     const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }))
     try {
@@ -34,7 +34,7 @@ export async function drawRenderComposition(canvas: HTMLCanvasElement, frames: r
     try {
       context.globalAlpha = frame.opacity ?? 1
       context.globalCompositeOperation = frame.blend ?? 'source-over'
-      if (!frame.mask && (!frame.pass || frame.pass === 'beauty')) {
+      if (!frame.mask && (!frame.pass || frame.pass === 'beauty' || frame.pass === 'dof')) {
         await paint(context, frame)
         continue
       }

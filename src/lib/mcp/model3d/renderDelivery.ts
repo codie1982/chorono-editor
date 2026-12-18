@@ -56,7 +56,7 @@ export async function exportDesktopRender(host:MCPHost,refs:DesktopRenderRef[],a
   }
   const canvas=acquireOutputCanvas(scope,width,height)
   const zip=new ZipWriter({scope,maxBytes:maxDelivery})
-  const read=(id:string,index:number,variant?:'maskCoverage')=>{
+  const read=(id:string,index:number,variant?:import('../../model3d/render/renderComposition').FrameVariant)=>{
     if(!ids.has(id))throw new Error('Include every sampled job in renderJobIds.')
     return api.frame(...location,id,index,variant)
   }

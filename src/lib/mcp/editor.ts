@@ -445,8 +445,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const base = desktopStill(before, args.layerId, settings, revision, timeMs)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs)
         if (args.checkOnly) return { checkOnly: true, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible'),
-          passes: request.passes, target: request.target, cameraId: request.cameraId, shots: request.shots,
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader),
+          passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
           estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes),
           derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: (request.passes?.filter(isDataPass).length ?? 0) +
             Number(request.passes?.some(pass => pass === 'objectId' || pass === 'materialId') ?? false) }

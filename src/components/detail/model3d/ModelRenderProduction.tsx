@@ -8,6 +8,7 @@ import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRend
 import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { planModelRenderSequence, type ModelRenderShot } from '@/lib/model3d/render/modelRenderSequence'
+import { defaultFocus } from './ModelFocusSettings'
 import { ModelRenderLayers } from './ModelRenderLayers'
 import { estimatedFrameBytes, MAX_OUTPUT_BYTES, supportsTransparentToon, deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderShots, type RenderCameraOption } from './ModelRenderShots'
@@ -66,6 +67,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const env = environment ?? defaultModelEnvironment()
   const [range, setRange] = useState<NonNullable<DesktopRenderJob['range']>>('frame')
   const [autoSave, setAutoSave] = useState(false)
+  const [focus, setFocus] = useState(defaultFocus)
+  const [ao, setAo] = useState({ radius: 1, samples: 16 })
   const [passes, setPasses] = useState<RenderPass[]>(['beauty'])
   const [jobCamera, setJobCamera] = useState('')
   const [shots, setShots] = useState<ModelRenderShot[]>([])
@@ -92,6 +95,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setRenderScope(saved.target?.mode === 'visible' ? 'scene' : saved.target?.mode ?? 'scene')
     setJobCamera(saved.cameraId ?? '')
     setGpuAlpha(!!saved.transparentToon)
+    setFocus(saved.focus ?? defaultFocus)
+    setAo(saved.ao ?? { radius: 1, samples: 16 })
     setPasses(deliveredPasses(saved))
     setRequestedTime(saved.startMs)
     setAutoSave(saved.autoSave ?? false)
@@ -125,8 +130,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible)
-  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Visible Mask requires a selected model in the full scene.'
+  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader)
+  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
     : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES
       ? 'Estimated frame data exceeds 4 GiB. Reduce the range, channels or resolution.' : ''
   const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
@@ -153,7 +158,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       capture = await source.prepareCapture(shotOutput ? toMs(first) : startMs, fps,
         shotOutput ? last - first + 1 : count, controller.signal, target)
       controller.signal.throwIfAborted()
-      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, frameCount: count,
+      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, focus: passes.includes('dof') ? focus : undefined, ao: passes.includes('ao') ? ao : undefined, frameCount: count,
         modelSourceHash: capture.modelSourceHash,
         revision: source.revision, startMs: shotOutput ? toMs(shotOutput[0].firstFrame) : startMs,
         cameraId: cameraSequence ? undefined : cameraId, target, range, shots: shotOutput,
@@ -283,7 +288,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
-      <ModelRenderLayers transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+      <ModelRenderLayers focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
         isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically

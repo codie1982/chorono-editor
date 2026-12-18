@@ -2,6 +2,7 @@ const { execFile } = require('node:child_process')
 const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { promisify } = require('node:util')
+const { refocus } = require('./focus.cjs')
 const { preparePlanes, storePlanes } = require('./dataPlanes.cjs')
 const { bindToonMaterials } = require('./toonMaterials.cjs')
 const { captureFrame } = require('./capture.cjs')
@@ -11,7 +12,7 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, passes = [], target, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
   const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
@@ -44,11 +45,17 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     onLiveDirectory?.(nativeOutput)
     const job = join(root, 'job.json')
     await writeFile(job, JSON.stringify(prepared.job))
-    const plan = await preparePlanes(root, prepared.scene, passes, target, signal)
+    const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao)
     const args = plan ? ['render-data', root, job, nativeOutput, plan.request] : ['render', root, job, nativeOutput]
     await run(binary, args, { signal, timeout: 15 * 60_000, maxBuffer: 16 * 1024 ** 2 })
     const png = join(nativeOutput, vendor.frameName(0))
     vendor.checkPNG(await readFile(png), settings.width, settings.height)
+    if (focus) {
+      const color = await readFile(join(nativeOutput, vendor.frameName(0, 'rgba32f')), { signal })
+      const z = await readFile(join(nativeOutput, 'depth.f32'), { signal })
+      const focused = await refocus(color, z, settings.width, settings.height, focus, signal)
+      await writeFile(join(nativeOutput, 'dof.f32'), focused, { signal })
+    }
     planes = await storePlanes(plan, nativeOutput, output, index, vendor, settings)
     raw = join(output, vendor.frameName(index, 'rgba32f'))
     await rename(join(nativeOutput, vendor.frameName(0, 'rgba32f')), raw)
@@ -63,7 +70,7 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     await writeFile(frame + '.tmp', png)
     await rename(frame + '.tmp', frame)
   }
-  return { planes, png: await vendor.frameRecord(frame), raw: raw ? await vendor.frameRecord(raw) : undefined,
+  return { planes, display: prepared.job.display, png: await vendor.frameRecord(frame), raw: raw ? await vendor.frameRecord(raw) : undefined,
     warnings: scene.warnings.map(issue => issue.message) }
 }
 

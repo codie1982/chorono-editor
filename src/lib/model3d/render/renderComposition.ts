@@ -1,4 +1,4 @@
-import { compositable, deliveredPasses, type RenderPass } from './renderPasses'
+import { focusSettings, compositable, deliveredPasses, type RenderPass } from './renderPasses'
 
 /** Serializable edit of completed Render jobs. Capture and output indices are
  * zero-based, source ranges are half-open, and layers are ordered top-first. */
@@ -15,9 +15,13 @@ export interface RenderCompositionLayer {
   clips: RenderCompositionClip[]
 }
 
+export type RenderFocus = Parameters<typeof focusSettings>[0]
+export type FrameVariant = 'maskCoverage' | 'dof' | { focus: RenderFocus }
+
 export interface RenderCompositionClip {
   id: string
   jobId: string
+  focus?: RenderFocus
   pass?: RenderPass
   opacity?: number
   blend?: 'source-over' | 'screen' | 'multiply'
@@ -91,13 +95,19 @@ export function validateRenderComposition(composition: RenderComposition, source
       if (clip.pass && clip.pass !== 'beauty' &&
         (!compositable(clip.pass) || !source.settings || !deliveredPasses({ ...source, settings: source.settings }).includes(clip.pass)))
         throw new Error('This channel was not rendered.')
+      if (clip.focus !== undefined) {
+        if ((clip.pass ?? 'beauty') !== 'beauty' || !source.settings ||
+          !deliveredPasses({ ...source, settings: source.settings }).includes('depth'))
+          throw Error('Post focus requires Beauty with retained Depth.')
+        focusSettings(clip.focus)
+      }
       if (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1) ||
         clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend))
         throw new Error('Invalid clip opacity or blend mode.')
       if (clip.maskClipId) {
         const mask = clips.get(clip.maskClipId)
         if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass ?? '') || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') ||
-            clip.pass && clip.pass !== 'beauty') throw new Error('Choose a coverage clip from another output or detach the mask first.')
+            clip.pass && !['beauty','dof'].includes(clip.pass)) throw new Error('Choose a coverage clip from another output or detach the mask first.')
       }
       if (clip.inFrame < 0 || clip.outFrame > source.frameCount || clip.outFrame <= clip.inFrame || clip.hold < 1)
         throw new Error('Choose a valid source frame range.')
@@ -108,7 +118,7 @@ export function validateRenderComposition(composition: RenderComposition, source
 }
 
 type Sample = { jobId: string; index: number }
-export type RenderSample = Sample & Pick<RenderCompositionClip, 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean; pass?: 'visibleMask' } }
+export type RenderSample = Sample & Pick<RenderCompositionClip, 'focus' | 'pass' | 'opacity' | 'blend'> & { mask?: Sample & { invert: boolean; pass?: 'visibleMask' } }
 
 /** Resolve one half-open clip in composition time. A bound data clip is
  * sampled even when its own grayscale preview layer is hidden. */
@@ -128,6 +138,7 @@ export function renderCompositionFrame(composition: RenderComposition, sources: 
     const clip = layer.clips.find(clip => index >= clip.start && index < clip.start + renderClipLength(clip, sources.get(clip.jobId), composition.fps))
     if (!clip) continue
     const frame: RenderSample = sample(clip, sources.get(clip.jobId), composition.fps, index)!
+    if (clip.focus) frame.focus = clip.focus
     if (clip.pass) frame.pass = clip.pass
     if (clip.opacity !== undefined) frame.opacity = clip.opacity
     if (clip.blend) frame.blend = clip.blend

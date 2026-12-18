@@ -6,7 +6,8 @@ const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = requir
 const { renderFrame } = require('./frameRenderer.cjs')
 
 const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
-const { isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
+const { refocus, focusBitmap } = require('./focus.cjs')
+const { bakeSettings, aoSettings, isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const MAX_FRAME_SOURCE = 16 * 1024 ** 2
 const MAX_SOURCE_BYTES = 2 * 1024 ** 3
@@ -61,13 +62,15 @@ class RenderJobs {
       throw Error('Choose transparent GPU Toon or CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
-    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible')
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader)
+    const focus = bakeSettings(passes, request.focus)
+    const ao = aoSettings(passes, request.ao)
     if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES)
       throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
-    const state = { version: 1, passVersion: passes.some(isDataPass) ? 2 : 1, passes, transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
+    const state = { version: 1, passVersion: passes.some(isDataPass) ? 2 : 1, passes, ...(ao && { ao }), ...(focus && { focus }), transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
       environment: environment ? this.vendor.validateEnvironment(environment) : null,
       target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,
@@ -267,6 +270,13 @@ class RenderJobs {
   async planeBitmap(root, id, index, pass, coverage) {
     const job = await this.#read(root, id)
     const { width, height } = job.state.settings
+    if (pass === 'dof' || pass?.focus) {
+      const display = job.state.frames[index]?.display ?? { exposureEV: 0, toneMap: job.state.settings.shader === 'pbr' ? 'reinhard' : 'none' }
+      const data = pass === 'dof' ? await readPlane(job, index, pass, this.vendor) :
+        await refocus(await readBounded(await this.artifact(job, index, true), width*height*16),
+          await readPlane(job, index, 'depth', this.vendor), width, height, pass.focus)
+      return { width, height, bitmap: focusBitmap(data, display) }
+    }
     const data = await readPlane(job, index, pass, this.vendor)
     return { width, height, bitmap: previewPlane(data, pass, coverage) }
   }
@@ -309,7 +319,8 @@ class RenderJobs {
     const directory = projectPath(root, location)
     const state = JSON.parse(await readBounded(projectPath(directory, manifest), 4 * 1024 ** 2))
     if (state.version !== 1 || state.id !== id || !Array.isArray(state.frames) || !Array.isArray(state.sourceHashes)) throw new Error('Invalid render manifest.')
-    deliveredPasses(state)
+    aoSettings(deliveredPasses(state), state.ao)
+    bakeSettings(state.passes ?? [], state.focus)
     const { renderer, ...settings } = state.settings
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })
@@ -352,7 +363,7 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
-            temporary, output: directory, index, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
+            temporary, output: directory, index, focus: state.focus, ao: state.ao, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
           state.frames.push(files)
           state.warnings = [...new Set([...state.warnings, ...warnings])].slice(0, 32)

@@ -11,7 +11,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 102bb96 sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 92e5229 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -152,7 +152,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `102bb96` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `92e5229` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -301,3 +301,20 @@ Daha önce kaydedilmiş yerel PNG'lere karşı bağlamayı tekrarlamak için
 `npm test -- src/components/canvas/model3d/modelBoxSequencePortable.test.ts`
 çalıştırılır. Girdi özeti ve her PNG doğrulanır. Test, mevcut bir dosyanın
 üzerine yazmadan `film/Ada-D3.chorono.json` üretir.
+
+### CPU katmanları ve odak
+
+Render Layers altında AO, açık yüzeyde 1 olan erişilebilirliği örnekler.
+Yarıçap 0,001–10000 sahne birimi, örnek 1–128. Sıfır derinlik boş pikseldir.
+CPU PBR Specular doğrudan parlama, Reflection tekdüze ortam katkısıdır.
+Sahne yansımaları izlenmez. İki RGB katkısı Beauty içinde zaten yer alır.
+AO otomatik çarpılmaz. Bu üç kanal işaretli doğrusal float32 saklar.
+
+Depth of Field, seçilen eksen mesafesi ve 1–24 piksel üst sınırıyla ayrı
+bir doğrusal RGBA32F renk katmanı üretir. Depth seçilirse Export içinde
+Beauty klibinde Refocus açılabilir. Her iki yol focus.cjs ile kamera Z ve
+ön çarpımlı Beauty üzerinde iki eksende çadır filtresi uygular. Yarıçap
+r·min(1, |1−odak/Z|) değeridir. Kenar koruma açıkken uzak bir yüzey
+yakındaki yüzeye sızmaz. Örtülü renkler yeniden oluşturulamaz. Çekim
+ayarları işe, sonradan değişiklik kompozisyon klibine aittir. Sahne
+oynatma, FX, Wire ve State Machine kanallarına yazılmaz.

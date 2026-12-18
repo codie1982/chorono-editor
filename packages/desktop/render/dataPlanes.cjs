@@ -42,15 +42,17 @@ function bindPlanes(primitives, passes, target) {
 
 /** Prepare an explicit, per-frame CLI request. No data files or second GLB
  * read for legacy jobs. Native writes only the planes selected here. */
-async function preparePlanes(root, scene, selected, target, signal) {
+async function preparePlanes(root, scene, selected, target, signal, ao) {
   const passes = selected.filter(isDataPass)
   if (!passes.length) return
   const needsIds = passes.some(pass => identityPass(pass) || pass === 'visibleMask')
   const { bindings, identities } = needsIds
     ? bindPlanes((await captureBindings(root, scene, signal)).primitives, passes, target)
     : { bindings: {} }
+  const native = passes.filter(pass => pass !== 'dof')
+  if (passes.includes('dof') && !native.includes('depth')) native.push('depth')
   const request = join(root, 'passes.json')
-  await writeFile(request, JSON.stringify({ version: 1, passes, bindings }), { signal })
+  await writeFile(request, JSON.stringify({ version: 1, passes: native, bindings, ao }), { signal })
   return { request, passes, identities }
 }
 
@@ -113,6 +115,10 @@ async function samplePlane(job, index, pass, x, y, vendor) {
       !identity.every(id => typeof id === 'string' && id.length <= 512))) throw Error('Missing render identity.')
     return { value, identity: identity || undefined, unit: 'uint32' }
   }
+  if (pass === 'dof') return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
+  if (pass === 'ao') return { value: bytes.readFloatLE(offset), unit: 'accessibility' }
+  if (pass === 'specular' || pass === 'reflection')
+    return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGB' }
   if (pass === 'normal') return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'world XYZ' }
   return { value: bytes.readFloatLE(offset), unit: pass === 'depth' ? 'camera Z (scene units)' : 'coverage' }
 }
@@ -133,6 +139,11 @@ function previewPlane(bytes, pass, coverage = false) {
         bitmap[p] = byte(.5 + z * .5)
         bitmap[p+1] = byte(.5 + y * .5)
         bitmap[p+2] = byte(.5 + x * .5)
+      }
+    } else if (pass === 'specular' || pass === 'reflection') {
+      for (let c = 0; c < 3; c++) {
+        const v = Math.max(0, bytes.readFloatLE(p * 3 + c * 4))
+        bitmap[p + 2 - c] = byte(Math.pow(v / (1 + v), 1 / 2.2))
       }
     } else if (identityPass(pass)) {
       bitmap.writeUInt32LE((bytes.readUInt32LE(p) & 0xffffff) + 0xff000000, p)

@@ -496,3 +496,11 @@ Use `export_2d({format:'dotlottie',timelineId:'intro',workArea:true,previewOnly:
 - `lottie` writes vector Lottie JSON. `dotlottie` writes a v2 archive. `after-effects` writes JSON for Chorono Bridge. These formats use one timeline and optional work area. Specify the timeline for a state-machine scene.
 - `html` embeds a scene and loads the runtime from a CDN. `web-player-json` includes playback requirements. Both use the whole project. Omit timeline and work-area options. Export mixed audio separately.
 - `export_sequence({startTimeMs:2000,endTimeMs:5000,fps:24,previewOnly:true})` plans 72 samples from 2000 through 4958.333 ms. The end is exclusive. The same options apply to `render_2d` with `intent:'video'`. Check `totalRawBytes` (RGBA8 images plus optional stereo WAV) and set `maxRawBytes` to cap work before sampling. The compressed size is measured during encoding. Local delivery allows 300 frames, 4,194,304 pixels per frame and 24 MiB per file. File writes are MCP operations outside QuickJS.
+
+CPU accepts ao with ao:{radius:1,samples:16}. White means fully open. Lit PBR
+also accepts specular and reflection (direct and uniform environment linear
+RGB already in Beauty). No reflected scene geometry. Add dof with
+focus:{distance:3,radius:6,protectEdges:true} for a separate RGBA color layer.
+Choose depth explicitly to refocus a Beauty clip later via edit_clip and focus
+or clearFocus:true. Distance uses axial scene units and radius is 1–24 px.
+The filter cannot restore hidden surfaces. Use the same fields in scene.render.

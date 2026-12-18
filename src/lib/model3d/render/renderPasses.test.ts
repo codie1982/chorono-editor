@@ -71,7 +71,7 @@ it('preserves PNG-only jobs and gates native data on the CPU and visible target'
   expect(() => renderPasses(passes, true, false)).toThrow(/visible/)
   expect(() => renderPasses(['beauty'], true, false, false, true)).toThrow(/visible/)
   expect(() => renderPasses(['beauty','normal','normal'], true, false)).toThrow()
-  expect(() => renderPasses(['beauty','ao'], true, false)).toThrow()
+  expect(() => renderPasses(['beauty','unknown'], true, false)).toThrow()
 })
 
 it('composites a visible mask from the same job and never inserts raw data as color', () => {
@@ -87,4 +87,16 @@ it('composites a visible mask from the same job and never inserts raw data as co
   ])
   expect(() => placeRenderLayers(empty, lookup, capture.id, ['beauty','depth'])).toThrow()
   expect(empty.layers.every(layer => !layer.clips.length)).toBe(true)
+})
+
+it('keeps baked color independent of Depth and requires retained Z for post focus',()=>{
+  const captures = new Map([['base',{...base,passes:['beauty','depth','dof'] as const}]])
+  const baked = placeRenderLayers(empty,captures,'base',['dof'])
+  expect(renderCompositionFrame(baked.composition,captures,0)[0].pass).toBe('dof')
+  const edit = placeRenderLayers(empty,captures,'base',['beauty'])
+  const focus = {distance:2,radius:6,protectEdges:true}
+  Object.assign(edit.clip,{focus})
+  validateRenderComposition(edit.composition,captures)
+  expect(renderCompositionFrame(edit.composition,captures,0)[0].focus).toEqual(focus)
+  expect(()=>validateRenderComposition(edit.composition,sources)).toThrow(/Depth/)
 })

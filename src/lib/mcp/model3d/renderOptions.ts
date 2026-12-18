@@ -4,9 +4,11 @@ import { planModelRenderSequence } from '../../model3d/render/modelRenderSequenc
 import { PRIMITIVE_SELECTION_INSTANCE } from '../../model3d/modeling/poly/primitiveSource'
 import type { Model3DData } from '../../model3d/types'
 
-import { supportsTransparentToon, estimatedFrameBytes, MAX_OUTPUT_BYTES, renderPasses, type RenderPass } from '../../model3d/render/renderPasses'
+import { bakeSettings, aoSettings, supportsTransparentToon, estimatedFrameBytes, MAX_OUTPUT_BYTES, renderPasses, type RenderPass } from '../../model3d/render/renderPasses'
 
 interface RenderOptions {
+  focus?: DesktopRenderRequest['focus']
+  ao?: DesktopRenderRequest['ao']
   passes?: RenderPass[]
   cameraId?: string
   background?: 'opaque' | 'transparent' | 'hdri'
@@ -55,8 +57,8 @@ export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData
   if (!transparentToon && (cpu !== (background === 'transparent') || (!cpu && options.target?.mode === 'only')))
     throw new Error('Transparent or isolated model output requires CPU or WebGL2 Toon (material or ramp). Opaque and HDRI backgrounds require GPU.')
   if (background === 'hdri' && !base.environment?.hdrHash) throw new Error('Choose an HDRI in Render Settings first.')
-  const passes = renderPasses(options.passes, cpu, options.target?.mode === 'only', transparentToon, options.target?.mode === 'visible')
-  const request = { ...base, fps, passes, transparentToon, target: options.target && resolveTarget(model, options.target),
+  const passes = renderPasses(options.passes, cpu, options.target?.mode === 'only', transparentToon, options.target?.mode === 'visible', settings.shader)
+  const request = { ...base, fps, passes, focus: bakeSettings(passes, options.focus), ao: aoSettings(passes, options.ao), transparentToon, target: options.target && resolveTarget(model, options.target),
     environment: base.environment && { ...base.environment, visible: background === 'hdri' } }
   const cameras = new Map(model.sceneObjects?.objects.filter(c => c.kind === 'camera' && c.renderable !== false).map(c => [c.id,c.name]))
   if (options.shots) {

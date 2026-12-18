@@ -71,7 +71,7 @@ export async function submitDesktopRender(host: MCPHost, desktop: DesktopRenderH
     return { desktop: { outputId, projectKey, layerId, documentEpoch }, revision: request.revision,
       shaderReport:shaderReport(request.settings), settings: request.settings, timeMs: request.startMs, cameraId: request.cameraId, renderer: request.renderer,
       background: request.settings.device === 'cpu' || request.transparentToon ? 'transparent' : request.environment?.visible ? 'hdri' : 'opaque',
-      passes: request.passes, target: request.target, shots: request.shots, frameCount: request.frameCount, fps: request.fps, range: request.range }
+      passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, shots: request.shots, frameCount: request.frameCount, fps: request.fps, range: request.range }
   } catch (error) {
     if (outputId) await api.cancel(...scope, outputId).catch(() => undefined)
     throw error

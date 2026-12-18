@@ -20,6 +20,8 @@ export interface DesktopRenderRequest {
   revision: number
   environment: ModelEnvironment | null
   passes?: readonly import('@/lib/model3d/render/renderPasses').RenderPass[]
+  focus?: import('@/lib/model3d/render/renderComposition').RenderFocus
+  ao?: { radius: number; samples: number }
   transparentToon?: boolean
   target?: ModelRenderTarget
   cameraId?: string
@@ -83,7 +85,7 @@ interface DesktopRenderApi extends Partial<DesktopFrameStream>, Partial<Omit<Des
   removeMany(...args: [...RenderScope, string[]]): Promise<{ removed: string[]; blocked: { id: string; reason: string }[] }>
   temporarySize(...scope: RenderScope): Promise<number>
   live(...args: [...RenderScope, jobId: string, after?: string]): Promise<DesktopRenderLiveFrame | null>
-  frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail' | import('@/lib/model3d/render/renderPasses').DataPass | 'maskCoverage' | { thumbnail: import('@/lib/model3d/render/renderPasses').DataPass }]): Promise<Uint8Array>
+  frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail' | import('@/lib/model3d/render/renderComposition').FrameVariant | import('@/lib/model3d/render/renderPasses').DataPass | 'maskCoverage' | { thumbnail: import('@/lib/model3d/render/renderPasses').DataPass }]): Promise<Uint8Array>
   sample(...args: [...RenderScope, jobId: string, index: number, pass: import('@/lib/model3d/render/renderPasses').DataPass,
     x: number, y: number]): Promise<{value: number | number[]; identity?: string[]; unit: string}>
   exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number, ({from:number; count:number; name:string} & VideoOptions)?]): Promise<{ name: string } | null>
