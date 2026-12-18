@@ -71,7 +71,9 @@ When updating an existing key at the same time, omit easing unless changing it i
 ## Preview, refine and deliver
 
 For video in Desktop use `render_2d` with an explicit container and codec. Choose
-`includeAudio:true` only for an authored stereo mix. For a retained 3D job,
+`includeAudio:true` only for an authored stereo mix. For Desktop file output,
+plan with `encodingMethod:"saved",previewOnly:true`. Use `"direct"` only
+when the user wants to skip recovery frames. For a retained 3D job,
 read its current `outputRevision` first. See [delivery profiles](references/media-and-output.md#delivery-profiles).
 
 For visual claims, inspect actual `render_preview` PNGs at the focus time and relevant key times. Check text fit, contrast, occlusion and timing around reveals, peak movement, transitions and loop boundaries. Use `evaluate_frame` for values. Report the scene revision, preview times and observations. If the request was read-only, stop after answering.

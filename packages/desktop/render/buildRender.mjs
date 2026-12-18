@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
+import { bundleCapture } from './transparentToon.mjs'
 import { buildMediaTool } from './buildMediaTool.mjs'
 import toolPaths from './toolPaths.cjs'
 
@@ -47,8 +48,7 @@ async function bundle3D(source, output) {
   await Promise.all([
     ...['blend-worker', 'scene-import-worker', 'render-prepare-worker'].map(name => buildNode(join(companion, `${name}.ts`), `${name}.cjs`)),
     buildNode(join(here, 'renderVendor.mjs'), 'renderVendor.cjs'),
-    build({ entryPoints: [join(here, 'capture.mjs')], outfile: join(output, 'gpu-renderer.js'), bundle: true,
-      alias: { 'chorono-render-source': source }, platform: 'browser', format: 'esm', target: 'chrome140' }),
+    bundleCapture(source, output),
     ...['gpu.html', 'gpu-preload.cjs'].map(name => copyFile(join(source, 'cli', name), join(output, name))),
     cp(join(source, 'node_modules/@3mfconsortium/lib3mf'), join(output, 'node_modules/@3mfconsortium/lib3mf'), { recursive: true }),
   ])

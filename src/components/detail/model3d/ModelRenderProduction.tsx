@@ -9,7 +9,7 @@ import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { planModelRenderSequence, type ModelRenderShot } from '@/lib/model3d/render/modelRenderSequence'
 import { ModelRenderLayers } from './ModelRenderLayers'
-import { deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { supportsTransparentToon, deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderShots, type RenderCameraOption } from './ModelRenderShots'
 import { ModelRenderSequencePreview, type RenderSequenceSample } from './ModelRenderSequencePreview'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -75,6 +75,9 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const [rangeEnd, setRangeEnd] = useState<number>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [gpuAlpha,setGpuAlpha] = useState(false)
+  const canUseGpuAlpha = supportsTransparentToon(settings,renderer)
+  const transparentToon = canUseGpuAlpha && gpuAlpha
   const [hdrError, setHdrError] = useState('')
   const [busy, setBusy] = useState(false)
   const [pickingHdr, setPickingHdr] = useState(false)
@@ -88,6 +91,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     if (saved.shots) setShots(saved.shots.map(({ cameraId, firstFrame, lastFrame }) => ({ cameraId, firstFrame, lastFrame })))
     setRenderScope(saved.target?.mode ?? 'scene')
     setJobCamera(saved.cameraId ?? '')
+    setGpuAlpha(!!saved.transparentToon)
     setPasses(deliveredPasses(saved))
     setRequestedTime(saved.startMs)
     setAutoSave(saved.autoSave ?? false)
@@ -98,11 +102,11 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   }, [source.recall])
   const target = renderScope !== 'scene' && source.selectedModel ? { ...source.selectedModel, mode: renderScope } : undefined
   const scopeError = renderScope !== 'scene' && !target ? 'Choose a model in Scene Explorer.'
-    : target?.mode === 'only' && renderer !== 'cpu-embree' ? 'Choose CPU · Embree for a transparent model render.' : ''
+    : target?.mode === 'only' && renderer !== 'cpu-embree' && !transparentToon ? 'Choose Transparent · GPU Toon or CPU · Embree.' : ''
   const cameraId = jobCamera || source.cameraId
   const camera = cameras.find(item => item.id === cameraId && item.renderable !== false)
   const cameraError = jobCamera ? (camera ? '' : 'The camera for this job is unavailable.') : cameraBlocker
-  const background = settings.device === 'cpu' ? 'transparent' : env.visible && env.hdrHash ? 'hdri' : 'opaque'
+  const background = transparentToon ? 'gpu-alpha' : settings.device === 'cpu' ? 'transparent' : env.visible && env.hdrHash ? 'hdri' : 'opaque'
   const sequence = range === 'animation'
   const cameraSequence = range === 'camera-sequence'
   const lastSourceFrame = source.durationMs > 0 ? Math.max(0, Math.ceil(source.durationMs * fps / 1000) - 1) : 1799
@@ -119,8 +123,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only')
-  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Alpha requires CPU and Mask requires Selected model.' : ''
+  const available = supportedPasses(settings.device === 'cpu' || transparentToon, renderScope === 'only')
+  const passError = passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Alpha requires transparent output and Mask requires Selected model.' : ''
   const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
@@ -145,7 +149,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       capture = await source.prepareCapture(shotOutput ? toMs(first) : startMs, fps,
         shotOutput ? last - first + 1 : count, controller.signal, target)
       controller.signal.throwIfAborted()
-      id = await api.begin(...source.scope, { settings, renderer, fps, passes, frameCount: count,
+      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, frameCount: count,
         modelSourceHash: capture.modelSourceHash,
         revision: source.revision, startMs: shotOutput ? toMs(shotOutput[0].firstFrame) : startMs,
         cameraId: cameraSequence ? undefined : cameraId, target, range, shots: shotOutput,
@@ -230,13 +234,18 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             ? <p className={styles.hint}>{source.selectedModel.name}</p>
             : <button type="button" className={styles.button} onClick={source.onChooseModel}>Open Scene Explorer</button>)}
           <label className={styles.field}>Background
-            <select value={background} onChange={event => onBackground(event.target.value as typeof background)}>
+            <select value={background} onChange={event => {
+              const value=event.target.value as typeof background
+              setGpuAlpha(value==='gpu-alpha')
+              onBackground(value==='gpu-alpha'?'opaque':value)
+            }}>
+              <option value="gpu-alpha" disabled={!canUseGpuAlpha}>Transparent · GPU Toon</option>
               <option value="transparent">Transparent · CPU</option>
               <option value="opaque" disabled={renderScope === 'only'}>Opaque · GPU</option>
               <option value="hdri" disabled={!env.hdrHash || renderScope === 'only'}>HDRI · GPU</option>
             </select>
           </label>
-          <p className={styles.hint}>{renderScope === 'only' ? 'Isolated models require Transparent · CPU.'
+          <p className={styles.hint}>{renderScope === 'only' ? 'Choose transparent CPU or WebGL2 Toon (Material or Ramp).'
             : 'Background selects the engine shown. Environment lighting stays active.'}</p>
         </div>
       </section>
@@ -270,7 +279,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
-      <ModelRenderLayers passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+      <ModelRenderLayers transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
         isolated={renderScope === 'only'} pixels={settings.width * settings.height} frames={count} />
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically

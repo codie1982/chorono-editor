@@ -55,10 +55,11 @@ const officialProfiles = new Set([
 function handleWindowOpen({ url, frameName }, allowPanels) {
   const target = new URL(url)
   if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
+    const export2d = frameName === 'chorono-panel-graphics-export2d'
     const particleGraph = frameName.endsWith('-graphics-particleGraph')
     const snapPanel = frameName.endsWith('-modeling-snap')
     return { action: 'allow', overrideBrowserWindowOptions: {
-      width: particleGraph ? 1220 : snapPanel ? 440 : 500, height: particleGraph ? 800 : snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
+      width: export2d ? 840 : particleGraph ? 1220 : snapPanel ? 440 : 500, height: export2d ? 720 : particleGraph ? 800 : snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
       backgroundColor: '#0b1220', title: 'Chorono Panel', autoHideMenuBar: true,
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }

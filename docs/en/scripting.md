@@ -161,6 +161,12 @@ Discover typed Wire source and destination addresses with `scene.wireParameters(
 
 ## Desktop render requests in MCP QuickJS
 
+For WebGL2 Toon PNGs, choose `device:"gpu"`, `shader:"toon"` and
+`toonProfile:"material"` or `"ramp"` in the complete settings. Request
+`background:"transparent"` for Alpha and `target.mode:"only"` for Mask.
+These are job options. QuickJS has no file access. Use MCP `render_2d`
+outside the script for 2D video with `encodingMethod:"saved"` or `"direct"`.
+
 Use one deferred host operation per script, separately from scene edits.
 `scene.render.capabilities(input)` checks a Desktop PNG request without
 starting it. Use `scene.render.start(input)` with the start_model3d_render

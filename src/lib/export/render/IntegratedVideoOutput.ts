@@ -9,14 +9,8 @@ import { OutputResources, editorOutputResources, type OutputScope } from '../res
 import { postSequence, type ChoronoRenderStatus } from '../choronoRender/ChoronoRenderBridge'
 import { renderSequenceOutput, type SequenceExportOptions, type SequenceProgress, type SequenceExportResult } from '../sequence/SequenceExportEngine'
 
-/** Size/rate bounds shared by Render Settings and the request. An incompatible
- * MP4 target retains the already supported PNG-sequence route. */
-export function integratedVideoLimit(width:number,height:number,fps:number,frames:number):string|undefined {
-  if (width < 32 || height < 32 || width > 4096 || height > 4096) return 'Video accepts dimensions from 32 to 4096 pixels.'
-  if (width % 2 || height % 2) return 'Video requires even pixel dimensions.'
-  if (!Number.isFinite(fps) || fps < 1 || fps > 120) return 'Video requires a frame rate between 1 and 120 FPS.'
-  if (frames > 1800) return 'Video accepts at most 1,800 frames.'
-}
+import { movieLimit as integratedVideoLimit } from '../../../../packages/desktop/render/moviePlan.cjs'
+export { integratedVideoLimit }
 
 interface VideoOptions extends Omit<SequenceExportOptions,'format'> {
   fps: number

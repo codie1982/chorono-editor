@@ -51,3 +51,13 @@ it('samples hidden masks at their own clip time, including inverted out-of-range
   clip.opacity = -1
   expect(() => validateRenderComposition(value, sources)).toThrow(/opacity/)
 })
+
+it('retains GPU alpha only on a transparent WebGL2 Toon manifest',()=>{
+  const settings={device:'gpu',renderer:'gpu-webgl2',shader:'toon',toonProfile:'material'}
+  const job={...object,settings,passVersion:1,transparentToon:true}
+  expect(deliveredPasses(job)).toEqual(object.passes)
+  expect(()=>deliveredPasses({...job,transparentToon:false})).toThrow()
+  expect(()=>deliveredPasses({...job,target:undefined})).toThrow()
+  for(const wrong of [{shader:'pbr'},{toonProfile:'legacy'},{renderer:'gpu-webgpu-clustered'}])
+    expect(()=>deliveredPasses({...job,settings:{...settings,...wrong}})).toThrow()
+})

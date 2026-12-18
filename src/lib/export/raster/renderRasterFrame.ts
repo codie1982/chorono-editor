@@ -13,6 +13,7 @@ import {assertRasterLayerSupport} from './assertRasterLayerSupport'
 import {resolveRasterTarget} from './RasterTarget'
 
 interface RasterFrameSource {
+  surfaces?: import('../../render/resources/CanvasSurfacePool').CanvasSurfaceProvider
   /** Borrow already-prepared typed particle frames; the caller retains their resource pin through encoding settlement. */
   particleFrames?: ParticleFrameBindings
   /** Exact delivery dimensions for preview adapters. */
@@ -33,6 +34,19 @@ interface RasterFrameSource {
  */
 export async function renderRasterFrame(scene:ChronoScene,opts:RasterExportOptions,scope:OutputScope,
   signal?:AbortSignal,media?:VisualMediaSession,source:RasterFrameSource={}):Promise<RasterExportResult>{
+  return withRasterSurface(scene,opts,scope,signal,media,source,async(canvas,warnings)=>{
+    const encoded=await encodeOutputCanvas(scope,canvas,opts.format,opts.quality??0.92,signal,source.maxEncodedBytes)
+    scope.check(signal)
+    return {blob:encoded.value,width:canvas.width,height:canvas.height,
+      filename:`${scene.composition.id||'scene'}.${RASTER_EXTENSION[opts.format]}`,warnings}
+  })
+}
+
+/** Borrow the full composed surface until consumption settles. Raw and image
+ * delivery share evaluation, background, resolution and downsampling. */
+export async function withRasterSurface<T>(scene:ChronoScene,opts:RasterExportOptions,scope:OutputScope,
+  signal:AbortSignal|undefined,media:VisualMediaSession|undefined,source:RasterFrameSource,
+  consume:(canvas:HTMLCanvasElement,warnings:string[])=>Promise<T>):Promise<T>{
   scope.check(signal)
   assertRasterLayerSupport(scene)
   const baseW=scene.composition.width,baseH=scene.composition.height
@@ -48,7 +62,8 @@ export async function renderRasterFrame(scene:ChronoScene,opts:RasterExportOptio
   if(background==='transparent'&&!RASTER_SUPPORTS_ALPHA[opts.format]){
     background={color:'#ffffff'};warnings.push(`${opts.format.toUpperCase()} has no alpha channel — transparent background exported as white.`)
   }
-  const base=acquireOutputCanvas(scope,target.working.width,target.working.height)
+  const surface = (width:number,height:number) => source.surfaces?.acquire(width,height) ?? acquireOutputCanvas(scope,width,height)
+  const base=surface(target.working.width,target.working.height)
   let resized:ReturnType<typeof acquireOutputCanvas>|undefined
   try{
     if(target.backing)base.context.scale(target.backing.scaleX,target.backing.scaleY)
@@ -59,13 +74,11 @@ export async function renderRasterFrame(scene:ChronoScene,opts:RasterExportOptio
       scope.check(signal)
       let canvas=base.canvas
       if(target.resize){
-        resized=acquireOutputCanvas(scope,outW,outH)
+        resized=surface(outW,outH)
         if(output){resized.context.imageSmoothingEnabled=true;resized.context.imageSmoothingQuality='high'}
         resized.context.drawImage(base.canvas,0,0,outW,outH);canvas=resized.canvas
       }
-      const encoded=await encodeOutputCanvas(scope,canvas,opts.format,quality,signal,source.maxEncodedBytes)
-      scope.check(signal)
-      return {blob:encoded.value,width:outW,height:outH,filename:`${scene.composition.id||'scene'}.${RASTER_EXTENSION[opts.format]}`,warnings}
+      return consume(canvas,warnings)
     },media)
   }finally{resized?.release();base.release()}
 }

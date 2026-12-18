@@ -5,15 +5,13 @@ const {mixBytes, validateMix} = require('./audioPayload.cjs')
 const {videoProfile} = require('./videoProfiles.cjs')
 const {encodeVideo} = require('./videoEncoder.cjs')
 const {stageFrames} = require('./frameStage.cjs')
-const {MAX_OUTPUT_BYTES} = require('./passes.cjs')
+const {movieLimit} = require('./moviePlan.cjs')
 
 /** Bound the bytes arriving through the isolated desktop bridge. Requests
  * contain no paths. Profile and payload checks happen before any file IO. */
 function validateStream(request) {
   const {version,width,height,frameCount,fps,format,sampleRate,durationMs,audio,maxBytes} = request ?? {}
-  if (version !== 1 || ![width,height].every(n=>Number.isInteger(n)&&n>=32&&n<=4096&&n%2===0) ||
-      !Number.isFinite(fps) || fps<1 || fps>120 || !Number.isInteger(frameCount) || frameCount<1 || frameCount>1800 ||
-      width*height*frameCount*4 > MAX_OUTPUT_BYTES || !Number.isSafeInteger(maxBytes) ||
+  if (version !== 1 || movieLimit(width,height,fps,frameCount) || !Number.isSafeInteger(maxBytes) ||
       maxBytes<32 || maxBytes>128*1024**2)
     throw new Error('Invalid or oversized video stream.')
   const profile=videoProfile(format,request)

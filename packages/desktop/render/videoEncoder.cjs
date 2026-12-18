@@ -5,18 +5,22 @@ const {profiles,qualityLevels,videoProfile}=require('./videoProfiles.cjs')
 
 /** Keep bounded diagnostics. Cancellation settles only after child streams
  * close, so cleanup can never race an encoder still writing the target. */
-function ffmpeg(runtime,args,signal) {
+function ffmpeg(runtime,args,signal,options={}) {
   signal.throwIfAborted()
   return new Promise((resolve,reject)=>{
     const child=spawn(nativeTool(runtime,'ffmpeg'),['-hide_banner','-nostdin','-n',...args],
-      {windowsHide:true,stdio:['ignore','pipe','pipe']})
+      {windowsHide:true,stdio:[options.input?'pipe':'ignore','pipe','pipe']})
     let data='',diagnostic='',failure,kill
     const stop=()=>{
       child.kill('SIGTERM')
       kill=setTimeout(()=>child.kill('SIGKILL'),2000)
     }
     signal.addEventListener('abort',stop,{once:true})
-    child.stdout.on('data',b=>{data=(data+b).slice(-262144)})
+    if(options.input) {
+      child.stdin.on('error',e=>{failure=e})
+      options.input(child.stdin)
+    }
+    child.stdout.on('data',b=>{if(options.count)options.count(b.length);else data=(data+b).slice(-262144)})
     child.stderr.on('data',b=>{diagnostic=(diagnostic+b).slice(-2048)})
     child.once('error',e=>{failure=e})
     child.once('close',code=>{
@@ -54,8 +58,10 @@ async function encodeVideo(runtime,source,target,format,options,signal) {
   if(width%2||height%2)throw new Error('Video requires even pixel dimensions.')
   const active=(await videoCapabilities(runtime)).find(p=>p.format===format&&p.codec===profile.codec)
   if(!active||wav&&!active.audio)throw new Error('This video or audio profile is unavailable in the packaged encoder.')
-  const args=['-v','error','-xerror','-framerate',rate,'-start_number',String(source.from??0),'-start_number_range','1',
-    '-i',join(directory,source.imported?'frame%03d.png':'frame_%06d.png')]
+  const args=['-v','error','-xerror','-framerate',rate]
+  if(source.input)args.push('-f','rawvideo','-pixel_format','rgba','-video_size',width+'x'+height,'-i','pipe:0')
+  else args.push('-start_number',String(source.from??0),'-start_number_range','1',
+    '-i',join(directory,source.imported?'frame%03d.png':'frame_%06d.png'))
   if(wav)args.push('-i',wav,'-map','0:v:0','-map','1:a:0','-c:a',profile.audio,'-b:a','192k','-ac','2')
   else args.push('-an','-frames:v',String(frameCount))
   args.push('-vf','format=gbrap,premultiply=inplace=1,format=yuv420p','-c:v',profile.encoder,'-threads','2')
@@ -67,13 +73,26 @@ async function encodeVideo(runtime,source,target,format,options,signal) {
     args.push('-crf',String(qualityLevels[profile.quality]+(profile.codec==='vp9'?8:0)))
     if(profile.codec==='vp9')args.push('-b:v','0')
   }
-  await ffmpeg(runtime,[...args,'-f',format,target],signal)
+  const started=performance.now()
+  await ffmpeg(runtime,[...args,'-f',format,target],signal,{input:source.input})
+  const encoded=performance.now()
   // Reopen and require every requested stream. Check actual decoded frames,
   // including partial outputs whose container header looks complete.
   const progress=await ffmpeg(runtime,['-v','error','-xerror','-i',target,'-map','0:v:0',...(wav?['-map','0:a:0']:[]),
     '-fps_mode','passthrough','-progress','pipe:1','-f','null','-'],signal)
   const frames=Array.from(progress.matchAll(/^frame=(\d+)/gm)).at(-1)
   if(Number(frames?.[1])!==frameCount)throw new Error('Incomplete video output.')
+  let audioFrames
+  if(wav&&source.audioFrames){
+    let bytes=0
+    await ffmpeg(runtime,['-v','error','-xerror','-i',target,'-map','0:a:0','-ac','2','-f','s16le','pipe:1'],signal,
+      {count:n=>{bytes+=n}})
+    audioFrames=bytes/4
+    // AAC packets may add a final 1024-sample block of padding.
+    if(!audioFrames||audioFrames<source.audioFrames-1||audioFrames>source.audioFrames+1024)
+      throw Error('Unexpected decoded audio length.')
+  }
+  source.measured?.({encodeMs:encoded-started,verifyMs:performance.now()-encoded,audioFrames})
   return profile
 }
 module.exports={videoCapabilities,encodeVideo}

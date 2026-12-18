@@ -1,4 +1,4 @@
-const { ipcMain, dialog, nativeImage, shell } = require('electron')
+const { app, ipcMain, dialog, nativeImage, shell } = require('electron')
 const { existsSync } = require('node:fs')
 const { mkdir, realpath } = require('node:fs/promises')
 const { createHash, randomUUID } = require('node:crypto')
@@ -8,6 +8,8 @@ const { deliveredPasses } = require('./passes.cjs')
 const { RenderJobs } = require('./jobs.cjs')
 const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
+const { beginMovieFile } = require('./movieFile.cjs')
+const { recoveryInfo, recoveryRoot } = require('./movieRecovery.cjs')
 const { beginFrameStream } = require('./frameStream.cjs')
 
 const COMPOSITION_LIMIT = 256 * 1024
@@ -83,11 +85,16 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     const current = { controller: new AbortController(), token: randomUUID(), stream }
     delivery = current
     try {
-      current.session = stream
+      current.session = stream === 'file'
+      ? await beginMovieFile({ vendor, runtime, profile, memory: () => app.getAppMetrics().reduce((sum,p)=>sum+p.memory.workingSetSize*1024,0), pick: async (defaultPath, format) => {
+        const result = await dialog.showSaveDialog(window, { defaultPath, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
+        return result.canceled ? null : result.filePath
+      } }, request, current.controller.signal)
+      : stream
       ? await beginFrameStream(vendor, runtime, request, current.controller.signal)
       : await beginCompositeDelivery(window, vendor, runtime, request, current.controller.signal)
       current.controller.signal.throwIfAborted()
-      if (current.session) return current.token
+      if (current.session) return stream === 'file' ? {token:current.token,...current.session.info} : current.token
       delivery = undefined
       return null
     } catch (error) {
@@ -242,8 +249,22 @@ function registerRender({ window, origin, runtime, profile, projects }) {
       } finally { delivery = undefined }
     },
     beginComposite: request => beginDelivery(request, false),
+    beginMovieFile: request => beginDelivery(request, 'file'),
+    movieRecovery: async (key, action, index) => {
+      if (action === 'clear' && delivery) throw Error('Wait for delivery before clearing frames.')
+      if (action === 'preview') {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= 72000) throw Error('Invalid frame number.')
+        const bytes = await readBounded(join(await recoveryRoot(profile,key),vendor.frameName(index)),72*1024**2)
+        const image = nativeImage.createFromBuffer(bytes)
+        if (image.isEmpty()) throw Error('Unreadable frame.')
+        return image.resize({width:240}).toDataURL()
+      }
+      return recoveryInfo(profile,key,action === 'clear')
+    },
+    putMovieAudio: (token, offset, bytes) => compositeOperation(token, session => session.audio(offset, bytes)),
+    finishMovieFile: token => compositeOperation(token, session => session.finish(), true, 'file'),
     beginFrameStream: request => beginDelivery(request, true),
-    putComposite: (token, index, bytes) => compositeOperation(token, session => session.put(index, bytes)),
+    putComposite: (token, index, bytes, timeMs) => compositeOperation(token, session => session.put(index, bytes, timeMs)),
     finishComposite: token => compositeOperation(token, session => session.finish(), true),
     finishFrameStream: token => compositeOperation(token, session => session.finish(), true, true),
     getComposition: async (project, scene) => readComposition(await scope(project, scene)),

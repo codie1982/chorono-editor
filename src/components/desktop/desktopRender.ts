@@ -1,3 +1,4 @@
+import type { DesktopMovieFile } from '@/lib/export/render/DesktopMovieFile'
 import type { DesktopFrameStream } from '@/lib/export/render/DesktopFrameStream'
 import type { ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
@@ -19,6 +20,7 @@ export interface DesktopRenderRequest {
   revision: number
   environment: ModelEnvironment | null
   passes?: readonly import('@/lib/model3d/render/renderPasses').RenderPass[]
+  transparentToon?: boolean
   target?: ModelRenderTarget
   cameraId?: string
   cameraName?: string
@@ -63,7 +65,7 @@ export interface VideoOptions {
   bitrateKbps?: number
 }
 export interface VideoCapability {format:string;codec:string;audio:boolean}
-interface DesktopRenderApi extends Partial<DesktopFrameStream> {
+interface DesktopRenderApi extends Partial<DesktopFrameStream>, Partial<Omit<DesktopMovieFile,'putComposite'|'cancelExport'>> {
   videoProfiles():Promise<VideoCapability[]>
   importScene(): Promise<{ name: string; bytes: Uint8Array; warnings: string[] } | null>
   formats(): Promise<string[]>
@@ -95,6 +97,13 @@ export function desktopRender(): DesktopRenderApi | undefined {
   return typeof window === 'undefined' ? undefined : (window as Window & { choronoRender?: DesktopRenderApi }).choronoRender
 }
 
+
+/** Expose the file route only when every v2 operation is available. */
+export function desktopMovieFile(): DesktopMovieFile | undefined {
+  const host=desktopRender()
+  if(host?.beginMovieFile&&host.finishMovieFile&&host.movieRecovery&&host.putMovieAudio)
+    return host as DesktopMovieFile
+}
 
 /** Older preloads can still use the bounded ZIP transport. Only advertise a
  * stream when the native host has the complete, cancellable operation. */

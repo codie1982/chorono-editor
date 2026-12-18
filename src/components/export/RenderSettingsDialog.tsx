@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import type { AssetElementMap } from '@/lib/renderer'
 import {
@@ -27,7 +27,11 @@ import { useOutputOperation } from './hooks/useOutputOperation'
 import { RenderPreview } from './RenderPreview'
 import { resolveRasterTarget, type FinalRenderProfile } from '@/lib/export/raster/RasterTarget'
 import { acquireIntegratedVideo, integratedVideoLimit } from '@/lib/export/render/IntegratedVideoOutput'
-import { desktopFrameStream } from '@/components/desktop/desktopRender'
+import { assetSourcePool } from '@/lib/asset/sources'
+import { editorOutputResources } from '@/lib/export/resources'
+import { MovieFileFields } from './MovieFileFields'
+import { movieFileInScope,movieSourceKey,sampleMovie,type MovieOptions } from '@/lib/export/render/DesktopMovieFile'
+import { desktopFrameStream,desktopMovieFile } from '@/components/desktop/desktopRender'
 import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import { selectRenderTimelines } from '@/lib/export/render/RenderTimelineSelection'
 import { resolveSequenceFramePlan, videoDurationWarning } from '@/lib/export/sequence/SequenceFramePlan'
@@ -113,18 +117,23 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
   const height = Math.round(scene.composition.height * scale)
   let videoFrames=0
   let rangeError:string|null=null
-  try{videoFrames=resolveSequenceFramePlan(duration,fps,range).frameCount}
+  try{videoFrames=resolveSequenceFramePlan(duration,fps,range,Number.MAX_SAFE_INTEGER).frameCount}
   catch(error){rangeError=error instanceof Error?error.message:String(error)}
   const selectedFrames = intent === 'still' ? 1 : videoFrames
   const frameLimit = !integrated && resolvedBackend === 'chorono' ? CHORONO_MAX_FRAMES : BUILTIN_MAX_FRAMES
   const movie=integrated&&intent==='video'&&!sequence
+  const fileHost = movie ? desktopMovieFile() : undefined
+  const [method,setMethod] = useState<MovieOptions['method']>('saved')
+  const [sourceKey,setSourceKey] = useState<string>()
+  const [repair,setRepair] = useState<number>()
+  const [estimate,setEstimate] = useState<Awaited<ReturnType<typeof sampleMovie>>>()
   const timing=movie&&videoDurationWarning(end-startTimeMs,videoFrames,fps)
   const frameRate=(value:number)=>setFps(Math.min(120,Math.max(1,integrated?value:Math.round(value))))
-  const mix=useMemo(()=>videoMixStatus(renderScene,startTimeMs,end),[renderScene,startTimeMs,end])
+  const mix=useMemo(()=>videoMixStatus(renderScene,startTimeMs,end,!!fileHost),[renderScene,startTimeMs,end,fileHost])
   const audioIssue=includeAudio?(mix.error||(!video.profile?.audio?'Audio encoder unavailable. Choose another format or export WAV separately.':
     container==='webm'&&sampleRate!==48000?'Choose 48 kHz for WebM.':'')):''
   const fallback = movie ? status?.available
-    ? integratedVideoLimit(width,height,fps,videoFrames) : status?.message : undefined
+    ? integratedVideoLimit(width,height,fps,videoFrames,!!fileHost) : status?.message : undefined
   const background: RasterBackground = transparent ? 'transparent' : 'scene'
   let canvasBytes = 0
   let targetError: string | null = null
@@ -135,9 +144,22 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
     ? `Chorono Render accepts dimensions up to ${CHORONO_MAX_DIMENSION} px.`
     : !integrated && resolvedBackend === 'chorono' && intent === 'video' && (width % 2 !== 0 || height % 2 !== 0)
       ? 'MP4 requires even pixel dimensions. Choose another scale or composition size.'
-      : intent === 'video' && videoFrames > frameLimit
+      : !fileHost && intent === 'video' && videoFrames > frameLimit
         ? `${resolvedBackend === 'chorono' ? 'Chorono Render' : 'Built-in renderer'} accepts at most ${frameLimit} frames; this render has ${videoFrames}.`
         : null)
+
+  useEffect(()=>{
+    setSourceKey(undefined)
+    setRepair(undefined)
+    let current=true
+    if (fileHost&&method==='saved') {
+      void movieSourceKey(renderScene,{fps,scale,background,profile,startTimeMs,endTimeMs:end}).then(
+        key=>{if(current)setSourceKey(key)},e=>{if(current)setError(String(e))})
+    }
+    return ()=>{current=false}
+  },[fileHost,method,renderScene,fps,scale,background,profile,startTimeMs,end])
+  useEffect(()=>{setEstimate(undefined)},[renderScene,method,fps,scale,profile,background,startTimeMs,end,
+    container,video.options.codec,video.options.quality,video.options.bitrateKbps,includeAudio,sampleRate,fileHost])
 
   const fail = (message: string) => {
     setPhase('idle')
@@ -145,13 +167,58 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
     onError?.(message)
   }
 
+  const thumb = useRef<HTMLCanvasElement>(null)
+  const [receipt, setReceipt] = useState('')
+  const started = useRef(0)
+  /** Copy only the last acknowledged frame before the output slot is reused. */
+  function onDelivered(number: number, timeMs: number, canvas: HTMLCanvasElement) {
+    const target = thumb.current
+    if (!target) return
+    const ratio = Math.min(140 / canvas.width, 80 / canvas.height)
+    target.width = Math.max(1, Math.round(canvas.width * ratio))
+    target.height = Math.max(1, Math.round(canvas.height * ratio))
+    target.getContext('2d')?.drawImage(canvas, 0, 0, target.width, target.height)
+    const eta = Math.ceil((performance.now() - started.current) * (videoFrames-number) / number / 1000)
+    setReceipt(`Delivered #${number} · ${timeMs.toFixed(1)} ms` + (eta > 0 ? ` · ~${eta}s of frames left` : ''))
+  }
+
+  /** Route both tests and final delivery through the same managed operation. */
+  async function runFile(test:boolean) {
+    if(!fileHost||validation)return
+    setError('')
+    setReceipt('')
+    started.current=performance.now()
+    setPhase('rendering')
+    const options:MovieOptions={fps,scale,profile,background,startTimeMs,endTimeMs:end,method,
+      name:sessionFilename('movie.'+container).replace(/\.[^.]+$/,''),
+      repairFrom:method==='saved'?repair:undefined,onDelivered,onFinishing:()=>setPhase('transferring'),
+      delivery:{format:container,...video.options,...(includeAudio?{sampleRate}:{})}}
+    if(test){
+      await operation.run((signal,report)=>assetSourcePool.withAssets(renderScene.assets,()=>editorOutputResources.run(
+        (scope,native)=>sampleMovie(fileHost,renderScene,options,scope,native,report),{signal})),
+      lease=>{setEstimate(lease.value);setPhase('idle')},fail)
+      return
+    }
+    await operation.run((signal,report)=>assetSourcePool.withAssets(renderScene.assets,()=>editorOutputResources.run(
+      (scope,native)=>movieFileInScope(fileHost,renderScene,options,'picker',scope,native,report),{signal,movieFile:true})),
+    lease=>{
+      const {format,frameCount,name,warnings}=lease.value
+      onCompleted?.({backend:'chorono',intent:'video',artifact:format,frameCount,filename:name},warnings)
+      onClose()
+      return {format,stage:'handoff'}
+    },fail,'video')
+  }
+
   /** Render with the selected backend. Built-in output downloads immediately;
    * Chorono output transfers a managed PNG archive for final PNG/MP4 finishing. */
   async function handleRender() {
     if (!backend || connection === 'checking' || validation) return
+    started.current = performance.now()
+    setReceipt('')
     setPhase('rendering')
     setError('')
 
+    if (fileHost) return runFile(false)
     if (resolvedBackend === 'builtin' && intent === 'still') {
       await operation.run(signal => acquireRasterImage(renderScene, assets, {
         format: 'png', timeMs: Math.max(0, currentTimeMs), scale, background, profile,
@@ -166,7 +233,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
     if(integrated){
       await operation.run((signal,report)=>acquireIntegratedVideo(renderScene,{
-        ...range,fps,scale,background,profile,encoder:sequence?undefined:status,frameStream:desktopFrameStream(),
+        ...range,onDelivered,fps,scale,background,profile,encoder:sequence?undefined:status,frameStream:desktopFrameStream(),
         delivery:sequence?undefined:{format:container,...video.options,...(includeAudio?{sampleRate}:{})},
         onFinishing:()=>setPhase('transferring'),
       },{signal},report),lease=>{
@@ -183,7 +250,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
     if (backend === 'builtin') {
       await operation.run((signal, report) => acquireSequence(renderScene, assets, {
-        ...range,format: 'png', fps, scale, background, profile,
+        ...range,onDelivered,format: 'png', fps, scale, background, profile,
       }, { signal }, report), lease => {
         const filename = sessionFilename(lease.value.filename)
         downloadOutput(lease, value => value.blob, filename)
@@ -195,6 +262,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
     await operation.run((signal, report) => acquireSequence(renderScene, assets, {
       format: 'png', fps, scale, background, profile,
+      onDelivered,
       ...(intent === 'still' ? { startTimeMs: Math.max(0, currentTimeMs), frameCount: 1 } : range),
     }, { signal }, report), async (lease, context) => {
       setPhase('transferring')
@@ -316,6 +384,9 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
       {movie&&<fieldset disabled={busy} className="mb-4 grid gap-2 rounded border border-slate-700 p-3">
         <legend className="px-1 text-xs text-slate-300">Video settings</legend>
+        <p className="text-xs tabular-nums text-slate-300">{videoFrames.toLocaleString('en-US')} frames · {(width*height*4/1024**2).toFixed(2)} MiB per frame · {(canvasBytes/1024**2).toFixed(2)} MiB of drawing surfaces</p>
+        {fileHost&&<MovieFileFields host={fileHost} sourceKey={sourceKey} busy={busy} method={method} change={setMethod}
+          repair={repair} select={setRepair} measure={()=>void runFile(true)} estimate={estimate} disabled={busy||!!validation}/>}
         <VideoFields format={container} change={setContainer} video={video} disabled={busy}/>
         <label className="flex min-h-8 items-center gap-2 text-xs text-slate-100">
           <input type="checkbox" checked={includeAudio} onChange={e=>setIncludeAudio(e.target.checked)}/> Include audio
@@ -370,7 +441,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
       </details>}
 
       <div className="mb-3 text-[11px] leading-4 text-gray-400">
-        {selectedFrames.toLocaleString()} PNG {selectedFrames === 1 ? 'frame' : 'frames'} · {width} × {height}
+        {selectedFrames.toLocaleString()} {fileHost&&method==='direct'?'RGBA':'PNG'} {selectedFrames === 1 ? 'frame' : 'frames'} · {width} × {height}
         {intent === 'still' ? ` · playhead ${Math.max(0, currentTimeMs).toFixed(0)} ms` : ` · ${fps} FPS`}
         {intent==='video'&&` · ${(Math.max(0,end-startTimeMs)/1000).toFixed(2)} s`}
         {canvasBytes>0&&` · ${(canvasBytes/1024**2).toFixed(1)} MiB frame surfaces`}
@@ -385,6 +456,10 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
             : 'The built-in renderer downloads a PNG sequence ZIP. Start Chorono Render to finish an MP4.'}</p>
       </div>
 
+      <div hidden={!receipt || (!busy && !error)} className="mb-2 text-xs text-slate-300">
+        <canvas ref={thumb} className="mr-2 inline-block align-middle" aria-label="Last delivered frame"/>
+        {receipt}
+      </div>
       {busy && <div className="mb-2" role="status" aria-live="polite">
         <div className="h-2 overflow-hidden rounded bg-gray-800" role="progressbar"
           aria-label={phase === 'transferring' ? integrated?'Encoding video':'Sending frames to Chorono Render' : 'Rendering frames'}

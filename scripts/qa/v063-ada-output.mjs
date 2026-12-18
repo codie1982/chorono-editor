@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {readFile,stat,writeFile} from 'node:fs/promises'
 import {basename,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {chooseCommand,openExportFormat,saveProject} from '../../packages/desktop/smoke.mjs'
+import {chooseCommand,openExportFormat,saveProject,selectTestOutput,waitForExportClose} from '../../packages/desktop/smoke.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 
@@ -51,7 +51,7 @@ export async function openAda(page,source) {
 /** Exercise the real File → Export surface and save Electron's download.
  * ffprobe only reads the finished file. No external encoder is invoked. */
 export async function exportMovie({ctx:{application,page},dir,evidence}) {
-  const dialog=await openExportFormat(page,'Render')
+  const dialog=await openExportFormat(application,page,'Render')
   await dialog.getByText(/Chorono Render · Integrated .*FFmpeg/).waitFor()
   await dialog.getByLabel('Render timeline').selectOption('ada_timeline')
   await dialog.getByRole('combobox',{name:'Delivery format',exact:true}).selectOption('mp4')
@@ -62,20 +62,11 @@ export async function exportMovie({ctx:{application,page},dir,evidence}) {
   await dialog.getByText(/192 PNG frames/).waitFor()
   const button=dialog.getByRole('button',{name:'Render MP4',exact:true})
   await button.scrollIntoViewIfNeeded()
-  await page.screenshot({path:join(dir,'settings.png')})
+  await dialog.page().screenshot({path:join(dir,'settings.png')})
   const file=join(dir,'Ada-Gece-Lambasi-D3.mp4')
-  await application.evaluate(({BrowserWindow},path)=>{
-    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_e,item)=>item.setSavePath(path))
-  },file)
+  await selectTestOutput(application,file)
   await button.click()
-  for(let n=0;n<360;n++){
-    if(!await dialog.isVisible())break
-    const details=dialog.getByText('Render details',{exact:true})
-    if(await details.isVisible())throw Error(await dialog.locator('details').textContent())
-    if(n%5===0)console.log('video',await dialog.getByRole('progressbar').getAttribute('aria-valuenow',{timeout:500}).catch(()=>'-'))
-    await delay(1000)
-  }
-  assert.ok(!await dialog.isVisible(),'Export did not complete')
+  await waitForExportClose(dialog,360000)
   for(let n=0;n<100;n++){
     if(await stat(file).then(s=>s.size>32,()=>false))break
     await delay(200)

@@ -221,6 +221,13 @@ Tipli kaynakları ve hedefleri `scene.wireParameters(layerId)` ile okuyun. MCP�
 
 ## MCP QuickJS ile Desktop render
 
+WebGL2 Toon PNG için tam ayar nesnesinde `device:"gpu"`, `shader:"toon"`
+ve `toonProfile:"material"` veya `"ramp"` seçin. Alpha için
+`background:"transparent"`, Mask için ayrıca `target.mode:"only"` gerekir.
+Bu seçenekler render işine aittir. QuickJS dosya yazamaz. 2D filmi
+betik dışında MCP `render_2d` ile alın. `encodingMethod:"saved"` kareleri
+saklar. `"direct"` seçilirse kesinti sonrasında aralığı yeniden kodlamak gerekir.
+
 Her betikte tek bir [render isteği](model3d-mcp-render.md) çalıştırın.
 `scene.render.capabilities(input)` temel PNG kanallarını kontrol eder.
 `scene.render.start(input)` bir iş başlatır. `status`, `outputs`, `preview`,

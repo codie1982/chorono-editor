@@ -23,6 +23,6 @@ export async function withEditorReply(job:BridgeJob,host:MCPHost,sessionId:strin
     const body=outputJson(scope,{op:'reply',sessionId,jobId:job.id,result,error,...(errorData?{errorData}:{})},{maxBytes:LIMITS.requestBytes,maxChars:LIMITS.requestBytes})
     await consume(body.value,signal);scope.check(signal)
     return {error}
-  },{signal:options.signal})
+  },{signal:options.signal,movieFile:job.method==='render_2d'&&!!job.args.encodingMethod})
   try{return lease.value}finally{lease.release()}
 }

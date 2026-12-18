@@ -33,3 +33,16 @@ it('requires audible source material and does not promise video soundtrack decod
   scene.layers.push({id:'clip',type:'video',video:{assetId:'input'}} as typeof scene.layers[number])
   expect(videoMixStatus(scene,0,1000).error).toMatch(/soundtrack/)
 })
+
+it('plans file output without lifting inline limits or granting filesystem arguments',async()=>{
+  const {planDelivery}=await import('../videoDelivery')
+  const args={intent:'video',container:'mp4',encodingMethod:'direct',previewOnly:true,measurePerformance:true}
+  await validateToolCall('render_2d',args)
+  expect(planDelivery(args,600000,30,3840,2160,{explicit:true,sampleRate:48000}).summary)
+    .toMatchObject({frameCount:18000,audioBytes:115200044,frameBytes:33177600})
+  expect(()=>planDelivery({},600000,30,3840,2160)).toThrow(/pixel/)
+  expect(()=>inspectDelivery({...args,repairFromFrame:2})).toThrow(/saved/)
+  expect(()=>inspectDelivery({...args,previewOnly:false})).toThrow(/previewOnly/)
+  expect(()=>inspectDelivery(args,true)).toThrow(/Desktop/)
+  await expect(validateToolCall('render_2d',{...args,path:'/tmp/output'})).rejects.toThrow()
+})

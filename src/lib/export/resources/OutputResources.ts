@@ -37,8 +37,8 @@ export class OutputResources implements OutputAllocator {
   /** Run one outer output operation. The ready result owns every remaining
    * scope handle until its final independent consumer pin is released. Abort
    * discards a late result before freeing the slot; native work is always awaited. */
-  run<T>(work:(scope:OutputScope,signal:AbortSignal)=>Promise<T>,options:{signal?:AbortSignal}={}):Promise<ResourceLease<T>>{
-    return withPreparationDeadline('Output job',this.timeoutMs,options.signal,signal=>this.jobs.submit(async native=>{
+  run<T>(work:(scope:OutputScope,signal:AbortSignal)=>Promise<T>,options:{signal?:AbortSignal;movieFile?:boolean}={}):Promise<ResourceLease<T>>{
+    return withPreparationDeadline('Output job',options.movieFile?Math.max(this.timeoutMs,4*3600000):this.timeoutMs,options.signal,signal=>this.jobs.submit(async native=>{
       const scope=new OutputScope(this)
       return this.prepare(1,async()=>{try{return await work(scope,native)}catch(error){scope.dispose();throw error}},()=>1,()=>scope.dispose(),'derived',native)
     },{signal,discard:lease=>lease.release()}))

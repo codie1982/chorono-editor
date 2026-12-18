@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {copyFile,readFile} from 'node:fs/promises'
 import {expect} from 'playwright/test'
 import {unzipSync} from 'fflate'
-import {openExportFormat,resizeWindow} from '../../packages/desktop/smoke.mjs'
+import {openExportFormat,waitForExportClose,selectTestOutput} from '../../packages/desktop/smoke.mjs'
 import {waveform} from './testWaveform.mjs'
 
 /** Inspect the actual delivered streams independently of UI and MCP metadata. */
@@ -56,7 +56,7 @@ export async function exerciseDelivery({ctx,call,write,read,dir,record,finish,se
   assert.equal(mixed.audio.frames,144000)
   await copyFile(mixed.path,join(dir,'mix.mp4'))
   await record('mixed',{codec:mixed.codec,frames:mixed.frameCount,audio:mixed.audio})
-  const dialog=await openExportFormat(page,'Render')
+  const dialog=await openExportFormat(application,page,'Render')
   const format=dialog.getByRole('combobox',{name:'Delivery format',exact:true})
   await expect(format).toBeVisible({timeout:12000}).catch(async error=>{console.log((await dialog.ariaSnapshot()).slice(0,3200));throw error})
   await format.selectOption('mov')
@@ -76,17 +76,16 @@ export async function exerciseDelivery({ctx,call,write,read,dir,record,finish,se
   await rate.fill('4')
   await rate.press('Tab')
   for(const [w,h] of [[820,560],[1440,900]]) {
-    await resizeWindow(application,page,w,h)
+    const child=await application.browserWindow(dialog.page())
+    await child.evaluate((win,size)=>win.setContentSize(...size),[w,h])
     await dialog.getByLabel('Include audio').scrollIntoViewIfNeeded()
     assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1))
-    await page.screenshot({path:join(dir,'delivery-'+w+'.png')})
+    await dialog.page().screenshot({path:join(dir,'delivery-'+w+'.png')})
   }
   const filename=join(dir,'ui.mov')
-  await application.evaluate(({BrowserWindow},path)=>{
-    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_e,item)=>item.setSavePath(path))
-  },filename)
+  await selectTestOutput(application,filename)
   await dialog.getByRole('button',{name:'Render MOV',exact:true}).click()
-  await expect(dialog).toBeHidden({timeout:60000})
+  await waitForExportClose(dialog)
   await expect.poll(async()=>{try{check(filename,'hevc',24,44100);return true}catch{return false}},{timeout:10000}).toBe(true)
   await record('userInterface',{container:'MOV',codec:'hevc',stereo:44100,keyboard:true,widths:[820,1440]})
 }

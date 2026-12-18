@@ -19,7 +19,7 @@ try {
     panes.id = 'viewport-panes'
     panes.hidden = true
     document.body.append(panes)
-    viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'))
+    viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'), settings.transparentToon === true)
     if (!viewport.gpuAvailable()) throw new Error('Hardware GPU rendering is unavailable.')
     await viewport.load(source)
     viewport.setRatio(settings.width, settings.height)
@@ -29,7 +29,7 @@ try {
       settings.antiAliasing, settings.pbrProfile, settings.pbrLighting)
     await viewport.validateFrame()
     await api.writeFrame(0, rendered)
-    await api.finish(viewport.gpuInfo())
+    await api.finish({...viewport.gpuInfo(), transparentToon: settings.transparentToon === true})
   }
 } catch (error) {
   await api.error(error instanceof Error ? error.message : String(error))

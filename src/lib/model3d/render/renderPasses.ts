@@ -1,6 +1,6 @@
 import { renderPasses, supportedPasses, deliveredPasses } from '../../../../packages/desktop/render/passes.cjs'
 export { renderPasses, supportedPasses, deliveredPasses }
-export { estimatedFrameBytes, MAX_OUTPUT_BYTES } from '../../../../packages/desktop/render/passes.cjs'
+export { supportsTransparentToon, estimatedFrameBytes, MAX_OUTPUT_BYTES } from '../../../../packages/desktop/render/passes.cjs'
 export type RenderPass = ReturnType<typeof renderPasses>[number]
 export const passNames = { beauty: 'Beauty', alpha: 'Alpha', mask: 'Mask' } as const
 

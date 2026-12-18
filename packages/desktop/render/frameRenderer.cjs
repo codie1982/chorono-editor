@@ -10,7 +10,7 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, fps, hdr, environment, signal, onLiveDirectory }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
   const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
@@ -53,7 +53,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     const assets = await Promise.all(prepared.scene.assets.map(async asset => ({ ...asset, bytes: await vendor.verifyRef(root, asset) })))
     const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets,
       cameraIds: scene.cameraIds, cameraNames: scene.cameraNames, nodeNames: scene.nodeNames }
-    const { png } = await captureFrame(runtime, { source, settings: options, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]))
+    const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]))
+    if(transparentToon&&!backend?.transparentToon)throw Error('GPU transparency unavailable in this runtime. Choose CPU · Embree.')
     vendor.checkPNG(png, settings.width, settings.height)
     await writeFile(frame + '.tmp', png)
     await rename(frame + '.tmp', frame)

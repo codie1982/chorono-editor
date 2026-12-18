@@ -10,10 +10,11 @@ import { VisualMediaSession } from '../../render/media/VisualMediaSession'
 import type { ChronoScene } from '@/lib/types'
 import type { AssetElementMap } from '@/lib/renderer'
 import type { RasterExportOptions } from '../raster/RasterExportEngine'
-import {renderRasterFrame} from '../raster/renderRasterFrame'
+import {renderRasterFrame,withRasterSurface} from '../raster/renderRasterFrame'
 import {editorOutputResources,type OutputResources,type OutputScope} from '../resources'
 import type {ResourceLease} from '../../resources/residency'
 import { RASTER_EXTENSION } from '../raster/ImageEncoders'
+import { SequenceFrameBuffer, type FrameReceipt } from './SequenceFrameBuffer'
 import { ZipWriter } from './ZipWriter'
 import { resolveSequenceFramePlan, sequenceFrameTimeMs, type SequenceFramePlan, type SequenceFrameRange } from './SequenceFramePlan'
 
@@ -26,6 +27,7 @@ export interface SequenceExportOptions extends SequenceFrameRange, Omit<RasterEx
    * automatically from the format.
    */
   pattern?: string
+  onDelivered?: FrameReceipt
 }
 
 export interface SequenceExportResult {
@@ -63,25 +65,47 @@ export function acquireSequence(scene:ChronoScene,_assets:AssetElementMap,opts:S
  */
 export async function renderSequenceFrames(scene: ChronoScene, opts: SequenceExportOptions, plan: SequenceFramePlan,
   scope: OutputScope, consume: (index: number, image: Blob, frame: OutputScope) => Promise<void>,
-  signal?: AbortSignal, onProgress?: SequenceProgress): Promise<string[]> {
+  signal?: AbortSignal, onProgress?: SequenceProgress,
+  delivery?: { resume: number; replay: boolean; raw?: (i:number,bytes:Uint8Array)=>Promise<void> }): Promise<string[]> {
   const media = new VisualMediaSession()
+  const buffer = new SequenceFrameBuffer(scope, opts.onDelivered)
   media.start()
   let warnings: string[] = []
   try {
-    for (let i = 0; i < plan.frameCount; i++) {
+    const resume = delivery?.resume ?? 0
+    if (!Number.isInteger(resume) || resume < 0 || resume > plan.frameCount) throw Error('Invalid movie resume position.')
+    if (resume) onProgress?.(resume, plan.frameCount)
+    const first = delivery?.replay && resume < plan.frameCount ? 0 : resume
+    for (let i = first; i < plan.frameCount; i++) {
       scope.check(signal)
-      const frame = scope.child()
-      try {
-        const result = await renderRasterFrame(scene, { ...opts, timeMs: sequenceFrameTimeMs(plan, i) }, frame, signal, media)
-        if (i === 0) warnings = result.warnings
+      const timeMs = sequenceFrameTimeMs(plan, i)
+      if (i < resume) {
+        const frame = scope.child()
+        try { await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{},async()=>{}) }
+        finally { frame.dispose() }
+        continue
+      }
+      await buffer.deliver(i, timeMs, async frame => {
+        if (delivery?.raw) {
+          const put = delivery.raw
+          await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{surfaces:buffer},async(canvas,issues)=>{
+            if (i===first) warnings=issues
+            const {width,height} = canvas
+            const pixels=frame.own(width*height*4,()=>canvas.getContext('2d')!.getImageData(0,0,width,height).data)
+            await put(i,new Uint8Array(pixels.value.buffer,pixels.value.byteOffset,pixels.value.byteLength))
+          })
+          return
+        }
+        const result = await renderRasterFrame(scene, { ...opts, timeMs }, frame, signal, media, { surfaces: buffer })
+        if (i === first) warnings = result.warnings
         await consume(i, result.blob, frame)
-      } finally { frame.dispose() }
+      }, signal)
       scope.check(signal)
       onProgress?.(i + 1, plan.frameCount)
     }
     scope.check(signal)
     return warnings
-  } finally { media.stop() }
+  } finally { buffer.dispose(); media.stop() }
 }
 
 /** Public in-scope step for composed output/transport jobs. Invoke only inside

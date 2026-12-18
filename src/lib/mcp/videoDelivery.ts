@@ -1,4 +1,5 @@
-import { desktopFrameStream } from '../../components/desktop/desktopRender'
+import { movieFileInScope, sampleMovie, type MovieOptions } from '../export/render/DesktopMovieFile'
+import { desktopFrameStream, desktopMovieFile } from '../../components/desktop/desktopRender'
 import type { JsonObject } from './protocol'
 import type { ChronoScene } from '../types'
 import { outputBlobBase64,type OutputScope } from '../export/resources'
@@ -9,6 +10,7 @@ import { checkedVideoProfile, integratedVideoLimit, renderVideoInScope } from '.
 import type { ChoronoRenderStatus } from '../export/choronoRender/ChoronoRenderBridge'
 import type { SequenceExportResult } from '../export/sequence/SequenceExportEngine'
 import { resolveSequenceFramePlan, sequenceFrameTimeMs } from '../export/sequence/SequenceFramePlan'
+import { movieBudget } from '../../../packages/desktop/render/moviePlan.cjs'
 import { videoProfile } from '../../../packages/desktop/render/videoProfiles.cjs'
 
 export const maxDelivery=24*1024**2
@@ -19,6 +21,11 @@ export function inspectDelivery(args:JsonObject,retained=false) {
   const {container,codec,quality,bitrateKbps,includeAudio,sampleRate,startTimeMs,endTimeMs}=args
   if (args.intent !== 'video' && (args.previewOnly || args.maxRawBytes !== undefined))
     throw new Error('Sequence planning requires video intent.')
+  if(args.encodingMethod!==undefined&&(!['saved','direct'].includes(args.encodingMethod)||retained||
+    !['mp4','mov','webm'].includes(container)||args.intent!=='video'||args.backend==='builtin'))
+    throw Error('File delivery requires a Desktop 2D video and explicit movie container.')
+  if(args.measurePerformance&&(!args.previewOnly||!args.encodingMethod))throw Error('Use previewOnly with a file encoding method to measure performance.')
+  if(args.repairFromFrame!==undefined&&args.encodingMethod!=='saved')throw Error('Repair requires saved frames.')
   const zip=container==='png-sequence'
   const configured=[codec,quality,bitrateKbps,includeAudio,sampleRate].some(v=>v!==undefined)
   if(!retained&&[args.renderJobIds,args.renderClipId,args.renderSource,args.expectedOutputRevision].some(v=>v!==undefined))
@@ -53,21 +60,27 @@ export function deliveryRange(args:JsonObject,duration:number,fps:number,explici
 export function planDelivery(args: JsonObject, duration: number, fps: number, width: number, height: number,
   options: { explicit?: boolean; transfer?: boolean; sampleRate?: 44100 | 48000 } = {}) {
   const { explicit, transfer, sampleRate } = options
-  if (!Number.isSafeInteger(width * height) || width < 1 || height < 1 || width * height > LIMITS.previewPixels)
+  const file = args.encodingMethod !== undefined
+  if (!Number.isSafeInteger(width * height) || width < 1 || height < 1 || (!file && width * height > LIMITS.previewPixels))
     throw new Error('Sequence exceeds the MCP pixel limit.')
-  const plan = deliveryRange(args, duration, fps, !!explicit, transfer ? 1800 : 300)
+  const plan = deliveryRange(args, duration, fps, !!explicit, file ? 72000 : transfer ? 1800 : 300)
   const { range, frameCount, startTimeMs } = plan
   const endTimeMs = range.endTimeMs ?? duration
-  const rawImageBytes = width * height * 4 * frameCount
-  const audioBytes = sampleRate ? wavByteLength({ sampleRate, numberOfChannels: 2,
+  const audioBytes = sampleRate && file ? 44+4*Math.ceil((endTimeMs-startTimeMs)*sampleRate/1000) : sampleRate ? wavByteLength({ sampleRate, numberOfChannels: 2,
     length: Math.ceil((endTimeMs - startTimeMs) * sampleRate / 1000) }) : 0
-  const totalRawBytes = rawImageBytes + audioBytes
+  const budget = movieBudget(width,height,frameCount,fps,audioBytes,args.bitrateKbps)
+  const totalRawBytes = budget.rawImageBytes + audioBytes
   if (args.maxRawBytes !== undefined && totalRawBytes > args.maxRawBytes)
     throw new Error('Sequence requires ' + totalRawBytes + ' raw bytes, exceeding maxRawBytes.')
-  if (audioBytes >= maxDelivery) throw new Error('Audio exceeds the delivery budget.')
+  if(file){
+    const issue=integratedVideoLimit(width,height,fps,frameCount,true)
+    if(issue||endTimeMs-startTimeMs>600000)throw Error(issue||'Use at most 600 seconds.')
+    if(args.repairFromFrame>frameCount)throw Error('Repair frame outside selection.')
+  }
+  if (!file && audioBytes >= maxDelivery) throw new Error('Audio exceeds the delivery budget.')
   const summary = { width, height, fps: plan.fps, frameCount, startTimeMs, endTimeMs,
-    lastTimeMs: sequenceFrameTimeMs(plan, frameCount - 1), rawImageBytes, audioBytes, totalRawBytes,
-    ...(transfer ? {} : { maxFileBytes: maxDelivery }) }
+    lastTimeMs: sequenceFrameTimeMs(plan, frameCount - 1), ...budget, totalRawBytes,
+    ...(file ? {encodingMethod:args.encodingMethod} : transfer ? {} : { maxFileBytes: maxDelivery }) }
   return { range, summary }
 }
 
@@ -76,7 +89,7 @@ export function checkMoviePlan(status: ChoronoRenderStatus, delivery: ReturnType
   summary: ReturnType<typeof planDelivery>['summary']) {
   if (!delivery) return
   checkedVideoProfile(status, delivery)
-  const error = integratedVideoLimit(summary.width, summary.height, summary.fps, summary.frameCount)
+  const error = integratedVideoLimit(summary.width, summary.height, summary.fps, summary.frameCount, 'encodingMethod' in summary)
   if (error) throw new Error(error)
 }
 
@@ -89,8 +102,19 @@ export async function deliverVideo(scene:ChronoScene,args:JsonObject,status:Chor
   const {range,summary}=planDelivery(args,duration,fps,width,height,{explicit:!!delivery || !!sequence,sampleRate:delivery?.sampleRate})
   checkMoviePlan(status,delivery,summary)
   if (delivery?.sampleRate) {
-    const { error } = videoMixStatus(scene, summary.startTimeMs, summary.endTimeMs)
+    const { error } = videoMixStatus(scene, summary.startTimeMs, summary.endTimeMs, !!args.encodingMethod)
     if (error) throw new Error(error)
+  }
+  if(args.encodingMethod&&delivery) {
+    const host=desktopMovieFile()
+    if(!host)throw Error('Desktop file delivery unavailable.')
+    const options:MovieOptions={startTimeMs:summary.startTimeMs,endTimeMs:summary.endTimeMs,fps,
+      method:args.encodingMethod,repairFrom:args.repairFromFrame?args.repairFromFrame-1:undefined,
+      delivery,scale:args.scale??1,background:args.background??'scene',profile:args.profile??'final-native',name:args.name}
+    if(args.previewOnly)return {previewOnly:true,...summary,
+      estimate:args.measurePerformance?await sampleMovie(host,scene,options,scope,signal):undefined}
+    const result=await movieFileInScope(host,scene,options,'exports',scope,signal)
+    return {...summary,...result,backend:'chorono',intent:'video',artifact:result.format,bytes:result.movieBytes}
   }
   if (args.previewOnly) return { previewOnly: true, ...summary }
   const output=await renderVideoInScope(scene,{...range,fps,scale:args.scale??1,background:args.background??'scene',

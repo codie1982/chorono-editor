@@ -15,13 +15,13 @@ function mixBytes(durationMs, sampleRate, format) {
  * Reject zero samples, trailing bytes and mismatched channel/sample counts.
  * @param {Uint8Array} buffer
  * @param {number} rate */
-function validateMix(buffer,rate) {
+function validateMix(buffer,rate,allowSilence=false) {
   const view=new DataView(buffer.buffer,buffer.byteOffset,buffer.byteLength)
   const get=(i)=>view.getUint32(i,true)
   if(buffer.byteLength<48||view.getUint32(0)!==0x52494646||get(4)!==buffer.byteLength-8||
     view.getUint32(8)!==0x57415645||view.getUint32(12)!==0x666d7420||get(16)!==16||
     get(20)!==0x20001||get(24)!==rate||get(28)!==4*rate||get(32)!==0x100004||
-    view.getUint32(36)!==0x64617461||get(40)!==buffer.byteLength-44||!buffer.subarray(44).some(b=>b!==0))
+    view.getUint32(36)!==0x64617461||get(40)!==buffer.byteLength-44||(!allowSilence&&!buffer.subarray(44).some(b=>b!==0)))
     throw new Error('Missing, silent or invalid stereo mix.')
 }
 

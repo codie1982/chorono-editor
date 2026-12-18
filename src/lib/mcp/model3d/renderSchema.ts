@@ -2,11 +2,11 @@ const id = { type: 'string', minLength: 1, maxLength: 512 }
 const frame = { type: 'integer', minimum: 0, maximum: 1000000 }
 /** Additional integrated PNG options. Capture IDs are never project paths. */
 export const renderOptions = {
-  passes: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, description: 'PNG channels starting with beauty. alpha requires CPU. mask additionally requires target.mode only. Defaults to beauty.',
+  passes: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, description: 'PNG channels starting with beauty. alpha requires a transparent CPU or WebGL2 Toon capture. mask additionally requires target.mode only. Defaults to beauty.',
     items: { type: 'string', enum: ['beauty', 'alpha', 'mask'] } },
   cameraId: { ...id, description: 'Enabled camera ID for this job only. Omit for the active camera or when supplying shots.' },
-  background: { type: 'string', enum: ['transparent', 'opaque', 'hdri'], description: 'PNG background. Transparent requires CPU, opaque and hdri require GPU. HDRI needs an attached environment.' },
-  target: { type: 'object', additionalProperties: false, required: ['mode'], description: 'Omit for the full scene. Choose exactly one primitiveId or imported instanceId. Isolation requires transparent CPU output.',
+  background: { type: 'string', enum: ['transparent', 'opaque', 'hdri'], description: 'PNG background. Transparent requires CPU or WebGL2 Toon (material or ramp), opaque and hdri require GPU. HDRI needs an attached environment.' },
+  target: { type: 'object', additionalProperties: false, required: ['mode'], description: 'Omit for the full scene. Choose exactly one primitiveId or imported instanceId. Isolation requires a transparent background.',
     properties: { mode: { type: 'string', enum: ['only', 'exclude'], description: 'Keep only the model or exclude it.' },
       primitiveId: { ...id, description: 'Stable ID in modeling.objects.' }, instanceId: { ...id, description: 'Whole imported instance ID in content.instances.' } } },
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Output frames per second. Defaults to composition rate or 30 for a standalone scene.' },

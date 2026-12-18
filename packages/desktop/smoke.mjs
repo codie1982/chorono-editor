@@ -121,14 +121,27 @@ async function openModelMaterial(page) {
 }
 
 /** Select a format in the single File → Export window at either window width. */
-export async function openExportFormat(page, format) {
-  await chooseCommand(page, 'File', 'Export…')
-  const dialog = page.getByRole('dialog', { name: 'Export', exact: true })
+export async function openExportFormat(application, page, format) {
+  const [child] = await Promise.all([application.waitForEvent('window'),chooseCommand(page, 'File', 'Export…')])
+  const dialog = child.getByRole('region', { name: '2D Export', exact: true })
   await dialog.waitFor()
   const navigation = dialog.getByRole('navigation', { name: 'Output formats' })
   if (await navigation.isVisible()) await navigation.getByRole('button', { name: format, exact: true }).click()
   else await dialog.getByLabel('Output format', { exact: true }).selectOption({ label: format })
   return dialog
+}
+
+/** A successful export closes its native child. Surface failures while it
+ * remains open and leave file validation to the calling format test. */
+export async function waitForExportClose(panel, timeout=60000) {
+  const child=panel.page()
+  const until=Date.now()+timeout
+  while(!child.isClosed()&&Date.now()<until){
+    const error=await panel.locator('[role="alert"], details').first().textContent({timeout:250}).catch(()=>null)
+    if(error)throw Error(error)
+    if(!child.isClosed())await new Promise(resolve=>setTimeout(resolve,100))
+  }
+  assert.ok(child.isClosed(),'Export window remained open.')
 }
 
 /** Resize the real Electron window rather than emulating a browser viewport. */
@@ -145,6 +158,14 @@ async function assertLeftRail(page, toolName) {
   assert.equal(bounds.width, 44)
   assert.equal(Math.round(bounds.x), 0)
   return rail
+}
+
+/** Select a single destination through the Electron picker in an isolated test. */
+export async function selectTestOutput(application,filename) {
+  await application.evaluate(({dialog},filePath)=>{
+    const original=dialog.showSaveDialog
+    dialog.showSaveDialog=async()=>{dialog.showSaveDialog=original;return {canceled:false,filePath}}
+  },filename)
 }
 
 /** Exercise the normal renderer download and redirect its native save dialog
@@ -270,7 +291,7 @@ async function dragMaterialGraphWire(graph, source, target) {
 /** Capture a Final High frame and finish a short real video in the packaged
  * app. The renderer drives the normal menu, preview and download paths. */
 async function exerciseIntegratedVideo(application, page, profile) {
-  const dialog = await openExportFormat(page, 'Render')
+  const dialog = await openExportFormat(application, page, 'Render')
   await dialog.getByText(/Chorono Render · Integrated .*FFmpeg/).waitFor()
   await dialog.getByRole('combobox', { name: 'Render quality' }).selectOption('final-high')
   await dialog.getByRole('button', { name: 'Preview final' }).click()
@@ -280,16 +301,9 @@ async function exerciseIntegratedVideo(application, page, profile) {
   await fps.fill('1')
   await fps.press('Tab')
   const output = join(profile, 'integrated-smoke.mp4')
-  await application.evaluate(({ BrowserWindow }, path) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.session.once('will-download', (_event, item) => item.setSavePath(path))
-  }, output)
+  await selectTestOutput(application,output)
   await dialog.getByRole('button', { name: 'Render MP4' }).click()
-  const result=await Promise.race([
-    dialog.waitFor({state:'hidden',timeout:60_000}).then(()=>null),
-    dialog.getByText('Render details',{exact:true}).waitFor({timeout:60_000}).then(()=>dialog.locator('details').textContent()),
-  ])
-  assert.equal(result,null)
+  await waitForExportClose(dialog)
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
       const bytes = await readFile(output)
@@ -307,18 +321,14 @@ async function exerciseLottie(application,page,profile){
   await page.getByRole('heading',{name:'Import editable-path.json',exact:true}).waitFor()
   await page.getByRole('button',{name:'Import',exact:true}).click()
   await page.getByText('Imported editable-path.json',{exact:true}).waitFor()
-  const dialog = await openExportFormat(page, 'Lottie JSON')
+  const dialog = await openExportFormat(application, page, 'Lottie JSON')
   assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^editable-path-/)
   const output=join(profile,'lottie-smoke.json')
   await application.evaluate(({BrowserWindow},path)=>{
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_event,item)=>item.setSavePath(path))
   },output)
   await dialog.getByRole('button',{name:'Export JSON',exact:true}).click()
-  const result=await Promise.race([
-    dialog.waitFor({state:'hidden'}).then(()=>null),
-    dialog.getByRole('alert').waitFor().then(()=>dialog.getByRole('alert').textContent()),
-  ])
-  assert.equal(result,null)
+  await waitForExportClose(dialog)
   const { data: payload } = await readCompleteJsonDownload(output)
   assert.equal(payload.fr,30)
   assert.equal(payload.w,96)
@@ -365,7 +375,7 @@ async function exerciseDotLottie(application, page, profile, saveArtifacts) {
     await importDotLottie(page, join(root, 'examples/lottie', filename), filename, selection, initial)
     await assertLinkedImagePixels(page, color)
     if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, `dotlottie-v${version}-import.png`) })
-    const dialog = await openExportFormat(page, 'dotLottie (.lottie)')
+    const dialog = await openExportFormat(application, page, 'dotLottie (.lottie)')
     assert.ok((await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue()).startsWith(`${selection}-`))
     const exportedName = `dotlottie-v${version}-reexport.lottie`
     const exportedPath = join(profile, exportedName)
@@ -373,11 +383,7 @@ async function exerciseDotLottie(application, page, profile, saveArtifacts) {
       BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
     }, exportedPath)
     await dialog.getByRole('button', { name: 'Export .lottie', exact: true }).click()
-    const error = await Promise.race([
-      dialog.waitFor({ state: 'hidden' }).then(() => null),
-      dialog.getByRole('alert').waitFor().then(() => dialog.getByRole('alert').textContent()),
-    ])
-    assert.equal(error, null)
+    await waitForExportClose(dialog)
     await page.getByText(/Exported .*\.lottie$/).first().waitFor()
     let bytes
     for (let attempt = 0; attempt < 80; attempt += 1) {
@@ -417,23 +423,19 @@ async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
   const input = join(root, 'examples/after-effects', inputName)
   const source = JSON.parse(await readFile(input, 'utf8'))
   await importPackage(input, inputName)
-  const dialog = await openExportFormat(page, 'After Effects Project')
+  const dialog = await openExportFormat(application, page, 'After Effects Project')
   assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^bridge-example-/)
   const downloadBridge = dialog.getByRole('link', { name: 'Download Chorono Bridge for After Effects' })
   assert.equal(await downloadBridge.evaluate(async link => {
     const response = await fetch(link.href)
     return response.ok && (await response.text()).includes('ChoronoAfterEffectsBridge')
   }), true)
-  if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, 'after-effects-export.png') })
+  if (saveArtifacts) await dialog.page().screenshot({ path: join(desktopOutput, 'after-effects-export.png') })
   await application.evaluate(({ BrowserWindow }, path) => {
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
   }, output)
   await dialog.getByRole('button', { name: 'Export package', exact: true }).click()
-  const error = await Promise.race([
-    dialog.waitFor({ state: 'hidden' }).then(() => null),
-    dialog.getByRole('alert').waitFor().then(() => dialog.getByRole('alert').textContent()),
-  ])
-  assert.equal(error, null)
+  await waitForExportClose(dialog)
   let payload
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try { payload = JSON.parse(await readFile(output, 'utf8')); break }
@@ -8303,7 +8305,7 @@ async function openPanelWindow(application, page, label) {
 
 /** Dock via the child UI and wait for the actual close signal. Electron
  * can close the window before Playwright acknowledges the completed click. */
-async function dockPanelWindow(child, parent) {
+export async function dockPanelWindow(child, parent) {
   const button = child.getByRole('button', { name: 'Dock panel' })
   await button.waitFor()
   assert.equal(child.isClosed(), false)
@@ -8577,11 +8579,11 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   assert.match(png[0], /^chorono-icon-.*[.]png$/)
   assert.deepEqual(await readFile(join(folder, 'assets/images', png[0])), await readFile(join(root, 'public/desktop/chorono-icon.png')))
 
-  const runtimeExport = await openExportFormat(page, 'Runtime JSON')
+  const runtimeExport = await openExportFormat(application, page, 'Runtime JSON')
   await runtimeExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'runtime'), /^chorono-runtime-.*[.]json$/, data => JSON.parse(data.toString()))
 
-  const imageExport = await openExportFormat(page, 'Image (PNG / WebP / JPEG)')
+  const imageExport = await openExportFormat(application, page, 'Image (PNG / WebP / JPEG)')
   await imageExport.getByRole('button', { name: 'Export', exact: true }).click()
   await waitForArtifact(join(folder, 'output/render'), /[.]png$/, data => data.subarray(1, 4).toString() === 'PNG')
 
@@ -8629,14 +8631,14 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await page.getByRole('tab', { name: 'Project', exact: true }).click()
   await tree.getByRole('button', { name: 'versions', exact: true }).click()
   await tree.getByRole('button', { name: version, exact: true }).click()
-  if (extraScreenshots) {
+  if (screenshot) {
     await tree.getByRole('button', { name: 'Images', exact: true }).first().click()
     await tree.getByRole('button', { name: 'output', exact: true }).click()
-    await tree.getByRole('button', { name: 'render', exact: true }).click()
+    await tree.getByRole('button', { name: 'Render Output', exact: true }).click()
     await tree.getByRole('button', { name: version, exact: true }).click()
     await page.getByTitle('View / fit options').click()
     await page.getByRole('button', { name: /^Fit to view/ }).click()
-    await page.screenshot({ path: join(root, 'build/desktop/project-tree-smoke.png') })
+    await page.screenshot({ path: join(desktopOutput, 'project-tree-smoke.png') })
   }
   page.once('dialog', dialog => dialog.accept())
   await tree.getByRole('button', { name: version, exact: true }).click({ button: 'right' })

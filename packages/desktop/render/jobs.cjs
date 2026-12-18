@@ -5,7 +5,7 @@ const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
-const { renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
+const { supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const MAX_FRAME_SOURCE = 16 * 1024 ** 2
 const MAX_SOURCE_BYTES = 2 * 1024 ** 3
@@ -53,7 +53,11 @@ class RenderJobs {
 
     if (target !== undefined && (!target || !['only', 'exclude'].includes(target.mode) ||
       !isLabel(target.instanceId) || !isLabel(target.nodeId) || !isLabel(target.name))) throw new Error('Invalid render model.')
-    if (target?.mode === 'only' && renderer !== 'cpu-embree') throw new Error('Transparent model output requires CPU · Embree.')
+    const transparentToon = request.transparentToon === true
+    if (transparentToon && (!supportsTransparentToon(settings,renderer) || environment?.visible))
+      throw Error('Transparent GPU output requires WebGL2 Toon with the environment background hidden. Choose CPU · Embree.')
+    if (target?.mode === 'only' && renderer !== 'cpu-embree' && !transparentToon)
+      throw Error('Choose transparent GPU Toon or CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
     if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu') > MAX_OUTPUT_BYTES)
@@ -61,8 +65,8 @@ class RenderJobs {
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
-    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only')
-    const state = { version: 1, passVersion: 1, passes, id, state: 'preparing', createdAt: new Date().toISOString(),
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree' || transparentToon, target?.mode === 'only')
+    const state = { version: 1, passVersion: 1, passes, transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
       environment: environment ? this.vendor.validateEnvironment(environment) : null,
       target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,
@@ -330,7 +334,7 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
-            temporary, output: directory, index, settings: state.settings, fps: state.fps, hdr, environment: state.environment, signal,
+            temporary, output: directory, index, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
           state.frames.push(files)
           state.warnings = [...new Set([...state.warnings, ...warnings])].slice(0, 32)

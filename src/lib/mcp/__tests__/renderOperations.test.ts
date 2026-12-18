@@ -18,6 +18,9 @@ it('checks layers without reserving an output and rejects mixed and forged reque
   try {
     const input = { layerId: 'box', cameraId: 'cameraB', timeMs: 0, background: 'transparent',
       passes: ['beauty','alpha','mask'], target: { mode: 'only', instanceId: 'primary' } }
+    const gpu = {...input,settings:{...defaultModelRenderSettings(),device:'gpu',shader:'toon',toonProfile:'material'}}
+    expect(await app.call('start_model3d_render',{...gpu,checkOnly:true})).toMatchObject({supportedPasses:input.passes})
+    await expect(app.call('start_model3d_render',{...gpu,settings:{...gpu.settings,shader:'pbr'},checkOnly:true})).rejects.toThrow(/CPU/)
     const code = 'scene.render.capabilities(' + JSON.stringify(input) + ')'
     const plan = await app.call('run_script', { code, dryRun: true })
     expect(plan.pendingRender.input).toMatchObject({ checkOnly: true, ...input })

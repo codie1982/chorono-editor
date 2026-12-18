@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('choronoGameCheckpoints', {
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
   'videoProfiles', 'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'exportOutput', 'cancelExport',
+  'beginMovieFile', 'movieRecovery', 'putMovieAudio', 'finishMovieFile',
   'beginComposite', 'putComposite', 'finishComposite', 'beginFrameStream', 'finishFrameStream', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',
 ].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))
 

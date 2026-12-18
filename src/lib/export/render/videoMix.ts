@@ -7,7 +7,7 @@ import type { OutputScope } from '../resources'
 /** Summarize the selected authored timelines and half-open work area. Audio
  * in a video element must be replaced by an audio layer and the video muted
  * before delivery. Never count its soundtrack twice or claim it was mixed. */
-export function videoMixStatus(scene:ChronoScene,start:number,end:number) {
+export function videoMixStatus(scene:ChronoScene,start:number,end:number,file=false) {
   const active=audibleAudioLayers(scene).filter(layer=>{
     const asset=scene.assets.find(item=>item.id===layer.audio!.assetId)
     const window=resolveAudioClipWindow(layer,asset?.durationMs,scene.composition.durationMs)
@@ -20,7 +20,7 @@ export function videoMixStatus(scene:ChronoScene,start:number,end:number) {
   const error=video?'Mute the video soundtrack and use a separate audio layer.':
     missing.length?'Missing audio: '+missing.map(l=>l.name).join(', '):
     scene.composition.audioMuted||active.length===muted.length?'No unmuted audio in this range.':
-    end-start>120000?'Use at most 120 seconds of audio.':''
+    !file&&end-start>120000?'Use at most 120 seconds of audio.':''
   return {active:active.length,muted:muted.length,error}
 }
 

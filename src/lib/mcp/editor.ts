@@ -441,7 +441,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const base = desktopStill(before, args.layerId, settings, revision, timeMs)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs)
         if (args.checkOnly) return { checkOnly: true, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only'),
+          supportedPasses: supportedPasses(settings.device === 'cpu' || !!request.transparentToon, request.target?.mode === 'only'),
           passes: request.passes, target: request.target, cameraId: request.cameraId, shots: request.shots,
           estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu'),
           derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: 0 }
@@ -522,7 +522,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const profile = args.profile ?? 'final-native'
       const outputWidth = Math.round(scene.composition.width * scale)
       const outputHeight = Math.round(scene.composition.height * scale)
-      if (!Number.isSafeInteger(scale) || outputWidth * outputHeight > LIMITS.previewPixels) {
+      if (!Number.isSafeInteger(scale) || (!args.encodingMethod && outputWidth * outputHeight > LIMITS.previewPixels)) {
         throw new Error('2D render limit: use an integer scale and at most 4,194,304 output pixels per frame')
       }
       const requestedBackend = args.backend ?? 'auto'

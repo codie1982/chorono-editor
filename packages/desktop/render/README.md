@@ -9,8 +9,10 @@
 **Objects** kapsamı açık
 sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explorer’da
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
-model · transparent** ve **CPU · Embree** kullan. Paketli WebGL2 yakalaması opak
-bir framebuffer kullanır. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
+model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
+WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
+paketli yakalamada a0730fd sürümünün WebGL bağlamını ve temizleme rengini
+uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
 Render yakalamasında sahne kamerası, içe aktarılan modeldeki kameralardan
@@ -113,7 +115,7 @@ kompozisyonlar kayıtlı sürelerini korur.
 **Render Layers** seçimleri `passes.cjs` ile işten önce doğrulanır.
 `render.json` v1 içinde `passVersion: 1` ve `passes` saklanır. Seçim
 belirtilmeyen yeni iş Beauty üretir. Eski CPU kayıtları Alpha önizlemesini
-korur. İzole CPU çıktısında Mask, aynı PNG'nin alfa bileşenini kullanır.
+korur. İzole şeffaf CPU ve WebGL2 Toon çıktılarında Mask, aynı PNG'nin alfa bileşenini kullanır.
 `composition.json` v1 kliplerinde `pass` yoksa Beauty okunur. Opaklık ve
 karışım yalnız çizim sırasında değerlendirilir. Maske, başka bir işin veri
 klibini kaynak zamanında okur. Görüntüyü çizen ve dışa aktaran kod
@@ -129,6 +131,37 @@ Paketleme, `chorono-render` deposunun temiz `a0730fd` revizyonundaki çalışanl
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
+
+### 2D video ve kurtarma
+
+**File → Export → Render → Video** içinde önce zaman çizelgesini ve aralığı
+seçin. **Save frames first** kareleri profil altındaki `movie-frames` dizinine
+yazar. Dosyaları yeniden kullanmak için aynı görsel ayarları koruyun.
+**Inspect and repair** seçilen kareden itibaren yeniden hesaplar. Kayıtlı
+kareleri kaldırmak için **Clear saved frames** işlemini onaylayın.
+**Stream directly to video** kareleri tutmaz. Bir kesintide aralığı baştan
+kodlayın. Image Sequence ve mevcut 3D çıktı sırası bağımsızdır.
+
+`DesktopMovieFile.ts` aynı `OutputScope` içinde, başlangıcı dahil ve bitişi
+hariç milisaniye aralığını örnekler. `SequenceFrameBuffer` her teslim için
+onay bekler. `movieFile.cjs` yalnız yerel seçicinin hedefini veya MCP exports
+dizinini kullanır. Ayarlarda 32–4096 çift boyut, 1–120 fps ve en çok 600 saniye
+desteklenir. Ses 10 saniyelik stereo PCM parçaları halinde kaydedilir.
+Kayıtlı PNG ve zaman bilgileri SHA-256 ile kontrol edilir. Adresi değişebilen
+dış kaynaklar yeniden hesaplanır. Kodlayıcı ve doğrulama tamamlanana kadar
+hedef korunur. İptal geçici çalışma dizinini kapatır. Kareler, kodlayıcı,
+efektler ve kaynak medyanın bellek maliyeti birbirinden farklıdır.
+
+MCP örneği `render_2d({intent:"video",container:"mp4",encodingMethod:"saved",fps:24,previewOnly:true,measurePerformance:true})`
+en fazla üç geçici kesit ölçer. Yalnız plan için ölçümü kapatın. Dosya için
+iki bayrağı da kaldırın. `direct` yöntemi sıkıştırılmamış RGBA8 iletir.
+Süre örnekleri kısa kliplerde başlatma ve kapatma maliyetini de içerir.
+Doğrudan aktarımda kare ve kodlayıcı zamanları çakışır. Bellek, örnek
+anlarındaki Electron çalışma kümesidir. FFmpeg ve sürücü belleği dahil değildir.
+3D kaynak hesaplama süresi ayrıca değerlendirilir. Bu tercihler iş başınadır.
+Sahne, Undo, Timeline, FX, Wire, durum makinesi, Player ve SDK değişmez.
+
+### Önceki istemciler için sınırlı video aktarımı
 
 2D Render Settings içindeki Video profilleri aynı kodlayıcıyı kullanır.
 Örneğin **File → Export → Render** üzerinden zaman çizelgesini seçin,

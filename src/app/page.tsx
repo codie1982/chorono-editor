@@ -199,7 +199,7 @@ import WireParameterModal  from '@/components/wiring/WireParameterModal'
 import { useWireModal }    from '@/app/hooks/useWireModal'
 import FileMenu        from '@/components/TopToolbar/FileMenu'
 import { CompositionExportForm } from '@/components/export/CompositionExportForm'
-import { DesktopExportDialog } from '@/components/export/DesktopExportDialog'
+import { DesktopExportPanel, ExportPanelSlot, exportPanel } from '@/components/export/DesktopExportPanel'
 import {useSceneOutputActions} from './hooks/useSceneOutputActions'
 import ImportUrlModal    from '@/components/modals/ImportUrlModal'
 import ImportPreviewModal from '@/components/modals/ImportPreviewModal'
@@ -569,7 +569,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   // to be absent from an older saved layout. Keep in sync
   // with the registry below.
   const createEditorLayout = useCallback(() => defaultLayout({ assetsOnLeft: desktop }), [desktop])
-  const panelIds = WORKBENCH_PANEL_IDS.filter(id => !desktop || id !== 'layers')
+  const panelIds = desktop ? [...WORKBENCH_PANEL_IDS.filter(id => id !== 'layers'), exportPanel.id] : WORKBENCH_PANEL_IDS
   const dock = useDockLayout(panelIds, {
     createDefault: createEditorLayout, requiredPanelIds: desktop ? REQUIRED_DESKTOP_2D_PANELS : undefined,
     migrateSaved: desktop ? migrateDesktopLayerDock : undefined,
@@ -2128,8 +2128,43 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   }
 
   const [webExportFormat, setWebExportFormat] = useState<CompositionExportFormat | null>(null)
-  const [desktopExportDocument, setDesktopExportDocument] = useState<AbortSignal | null>(null)
-  const closeDesktopExport = useCallback(() => setDesktopExportDocument(null), [])
+  const [exportBusy,setExportBusy] = useState(false)
+  const exportRunning = useRef(false)
+  const reportExportBusy = useCallback((active:boolean)=>{
+    exportRunning.current=active
+    setExportBusy(active)
+  },[])
+  const exportSurface = useMemo(()=>{
+    if(!desktop||typeof document==='undefined')return null
+    const element=document.createElement('div')
+    element.className='h-full min-h-0 min-w-0'
+    return element
+  },[desktop])
+  const exportWindow = panelWindows.openWindows.find(entry=>entry.id===exportPanel.id)
+  const exportDocked = !!findLeafOfPanel(dock.layout,exportPanel.id)
+  const exportFloating = Object.hasOwn(floatingPanels,exportPanel.id)
+  const exportVisible = !!exportWindow || exportDocked || exportFloating
+  const exportPinned = useRef(false)
+  exportPinned.current = exportDocked && !exportWindow && !exportFloating
+  /** File focuses an existing surface. Never borrow another mode's document. */
+  const openDesktopExport = () => {
+    if(!graphicsOpen||detail.session||textureEditing||importDocument.aborted)return
+    if(exportWindow){exportWindow.child.focus();return}
+    if(exportFloating)dismissFloating(exportPanel.id)
+    if(exportDocked||!panelWindows.openWindow(exportPanel))
+      dock.dispatchRestorePanel(exportPanel.id,'properties')
+  }
+  /** Closing the OS window mid-job returns the running form to the dock. */
+  useEffect(()=>{
+    if(exportBusy&&!exportVisible&&graphicsOpen&&!detail.session)
+      dock.dispatchRestorePanel(exportPanel.id,'properties')
+  },[exportBusy,exportVisible,graphicsOpen,detail.session,dock.dispatchRestorePanel])
+  const closeDesktopExport = () => {
+    reportExportBusy(false)
+    panelWindows.closeWindow(exportPanel.id)
+    dismissFloating(exportPanel.id)
+    dock.dispatchClosePanel(exportPanel.id)
+  }
 
   // Save the live bookmark alongside existing scene history. Scrubbing,
   // playback, and render/export continue to use their normal time owners.
@@ -2177,7 +2212,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     const statuses = [physicsBake.snapshot?.status, particleBake.getSnapshot()?.status, surfaceMask.getSnapshot()?.status,
       ...mcpPhysicsBakeJobs.getSnapshots().map(job => job.status)]
     return !!detail.session || gamePreviewActive || editor.isTransactionActive() || modelTransferBusy ||
-      !!importActiveCount || !!desktopExportDocument || statuses.some(status => status === 'queued' || status === 'running' || status === 'committing')
+      !!importActiveCount || exportBusy || statuses.some(status => status === 'queued' || status === 'running' || status === 'committing')
   }
   const canRelease = () => !projectInUse() && !switchingImage.current && (!textureEditing ||
     !!imageCloseState.current && !activeTexture?.meshTexture && !activeTexture?.layerTarget && !activeTexture?.surfaceMask &&
@@ -2505,7 +2540,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   // so we provide a placeholder render so the type checks.
   const panelRegistry = useMemo<PanelRegistry>(() => {
     const defs: PanelDefinition[] = [
-      ...(desktop ? [{ id: 'projectTree', title: 'Project', render: () => null }] : []),
+      ...(desktop ? [{ id: 'projectTree', title: 'Project', render: () => null }, exportPanel] : []),
       ...(!desktop ? [{ id: 'layers', title: 'Layers', render: () => null }] : []),
       { id: 'sceneExplorer',  title: 'Scene Explorer', render: () => null },
       { id: 'canvas',         title: 'Canvas',         render: () => null },
@@ -3191,7 +3226,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     ...(!welcome.isOpen && !detail.session && desktopMode === 'texture' ? settingsTextureSections(textureViewSettings) : []),
     ...(graphicsOpen && !detail.session && !welcome.isOpen ? [
       { id: 'render' as const, content: <button type="button" className="desktop-project-button"
-        onClick={() => { closeDesktopSettings(); setDesktopExportDocument(importDocument) }}>Open Export…</button> },
+        onClick={() => { closeDesktopSettings(); openDesktopExport() }}>Open Export…</button> },
     ] : []),
   ]
   // ── Render ───────────────────────────────────────────────────────────────
@@ -3216,7 +3251,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<><MCPConnection ref={agentConnection} {...mcp} />
           <LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} /></>}
-        menu={{ file: fileMenuProps, projectFile, onOpenExport: () => setDesktopExportDocument(importDocument), detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
+        menu={{ file: fileMenuProps, projectFile, onOpenExport: openDesktopExport, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
           importItems: !desktopHome && !creatingScene && desktopMode === '3d'
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
           viewportLabel: editing2d ? '2D Graphics' : desktopMode === 'game' ? 'Game' : '3D Modeling',
@@ -3243,8 +3278,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
               editorMenuAction('Settings…', () => openDesktopSettings()),
               editorMenuAction('Helper Docs', () => setShowHelperDocs(true)),
             ] },
-            ...(graphicsOpen ? dockWindowSections({ layout: dock.layout, registry: panelRegistry, panels: panelWindows,
-              show: id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : id === 'particles' || id === 'modelPreview' ? 'properties' : undefined),
+            ...(graphicsOpen && !detail.session && !textureEditing ? dockWindowSections({ layout: dock.layout, registry: panelRegistry, panels: panelWindows,
+              show: id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : id === 'particles' || id === 'modelPreview' || id === exportPanel.id ? 'properties' : undefined),
               hide: id => { dismissFloating(id); dock.dispatchClosePanel(id) },
               reset: () => { setFloatingPanels({}); dock.resetLayout() },
               animation: () => { setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
@@ -3410,6 +3445,10 @@ function BuilderWorkspace({ session, resuming, onResume }: {
               ...(desktop ? [{
                 id: 'projectTree', title: 'Project',
                 render: () => renderDesktopProjectTree(),
+              }, {
+                ...exportPanel,
+                openInWindow: () => panelWindows.openWindow(exportPanel),
+                render: () => <ExportPanelSlot surface={exportSurface} />,
               }] : []),
               ...(!desktop ? [{
                 id: 'layers', title: 'Layers',
@@ -4269,7 +4308,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                   {definition.render()}
                 </WorkbenchWindow>
               })}
-              {desktop && <DockPanelWindowPortals panels={panelWindows} registry={registry} onDock={id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : undefined)} />}
+              {desktop && <DockPanelWindowPortals panels={panelWindows} registry={registry} onDock={id => dock.dispatchRestorePanel(id, id === 'particleGraph' ? 'canvas' : id === exportPanel.id ? 'properties' : undefined)} />}
             </>
           })()}
           </div>
@@ -4403,9 +4442,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       {showHelp && <ShortcutHelpModal initialMode={detail.session?.animation ? '3d' : '2d'} onClose={() => setShowHelp(false)} />}
 
       {webExportFormat && exportForm(webExportFormat, () => setWebExportFormat(null))}
-      {desktopExportDocument === importDocument && !importDocument.aborted && <DesktopExportDialog
-        documentSignal={importDocument} onClose={closeDesktopExport}
-        renderForm={format => exportForm(format, closeDesktopExport)} />}
+      {exportSurface && ((exportVisible && !hideMainDock && !textureEditing) || exportBusy) && <DesktopExportPanel
+        surface={exportSurface} owner={exportWindow?.body.ownerDocument ?? document}
+        busy={exportBusy} reportBusy={reportExportBusy} onClose={closeDesktopExport}
+        renderForm={format => exportForm(format, () => {
+          if (!exportPinned.current || !exportRunning.current) closeDesktopExport()
+        })} />}
 
       {/* ── Import from URL (BL-09) ──────────────────────────────────── */}
       {importUrlDocument === importDocument && !importDocument.aborted && (

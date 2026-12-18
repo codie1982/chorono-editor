@@ -55,7 +55,14 @@ export const getClientConnection = (token?: string): MCPClientIdentity => client
 export const closeClientConnection = (token: string): void => clients.close(token)
 
 function cleanup() {
-  for (const [id, session] of Array.from(state.sessions)) if (Date.now() - session.seenAt > 120000) disconnect(id, session.token)
+  for (const [id, session] of Array.from(state.sessions)) {
+    if (Date.now() - session.seenAt <= 120000) continue
+    // A renderer cannot long-poll while consuming its file job. Its bounded
+    // request timer still applies. Never prolong a session for uncollected work.
+    const rendering = Array.from(session.pending.values()).some(p =>
+      p.job.method === 'render_2d' && p.job.args.encodingMethod && !session.queue.includes(p))
+    if (!rendering) disconnect(id, session.token)
+  }
   for (const [id, plan] of Array.from(state.plans)) if (plan.expiresAt < Date.now()) { plans.delete(id) }
   cancelOwnedBakeJobs(bakeJobs.prune())
 }
@@ -375,7 +382,7 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
         return handle.ref
       })
       const rendered = refs ? await ask(session,'export_desktop_render',{refs,input:args},120000)
-        : await ask(session, name, args, 120000)
+        : await ask(session, name, args, args.encodingMethod ? 4*3600000 : 120000)
       if(refs)clients.verify(client)
       if (!rendered.data || !rendered.extension) return rendered
       if(!['.png','.zip','.mp4','.mov','.webm'].includes(rendered.extension))throw new Error('Unexpected render extension.')

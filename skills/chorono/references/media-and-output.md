@@ -142,7 +142,7 @@ const request = { layerId, cameraId, timeMs: 500, settings,
   passes: ['beauty','alpha','mask'] }
 ```
 
-1. Call `start_model3d_render({...request,checkOnly:true})` to validate and estimate uncompressed bytes. Select an existing instance ID or use `primitiveId` for a native object. Omit target for the entire scene. Only isolated CPU jobs offer Mask. Alpha and Mask use coverage from the verified RGBA frame. For sequences supply fps and frameCount, or replace cameraId, timeMs and frameCount with ordered shots. Both shot endpoints are inclusive. At a shared boundary the incoming shot wins.
+1. Call `start_model3d_render({...request,checkOnly:true})` to validate and estimate uncompressed bytes. Select an existing instance ID or use `primitiveId` for a native object. Omit target for the entire scene. Mask requires an isolated transparent model. CPU and transparent WebGL2 Toon (material or ramp profile) provide Alpha. Choose GPU with shader toon, PNG and background transparent for that path. Select CPU when WebGL2 alpha is unavailable. Alpha and Mask use coverage from the verified RGBA frame. For sequences supply fps and frameCount, or replace cameraId, timeMs and frameCount with ordered shots. Both shot endpoints are inclusive. At a shared boundary the incoming shot wins.
 2. Submit `start_model3d_render(request)` and poll `get_model3d_render_job({jobId})` from the same connection and editor. Inspect the saved still or use previewIndex with previewPass for a small Beauty, Alpha or Mask thumbnail. Report missing channels or an interrupted job. Cancel active work with `cancel_model3d_render`. Desktop handles expire after one hour and are limited to 128 per broker.
 3. Read the source again before each `apply_model3d_render` and include expectedRevision and readToken. Use operation `use_render` with a zero-based index to put one frame in the unchanged source box. Use `use_sequence` without an index to bind all 2–1800 frames to the box start. The last frame holds. Optionally select a delivered `maskPass` of alpha or mask. Omit `maskJobId` for the same job. Another owned job needs a matching source, resolution, frame rate and identical camera/time per sample. Re-read before applying. Example QuickJS request `scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})`. Use `live_preview` with the current zero-based index to restore its camera. Standalone scenes have no box. Use portable editor projects or raster outputs for sequences.
 4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` with the chosen ready passes. Data clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. A mask requires another owned maskJobId and maskClipId. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
@@ -188,7 +188,25 @@ Never reuse a previous write token. Read-only `render_preview` and explicit
 
 ### Delivery profiles
 
-MCP file output is bounded to 300 frames, 4,194,304 pixels per frame and 24 MiB.
+For Desktop 2D video, use the following request to measure the selected
+output path on temporary samples. Remove `measurePerformance` for an
+allocation-free plan. Remove both flags to save a verified movie in exports.
+
+```json
+{"intent":"video","container":"mp4","codec":"h264","encodingMethod":"saved","fps":24,"previewOnly":true,"measurePerformance":true}
+```
+
+`saved` keeps a verified PNG prefix across retries. To repair a visually
+incorrect image pass `repairFromFrame` (one-based) on a saved delivery.
+`direct` streams one RGBA frame at a time without recovery PNGs. An
+interruption requires encoding the range again. File delivery accepts up to
+600 seconds, 120 fps and even dimensions from 32 through 4096. It returns
+file metadata without inline video data. Use a client timeout appropriate for
+the scene. Sample times include encoder startup, overlap in direct mode and
+exclude new 3D source renders. Estimates are approximate. Neither method
+applies to a retained 3D job or PNG ZIP. QuickJS cannot write movies.
+
+Legacy inline MCP output is bounded to 300 frames, 4,194,304 pixels per frame and 24 MiB.
 Large explicit desktop movies send one PNG at a time to the integrated encoder.
 This does not raise the 24 MiB final movie limit. PNG archives and retained
 render inputs keep their existing archive limits. No transport flag is needed.

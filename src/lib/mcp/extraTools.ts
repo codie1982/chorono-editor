@@ -425,6 +425,9 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     { jobId: bakeJobId, replaceEdited: { type: 'boolean', description: 'Default false. True explicitly replaces edited/legacy output for a job prepared with replaceRecordId.' } }, ['jobId']),
   extra('render_2d',
     'Render a PNG, numbered PNG archive or video. Desktop supports MP4/MOV with H.264 or HEVC and WebM/VP9. Explicit profiles require support and never fall back. Choose authored timelines for a state machine. Use owned renderJobIds for a retained 3D output. Writes under exports without changing the scene.', {
+      encodingMethod:{type:'string',enum:['saved','direct'],description:'Desktop 2D file delivery. saved retains verified PNGs for retries. direct sends RGBA to one encoder without recovery. Requires a video container.'},
+      measurePerformance:{type:'boolean',description:'With previewOnly and encodingMethod, time disposable first, middle and final samples through the selected encoder.'},
+      repairFromFrame:{type:'integer',minimum:1,maximum:72000,description:'For saved files, regenerate this one-based output frame and its suffix.'},
       container: {type:'string',enum:['mp4','mov','webm','png-sequence'],description:'Video delivery container or numbered PNG archive. Explicit video profiles require Desktop. Omit for legacy auto behavior.'},
       codec:{type:'string',enum:['h264','hevc','vp9'],description:'Video encoder. h264 or hevc for MP4/MOV, vp9 for WebM.'},
       quality:{type:'string',enum:['compact','balanced','high'],description:'Video compression quality, exclusive with bitrateKbps. Default balanced.'},
