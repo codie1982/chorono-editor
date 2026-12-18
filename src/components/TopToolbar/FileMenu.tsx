@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { useEditorAccount } from '@/components/desktop/useEditorAccount'
 import type { PanelRegistry } from '@/components/dock/registry'
 import type { DockNode } from '@/components/dock/types'
 import { featuredReleaseNotes } from '@/components/releaseNotes/releaseNotes'
@@ -57,6 +58,7 @@ interface FileMenuProps {
  * controlled by local state. Closes on outside click + Esc.
  */
 export default function FileMenu(props: FileMenuProps) {
+  const account = useEditorAccount()
   const { filename, panelRegistry, dockLayout, onRestorePanel } = props
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -122,6 +124,16 @@ export default function FileMenu(props: FileMenuProps) {
                      shadow-2xl z-50 py-1.5 animate-[dock-leaf-in_180ms_ease-out]"
           onClick={(e) => e.stopPropagation()}
         >
+          <div className={sectionLabel}>Chorono account</div>
+          {account.profile && <p className="truncate px-3 text-xs text-gray-300">
+            {account.profile.displayName || account.profile.email || 'Chorono'}
+          </p>}
+          {account.error && <p role="alert" className="px-3 text-xs text-red-300">{account.error}</p>}
+          <button type="button" className={item} disabled={account.checking}
+            onClick={() => void (account.profile || account.signingIn ? account.signOut() : account.signIn())}>
+            {account.profile ? 'Sign out of Editor' : account.signingIn ? 'Cancel sign-in' : 'Sign in to Chorono'}
+          </button>
+          <div className={divider} />
           {props.detailEditing && <p className="px-3 py-2 text-xs leading-5 text-slate-300">Apply &amp; return to use scene file commands with your 3D changes.</p>}
           <fieldset disabled={props.detailEditing} className={props.detailEditing ? 'opacity-45' : undefined}>
           {/* ── Filename ── */}

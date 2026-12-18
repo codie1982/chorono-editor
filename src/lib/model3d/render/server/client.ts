@@ -1,4 +1,4 @@
-import { relayPath } from './browserAccount'
+import type { EditorRequest } from '@/lib/editor/account/webAccount'
 
 export type Format = 'png' | 'sequence' | 'mp4'
 export type Settings = {
@@ -53,20 +53,13 @@ export function desktopTransport(bridge: RenderBridge, owner: string): Transport
   }
 }
 
-/** Refresh once on expiry. No bearer in URLs, persistent storage or SSE data. */
-export function browserTransport(token: (force?: boolean) => Promise<string>): Transport {
-  return async (path, options, signal) => {
-    const send = async (force: boolean) => fetch(relayPath + path.slice(1), {
-      method: options.method ?? 'GET', body: options.body, signal, credentials:'omit', cache:'no-store', redirect:'error',
-      headers: { 'X-Chorono-Editor':'render', Authorization:'Bearer ' + await token(force),
-        ...(options.key && { 'Idempotency-Key':options.key }), ...(options.cursor && { 'Last-Event-ID':options.cursor }),
-        ...(path === '/events' && { Accept:'text/event-stream' }) },
-    })
-    const response = await send(false)
-    if (response.status !== 401) return response
-    await response.body?.cancel()
-    return send(true)
-  }
+/** The signed-in Editor authorizes every request, including SSE and artifacts. */
+export function browserTransport(request: EditorRequest): Transport {
+  return (path, options, signal) => request('/api/server-render' + path, {
+    method: options.method ?? 'GET', body: options.body, signal,
+    headers: { ...(options.key && { 'Idempotency-Key':options.key }), ...(options.cursor && { 'Last-Event-ID':options.cursor }),
+      ...(path === '/events' && { Accept:'text/event-stream' }) },
+  })
 }
 
 export class RenderError extends Error {

@@ -45,7 +45,7 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
     if (render.active && scroll.current) scroll.current.scrollTop = 0
   }, [render.active])
   useEffect(() => {
-    if (request && request !== handled.current) {
+    if (!render.checking && request && request !== handled.current) {
       handled.current = request
       request.consume()
       if (render.connected && !render.active) submit()
@@ -64,6 +64,7 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
       <fieldset disabled={disabled || render.active} className={styles.remoteFields}>
         <section className={styles.group}>
           <h3 className={styles.groupTitle}>CPU · Embree</h3>
+          {render.name && <p className={styles.hint}>Signed in as {render.name}</p>}
           <div className={styles.fields}>
             <label className={styles.field}>Server output
               <select value={format} onChange={e => setFormat(e.target.value as Format)}>
@@ -106,8 +107,8 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
       {progress && <progress aria-label="Server render progress" className={styles.remoteProgress} max={100} value={pct} />}
       {render.active ? <button type="button" className={styles.button} onClick={render.stop}>Cancel</button>
         : render.connected ? <button type="button" className={styles.primary} disabled={disabled || !!reason} onClick={submit}>Start server render</button>
-        : <button type="button" className={styles.primary} disabled={render.connecting} onClick={render.connect}>
-          {render.connecting ? 'Signing in…' : 'Sign in to Chorono'}</button>}
+        : <button type="button" className={styles.primary} disabled={render.checking || render.connecting} onClick={render.connect}>
+          {render.checking ? 'Checking account…' : render.connecting ? 'Signing in…' : 'Sign in to Chorono'}</button>}
     </footer>
   </>
 }

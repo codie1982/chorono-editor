@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { GET, POST, PUT } from '@/app/api/server-render/[...path]/route'
-import { browserTransport, desktopTransport, RenderClient } from './client'
+import { desktopTransport } from './client'
 import { events } from './events'
 
 const base = 'https://editor.example/api/server-render/'
@@ -50,13 +50,11 @@ it('streams the exact GLB bytes and includes the required upload length',async (
   expect((await PUT(req,{params:{path}})).ok).toBe(true)
 })
 
-it('refreshes expired browser access once, keeping credentials out of the URL',async () => {
-  const upstream=vi.fn().mockResolvedValueOnce(new Response(null,{status:401})).mockResolvedValueOnce(Response.json([]))
-  vi.stubGlobal('fetch',upstream)
-  const client = new RenderClient(browserTransport(async force => force ? 'renewed' : 'original'))
-  expect(await client.jobs(new AbortController().signal)).toEqual([])
-  expect(upstream.mock.calls[1][0]).toBe('/api/server-render/jobs')
-  expect(upstream.mock.calls[1][1].headers.Authorization).toBe('Bearer renewed')
+it('does not start or refresh a separate render login',async () => {
+  for (const path of ['token','start','exchange','refresh','me','revoke']) {
+    const req = new NextRequest(base+path,{method:'POST',headers})
+    expect((await POST(req,{params:{path:[path]}})).status).toBe(403)
+  }
 })
 
 it('closes native SSE on early consumer exit and passes the cursor to the main process',async () => {

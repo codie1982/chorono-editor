@@ -7,16 +7,25 @@ Sunucuda CPU Embree, PBR veya Toon, standart veya yüksek AA ve piksel başına 
 
 ## Oturum ve iş
 
-Masaüstü uygulaması Hub hesabını kullanır. Erişim bilgilerini Electron ana süreci yönetir.
-Yerel web editöründe Chorono giriş penceresine izin verin. HTTP üzerinden localhost
-veya 127.0.0.1 kullanırken web onayı aynı portta 127.0.0.1 üzerindeki
+Masaüstünde **Home → Sign in**, web Editor'da sol üst menüden **Sign in to Chorono**
+ile oturum açın. Render paneli aynı Editor hesabını gösterir. Önceden giriş
+yaptıysanız ikinci bir onay gerekmez. Misafir olarak panelden giriş yaparsanız
+aynı Editor hesabı açılır. Pilot erişimini Chorono Server denetler.
+
+Masaüstünde Hub oturumunu Electron ana süreci geri yükler. Web'de
+`/api/editor/account/me` üzerinden aynı `/api/v1/desktop-hub/me` profili
+doğrulanır. Oturum, sayfa yenilenene veya hesaptan çıkılana kadar sekmenin
+belleğinde kalır. Render paneli kapanıp yeniden açıldığında hesaba bağlı
+işler tekrar listelenir. Çıkış veya hesap değişimi açık bağlantıları kapatır,
+önceki iş geçmişini ve önizlemeleri panelden kaldırır. Sunucudaki işler
+sürer. Editor oturumu sahneye, geçmişe, betiklere, MCP'ye veya Player'a aktarılmaz.
+
+Yerel web Editor'da Chorono giriş penceresine izin verin. HTTP üzerinden
+localhost veya 127.0.0.1 kullanırken web onayı aynı portta 127.0.0.1 üzerindeki
 `/oauth/callback` yoluna döner. Editörü o adresten de erişilebilir çalıştırın.
 HTTPS üzerinde barındırılan Editor, Keycloak Authorization Code ve PKCE kullanır.
-İstemci kimliği varsayılan olarak `chorono-editor-desktop` olur. Farklı bir
-genel istemci kullanılıyorsa derlemede `NEXT_PUBLIC_CHORONO_RENDER_CLIENT_ID`
-değerini ve geçidin kabul ettiği istemciyi eşleştirin. Keycloak'ta tam HTTPS
-`/oauth/callback` adresi tanımlanmalıdır. Servis parolasını editöre koymayın.
-Tarayıcı oturumu panelin belleğindedir. Geçit pilot dışındaki hesapları reddeder.
+`chorono-editor-desktop` istemcisinde ilgili HTTPS kaynağının tam
+`/oauth/callback` adresi kayıtlı olmalıdır. Servis parolasını editöre koymayın.
 
 **Start server render** etkin kameradan sahnenin GLB kopyasını ve iş ayarlarını
 Chorono Server'a iletir. İçe aktarma uyarıları kabul edilir. Motorun malzeme
@@ -51,7 +60,7 @@ iş ve kaliteye göre CPU, işçi, render ve kuyruk saatlerini gösterir.
 ## Kontrol
 
 ```sh
-npm test -- src/lib/model3d/render/server
+npm test -- src/lib/editor/account src/components/detail/model3d/useServerRender.test.tsx src/lib/model3d/render/server
 node --test packages/desktop/hub/tests/render.test.cjs packages/desktop/hub/tests/web-login.test.cjs
 node packages/desktop/server-render-smoke.mjs
 ```

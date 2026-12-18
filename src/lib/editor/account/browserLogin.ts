@@ -1,13 +1,18 @@
-const client = process.env.NEXT_PUBLIC_CHORONO_RENDER_CLIENT_ID || 'chorono-editor-desktop'
+const client = 'chorono-editor-desktop'
 const authUrl = 'https://api-auth.tinnten.com/realms/chorono-realm/protocol/openid-connect/auth'
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...Array.from(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
 const random = () => encode(crypto.getRandomValues(new Uint8Array(32)))
 type Credentials = { access_token: string; expires_in: number; refresh_token?: string }
-export const relayPath = '/api/server-render/'
+const relayPath = '/api/editor/account/'
+
+/** A rejected grant invalidates the account. Transient errors remain retryable. */
+export class SessionExpired extends Error {
+  constructor() { super('Sign in to Chorono again.') }
+}
 
 /** A local Editor uses the Desktop Web approval. A hosted Editor needs an
  * allowlisted public Keycloak redirect. Credentials are scoped to this tab. */
-export async function browserAccount(signal: AbortSignal) {
+export async function browserLogin(signal: AbortSignal) {
   const local = location.protocol === 'http:' && ['127.0.0.1','localhost'].includes(location.hostname)
   const callback = (local ? 'http://127.0.0.1:' + location.port : location.origin) + '/oauth/callback'
   if (!window.isSecureContext) throw Error('Sign-in requires HTTPS or a local Editor.')
@@ -17,10 +22,11 @@ export async function browserAccount(signal: AbortSignal) {
   const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
   /** Send only the grant required for this session. */
   async function grant(path: string, payload: Record<string, string | number>) {
-    const response = await fetch(relayPath + path, { method: 'POST', signal, cache:'no-store', credentials:'omit',
-      headers: { 'X-Chorono-Editor': 'render' },
+    const response = await fetch(relayPath + path, { method: 'POST', signal, cache:'no-store', credentials:'omit', redirect:'error',
+      headers: { 'X-Chorono-Editor': 'account' },
       body: path === 'token' ? new URLSearchParams(payload as Record<string,string>) : JSON.stringify(payload) })
-    if (!response.ok) throw Error('Chorono sign-in expired or was declined. Sign in again.')
+    if (response.status === 400 || response.status === 401) throw new SessionExpired()
+    if (!response.ok) throw Error('Chorono sign-in is temporarily unavailable.')
     return response.json()
   }
   let session: Credentials
@@ -53,11 +59,13 @@ export async function browserAccount(signal: AbortSignal) {
   } finally { popup.close() }
   let until = Date.now() + session.expires_in * 1000
   let pending: Promise<void> | undefined
-  return async (force = false) => {
+
+  /** Refresh once even when several consumers receive a 401 for the same access token. */
+  async function access(rejected?: string) {
     signal.throwIfAborted()
-    if (force || Date.now() + 30000 >= until) {
+    if (rejected === session.access_token || Date.now() + 30000 >= until) {
       const refresh = session.refresh_token
-      if (!refresh) throw Error('Sign in to Chorono again.')
+      if (!refresh) throw new SessionExpired()
       pending ??= (local ? grant('refresh', { refreshToken:refresh })
         : grant('token', { client_id:client, grant_type:'refresh_token', refresh_token:refresh }))
         .then(next => {
@@ -66,7 +74,18 @@ export async function browserAccount(signal: AbortSignal) {
         }).finally(() => { pending = undefined })
       await pending
     }
-    if (!session.access_token) throw Error('Chorono sign-in failed.')
+    signal.throwIfAborted()
+    if (!session.access_token || !Number.isFinite(until)) throw new SessionExpired()
     return session.access_token
   }
+
+  /** Revoke just this Editor link. The user's Chorono website stays signed in. */
+  async function revoke() {
+    if (!local || !session.refresh_token) return
+    const response = await fetch(relayPath + 'revoke', { method:'POST', cache:'no-store', credentials:'omit',
+      headers:{ 'X-Chorono-Editor':'account' }, body:JSON.stringify({ refreshToken:session.refresh_token }),
+      signal:AbortSignal.timeout(5000), redirect:'error' })
+    if (!response.ok) throw Error('Could not revoke the Editor session.')
+  }
+  return { access, revoke }
 }

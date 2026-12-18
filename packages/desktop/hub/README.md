@@ -23,7 +23,10 @@ deadline. The default browser is still used for ordinary sign-in.
 After the Web session is
 verified, the browser returns a single-use code to the Editor's loopback
 listener. The Editor exchanges it with its private S256 verifier for a
-Hub-only session. The Editor renderer never receives login credentials.
+shared Editor session for Hub and server rendering. The Editor renderer never
+receives login credentials. The render bridge calls the same account.request
+as Hub and pins each operation to the active profile. Sign-out or an account
+change closes open event streams and invalidates pending downloads.
 Run `node packages/desktop/account-switch-smoke.mjs` after packaging to
 exercise the real desktop bridge and isolated window against two simulated
 accounts. The smoke test uses disposable local profiles and no production sign-in.

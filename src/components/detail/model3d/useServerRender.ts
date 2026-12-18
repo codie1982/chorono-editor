@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { desktopHub } from '@/components/desktop/desktopHub'
-import { browserAccount } from '@/lib/model3d/render/server/browserAccount'
-import { browserTransport, desktopTransport, RenderClient, RenderError, type Job, type Settings } from '@/lib/model3d/render/server/client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEditorAccount } from '@/components/desktop/useEditorAccount'
+import { browserTransport, desktopTransport, RenderClient, type Job, type Settings } from '@/lib/model3d/render/server/client'
 import { watch } from '@/lib/model3d/render/server/events'
 import { captureScene, type Prepare } from '@/lib/model3d/render/server/capture'
 
-type Connection = { client: RenderClient; owner?: string }
 type Download = { id:string; name:string; url?:string }
 type DirectoryPicker = { showDirectoryPicker?: (options: { mode:'readwrite' }) => Promise<FileSystemDirectoryHandle> }
 
@@ -23,9 +21,13 @@ async function writeFrame(root: FileSystemDirectoryHandle, job: Job, index: numb
  * unmounted inspector detaches from submitted jobs without cancelling them.
  * Use the signed-in job list to resume after navigation or a restart. */
 export function useServerRender() {
-  const hub = desktopHub()
-  const [connection,setConnection] = useState<Connection>()
-  const [connecting,setConnecting] = useState(false)
+  const account = useEditorAccount()
+  const { api:hub, request, profile } = account
+  const owner = profile?.id
+  const client = useMemo(() => {
+    if (hub && owner) return new RenderClient(desktopTransport(hub,owner))
+    if (request) return new RenderClient(browserTransport(request))
+  },[hub,owner,request])
   const [jobs,setJobs] = useState<Job[]>([])
   const [status,setStatus] = useState('')
   const [error,setError] = useState('')
@@ -35,62 +37,33 @@ export function useServerRender() {
   const [preview,setPreview] = useState<{url:string; index:number}>()
   const [output,setOutput] = useState<Download>()
   const operation = useRef<AbortController>()
-  const login = useRef<AbortController>()
-  const owner = useRef<string>()
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url) },[preview])
   useEffect(() => () => { if (output?.url) URL.revokeObjectURL(output.url) },[output])
   useEffect(() => {
-    let disposed = false
-    function change(next?: string) {
-      if (disposed || owner.current === next) return
+    setActive(false); setError(''); setStatus(''); setPreview(undefined)
+    setOutput(undefined); setProgress(undefined); setJobId(''); setJobs([])
+    return () => {
       operation.current?.abort()
       operation.current = undefined
-      owner.current = next
-      setActive(false); setConnecting(false); setError(''); setStatus(''); setPreview(undefined)
-      setOutput(undefined); setProgress(undefined); setJobId(''); setJobs([])
-      setConnection(next && hub ? { client:new RenderClient(desktopTransport(hub,next)),owner:next } : undefined)
     }
-    const off = hub?.onStatus(state => {
-      change(state.profile?.id)
-      setConnecting(state.signingIn)
-      if (state.error) setError(state.error)
-    })
-    void hub?.status().then(state => change(state.profile?.id)).catch(e => { if (!disposed) setError(e.message) })
-    return () => { disposed = true; off?.(); operation.current?.abort(); login.current?.abort() }
-  },[hub])
-
-  /** Called directly from a button to preserve browser user activation. */
-  async function connect() {
-    const controller = new AbortController()
-    login.current = controller
-    setConnecting(true); setError('')
-    try {
-      if (hub) { await hub.signIn(); return }
-      const token = await browserAccount(controller.signal)
-      controller.signal.throwIfAborted()
-      setConnection({client:new RenderClient(browserTransport(token))})
-    } catch (e) { if (!controller.signal.aborted) { setConnecting(false); setError((e as Error).message) } }
-    finally { if (!hub && !controller.signal.aborted) setConnecting(false) }
-  }
+  },[client])
 
   const [refresh,setRefresh] = useState(0)
   useEffect(() => {
-    if (!connection) return
+    if (!client) return
     const controller = new AbortController()
-    void connection.client.jobs(controller.signal).then(list => {
+    void client.jobs(controller.signal).then(list => {
       if (!controller.signal.aborted) setJobs(list.filter(j => !j.expired && ['rendering','queued','completed'].includes(j.state)))
     }).catch(e => {
       if (controller.signal.aborted) return
       setError(e.message)
-      if (e instanceof RenderError && e.status === 401 && !hub) setConnection(undefined)
     })
     return () => controller.abort()
-  },[connection,hub,refresh])
+  },[client,refresh])
 
   /** Submit one capture, or attach to an existing job without another upload. */
   async function run(input: { settings:Settings; startMs:number; prepare:Prepare } | { job:Job }) {
-    if (operation.current || !connection) return
-    const { client } = connection
+    if (operation.current || !client) return
     const ctrl = new AbortController()
     operation.current = ctrl
     const signal = ctrl.signal
@@ -136,7 +109,6 @@ export function useServerRender() {
       if (!signal.aborted) {
         setStatus('')
         setError((e as Error).message)
-        if (!hub && e instanceof RenderError && e.status === 401) setConnection(undefined)
       }
     } finally {
       if (operation.current === ctrl) {
@@ -152,14 +124,15 @@ export function useServerRender() {
     current.abort()
     operation.current = undefined
     setActive(false); setStatus('Stopped'); setProgress(undefined)
-    if (jobId && connection) {
-      try { await connection.client.cancel(jobId,AbortSignal.timeout(10000)) }
+    if (jobId && client) {
+      try { await client.cancel(jobId,AbortSignal.timeout(10000)) }
       catch { setError('Could not confirm cancellation. Check recent jobs.') }
       setRefresh(n => n+1)
     }
   }
-  return { connect, desktop:!!hub, connected:!!connection, connecting, jobs, run, stop, active, status, error, progress, preview, output,
+  return { connect:account.signIn, desktop:!!hub, connected:!!client, connecting:account.signingIn, checking:account.checking,
+    name:profile?.displayName || profile?.email, jobs, run, stop, active, status, error:error || account.error, progress, preview, output,
     refresh:() => setRefresh(n => n+1),
-    reveal:() => { if (hub && output && connection?.owner) void hub.renderReveal(connection.owner,output.id).catch(e => setError(e.message)) },
+    reveal:() => { if (hub && output && owner) void hub.renderReveal(owner,output.id).catch(e => setError(e.message)) },
   }
 }
