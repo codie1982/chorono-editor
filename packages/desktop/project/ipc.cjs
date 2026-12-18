@@ -42,7 +42,11 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
+    save: async (key, scene, diskRevision, checkpoint, previews) => {
+      const result = await store.save(key, scene, diskRevision, checkpoint === true, previews)
+      if (result.ok) onAssetsChanged?.(key)
+      return result
+    },
     saveSceneCopy: async (name, text) => {
       parseScene(text)
       const choice = await dialog.showSaveDialog(window, {

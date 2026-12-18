@@ -53,9 +53,17 @@ async function fixture(t) {
           limits: { projectBytes: 80, fileBytes: 64 },
         })
       }
-      if (!part && method === 'PUT') cloud.set(id, {
-        id, revision: 1, folders: [{ path: 'assets/raw', system: true }], assets: [], storageLimit: 80, byteCount: 0,
-      })
+      if (!part && method === 'PUT') {
+        const { sceneModes, sceneRevision } = JSON.parse(options.body)
+        const current = cloud.get(id)
+        if (current) {
+          assert.equal(sceneRevision, current.revision)
+          current.sceneModes = sceneModes
+          current.revision++
+        } else cloud.set(id, {
+          id, sceneModes, revision: 1, folders: [{ path: 'assets/raw', system: true }], assets: [], storageLimit: 80, byteCount: 0,
+        })
+      }
       const doc = cloud.get(id)
       if (!part) return reply(doc)
       if (assetId) return new Response(blobs.get(assetId))
@@ -343,4 +351,49 @@ test('a new Web revision during upload stops the stale write and converges witho
   assert.deepEqual((await p.refresh()).localOnly, ['assets/raw/one'])
   assert.equal(h.uploads().length, 1)
   assert.equal(await io.readFile(p.filename('one'), 'utf8'), 'changed')
+})
+
+
+test('scene-only saves reclassify the same link, including the last scene deletion', async t => {
+  const h = await fixture(t)
+  const p = await h.project()
+  await p.save({ assets: [{ type: 'image', name: 'reference.png' }] })
+  assert.equal((await p.refresh()).status, 'synced')
+  assert.deepEqual(p.doc().sceneModes, [])
+  const models = [{ id: 'studio' }]
+  await p.save({ projectModelScenes: models, assets: [{ type: 'image', name: 'texture.png' }] })
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, ['3d'])
+  const assets = [{ editableImage: { id: 'paint', frames: ['one'], layers: [] } }]
+  await p.save({ layers: [{ id: 'rect' }], assets, projectModelScenes: models })
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, ['image', '2d', '3d'])
+  await p.save({ assets })
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, ['image'])
+  await p.save()
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, [])
+  assert.equal(p.doc().revision, 5)
+  assert.equal(h.uploads().length, 0)
+  h.restart()
+  await p.refresh()
+  assert.equal(p.doc().revision, 5)
+  delete p.doc().sceneModes
+  p.doc().revision++
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, [])
+})
+
+test('inactive present documents count, undo and a corrupt source never replace the last good classification', async t => {
+  const h = await fixture(t)
+  const p = await h.project()
+  const present = { composition: { id: 'alt' }, layers: [], timelines: [], assets: [] }
+  await p.save({ editorSession: { version: 3, workspace2D: { activeId: 'main',
+    scenes: [{ id: 'main' }, { id: 'alt', present, history: { projectModelScenes: [{ id: 'old' }] } }] } } })
+  await p.refresh()
+  assert.deepEqual(p.doc().sceneModes, ['2d'])
+  await p.save({ layers: null })
+  assert.equal((await p.refresh()).status, 'pending')
+  assert.deepEqual(p.doc().sceneModes, ['2d'])
 })

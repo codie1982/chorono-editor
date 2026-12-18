@@ -76,6 +76,20 @@ retrieve asset bodies for comparison, including legacy files without a checksum.
 Missing local paths do not imply remote deletion. A cloud asset copy does not
 restore scene history, timelines or a complete project.
 
+### Search, storage and review
+
+**Home → Cloud search** queries private projects and assets for the signed-in
+account. **Project → Add from Hub → Search cloud** opens the same filters for
+the selected folder. Import passes the displayed revision into the existing
+download review. A changed project requires a fresh selection. No asset body
+is read until approval. The main process rejects results from an old login.
+
+The sync queue checks project revisions together and shares available storage
+across concurrent uploads. A quota block can coexist with incoming files for
+review. A removed or moved cloud path stays local and a deleted cloud project
+is excluded from polling. Local copies remain on disk. A saved change to the
+scene classification is detected even when the asset list is unchanged.
+
 ### Download approval
 
 Home → Available Hub assets shows the number of files and their binary transfer
@@ -144,3 +158,24 @@ POST /api/v1/editor/launch. The server binds the first claim and counts each
 UUID once. A changed version checks again and retains the profile identifier.
 Resetting the local profile starts a new identity. This is download attribution,
 not device attestation. Test with node --test packages/desktop/hub/tests/download-launch.test.cjs.
+
+### Signed-in activity
+
+In a production build, enabled usage sharing permits an empty activity request
+for a foreground interaction at most once per minute. Changing the account,
+disabling sharing or closing the window cancels pending activity. The separate
+download matching preference remains independent.
+
+### Scene classification
+
+After a successful folder save, the existing owner-scoped sync queue reads
+the current portable workspace. It sends a unique `sceneModes` list in the
+desktop project PUT. An empty list clears the last classification. Updates
+carry `sceneRevision` from the current cloud project. For example, a saved
+model and an edited 2D composition produce `["2d", "3d"]`.
+
+The automatic blank main canvas does not count. A new canvas, authored 2D
+content, a saved 3D project scene or an editable Image Editor document does.
+Original media, texture files, undo history and backup files do not count.
+Only the mode list is added to the existing sync payload. This does not
+alter the scene format, renderer, export, scripting or MCP contracts.

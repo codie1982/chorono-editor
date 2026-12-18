@@ -10,7 +10,7 @@ const { assetPath, hash, installRemote, limit, snapshot } = require('./sync-file
 
 /** Ignore enumeration order when comparing a scan with a completed sync. */
 function fingerprint(local) {
-  return hash(JSON.stringify([local.scenes?.modes, local.directories.slice().sort(), local.ignored.slice().sort(),
+  return hash(JSON.stringify([local.scenes.modes, local.directories.slice().sort(), local.ignored.slice().sort(),
     [...local.files.keys()].sort().map(path => [path, local.files.get(path).hash])]))
 }
 
@@ -154,9 +154,7 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     }
     const prior = baselines.get(key)
     const local = await snapshot(root, prior?.files)
-    local.scenes = await scanScenes(root, prior?.scenes).catch(error => {
-      if (error.code !== 'ENOENT') throw error
-    })
+    local.scenes = await scanScenes(root, prior?.scenes)
     check()
     if (prior && summary.revision === prior.revision && !record.moves.length && prior.fingerprint === fingerprint(local)) {
       prior.files = local.files
@@ -187,11 +185,27 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
       check()
       return result
     }
-    const modes = local.directories.some(path => path.startsWith('game/')) ? ['2d', '3d', 'game'] : ['2d', '3d']
-    let remote = await request('', first ? body('PUT', { name: card.name, modes, ...(local.scenes && { sceneModes: local.scenes.modes }) }) : {})
-    if (remote.id !== record.id || !Number.isSafeInteger(remote.revision) || remote.revision < 1 ||
-        !Number.isSafeInteger(remote.byteCount) || remote.byteCount < 0 || !Number.isSafeInteger(remote.storageLimit) ||
-        !Array.isArray(remote.assets) || !Array.isArray(remote.folders)) throw new Error('Invalid Hub project response.')
+    const sceneModes = local.scenes.modes
+    const modes = local.directories.some(path => path.startsWith('game/')) ? [...sceneModes, 'game'] : sceneModes
+    const registration = { name: card.name, modes, sceneModes }
+    const readRemote = async options => {
+      const remote = await request('', options)
+      if (remote.id !== record.id || !Number.isSafeInteger(remote.revision) || remote.revision < 1 ||
+          !Number.isSafeInteger(remote.byteCount) || remote.byteCount < 0 || !Number.isSafeInteger(remote.storageLimit) ||
+          !Array.isArray(remote.assets) || !Array.isArray(remote.folders)) throw new Error('Invalid Hub project response.')
+      if (remote.sceneModes !== undefined && !Array.isArray(remote.sceneModes)) throw new Error('Invalid Hub scene modes.')
+      return remote
+    }
+    let remote = await readRemote(first ? body('PUT', registration) : {})
+    // Publish a local change once. A second linked folder with an older saved
+    // workspace must not continuously revert another device's classification.
+    const signature = sceneModes.join(',')
+    if (!first && (!Array.isArray(remote.sceneModes) || record.sceneSignature !== signature) &&
+        remote.sceneModes?.join(',') !== signature) {
+      remote = await readRemote(body('PUT', { ...registration, sceneRevision: remote.revision }))
+      if (remote.sceneModes?.join(',') !== signature) throw new Error('The saved scene types did not synchronize.')
+    }
+    if (remote.sceneModes?.join(',') === signature) record.sceneSignature = signature
     record.revision = remote.revision
     remote = await applyMoves(record, remote, request, persist)
     remote = await syncFolders(record, remote, local, request)
