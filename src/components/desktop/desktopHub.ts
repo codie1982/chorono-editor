@@ -1,3 +1,5 @@
+import type { CloudFilters, CloudPage, CloudScope } from './search/model'
+
 export type HubExample = { collection: string; slug: string; variant: string }
 export type ExampleCard = Omit<HubExample, 'variant'> & {
   title: string; description: string; path: string; kind: string; cover?: string; importable: boolean
@@ -17,7 +19,7 @@ export type DownloadProgress = {
   status: 'running' | 'completed' | 'cancelled' | 'failed'
   count: number; total: number; bytes: number; received: number; totalBytes: number | null
 }
-export type SyncStatus = { status: 'syncing' | 'synced' | 'conflict' | 'pending' | 'review'; conflicts?: string[]; ignored?: string[]; message?: string; downloads?: number; bytesPending?: number; unknown?: number; projectId?: string }
+export type SyncStatus = { status: 'syncing' | 'synced' | 'conflict' | 'pending' | 'review' | 'deleted'; localOnly?: string[]; conflicts?: string[]; ignored?: string[]; message?: string; downloads?: number; bytesPending?: number; unknown?: number; projectId?: string }
 export type Page<T> = { items: T[]; more: boolean }
 
 export interface CloudProject {
@@ -33,9 +35,8 @@ export interface HubOverview {
   recent: CloudProject[] | null; linked: { key: string; id: string }[]
 }
 export type CloudResults = { projects?: Page<CloudProject>; assets?: Page<CloudAsset>; error?: string }
-type HubBridge = {
+export type HubBridge = {
   dashboard(owner: string): Promise<HubOverview>
-  search(owner: string, scope: 'projects' | 'assets', filters: Record<string, string>, page: number): Promise<CloudResults>
   status(): Promise<HubStatus>
   signIn(): Promise<HubStatus>
   signInDifferent(): Promise<HubStatus>
@@ -48,10 +49,20 @@ type HubBridge = {
   loadExample(value: HubExample): Promise<{ title: string; json: string } | null>
   library(page: number, editable?: boolean): Promise<Page<LibraryExample>>
   saveExample(value: HubExample): Promise<LibraryExample>
+  /** Search the signed-in user's Hub metadata. The main process compares owner
+   * locally and sends only allowlisted fields to /desktop-hub/search/projects
+   * and /desktop-hub/search/assets. Dates are UTC days, sizes are whole bytes.
+   * The combined view returns five rows per group, a single view up to 25.
+   * Example: search(profile.id, 'assets', { kind: 'images', q: 'logo' }, 1).
+   * No scene, timeline, undo state, player, export or script API is involved. */
+  search(owner: string, scope: CloudScope, filters: CloudFilters, page: number): Promise<CloudPage>
+  /** Fresh account limits from Hub. The main process verifies the active
+   * identity and accounts for reservations before exposing available bytes. */
+  storage(owner: string): Promise<{ limitBytes: number; availableBytes: number }>
   files(page: number): Promise<Page<HubFile>>
   refresh(key: string): Promise<SyncStatus>
   discoverDownloads(owner: string): Promise<DownloadOffer[]>
-  reviewDownloads(owner: string, projectId: string, key?: string, file?: { id: string; folder: string }): Promise<DownloadReview | null>
+  reviewDownloads(owner: string, projectId: string, key?: string, file?: { id: string; folder: string; revision?: number }): Promise<DownloadReview | null>
   approveDownloads(token: string, selection: string[]): Promise<{ count: number; bytes: number }>
   cancelDownloads(token: string): Promise<void>
   listDownloads(owner: string): Promise<DownloadProgress[]>

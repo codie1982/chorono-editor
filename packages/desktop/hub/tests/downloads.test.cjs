@@ -24,7 +24,7 @@ async function harness(t, { linked = true, space } = {}) {
   const payloads = [Buffer.alloc(524288, 1), Buffer.alloc(1048576, 2)]
   const files = payloads.map((body, index) => ({ id: randomUUID(), hash: hash(body),
     path: 'assets/images/image-' + index + '.png', size: body.length }))
-  const project = { id: projectId, revision: 1, name: 'Sample', folders: [{ path: 'assets/images' }], assets: files }
+  const project = { id: projectId, revision: 1, name: 'Sample', byteCount: 1572864, storageLimit: 4000000, sceneModes: [], folders: [{ path: 'assets/images' }], assets: files }
   const state = { owner, epoch: 1, requests: [], bodies: [], progress: [], root }
   if (linked) await io.writeFile(join(dir, 'chorono-hub-projects.json'), JSON.stringify([{ owner, key, id: projectId }]))
   const account = {
@@ -33,6 +33,9 @@ async function harness(t, { linked = true, space } = {}) {
       assert.equal(user, owner)
       state.requests.push([options.method ?? 'GET', path])
       if (state.offline) throw Error('offline')
+      if (path === '/projects/revisions') return Response.json({ data: { items: [
+        { id: projectId, revision: project.revision, status: 'changed' },
+      ] } })
       if (path.startsWith('/search/projects?')) {
         const page = Number(new URL(path, 'https://hub.invalid').searchParams.get('page'))
         const row = { projectId, revision: 1, modes: ['2d'], favorite: false, size: 1572864, assetCount: 2,
@@ -56,6 +59,17 @@ async function harness(t, { linked = true, space } = {}) {
   return { dir, root, owner, key, projectId, files, payloads, project, state, sync, downloads,
     review: () => downloads.review(owner, projectId, key) }
 }
+
+test('a stale search revision cannot open a review for a replacement asset', async t => {
+  const h = await harness(t)
+  const selection = { id: h.files[0].id, folder: 'assets/images', revision: h.project.revision }
+  h.project.revision++
+  await assert.rejects(h.downloads.review(h.owner, h.projectId, h.key, selection), /project changed/)
+  assert.deepEqual(h.state.bodies, [])
+  const current = await h.downloads.review(h.owner, h.projectId, h.key, { ...selection, revision: h.project.revision })
+  assert.deepEqual(current.files.map(item => item.id), [selection.id])
+  assert.deepEqual(h.state.bodies, [])
+})
 
 test('new device lists all pages, selecting or deferring a folder writes nothing', async t => {
   const h = await harness(t, { linked: false })

@@ -12,7 +12,7 @@ export function selectionAmount(files: DownloadFile[]) {
     files.filter(file => file.size == null).length)
 }
 
-export type DownloadRequest = { projectId: string; key?: string; single?: { id: string; folder: string } }
+export type DownloadRequest = { projectId: string; key?: string; single?: { id: string; folder: string; revision?: number } }
 
 /** The modal is opened only by an explicit review action. Each attempt requests
  * a fresh diff, including after partial success, a stale revision or a retry. */

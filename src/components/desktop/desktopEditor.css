@@ -124,6 +124,7 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
 }
 .desktop-helper-content { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 12px; padding: 12px; }
 .desktop-helper-search, .desktop-helper-article {
+  flex: none;
   border: 1px solid var(--desktop-line);
   border-radius: 5px;
   background: var(--desktop-bg);
@@ -131,11 +132,16 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
   font-size: 13px;
 }
 .desktop-helper-search:focus-visible { outline: 2px solid var(--desktop-focus); }
-.desktop-helper-article { display: grid; gap: 6px; }
+.desktop-helper-article { display: grid; gap: 6px; max-height: 45%; overflow: auto; overflow-wrap: anywhere; }
+.desktop-helper-category { font-size: 12px; color: var(--desktop-muted); font-weight: 600; }
+.desktop-helper-content li.desktop-helper-category { padding: 6px 9px; }
+.desktop-helper-content li button small { display: block; color: var(--desktop-muted); font-size: 12px; }
+.desktop-helper-content li button:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
+.desktop-helper-content li button[aria-pressed='true'] { box-shadow: inset 2px 0 var(--desktop-focus); }
 .desktop-helper-article h3 { font-size: 14px; font-weight: 650; }
-.desktop-helper-article p { line-height: 1.5; color: var(--desktop-muted); }
+.desktop-helper-article p { overflow: auto; line-height: 1.5; color: var(--desktop-muted); }
 .desktop-helper-article a { width: fit-content; color: var(--desktop-focus); text-decoration: underline; }
-.desktop-helper-content ul { min-height: 0; overflow: auto; }
+.desktop-helper-content ul { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
 .desktop-helper-content li button { width: 100%; padding: 7px 9px; border-radius: 4px; text-align: start; font-size: 12px; }
 .desktop-helper-content li button:hover, .desktop-helper-content li button[aria-pressed='true'] { background: var(--desktop-raised); }
 .desktop-window-error { position: fixed; z-index: 91; bottom: 14px; right: 54px; padding: 10px 14px; border-radius: 4px; background: #712c0c; color: white; }

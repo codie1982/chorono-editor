@@ -42,6 +42,14 @@ export async function exerciseStartupPages(application, page, profile, output, s
   await home.getByRole('heading', { level: 1 }).click()
   await choices.waitFor({ state: 'hidden' })
 
+  const center = home.getByRole('navigation', { name: 'Project center' })
+  const cloud = center.getByRole('button', { name: 'Cloud search', exact: true })
+  await cloud.press('Enter')
+  assert.equal(await cloud.getAttribute('aria-pressed'), 'true')
+  await home.getByRole('button', { name: 'Sign in to search', exact: true }).waitFor()
+  assert.equal(await home.getByRole('searchbox', { name: 'Search cloud' }).count(), 0)
+  await assert.rejects(page.evaluate(() => window.choronoHub.search('', 'assets', {}, 1)), /account changed|Sign in/)
+  await center.getByRole('button', { name: 'Home', exact: true }).click()
   for (const [width, height] of [[1440, 900], [1280, 800], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
     await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])

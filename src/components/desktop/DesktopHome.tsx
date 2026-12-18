@@ -8,6 +8,7 @@ import { useHomeNavigation } from './useHomeNavigation'
 import { useDesktopHomeFeed } from './useDesktopHomeFeed'
 import styles from './DesktopHome.module.css'
 import hub from './DesktopHub.module.css'
+import { CloudSearch } from './search/CloudSearch'
 import { HubGallery } from './HubGallery'
 import { useHubAccount } from './useHubAccount'
 import { HubAccountChoice } from './HubAccountChoice'
@@ -155,6 +156,7 @@ export function DesktopHome({ local, homeTab, onSelectProject, onPublicExample, 
         <h2>Workspace</h2>
         {nav('Home', owner ? 'mosaic' : 'home', owner ? 'Dashboard' : 'Home')}
         {nav('Recent projects', 'history')}
+        {account.api && nav('Cloud search', 'search')}
         {owner && <>
           {nav('My projects', 'folder')}
           {nav('My library', 'assets')}
@@ -227,6 +229,10 @@ export function DesktopHome({ local, homeTab, onSelectProject, onPublicExample, 
       {preview ? <ExamplePreview key={owner || 'guest'} item={preview} signedIn={!!owner} open={onPublicExample}
         signIn={() => void account.signIn()} back={navigation.back} saved={data.refresh} />
       : <>
+        {tab === 'Cloud search' && account.api && (owner
+          ? <CloudSearch api={account.api} key={owner} owner={owner} />
+          : <button type="button" className={ui.primary} disabled={account.checking || account.signingIn}
+            onClick={() => void account.signIn()}>{account.signingIn ? 'Continue in browser…' : 'Sign in to search'}</button>)}
         {owner && (home || tab === 'Cloud storage') && <HomeCloud {...data} open={openTab} detail={!home} />}
         {owner && (home || tab === 'Cloud storage' || tab === 'Assets') && <HomeDownloads key={owner} owner={owner} local={local} />}
         {owner && ['My projects', 'Assets', 'Favorites'].includes(tab) && <CloudList owner={owner}

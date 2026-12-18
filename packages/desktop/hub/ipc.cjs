@@ -1,6 +1,8 @@
 const { describeDocument } = require('../project/document.cjs')
 const { createHash } = require('node:crypto')
 const { createHomeReader } = require('./home.cjs')
+const { storage } = require('./sync-api.cjs')
+const { createActivityReporter } = require('./activity.cjs')
 const { createLaunchReporter } = require('./launch.cjs')
 const { createChoiceQueue } = require('./choices.cjs')
 const { createDownloads, projectMetadata } = require('./downloads.cjs')
@@ -16,7 +18,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, window, origin, profile, projects, installedProduction, appVersion }) {
   const contents = window.webContents
   const send = (...args) => { if (!contents.isDestroyed()) contents.send(...args) }
-  let sync, choices, launch, downloads
+  let sync, choices, launch, downloads, activity
   let signingInFromGuest = false
   const account = desktopAccount({
     profile, safeStorage, openAlternate, openBrowser: url => shell.openExternal(url),
@@ -24,6 +26,7 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
     changed: state => {
       downloads?.invalidate()
       launch?.accountChanged()
+      activity?.accountChanged()
       if (state.profile) void choices?.flush()
       if (signingInFromGuest && !state.signingIn && state.profile) void sync?.bindPending().catch(() => {})
       signingInFromGuest = state.signingIn && !state.profile
@@ -97,7 +100,10 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
     return { title, json: source }
   }
   if (installedProduction) {
-    if (process.env.CHORONO_ANALYTICS_DISABLED !== '1') launch = createLaunchReporter(account, appVersion, { profile, openBrowser: url => shell.openExternal(url) })
+    if (process.env.CHORONO_ANALYTICS_DISABLED !== '1') {
+      launch = createLaunchReporter(account, appVersion, { profile, openBrowser: url => shell.openExternal(url) })
+      activity = createActivityReporter(account, window, origin)
+    }
     choices = createChoiceQueue({ profile, safeStorage, account, appVersion })
     choices.start()
   }
@@ -105,7 +111,10 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
   const commands = {
     dashboard: home.summary,
     search: home.search,
-    setLaunchSharing: (allowed, matching) => launch?.setAllowed(allowed === true, matching === true),
+    setLaunchSharing: (allowed, matching) => {
+      launch?.setAllowed(allowed === true, matching === true)
+      activity?.setAllowed(allowed === true)
+    },
     recordPreference: (slug, decision) => choices?.record(slug, decision).catch(() => false) ?? false,
     status: async () => { await account.restore(); return account.state() },
     signIn: account.signIn,
@@ -118,6 +127,12 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
     example: (collection, key) => catalog.inspect(collection, key),
     loadExample: selection => loadLibraryProject(selection, account.state().profile?.id),
     library: (page, editable) => account.request('/library?page=' + validatePage(page) + (editable === true ? '&editable=1' : '')).then(json),
+    storage: async owner => {
+      const session = captureSession(account, owner)
+      const { limitBytes, free } = await storage(account, owner)
+      session.check()
+      return { limitBytes, availableBytes: Math.max(0, free) }
+    },
     files: page => account.request('/projects-assets?page=' + validatePage(page)).then(json),
     saveExample: input => saveExample(input, account.state().profile?.id),
     refresh: key => sync.refresh(key, true),
@@ -165,6 +180,7 @@ function registerHub({ ipcMain, safeStorage, openAlternate, shell, dialog, windo
   window.once('closed', () => {
     ipcMain.removeHandler('chorono:hub')
     launch?.setAllowed(false)
+    activity?.stop()
     choices?.stop()
     downloads.invalidate(true)
     sync.stop()

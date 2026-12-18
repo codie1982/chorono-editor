@@ -102,6 +102,8 @@ function createDownloads({ account, sync, chooseFolder, progress = () => {}, cha
     if (!target) return null
     const { root, record } = target
     const project = await projectMetadata(account, session, projectId)
+    if (single?.revision !== undefined && (!Number.isSafeInteger(single.revision) || single.revision !== project.revision))
+      throw Error('The project changed. Refresh the search before importing.')
     const linked = !single && record?.id === projectId ? record : undefined
     const assets = single ? project.assets.filter(asset => asset.id === single.id) : project.assets
     if (single && !assets.length) throw Error('The file is no longer available.')

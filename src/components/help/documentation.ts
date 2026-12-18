@@ -1,3 +1,4 @@
+import type { PublishedPath } from '@/lib/editor/docs/search'
 import type { Release060PlanGuide } from './release060PlanHelp'
 
 /** Canonical guide routes owned by chorono-web/lib/documentation. Keep existing
@@ -155,10 +156,10 @@ export const documentationPages = {
 
 export type DocumentationTopic = keyof typeof documentationPages
 
-/** Tag a catalog topic or an already validated absolute documentation URL.
+/** Tag a bundled topic, validated published path or absolute release URL.
  * Catalog guides retain the editor Help campaign. Release links retain their
  * destination parameters and fragment. The supplied URL is never mutated. */
-export function documentationUrl(target: DocumentationTopic | Release060PlanGuide | URL): string {
+export function documentationUrl(target: DocumentationTopic | Release060PlanGuide | PublishedPath | URL): string {
   const url = new URL(target, 'https://www.chorono.com/docs/')
   url.searchParams.set('utm_source', 'chorono_editor')
   if (typeof target === 'string') {

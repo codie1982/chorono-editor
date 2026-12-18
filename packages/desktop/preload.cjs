@@ -102,7 +102,7 @@ contextBridge.exposeInMainWorld('choronoUpdates', {
 
 // Main owns tokens and disk access. Only named Hub commands cross the bridge.
 contextBridge.exposeInMainWorld('choronoHub', {
-  ...Object.fromEntries(['status', 'recordPreference', 'setLaunchSharing', 'signIn', 'signInDifferent', 'cancelSignIn', 'signOut', 'dashboard', 'search', 'featured', 'exampleCollections', 'examples', 'example', 'loadExample', 'library', 'saveExample', 'files', 'refresh', 'discoverDownloads', 'reviewDownloads', 'approveDownloads', 'cancelDownloads', 'listDownloads', 'dismissDownload', 'importExample']
+  ...Object.fromEntries(['status', 'recordPreference', 'setLaunchSharing', 'signIn', 'signInDifferent', 'cancelSignIn', 'signOut', 'dashboard', 'search', 'storage', 'featured', 'exampleCollections', 'examples', 'example', 'loadExample', 'library', 'saveExample', 'files', 'refresh', 'discoverDownloads', 'reviewDownloads', 'approveDownloads', 'cancelDownloads', 'listDownloads', 'dismissDownload', 'importExample']
     .map(command => [command, (...args) => ipcRenderer.invoke('chorono:hub', command, ...args)])),
   onStatus: callback => {
     const receive = (_event, state) => callback(state)

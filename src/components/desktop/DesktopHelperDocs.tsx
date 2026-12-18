@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { documentationPages, documentationUrl, type DocumentationTopic } from '@/components/help/documentation'
 import { release060PlanHelp } from '@/components/help/release060PlanHelp'
+import { docsQueryLimit, isDocumentationPath } from '@/lib/editor/docs/search'
+import { usePublishedGuides } from './usePublishedGuides'
 import { makeRegistry } from '@/components/dock/registry'
 import { DockPanelWindowPortals, useDockPanelWindows } from './DockPanelWindows'
 
@@ -85,47 +87,69 @@ const catalog = [
   })),
 ]
 
-/** Search a bundled title/path index. Expanded topics show an offline quick
- * start when available and link to their canonical Chorono web guide. */
+/** Search the published handbook alongside immediate local matches. A
+ * manual selection wins over late results, even in a detached panel. */
 export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose(): void }) {
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('editor/projects')
-  const topic = catalog.find(item => item.id === selectedId) ?? catalog[0]
   const field = useRef<HTMLInputElement>(null)
   const windows = useDockPanelWindows('help', open)
   const detached = windows.openWindows.length > 0
+  const search = usePublishedGuides(open, query)
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
     return () => { if (previous?.isConnected) previous.focus() }
   }, [open])
-  useEffect(() => { if (open && !detached) field.current?.focus() }, [open, detached])
+  useEffect(() => { if (open) field.current?.focus() }, [open, detached])
   const keywords = query.trim().toLowerCase().split(/\s+/)
   const matches = catalog.filter(({ id, title, guide, quickStart }) => {
     const searchable = `${title} ${id} ${guide} ${quickStart ?? ''}`.toLowerCase()
     return keywords.every(term => searchable.includes(term))
   })
-  const content = <div className="desktop-helper-content">
+  const published = search.guides.filter(item => isDocumentationPath(item.href))
+  const remote = published.find(item => item.href === selectedId)
+  const local = matches.find(item => item.id === selectedId)
+  const guide = remote ?? (local ? undefined : published[0])
+  const topic = local ?? matches[0]
+  const selected = guide?.href ?? topic?.id
+  const status = search.loading ? 'Searching published guides…' : search.unavailable ? 'Online search unavailable. Showing local topics.'
+    : published.length ? 'Published guides · ' + published.length : ''
+  /** Keep Escape available to attached and detached panels. */
+  const escape = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+  }
+  const content = <div className="desktop-helper-content" onKeyDown={detached ? escape : undefined}>
     <label className="sr-only" htmlFor="helper-docs-search">Search Helper Docs</label>
-    <input ref={field} id="helper-docs-search" type="search" value={query} onChange={event => setQuery(event.target.value)}
+    <input ref={field} id="helper-docs-search" type="search" value={query} maxLength={docsQueryLimit}
+      onChange={event => { setQuery(event.target.value); setSelectedId('') }}
       placeholder="Search Helper Docs" className="desktop-helper-search" />
-    <div className="desktop-helper-article">
-      <h3>{topic.title}</h3>
-      {topic.quickStart && <p>{topic.quickStart}</p>}
-      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(topic.guide)}>Read full guide on chorono.com ↗</a>
-    </div>
-    {matches.length ? <ul aria-label="Help topics">
-      {matches.map(({ id, title }) => <li key={id}>
-        <button type="button" aria-pressed={selectedId === id} onClick={() => setSelectedId(id)}>{title}</button>
+    {(guide || topic) && <div className="desktop-helper-article" key={selected}>
+      {guide && <span className="desktop-helper-category">{guide.group}{guide.section && ' · ' + guide.title}</span>}
+      <h3>{guide ? guide.section || guide.title : topic.title}</h3>
+      {guide ? guide.text && <p>{guide.text}</p> : topic.quickStart && <p>{topic.quickStart}</p>}
+      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(guide?.href ?? topic.guide)}>Read full guide on chorono.com ↗</a>
+    </div>}
+    {(status || published.length || matches.length) ? <ul aria-label="Help topics">
+      {status && <li className="desktop-helper-category" role="status">{status}</li>}
+      {published.map(item => <li key={item.href}>
+        <button type="button" aria-pressed={selected === item.href} onClick={() => setSelectedId(item.href)}>
+          <span>{item.section || item.title}</span>
+          <small>{item.section ? item.title : item.group}</small>
+        </button>
       </li>)}
+      {matches.length > 0 && query.trim() && <li className="desktop-helper-category">Local topics · {matches.length}</li>}
+      {matches.map(({ id, title }) => <li key={id}>
+        <button type="button" aria-pressed={selected === id} onClick={() => setSelectedId(id)}>{title}</button>
+      </li>)}
+      {!published.length && !matches.length && !search.loading && <li className="desktop-muted text-sm">No matching local topics.</li>}
     </ul> : <p role="status" className="desktop-muted text-sm">No matching guides.</p>}
   </div>
   const panel = { id: 'documentation', title: 'Helper Docs', render: () => content }
 
   if (!open) return null
   return <>
-    {!detached && <aside className="desktop-helper-panel desktop-surface" aria-label="Helper Docs"
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }}>
+    {!detached && <aside className="desktop-helper-panel desktop-surface" aria-label="Helper Docs" onKeyDown={escape}>
       <header className="flex items-center justify-between gap-2 border-b border-[var(--desktop-line)] px-3 py-1">
         <h2 className="text-sm font-semibold">Helper Docs</h2>
         <div className="flex items-center">

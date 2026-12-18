@@ -1,4 +1,4 @@
-const { id, json } = require('./project-sync.cjs')
+const { id, json } = require('./sync-api.cjs')
 
 const kinds = ['images', 'models', 'video', 'audio', 'fonts', 'scenes', 'other']
 const modes = ['2d', '3d', 'image', 'texture']
