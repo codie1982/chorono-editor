@@ -1,6 +1,25 @@
 import type { ModelRenderSettings } from '../renderSettings/modelRenderSettings'
 
 export const surfaceFamilies = ['pbr','unlit','softToon','celToon'] as const
+export const toonViews=['composite','base','normal','lighting','contour','mask'] as const
+export interface RegionMark { u:number; v:number; radius:number; value:number }
+export interface ToonRegion {
+  source:'paint'|'occlusion'
+  marks:RegionMark[]
+  palette:string[]
+  amount:number
+  ink:number
+  light:string
+  shadow:string
+  threshold:number
+}
+
+/** Start with no affected texels. No semantic skin detection or automatic
+ * palette extraction is involved. All colors are stored in sRGB. */
+export function newToonRegion(): ToonRegion {
+  return {source:'paint',marks:[],palette:['#e8ae92'],amount:0,ink:1,threshold:.37,shadow:'#787083',light:'#ffffff'}
+}
+
 /** Explicit output choice. Omission preserves the legacy GLB import path. */
 export interface ToonSurface {
   family: typeof surfaceFamilies[number]
@@ -13,6 +32,14 @@ export interface ToonSurface {
   rim: number
   outline: number
   ink: string
+  /** Additional band transitions, excluding the existing first threshold. */
+  stops?:number[]
+  keyGain?:number
+  fillGain?:number
+  receiveShadow?:boolean
+  castShadow?:boolean
+  view?:typeof toonViews[number]
+  region?:ToonRegion|null
 }
 export const cartoonFilm: Readonly<ToonSurface> = Object.freeze({
   family:'celToon',bands:2,threshold:0.37,softness:0,shadow:'#787083',light:'#ffffff',
@@ -22,7 +49,20 @@ export const cartoonFilm: Readonly<ToonSurface> = Object.freeze({
 /** Validate authored linear band controls, sRGB colors and output pixel width. */
 export function validToonSurface(t:ToonSurface) {
   const range = (n:number,max=1)=>Number.isFinite(n) && n>=0 && n<=max
-  return !!t && surfaceFamilies.includes(t.family) && Number.isInteger(t.bands) && t.bands>=2 && t.bands<=5
+  const color=(c:string)=>typeof c==='string' && /^#[0-9a-f]{6}$/i.test(c)
+  const r=t?.region
+  if (r!=null && (typeof r!=='object' || !['paint','occlusion'].includes(r.source) ||
+    Object.keys(r).some(k=>!['source','marks','palette','amount','ink','light','shadow','threshold'].includes(k)) ||
+    !Array.isArray(r.marks) || r.marks.length>256 || r.marks.some(m=>!m || Object.keys(m).length!==4 ||
+      !range(m.u) || !range(m.v) || !range(m.radius) || m.radius===0 || !range(m.value)) ||
+    !Array.isArray(r.palette) || r.palette.length<1 || r.palette.length>8 || !r.palette.every(color) ||
+    !range(r.amount) || !range(r.ink) || !range(r.threshold) || !color(r.light) || !color(r.shadow))) return false
+  return !!t && (t.stops===undefined || Array.isArray(t.stops) && t.stops.length===t.bands-2 &&
+      t.stops.every((v,i)=>range(v) && v<1 && v>(i?t.stops![i-1]:t.threshold)))
+    && (t.view===undefined || toonViews.includes(t.view))
+    && (t.keyGain===undefined || range(t.keyGain,4)) && (t.fillGain===undefined || range(t.fillGain,4))
+    && (t.castShadow===undefined || typeof t.castShadow==='boolean') && (t.receiveShadow===undefined || typeof t.receiveShadow==='boolean')
+    && surfaceFamilies.includes(t.family) && Number.isInteger(t.bands) && t.bands>=2 && t.bands<=5
     && range(t.threshold,.99) && t.threshold>=.01 && range(t.softness) && range(t.outline,16)
     && range(t.specular) && range(t.rim) && [t.shadow,t.light,t.ink].every(c=>typeof c==='string' && /^#[0-9a-f]{6}$/i.test(c))
 }
@@ -34,6 +74,7 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   const toon = shader==='toon'
   const cpu = device==='cpu'
   const unsupported:string[] = []
+  if(surface?.region && !cpu) unsupported.push('Painted regions, palette and diagnostic views require CPU Toon.')
   if (toon && cpu) unsupported.push('toonProfile is GPU-only. CPU uses material stops per key-light sample.')
   if (!toon && surface && surface.family!=='pbr' && surface.family!=='unlit') unsupported.push('PBR uses the retained PBR factors. Toon controls are dormant.')
   if (toon && surface?.family==='pbr') unsupported.push('A PBR slot uses Soft Toon in a Toon pass.')
@@ -42,5 +83,7 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   return {requested:{device,shader,toonProfile,family:surface?.family??'inherit'},
     effective:{shader,profile:toon?(cpu?'toon-direct-v1.2':toonProfile):null,
       family:surface?.family==='unlit'?'unlit':!toon?'pbr':!cpu?(toonProfile==='ramp'?'from GLB':'contours'):surface?.family==='pbr'?'softToon':surface?.family??'from GLB'},
+    delivery:{project:'native',glb:'PBR or Unlit fallback. Dynamic ramps, regional ink and lighting require Chorono CPU Toon.',
+      advanced:{height:'Needs texel scale and tangent conversion',surfaceMix:'Only two shaded Toon colors',coat:'unsupported',transmission:'unsupported',subsurface:'unsupported'}},
     unsupported}
 }

@@ -18,7 +18,19 @@ function embedded(uri: unknown): Uint8Array {
  * This is bounded admission, not a replacement for GLTFLoader schema validation.
  * No network, GPU or native image work occurs. The input remains caller-owned. */
 export function readModelDocument(buffer: ArrayBuffer): ModelDocument {
-  if (!buffer.byteLength || buffer.byteLength > MAX_MODEL_BYTES) throw new Error('3D input must be at most 16 MiB.')
+  return inspectDocument(buffer, false)
+}
+
+/** M14 worker admission only. Never pass this result to the scene loader.
+ * One local BIN, at most 64 MiB encoded, 8M elements and 384 MiB estimated
+ * working buffers. A derived file must still pass readModelDocument. */
+export function inspectOptimizeSource(buffer: ArrayBuffer): ModelDocument {
+  return inspectDocument(buffer, true)
+}
+
+/** Share all structural, hierarchy and texture checks between budgets. */
+function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
+  if (!buffer.byteLength || buffer.byteLength > MAX_MODEL_BYTES * (dense ? 4 : 1)) throw new Error(dense ? 'Optimize accepts up to 64 MiB.' : '3D input must be at most 16 MiB.')
   const bytes = new Uint8Array(buffer), view = new DataView(buffer)
   let jsonBytes = bytes, binary: Uint8Array | undefined
   if (bytes.length >= 4 && view.getUint32(0, true) === 0x46546c67) {
@@ -39,6 +51,8 @@ export function readModelDocument(buffer: ArrayBuffer): ModelDocument {
   if (jsonBytes.length > 12 * 1024 ** 2) throw new Error('3D JSON exceeds the first-slice limit.')
   const json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(jsonBytes).trim())
   if (!json || json.asset?.version !== '2.0') throw new Error('Only glTF 2.0 is supported.')
+  if (dense && (!binary || json.buffers?.length !== 1 || json.buffers[0].uri !== undefined
+    || json.images?.some((image: any) => image.uri !== undefined))) throw new Error('Optimize requires a self-contained binary GLB.')
   for (const extension of json.extensionsRequired ?? []) {
     if (!['KHR_materials_unlit', 'KHR_texture_transform'].includes(extension)) throw new Error(`Required 3D extension is not supported in this slice: ${extension}`)
   }
@@ -71,9 +85,9 @@ export function readModelDocument(buffer: ArrayBuffer): ModelDocument {
   for (const accessor of json.accessors ?? []) {
     if (!Number.isSafeInteger(accessor.count) || accessor.count < 0) throw new Error('Invalid 3D accessor count.')
     count += accessor.count
-    estimate += accessor.count * 16 * 8 // includes expanded/sparse attributes and CPU/GPU copies
+    estimate += accessor.count * (dense ? 16 : 16 * 8) // includes expanded/sparse attributes and CPU/GPU copies
   }
-  if (count > 2_000_000) throw new Error('3D accessor workload exceeds the first-slice limit.')
+  if (count > (dense ? 8_000_000 : 2_000_000)) throw new Error('3D accessor workload exceeds the first-slice limit.')
   const buffers: Uint8Array[] = (json.buffers ?? []).map((entry: any, id: number) => {
     const data = entry.uri ? embedded(entry.uri) : id === 0 ? binary : undefined
     if (!data || !Number.isSafeInteger(entry.byteLength) || entry.byteLength < 0 || data.length < entry.byteLength) throw new Error('Missing or truncated 3D buffer.')
@@ -92,7 +106,8 @@ export function readModelDocument(buffer: ArrayBuffer): ModelDocument {
     if (header.width > 4096 || header.height > 4096) throw new Error('3D texture dimensions exceed 4096 px.')
     estimate += header.width * header.height * 12 // bitmap + GPU + mip policy estimate
   }
-  if (estimate > 96 * 1024 ** 2) throw new Error('3D decoded resource estimate exceeds 96 MiB.')
+  if (dense && estimate > 384 * 1024 ** 2) throw new Error('Optimize working estimate exceeds 384 MiB. Reduce textures separately.')
+  if (!dense && estimate > 96 * 1024 ** 2) throw new Error('3D decoded resource estimate exceeds 96 MiB.')
   const warnings = ['Imported hierarchy, materials and native clips are preserved. The default import shows the rest pose; enable part editing and choose a native clip in Edit content. Bone keys are not copied to the 2D Timeline.']
   return { json, binary, estimatedBytes: Math.max(estimate, 1024), warnings }
 }

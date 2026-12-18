@@ -10,6 +10,8 @@ import { changePrimitiveSegments } from '../../model3d/modeling/poly/primitiveSe
 import type { PrimitiveSegmentAxis } from '../../model3d/modeling/poly/primitiveSegments'
 import { objectMeshSnapshot } from '../../model3d/modeling/poly/editableMesh'
 import { convertPrimitiveToEditable } from '../../model3d/modeling/poly/convertEditableMesh'
+import { polyModifierRecords } from '../../model3d/modeling/stack/polyStackSource'
+import { evaluatePolyObject } from '../../model3d/modeling/poly/evaluatePolyObject'
 import { topologyFingerprint } from '../../model3d/modeling/stack/contracts'
 import type { ChronoScene } from '../../types'
 import { assertModelSourceDrivers } from '../detail/ModelSourceDrivers'
@@ -106,11 +108,18 @@ function inspectMesh(scene: ChronoScene, id: string, object: string, kind: 'vert
   const source = model.modeling?.objects.find(item => item.id === object)
   if (!source || source.referenceOf) throw new Error('Choose a native mesh source. For a reference, inspect its source object ID.')
   const mesh = objectMeshSnapshot(source)
+  const optimizations=polyModifierRecords(source).flatMap((record,i)=>{
+    if(record.type!=='optimize') return []
+    const input=evaluatePolyObject(source,i),output=evaluatePolyObject(source,i+1)
+    const before=input.mesh.faces.reduce((n,f)=>n+f.corners.length-2,0)
+    return [{...record,report:record.enabled && input.mesh!==output.mesh ? output.optimize :
+      {before,after:before,stop:!record.enabled?'disabled':output===input?'identity':'constraints or error limit',error:0}}]
+  })
   const components = kind === 'faces' ? mesh.faces : kind === 'vertices' ? mesh.vertices : mesh.edges
   const fingerprint = topologyFingerprint(mesh)
   const measurementToken = hashCanonicalRecords('model-measure-v1',[id,object,fingerprint])
   const measurement = measure && measureMesh(model,source,mesh,measure.fingerprint===measurementToken ? measurementToken : fingerprint,measure)
-  return { ownerId: id, objectId: object, fingerprint, measurementToken, measurement, displayUnit:model.measurement?.unit ?? 'cm', domain: kind, count: components.length, offset,
+  return { ownerId: id, objectId: object, optimizations, fingerprint, measurementToken, measurement, displayUnit:model.measurement?.unit ?? 'cm', domain: kind, count: components.length, offset,
     items: components.slice(offset, offset + limit) }
 }
 

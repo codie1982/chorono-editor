@@ -1305,3 +1305,67 @@ Gövde tutamacı, kameranın o anki derinliğinde viewport'a paralel hareket
 eder. **Targeted** modunda sarı hedef noktası bağımsızdır. **Free** modunda
 gövde hareketi yönünü korur. Editör pozisyonu metre olarak saklar ve
 Inspector'da etkin görüntü birimini kullanır. Bir sürükleme tek Undo adımıdır.
+
+## M14 · Mesh Optimize v1
+
+Model Edit v1 s.11–12, 16, 27 ve 3D v1 §8.7 s.34 denklem 08.11, A.3 s.93.
+[Garland ve Heckbert](https://www.cs.cmu.edu/~garland/Papers/quadrics.pdf)
+düzlem matrisleri ve [meshoptimizer](https://meshoptimizer.org/#simplification)
+aynı hata birimini kullanmaz. İki giriş yolu da kaynak veriyi korur.
+
+### Düzenlenebilir nesne
+
+Modeling → Modifier Stack → Mesh Optimize. `stack/OptimizeModifier.ts`
+Edit Poly girdisini `optimize/native.ts` ile değerlendirir. Oran kalan
+üçgen yüzdesidir. 100 kimliktir. Count 1…N, error sonlu ve negatif olamaz.
+Aşağıdaki komut her çağrıda yeniden okunan belge yetkisiyle gönderilir.
+
+```js
+scene.model.stack({layerId:"model",objectId:"Grid",edit:{kind:"add",type:"optimize",id:"lod"}})
+```
+
+Ayrı çağrıda `edit:{kind:"update",id:"lod",settings:{mode:"percent",target:60,error:.04}}`.
+`scene.model.mesh({ownerId:"model",objectId:"Grid"})` yanıtının content JSON
+alanında optimizations satırlarını inceleyin. Yalnız seçili yüzleri işlemek
+için yüzde 100'de giriş poligonlarını seçip Use selected faces ile bağlayın.
+`faceIds` ve `inputFingerprint` aynı girişe ait olmalıdır. Boş liste nesne
+kapsamıdır. Select sert maskesi ayrıca uygulanır. Hedef tüm nesne içindir.
+
+`quadrics.ts` homojen düzlemleri yerel metrede toplar. z=0 için z=0,1
+m noktasında tek düzlemin maliyeti 0,01 m² olur. Sürekli referans çözümde
+tekil sistem uçlar ve orta nokta ile sınanır. Ürün yalnız mevcut uçları
+seçer. Böylece köşenin UV0–3 ve normali yeniden kestirilmez. Hata
+karekök maliyetin en uzun kutu kenarına oranıdır. `collapse.ts` maliyet
+ve kimlik sıralı kuyrukta eski komşulukları eler. Ortak bağlantı, yön,
+tekrar, alan ve manifold denetimleri uygulanır. Dikişler, keskin normal,
+açık veya slot sınırı, pin ve seçim dışı bölge kilitlidir. Değişen bölge
+üçgenleşir. Ayrık parçalar arasında kenar üretilmez. 8192 üçgen ve
+100000 kuyruk girdisi sınırıdır. Önce Optimize, sonra Skin. Geçersiz
+bağlarda yeniden seçim gerekir. Apply Through tek geri alma ile pişirir.
+Timeline, FX, Wire ve durum eylemleri topolojiyi sürmez. Oynatıcı için
+değerlendirilmiş GLB ya da render kullanılır.
+
+### Yoğun GLB
+
+3D galerisinde File → Import → Optimize and Import GLB veya 16 MiB üstü
+Open GLB / glTF. İşçi boyut ve başlık kontrolünden sonra tek BIN, en fazla
+64 MiB girdi, 8 milyon accessor öğesi ve 384 MiB tahmini iş verisi kabul
+eder. Bu tahmin süreç RSS sınırı değildir. Yalnız sıkı paketlenmiş bağımsız
+indeksli üçgen akışları desteklenir. Harici, sparse, sıkıştırılmış,
+interleaved ve ortak accessor'lar reddedilir. Doku boyutu varsayılan olarak
+korunur. İsteğe bağlı temel renk küçültme, veri kanallarıyla paylaşılmayan
+görüntüleri en fazla 1024 px PNG'ye dönüştürür. Bu dönüşüm kayıplıdır.
+
+Three r187 MeshoptSimplifier 1.1 RegularizeLight ve LockBorder, float
+normal ağırlığı 0,06, UV 0,62. Dönen hata bağıl ve öznitelik ağırlıklıdır.
+Her primitive ayrı işlenir. Sınır veya tolerans hedefi engelleyebilir.
+Aynı yönlü yinelenen kenarlarda komşuları kilitli yeniden deneme yapılır.
+Korunan satırlar artan kaynak sırasındadır. Dört etkili normalize skin,
+tangent işareti, renk ve morph aynı eşlemeyi kullanır. Eklem budanmaz.
+Hareketli pozda topoloji değişmez. Her LOD asıl dosyadan hesaplanır.
+İptal worker'ı sonlandırır. Yalnız kabul edilen sonuç normal 16 MiB,
+96 MiB tahmini kaynak kontrolüyle içe alınır. `asset.extras.choronoOptimize`
+kaynak SHA-256, sürüm, ayarlar ve sonucu tutar. Daha yüksek ayrıntı için
+özgün dosyayı seçin. Dosya seçici masaüstüne özeldir. MCP dosya yoluyla
+bütçe aşımı yapamaz. `scripts/qa/v063-mesh-accuracy.mjs` yerel Ada klasörü
+ile üç tekrar ve örneklenmiş çift yönlü mesafe ölçer.

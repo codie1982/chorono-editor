@@ -12,3 +12,9 @@ test('Cartoon Film changes at equality and has a linear-light midpoint for a thi
   assert.equal(stops({...t,bands:3})[1].value[0],.5)
   assert.throws(()=>stops({...t,bands:6}))
 })
+
+test('MAT63 preserves ordered artist stops and rejects inverted bands',()=>{
+  const t={threshold:.25,shadow:'#000000',light:'#ffffff',bands:4,stops:[.35,.82]}
+  assert.deepEqual(stops(t).map(s=>s.position),[0,.25,.35,.82,1])
+  assert.throws(()=>stops({...t,stops:[.9,.8]}))
+})

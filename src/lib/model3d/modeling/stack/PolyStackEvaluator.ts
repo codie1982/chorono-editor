@@ -25,7 +25,10 @@ export class PolyStackEvaluator {
     stopBefore = records.length): PolyStage {
     if (records.length > 32 || !Number.isInteger(stopBefore) || stopBefore < 0 || stopBefore > records.length) throw new Error('Invalid modifier stack prefix/budget.')
     const ids = new Set<string>()
+    let skinned=false
     for (const record of records) {
+      if (skinned && record.enabled && record.type === 'optimize') throw Error('Needs Rebind: move Mesh Optimize before Skin.')
+      if (record.enabled && record.type === 'skin') skinned=true
       if (ids.has(record.id)) throw new Error('Duplicate modifier instance ID.')
       ids.add(record.id); polyModifierRegistry.create(record)
     }

@@ -82,5 +82,6 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
   return { root, clips, materials, textures, inventory: { revision, nodes, materials: Object.freeze(defaults),
     materialNames, ...indexModelMaterialSlots(root, implicitMaterialId),
     ...(implicitMaterialId && defaults[implicitMaterialId] ? { implicitMaterialId } : {}),
+    textureSampling: textures.map(t=>`UV${t.channel} · ${t.colorSpace===SRGBColorSpace?'sRGB':'linear'} · wrap ${t.wrapS}/${t.wrapT} · min/mag ${t.minFilter}/${t.magFilter} · offset ${t.offset.toArray().join(', ')} · scale ${t.repeat.toArray().join(', ')} · ${MathUtils.radToDeg(t.rotation).toFixed(2)}°`),
     textures: textures.map((t, i) => t?.name || `Texture ${i}`), textureColorSpaces: textures.map(t => t.colorSpace === SRGBColorSpace ? 'srgb' : 'linear'), clips: clips.map((clip, i) => ({ id: `c${i}`, name: clip.name || `Clip ${i + 1}`, durationMs: clip.duration * 1000, channels: (parser?.json.animations?.[i]?.channels ?? []).map((c: { target: { node: number; path: string } }) => ({ nodeId: `n${c.target.node}`, field: c.target.path === 'translation' ? 'position' : c.target.path })) })) } }
 }

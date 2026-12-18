@@ -76,6 +76,8 @@ export interface ModelClipInfo { id: string; name: string; durationMs: number; c
 /** Immutable decoded inventory borrowed for the lifetime of a prepared lease. */
 export interface ModelInventory {
   revision: string; nodes: readonly ModelNodeInfo[]; clips: readonly ModelClipInfo[]
+  /** Read-only source sampler diagnostics. Authored graph transforms are separate. */
+  textureSampling?: readonly string[]
   materials: Readonly<Record<string, ModelMaterial>>; textures: readonly string[]; textureColorSpaces: readonly ('srgb' | 'linear')[]
   /** Display names supplied by the import. Stable revision-bound IDs still identify the material. */
   materialNames?: Readonly<Record<string, string>>

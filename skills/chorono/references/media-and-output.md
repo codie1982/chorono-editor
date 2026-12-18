@@ -330,7 +330,7 @@ report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell|uvwMap`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|optimize|shell|uvwMap`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -534,3 +534,28 @@ focus:{distance:3,radius:6,protectEdges:true} for a separate RGBA color layer.
 Choose depth explicitly to refocus a Beauty clip later via edit_clip and focus
 or clearFocus:true. Distance uses axial scene units and radius is 1–24 px.
 The filter cannot restore hidden surfaces. Use the same fields in scene.render.
+
+### Mesh Optimize and CPU Toon regions
+
+After a fresh scene read, use `scene.model.stack({layerId,objectId,edit:{kind:"add",type:"optimize",id:"lod"}})`
+or `edit_model3d_modifier_stack`. Run one host operation per script. On the next
+authorized edit use `{kind:"update",id:"lod",settings:{mode:"percent",target:60,error:0.04}}`.
+Percent means remaining triangles. Count is an integer in 1…N. Read
+`JSON.parse(result.content).optimizations` from `get_model3d_mesh` or
+`scene.model.mesh({ownerId:layerId,objectId})`. Check actual count and stop
+reason. For selected polygons capture faceIds and inputFingerprint together
+at 100 percent. Keep Optimize before Skin. Apply Through bakes triangles.
+The 8192-triangle editable profile does not accept dense buffers. For a large
+self-contained GLB use the Desktop 3D gallery's Optimize and Import GLB.
+Keep the original for every LOD. Standard MCP import budgets still apply.
+
+Use `scene.material.edit` with the current slot address, materialId and
+assetRevision. A surface patch may supply `toon:{family:"celToon",bands:3,threshold:0.37,stops:[0.72],keyGain:1,fillGain:0.8,castShadow:true,receiveShadow:true,view:"lighting"}`.
+Set bands minus two additional strictly increasing stops. Read back the slot.
+CPU views are base, normal, lighting, contour, mask and composite. Restore
+composite before final output. For a painted region send the complete
+`region:{source:"paint",marks:[{u:0.4,v:0.5,radius:0.05,value:1}],palette:["#e8ae92"],amount:0.3,ink:0.2,threshold:0.37,shadow:"#787083",light:"#ffffff"}`.
+Marks use normalized GLB UV0. Last stamp wins. A value of zero protects eyes
+or brows. Source occlusion needs a bound linear red channel. Null removes
+the region. Use CPU Toon PNG to inspect. Ordinary GLB viewers, GPU preview,
+Timeline, Wire and state actions cannot reproduce or drive these static controls.

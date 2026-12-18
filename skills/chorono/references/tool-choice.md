@@ -224,8 +224,10 @@ For one convex native 3D face, use `extrude_model3d_face` after a fresh scene re
 The signed `distanceMeters` is object-local and the operation retains its base.
 
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
-XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
+XForm, multi-axis Mirror, Catmull–Clark Subdivision, Mesh Optimize before Skin, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
 inside the specified Model3D layer or project 3D scene.
+
+Use `scene.model.stack` for the same native edits in QuickJS and check `optimizations` on the next mesh read. For regional Cel Toon shading use the revision-bound material slot, `scene.material.edit` and a CPU Toon preview. See [Mesh Optimize and CPU Toon regions](media-and-output.md#mesh-optimize-and-cpu-toon-regions).
 
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
 native object Copy inside a 3D source. This differs from `clone_layer`, which

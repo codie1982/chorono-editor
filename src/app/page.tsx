@@ -202,6 +202,7 @@ import { CompositionExportForm } from '@/components/export/CompositionExportForm
 import { DesktopExportPanel, ExportPanelSlot, exportPanel } from '@/components/export/DesktopExportPanel'
 import {useSceneOutputActions} from './hooks/useSceneOutputActions'
 import ImportUrlModal    from '@/components/modals/ImportUrlModal'
+import { OptimizeImport } from '@/components/detail/model3d/OptimizeImport'
 import ImportPreviewModal from '@/components/modals/ImportPreviewModal'
 import SpriteSheetImportModal from '@/components/modals/SpriteSheetImportModal'
 import { COMPOSITION_IMPORT_ACCEPT, IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
@@ -3031,8 +3032,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       setShowProjectDrawer(false)
     } : undefined}
     gameCompositionDrag={desktopMode === 'game' && !gamePreviewActive} />
+  const [optimizeInput,setOptimizeInput]=useState<{file:File;signal:AbortSignal}>()
+  const optimizeDesktopModel = () => openDocumentFilePicker({accept:'.glb',getDocumentSignal:editor.getDocumentSignal,
+    onFiles: files=>{if(files[0])setOptimizeInput({file:files[0],signal:editor.getDocumentSignal()})}})
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
-    onFiles: files => { void openDesktopModel(files[0]) } })
+    onFiles: files => { if (files[0]?.size>16*1024**2 && /\.glb$/i.test(files[0].name)) setOptimizeInput({file:files[0],signal:editor.getDocumentSignal()})
+      else if(files[0]) void openDesktopModel(files[0]) } })
   const [modelTransferStatus, setModelTransferStatus] = useState('')
   /** Native format conversion feeds the same document-scoped Import command. */
   const importDesktopScene = async () => {
@@ -3253,7 +3258,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
           <LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} /></>}
         menu={{ file: fileMenuProps, projectFile, onOpenExport: openDesktopExport, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
           importItems: !desktopHome && !creatingScene && desktopMode === '3d'
-            ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
+            ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy),
+              editorMenuAction('Optimize and Import GLB…', optimizeDesktopModel, projectSceneCommandsBlocked || modelTransferBusy || !!optimizeInput && !optimizeInput.signal.aborted)] : [],
           viewportLabel: editing2d ? '2D Graphics' : desktopMode === 'game' ? 'Game' : '3D Modeling',
           viewportItems: desktopHome || creatingScene ? [] : editing2d ? [
             editorMenuAction('New 2D Viewport…', createDesktop2D, projectSceneCommandsBlocked || !scenes2D.canCreate),
@@ -4457,6 +4463,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
         />
       )}
 
+      {optimizeInput && !optimizeInput.signal.aborted && <OptimizeImport key={optimizeInput.file.name} {...optimizeInput}
+        close={()=>setOptimizeInput(undefined)} accept={file=>{setOptimizeInput(undefined);void openDesktopModel(file)}}/>}
       {/* ── Import preflight preview (BL-09) ──────────────────────────── */}
       {pendingImport && pendingImport.document === importDocument && !importDocument.aborted && (
         <ImportPreviewModal

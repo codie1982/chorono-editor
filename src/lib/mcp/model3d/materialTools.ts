@@ -1,5 +1,5 @@
 import { extra } from '../tools/extraTool'
-import { surfaceFamilies } from '../../model3d/material/toonSurface'
+import { surfaceFamilies, toonViews } from '../../model3d/material/toonSurface'
 
 export const materialMethods = {read:'get_model3d_material',edit:'edit_model3d_material'} as const
 const id = {type:'string',minLength:1,maxLength:128}
@@ -9,9 +9,24 @@ const address = {ownerId:{...id,description:'Source 3D layer or project scene.'}
 const unit = {type:'number',minimum:0,maximum:1}
 const color = {type:'string',pattern:'^#[a-fA-F0-9]{6}$'}
 const port = {type:'object',additionalProperties:false,properties:{node:id,port:id},required:['node','port']}
+const gain={type:'number',minimum:0,maximum:4}
+const mark={type:'object',additionalProperties:false,required:['u','v','radius','value'],
+  properties:{u:{...unit,description:'Normalized horizontal UV0 coordinate.'},v:{...unit,description:'Normalized vertical GLB UV0 coordinate.'},
+    radius:{...unit,exclusiveMinimum:0,description:'Brush radius in normalized UV units.'},value:{...unit,description:'Mask value. Zero restores the original look.'}}}
+const region={type:'object',additionalProperties:false,required:['source','marks','palette','amount','ink','light','shadow','threshold'],
+  properties:{source:{enum:['paint','occlusion'],description:'Use a black base or the linear Occlusion red channel.'},
+    marks:{type:'array',maxItems:256,items:mark,description:'Ordered UV0 brush stamps. Last stamp wins.'},
+    palette:{type:'array',minItems:1,maxItems:8,items:color,description:'Fixed sRGB palette in nearest-color tie order.'},
+    amount:{...unit,description:'Linear color simplification amount. Zero preserves the base.'},
+    ink:{...unit,description:'Regional outline contribution.'},light:color,shadow:color,threshold:unit}}
 const toon = {type:'object',additionalProperties:false,minProperties:1,properties:{
   family:{type:'string',enum:surfaceFamilies},bands:{type:'integer',minimum:2,maximum:5},
   threshold:{type:'number',minimum:.01,maximum:.99},softness:unit,light:color,shadow:color,ink:color,
+  stops:{type:'array',items:unit,maxItems:3,description:'Strictly increasing transitions above threshold and below 1. Supply bands minus two entries.'},
+  view:{enum:toonViews,description:'CPU diagnostic output. Use composite to restore the final appearance.'},
+  keyGain:{...gain,description:'Multiplier for the key light.'},fillGain:{...gain,description:'Multiplier for non-key lights.'},
+  castShadow:{type:'boolean',description:'Allow the slot to cast shadows.'},receiveShadow:{type:'boolean',description:'Allow the slot to receive shadows.'},
+  region:{anyOf:[{type:'null'},region],description:'Second shaded Toon look with mask, palette and ink. Null clears it.'},
   outline:{type:'number',minimum:0,maximum:16,description:'Width in output pixels.'},specular:unit,rim:unit,
 }}
 const node = {type:'object',additionalProperties:false,required:['id','kind'],properties:{

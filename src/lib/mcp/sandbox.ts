@@ -119,6 +119,7 @@ const facade = `
       exchange: request => call('scene.model.exchange', request),
       mesh: request => call('scene.model.mesh', request),
       object: request => call('scene.model.object', request),
+      stack: request => call('scene.model.stack', request),
     }),
     render: Object.freeze({
       list: request => call('scene.render.list', request || {}),

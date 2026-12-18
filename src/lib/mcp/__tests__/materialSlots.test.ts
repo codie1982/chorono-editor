@@ -74,3 +74,33 @@ it('reports the CPU material integrator separately from the requested GPU profil
   expect(report.effective).toMatchObject({profile:'toon-direct-v1.2',family:'celToon'})
   expect(report.unsupported[0]).toMatch(/GPU-only/)
 })
+
+it('round trips M14 and MAT63 through native read, QuickJS and Undo',async()=>{
+  const app=fakeEditor()
+  try {
+    const scene=modelBoxScene(0)
+    const layerId=scene.layers[0].id,objectId='Cube'
+    scene.layers[0].model3d=addPrimitive(scene.layers[0].model3d!,inventory,'box',objectId)
+    app.replaceDocument(scene)
+    const input={layerId,objectId,edit:{kind:'add',type:'optimize',id:'m14'}}
+    await app.call('run_script',{code:'scene.model.stack('+JSON.stringify(input)+')'})
+    const mesh=async()=>JSON.parse((await app.call('get_model3d_mesh',{ownerId:layerId,objectId})).content)
+    expect((await mesh()).optimizations[0]).toMatchObject({id:'m14',version:1,report:{before:12,after:12}})
+    await app.call('undo')
+    expect((await mesh()).optimizations).toEqual([])
+    const target={ownerId:layerId,instanceId:'@primitive',nodeId:objectId,slotId:'base'}
+    const read=()=>app.call('get_model3d_material',target)
+    const {assetRevision,materialId}=await read()
+    const region={source:'paint',marks:[{u:.3,v:.45,radius:.1,value:.5}],palette:['#fadaba'],amount:.4,ink:.15,
+      threshold:.37,shadow:'#778899',light:'#ffffff'}
+    const toon={family:'celToon',bands:4,stops:[.58,.75],keyGain:1.3,fillGain:.7,receiveShadow:true,castShadow:false,view:'mask',region}
+    const edit={...target,assetRevision,materialId,edit:{kind:'surface',toon}}
+    await app.call('run_script',{code:'scene.material.edit('+JSON.stringify(edit)+')'})
+    expect((await read()).surface.toon).toMatchObject(toon)
+    expect(parseSceneJson(JSON.stringify(app.host.editor.getScene()))).toBeDefined()
+    await expect(app.call('edit_model3d_material',{...edit,edit:{kind:'surface',toon:{stops:[.8,.6]}}})).rejects.toThrow()
+    expect((await read()).surface.toon).toMatchObject(toon)
+    await app.call('undo')
+    expect((await read()).surface.toon).toBeUndefined()
+  } finally {await app.close()}
+})

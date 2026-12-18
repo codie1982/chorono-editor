@@ -20,7 +20,7 @@ export interface PolyOutputAttributes { readonly uv?: PrimitiveUvSource; readonl
 /** Runtime-only render refinement provenance; texture face masks keep the
  * viewport domain while refined descendants sample its independently refined UV. */
 export interface PolyFaceDomain { readonly mesh: MeshSnapshot; readonly parents: ReadonlyMap<string, string> }
-export interface PolyStage extends PolySurface { readonly mask: readonly string[] | null; readonly faceDomain?: PolyFaceDomain; readonly restUvw?: NativeRestUvw }
+export interface PolyStage extends PolySurface { readonly optimize?: ReturnType<typeof import('../optimize/target').optimizeReport>; readonly mask: readonly string[] | null; readonly faceDomain?: PolyFaceDomain; readonly restUvw?: NativeRestUvw }
 export interface PolyStackContext { readonly materialSlots?: Readonly<Record<string, string>>; readonly outputs?: PolyModifierStackSource['outputs']; readonly quality?: 'viewport' | 'render' }
 
 /** Adapt Q1-C's standalone M48 without rewriting a source on read. A mutation

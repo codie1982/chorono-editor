@@ -4,7 +4,7 @@ import { textureMethods } from './texture/tools'
 import { imageMethods } from './image/tools'
 
 /** Closed QuickJS allowlist. Only the outer call may supply transport credentials. */
-export const desktopMethods = { model:{exchange:'export_model3d_glb',mesh:'get_model3d_mesh',object:'edit_model3d_object'}, render:scriptRenderTools, image:imageMethods, texture:textureMethods, material:materialMethods, uv:{read:"get_model3d_uv",edit:"edit_model3d_uv"} } as const
+export const desktopMethods = { model:{exchange:'export_model3d_glb',mesh:'get_model3d_mesh',object:'edit_model3d_object',stack:'edit_model3d_modifier_stack'}, render:scriptRenderTools, image:imageMethods, texture:textureMethods, material:materialMethods, uv:{read:"get_model3d_uv",edit:"edit_model3d_uv"} } as const
 type Group = keyof typeof desktopMethods
 export type DesktopRequest = { name: string, input: Record<string,unknown> }
 

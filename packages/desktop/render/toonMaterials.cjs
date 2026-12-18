@@ -15,9 +15,11 @@ function stops(t) {
   const low = rgb(t.shadow).map(linear), high = rgb(t.light).map(linear)
   if (!Number.isInteger(t.bands) || t.bands<2 || t.bands>5) throw Error('Invalid Toon band count.')
   const result = Array.from({length:t.bands},(_,i)=>({
-    position:i===0?0:t.threshold+(1-t.threshold)*(i-1)/(t.bands-1),
+    position:i===0?0:i===1?t.threshold:t.stops?.[i-2]??(t.threshold+(1-t.threshold)*(i-1)/(t.bands-1)),
     value:low.map((c,k)=>c+(high[k]-c)*i/(t.bands-1)),
   }))
+  if (result.some(({position},i)=>!Number.isFinite(position) || position>=1 || i>0 && position<=result[i-1].position))
+    throw Error('Toon transitions must increase strictly inside (0,1).')
   result.push({position:1,value:high})
   return result
 }
@@ -62,13 +64,23 @@ async function texture(info,channel,ctx) {
  * A surface override replaces the entire native material, including its maps. */
 async function material(source,id,t,ctx) {
   const p = source.pbrMetallicRoughness??{}, color = p.baseColorFactor??[1,1,1,1]
-  return {id,family:t.family,baseColor:color.slice(0,3).map(srgb),shadeColor:[1,1,1],
+  const advanced=t.family!=='unlit' && ['keyGain','fillGain','receiveShadow','castShadow','view','region'].some(k=>t[k]!=null)
+  const r=t.region
+  const fromTexture=advanced && r?.source==='occlusion'
+  if(fromTexture && !source.occlusionTexture) throw Error('Connect a linear Occlusion map for the Toon region or choose Paint.')
+  const view=t.view??'composite'
+  return {id,family:t.family,...(advanced && {
+    regionMap:fromTexture?await texture(source.occlusionTexture,'r',ctx):null,
+    toonControls:{version:1,keyGain:t.keyGain??1,fillGain:t.fillGain??1,receiveShadow:t.receiveShadow??true,
+      castShadow:t.castShadow??true,view,region:r?{marks:r.marks,palette:r.palette.map(rgb),amount:r.amount,ink:r.ink,
+        light:rgb(r.light),shadow:rgb(r.shadow),threshold:r.threshold}:null},
+  }),baseColor:color.slice(0,3).map(srgb),shadeColor:[1,1,1],
     baseMap:await texture(p.baseColorTexture,'rgba',ctx),normalMap:await texture(source.normalTexture,'rgb',ctx),
     alphaMap:null,emissiveMap:await texture(source.emissiveTexture,'rgb',ctx),gradient:null,
     ramp:{stops:stops(t)},rampSoftness:t.softness,normalScale:source.normalTexture?.scale??1,
     opacityMode:(source.alphaMode??'OPAQUE').toLowerCase(),opacity:color[3],alphaCutoff:source.alphaCutoff??.5,
     specularStrength:t.specular,specularExponent:32,rimStrength:t.rim,rimExponent:2,
-    emissiveLinear:source.emissiveFactor??[0,0,0],outline:{enabled:t.outline>0,color:rgb(t.ink),widthPx:t.outline},
+    emissiveLinear:source.emissiveFactor??[0,0,0],outline:{enabled:t.outline>0 && ['composite','contour'].includes(view),color:rgb(t.ink),widthPx:t.outline},
     doubleSided:source.doubleSided??false}
 }
 

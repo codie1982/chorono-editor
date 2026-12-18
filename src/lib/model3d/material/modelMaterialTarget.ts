@@ -10,7 +10,7 @@ export interface ModelMaterialTarget {
   title: string
   surface: PbrSurface & Partial<ModelMaterial>
   keyRoot: string
-  textures?: { names: ModelInventory['textures']; colorSpaces: ModelInventory['textureColorSpaces'] }
+  textures?: { names: ModelInventory['textures']; colorSpaces: ModelInventory['textureColorSpaces']; sampling?: ModelInventory['textureSampling'] }
   apply(patch: Partial<ModelMaterial>): Model3DData
 }
 
@@ -56,7 +56,7 @@ export function modelMaterialTarget(data: Model3DData, material: OpenModelMateri
     title: `${instance.name} · ${modelMaterialName(inventory, slot, instance)}`,
     surface,
     keyRoot: `model3d.content.instances.${instanceId}.materials.${slot}`,
-    textures: { names: inventory.textures, colorSpaces: inventory.textureColorSpaces },
+    textures: { names: inventory.textures, colorSpaces: inventory.textureColorSpaces, sampling: inventory.textureSampling },
     apply(patch) {
       return { ...data, content: { ...data.content!, instances: { ...data.content!.instances,
         [instanceId]: { ...instance, materials: { ...instance.materials, [slot]: { ...surface, ...patch } } },

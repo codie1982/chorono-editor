@@ -169,3 +169,37 @@ Düzenlenebilir katman kaydı ve çözünürlük profili UV iş akışında aç�
 `applyPbrSurface` yerel GLB aktarımında materyal extras alanına statik durakları oluşturan ayarları yazar. `packages/desktop/render/toonMaterials.cjs` geçici karedeki GLB SHA-256 özeti, kök, düğüm ve primitive işaretçileriyle Render occurrence kimliklerini kurar. Paket oluşturucu görüntüleri doğrular ve son işin özetini hesaplar. Kaynak proje ve dış Render deposu bu işlemden etkilenmez. Motor sürümü değişirse occurrence ve source-record sözleşmelerini yeniden sınayın. Standart GLB görüntüleyicisi dinamik bant ve konturları yorumlamaz.
 
 Teknik El Kitabı §11 ve §19.4 uyarınca CPU, ana ışık örneğini bantlar ve sonra ışık katkılarını toplar. Cel eşik değeri üst banda dahildir. Renkler sRGB'den doğrusal ışığa çevrilir. Cartoon Film iki bant, 0,37 eşik, 0 yumuşaklık, sıfır rim ve parlama, 1 çıktı pikseli kontur kullanır. CPU özel yüzey bağları gömülü PNG/JPEG ve UV0/1 ile sınırlıdır. Deneysel GPU GLB yolu kendi profilini uygular. Player ve canlı görünümün PBR gösterimi teslim karesi yerine kullanılamaz.
+
+## MAT63 · CPU Toon bölge ve tanı
+
+Material Output → Cartoon Film ile başlayın. 2–5 bant için threshold
+ilk sınır, stops ise ondan büyük ve 1'den küçük sıralı ek sınırlardır.
+Her ana ışık örneği ayrı bantlanır. Örneğin eşik 0,37 iken 0,2 ve 0,6
+eşit ağırlıkla 0,5 üretir. Key light ve Fill lights 0–4 çarpandır.
+Gölge seçenekleri sahne izinlerini daraltır. Işık ve kamera sahibini
+değiştirmez. CPU render view seçimi kaydedilir ve çıktıya yansır. Base,
+Normal (dünya normali), Lighting (beyaz yüzey), Contour veya Mask ile
+incelemeden sonra Composite seçin.
+
+Add painted region üzerinde sol üst başlangıçlı GLB UV0 koordinatında
+en çok 256 daireyi sıralı boyayın. Son iz kazanır. İsteğe bağlı Occlusion
+kırmızı kanalı doğrusal başlangıç maskesidir. Harita bağlı olmalıdır.
+Bu yolu doğrudan doku veya grafikte Texture Set üzerinden besleyin.
+Sıfır ilk, bir ikinci görünümü seçer. Ara değerler gölgelendirilmiş iki
+doğrusal rengi karıştırır. İkinci görünüm ayrı iki bant ve çizgi katkısı
+taşır. 1–8 sabit sRGB palet girdisi doğrusal RGB uzaklığıyla seçilir,
+eşitlikte ilk renk kazanır. Amount sıfırsa renk indirgenmez. Protect
+göz ve kaş gibi bölgeleri geri alır. Otomatik ten sınıflandırması yoktur.
+
+| Hedef | Davranış |
+| --- | --- |
+| Proje / MCP / QuickJS | Slot kimliği, sürüm ve grafiği saklar. Statik ayar, tek Undo. Timeline, FX, Wire ve durum eylemlerinde yeni kanal yok. |
+| Desktop CPU Toon | UV0/1, doğru sRGB ve ham veri ayrımı, normal yönü GLB yakalamada bir kez, rampa, maske, tanı ve palet. |
+| Modelleme ve deneysel WebGL2 | GLB görünümü ve mevcut GPU profili. Özel CPU alanları için Render Settings üzerinden CPU seçin. |
+| Standart GLB / Player | PBR veya Unlit. Chorono extras rampa ve maskeyi taşır. Sabit renk UV bake ister. Dinamik ışık ve kontur kayıpsız aktarılamaz. |
+| İleri yüzey | Height için texel ölçeği ve tangent yönü gerekir. Fiziksel Surface Mix, Coat, Transmission ve Subsurface profil desteği yoktur. |
+
+3D Teknik v1 §11 s.47–49 ve §19.4 s.77, 11.05 ve 19.01. CPU paketi
+`toonMaterials.cjs` üzerinden doğrulanmış slot ayarlarını iletir. Çıktı
+pikselindeki konturu yalnız CPU üretir. `scripts/qa/v063-e5.mjs` geçici
+bir projede aynı kamera ve zamanda altı görünümü doğrular.

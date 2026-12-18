@@ -1,4 +1,5 @@
-import { cartoonFilm, type ToonSurface } from '@/lib/model3d/material/toonSurface'
+import { ToonRegionFields } from './ToonRegionFields'
+import { cartoonFilm, toonViews, type ToonSurface } from '@/lib/model3d/material/toonSurface'
 import { ModelNumber } from '../ModelNumber'
 
 /** Static slot output controls. Changing family retains dormant ramp and PBR
@@ -6,10 +7,11 @@ import { ModelNumber } from '../ModelNumber'
 export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:(next:ToonSurface|undefined)=>void}) {
   const t = value??cartoonFilm
   const update = (patch:Partial<ToonSurface>)=>onChange({...t,...patch})
+  const stops=t.stops??Array.from({length:t.bands-2},(_,i)=>t.threshold+(1-t.threshold)*(i+1)/(t.bands-1))
   const number = (field:'bands'|'threshold'|'softness'|'specular'|'rim'|'outline',label:string,min=0,max=1) =>
     <ModelNumber label={label} min={min} max={max} value={t[field]} resetValue={cartoonFilm[field]}
       step={field==='bands'?1:field==='outline'?.25:.01} integer={field==='bands'} unit={field==='outline'?'px':undefined}
-      onChange={v=>update({[field]:v})} />
+      onChange={v=>update(field==='bands'?{bands:v,stops:undefined}:field==='threshold' && v>=(stops[0]??1)?{threshold:v,stops:undefined}:{[field]:v})} />
   const color = (field:'light'|'shadow'|'ink',label:string)=>
     <label className="flex items-center justify-between gap-2">{label}
       <input type="color" value={t[field]} aria-label={label} onChange={e=>update({[field]:e.target.value})} />
@@ -27,10 +29,30 @@ export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:
     {value && value.family!=='pbr' && <p className="text-slate-300">Choose CPU and Toon in Render Settings. The GPU preview uses the imported GLB surface.</p>}
     {(value?.family==='celToon'||value?.family==='softToon') && <>
       {number('bands','Bands',2,5)}{number('threshold','First threshold',.01,.99)}
+      {stops.map((s,i)=><ModelNumber key={i} label={'Transition '+(i+2)} value={s}
+        min={(stops[i-1]??t.threshold)+.0001} max={(stops[i+1]??1)-.0001} step={.001}
+        resetValue={t.threshold+(1-t.threshold)*(i+1)/(t.bands-1)}
+        onChange={v=>update({stops:stops.map((x,k)=>i===k?v:x)})}/>)}
       {value.family==='celToon' && number('softness','Softness')}
       {color('shadow','Shadow tint')}{color('light','Light tint')}
       {number('specular','Highlight')}{number('rim','Rim light')}{number('outline','Outline width',0,16)}
       {t.outline>0 && color('ink','Outline color')}
+      {(['keyGain','fillGain'] as const).map(k=><ModelNumber key={k} label={k==='keyGain'?'Key light':'Fill lights'}
+        value={t[k]??1} min={0} max={4} step={.05} resetValue={1} onChange={v=>update({[k]:v})}/>)}
+      {(['castShadow','receiveShadow'] as const).map(k=><label key={k} className="flex items-center gap-2">
+        <input type="checkbox" checked={t[k]??true} onChange={e=>update({[k]:e.target.checked})}/>
+        {k==='castShadow'?'Cast shadows':'Receive shadows'}</label>)}
+      <label className="flex items-center justify-between">CPU render view
+        <select className="rounded bg-slate-800 p-1" value={t.view??'composite'} onChange={e=>update({view:e.target.value as ToonSurface['view']})}>
+          {toonViews.map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}
+        </select>
+      </label>
+      {t.view && t.view!=='composite' && <p role="status">Output includes this diagnostic view. Choose Composite for the finished film.</p>}
+      <ToonRegionFields region={t.region} onChange={region=>update({region})}/>
+      <details><summary>Render and GLB support</summary>
+        <p>CPU Toon supports UV0 and UV1, linear mask data and two shaded colors. Base color is sRGB. Normal maps use linear data. Green direction is converted once during GLB capture.</p>
+        <p>Standard GLB viewers omit dynamic bands and ink. Height conversion needs texel scale and tangent direction. Physical surface mixing, coat, transmission and subsurface are unavailable.</p>
+      </details>
     </>}
   </fieldset>
 }

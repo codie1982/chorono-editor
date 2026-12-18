@@ -39,3 +39,11 @@ it('reports one shared sampler requirement and clears the blocker after the grap
   expect(aligned.blockers).toEqual([])
   expect(aligned.materials[0].entries.at(-1)).toMatchObject({ status: 'baked' })
 })
+
+it('reports standard GLB region losses without blocking the CPU capture bridge',()=>{
+  const material=new MeshPhysicalMaterial()
+  material.userData.choronoToon={family:'celToon',region:{source:'paint'}}
+  const report=inspectGlbMaterials(new Mesh(new BoxGeometry(),material))
+  expect(report.blockers).toEqual([])
+  expect(report.materials[0].entries).toContainEqual(expect.objectContaining({feature:'Toon region',status:'approximate'}))
+})

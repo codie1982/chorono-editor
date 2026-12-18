@@ -9,7 +9,7 @@ import { evaluateUvMap, readUvMapSettings } from './UvMapModifier'
 import { polyModifierRecords, type PolyOutputAttributes } from './polyStackSource'
 
 export type PolyStackEdit =
-  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin' | 'uvwMap'; id: string }
+  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'optimize' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin' | 'uvwMap'; id: string }
   | { kind: 'update'; id: string; settings: Readonly<Record<string, unknown>> }
   | { kind: 'select'; id: string; vertexIds: readonly string[] }
   | { kind: 'toggle'; id: string; enabled: boolean }

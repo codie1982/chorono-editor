@@ -109,6 +109,10 @@ function materialEntries(material: Material, convertNormal: boolean, uvw?: Retur
     detail: [`Metallic / roughness · ${alpha}`, ...extensions].join(' · ') }]
   if (material.userData.choronoToon) entries.push({ feature:'Toon surface',status:'approximate',
     detail:'Chorono Desktop reads ramp and outline metadata. Standard GLB viewers use PBR without dynamic bands or ink.' })
+  // The same GLB transports frozen poses to Desktop. Regional metadata
+  // survives that trip, while generic viewers fall back to the PBR maps.
+  if (material.userData.choronoToon?.region) entries.push({feature:'Toon region',status:'approximate',
+    detail:'Paint and fixed palette remain Chorono metadata. Standard GLB needs a UV bake for fixed color. Moving light bands and camera-dependent ink cannot be baked losslessly.'})
   if (uvw) entries.push('plan' in uvw ? { feature: 'XYZ to UVW', status: 'baked',
     detail: `GLB bakes the rest-space checker to ${uvw.plan.size} × ${uvw.plan.size} Base Color on UV${uvw.plan.uvSet}.` }
     : { feature: 'XYZ to UVW', status: 'needs-bake', detail: uvw.reason })
