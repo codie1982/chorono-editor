@@ -36,6 +36,7 @@ interface Membership { readonly domain: Domain; readonly category: string }
  * to find a tool. A texture assignment currently targets a scene layer.
  * Job controls remain scoped to their existing job owner. */
 export function toolTarget(member: Membership, tool: ToolDefinition) {
+  if (member.domain === 'image' && member.category==='surface') return {target:'boxedOrProject3d'}
   if (member.domain === 'image') return member.category==='document' ? {target:'imageDocument'} : { target: 'layer2d', limitation: 'Scene assignment only. No pixel draft access.' }
   if (member.domain === '3d') {
     if (tool.name === 'list_model3d_render_jobs' || tool.inputSchema.properties.jobId) return { target: 'renderJob' }

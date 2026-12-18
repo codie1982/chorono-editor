@@ -63,6 +63,24 @@ işlem bulunduğunu gösterir. Kanallar yalnız tuval görünümünü değiştir
 Gezgin, 3D ve çıktı hattı temiz RGBA birleşimini kullanır. Prototipteki
 Yollar bölümü F1'de etkin seçime bağlanır.
 
+### Sprite süresi ve hücre işlemleri
+
+Dolu bir hücre seçin. **To** listesinden aynı katmandaki boş bir kareyi seçip
+**Copy cel** veya **Move cel** kullanın. Maske kendi karesinde kalır. **Hold**
+bir karenin kaç FPS aralığı boyunca görüneceğini belirler. 20 FPS'te 3 aralık
+150 ms sürer. Aralık sayısı kare başına 1–60, belge başına en çok 256 olur.
+Eski dosyalarda her kare bir aralık sürer. Katman ve kare kimlikleri sıralamadan
+etkilenmez. Belgedeki tek cel, sabit hızlı sprite atlasına süre kadar yazılır.
+Bu nedenle uzun süreler atlasın piksel sınırına daha erken ulaşabilir. Oyun
+karosu içe aktarma her kaynak kare için tek hücre gerektirir.
+
+MCP ve QuickJS'te aynı taslakta `stroke`, `flood`, `levels`, `gainOffsetGamma`,
+`hsl` ve `exposure` kullanılabilir. Renk düzeltmeleri F1 profili gerektirir.
+`scene.image.edit({draftId,draftRevision,edit:{kind:"setFrameDuration",frameId,ticks:3}})`
+seçili kare süresini değiştirir. Her çağrıda önceki yanıtın taslak revizyonunu
+kullanın. `scene.image.read` ile kareye göre PNG alın. Yalnızca Apply işlemi
+sahneye yazar. Ayrıntılar [araç başvurusunda](../../skills/chorono/references/media-and-output.md#editable-images-and-3d-surfaces).
+
 Katman ve tuval menüleri sağ tık veya Shift+F10 ile açılır. Esc menüyü
 kapatıp odağı çağıran denetime döndürür. Katman listesi kompozit sırasını
 alttan üste gösterir. Opaklık sürgüsü katman katkısını tuvalde önizler ve

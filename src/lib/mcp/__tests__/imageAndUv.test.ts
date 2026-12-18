@@ -129,3 +129,36 @@ it('keeps the project 3D texture bound when Save As reassigns only one 2D image'
   expect(inspectProjectAsset(initHistory(after),image.id).models3D).toEqual(['wardrobe'])
   expect(copy.command.undo(after)).toEqual(shared)
 })
+
+it('previews and commits an exact UDIM move, reports local density and respects locks',async()=>{
+  const app=fakeEditor()
+  try {
+    const scene=modelBoxScene(0)
+    scene.layers[0].model3d=withModelContent(scene.layers[0].model3d!,{
+      revision:'0'.repeat(64),nodes:[],clips:[],materials:{},textures:[],textureColorSpaces:[]})
+    app.replaceDocument(scene)
+    const target={ownerId:scene.layers[0].id,objectId:'Plane'}
+    await app.call('edit_model3d_object',{ownerId:target.ownerId,edit:{objectId:target.objectId,operation:'add_primitive',kind:'plane'}})
+    const resolution=[512,512]
+    const read=async(preview?:object)=>JSON.parse((await app.call('get_model3d_uv',{...target,qualityResolution:resolution,...(preview?{preview}:{})})).content)
+    const write=async(edit:object)=>{
+      const {fingerprint,channelId}=await read()
+      await app.call('edit_model3d_uv',{...target,channelId,fingerprint,edit})
+    }
+    const initial=await read()
+    const faceIds=[initial.faces[0].id]
+    await write({kind:'tile',tile:1013,resolution})
+    const pack={kind:'pack',faceIds,gap:4,border:8,resolution,scale:.5,targetTiles:[1013]}
+    const result=await read(pack)
+    expect(result.faces[0].tile).toBe(1013)
+    expect(result.quality.overlap.area).toBe(0)
+    expect(result.quality.totals.density).toBeCloseTo(initial.quality.totals.density/2)
+    expect(result.pack.edgeClearance).toBeGreaterThanOrEqual(7.999)
+    expect((await read()).faces).toEqual(initial.faces)
+    await write(pack)
+    expect((await read()).faces).toEqual(result.faces)
+    await write({kind:'policy',faceIds,policy:{position:true}})
+    await expect(read({...pack,targetTiles:[1001]})).rejects.toThrow(/movable|lock|protect/i)
+    expect(parseSceneJson(JSON.stringify(app.host.editor.getScene()))).toBeDefined()
+  }finally{await app.close()}
+})

@@ -1,3 +1,4 @@
+import { IMAGE_EFFECTS } from '../../asset/imageDocument/f1/effects'
 import { IMAGE_BLEND_MODES } from '../../asset/imageDocument/f1/blend'
 import { extra } from '../tools/extraTool'
 
@@ -32,7 +33,21 @@ function operation(kind: string, properties: Record<string, unknown>, required: 
   return { type: 'object', additionalProperties: false, required: ['kind', ...required],
     properties: { kind: { type: 'string', const: kind, description: 'Image document command.' }, ...properties } }
 }
+const paint = { ...layer, frameId, selection, opacity, color:{type:'string',pattern:'^#[a-fA-F0-9]{6}$'}, erase:{type:'boolean'} }
+const colorEdits = (['levels','gainOffsetGamma','exposure','hsl'] as const).map(operator=>{
+  const fields = IMAGE_EFFECTS[operator].fields
+  const properties = Object.fromEntries(Object.entries(fields).filter(([key])=>key!=='channel')
+    .map(([key,{min,max,label}])=>[key,{type:'number',minimum:min,maximum:max,description:label}]))
+  return operation(operator,{...layer,effectId:{...id,description:'Update this effect on the layer. Omit to append.'},
+    amount:opacity,enabled:{type:'boolean'},...('channel' in fields && {channel:{type:'integer',minimum:0,maximum:3,description:'0 RGB, 1 red, 2 green, 3 blue.'}}),
+    params:{type:'object',additionalProperties:false,minProperties:1,properties}},['layerId','params'])
+})
 const edits = [
+  ...colorEdits,
+  operation('stroke',{...paint,mask:{type:'boolean'},size:{type:'number',minimum:.1,maximum:1024,description:'Local diameter in pixels.'},
+    flow:{...opacity,minimum:.01},hardness:opacity,points:{type:'array',minItems:1,maxItems:4096,
+      items:{...point,properties:{...point.properties,pressure:{...opacity,minimum:.01}}}}},['layerId','color','size','points']),
+  operation('flood',{...paint,seed:point,tolerance:{type:'integer',minimum:0,maximum:255,description:'Maximum RGBA8 difference from the seed, four-connected.'}},['layerId','color','seed','tolerance']),
   operation('addLayer', { name, group: { type: 'boolean', description: 'Create a group.' }, parentId: id }, ['name']),
   operation('duplicateLayer', { ...layer, name }, ['layerId']),
   operation('removeLayer', layer, ['layerId']),
@@ -48,6 +63,12 @@ const edits = [
   operation('transformPixels', { ...layer, frameId, selection, degrees: scalar, scaleX: scalar, scaleY: scalar },
     ['layerId','selection','degrees','scaleX','scaleY']),
   operation('addFrame', { from: { ...id, description: 'Copy this frame. Omit for blank.' } }, []),
+  ...['copyCel','moveCel'].map(kind=>operation(kind,{...layer,frameId,from:{...id,description:'Source frame in the same layer. frameId is the destination.'},
+    replace:{type:'boolean',description:'Explicitly overwrite an occupied destination.'}},['layerId','from','frameId'])),
+  operation('setFrameDuration',{frameId,ticks:{type:'integer',minimum:1,maximum:60,description:'Hold duration in document FPS ticks. Total limit 256.'}},['frameId','ticks']),
+  operation('setFps',{fps:{type:'number',minimum:1,maximum:60}},['fps']),
+  operation('removeFrame',{frameId},['frameId']),
+  operation('moveFrame',{frameId,direction:{type:'integer',enum:[-1,1]}},['frameId','direction']),
   operation('undo', {}, []), operation('redo', {}, []),
 ]
 export const imageTools = [
@@ -58,7 +79,7 @@ export const imageTools = [
     ...ref, preview: { type: 'boolean', description: 'Include a PNG preview of the selected image frame.' }, frameId,
   }, ['draftId'], true),
   extra(imageMethods.edit, 'Edit a private image draft. The revision advances on edits, undo and redo. Fill without a selection covers the full canvas. A preview-only edit leaves history untouched.', {
-    ...current, edit: { description: 'One native layer, mask, selection, frame or history operation.', oneOf: edits },
+    ...current, edit: { description: 'One native layer, stroke, flood, layer-wide color correction, selection, frame or history operation. Stroke points and seeds are in document pixels.', oneOf: edits },
     previewOnly: { type: 'boolean', description: 'Evaluate one proposed edit and return its PNG without committing it.' },
   }, ['draftId','draftRevision','edit']),
   extra(imageMethods.apply, 'Publish the layered recipe and flattened image or sprite in one source Undo. Save updates all references. Save As creates a separate asset. Success closes the draft.', {

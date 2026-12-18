@@ -60,7 +60,9 @@ export interface ImageDocumentLayer {
 export interface LayeredImageDocument {
   schemaVersion:1|2|3|4|5; id:string; name:string; width:number; height:number; fps:number
   blendSpace?:ImageBlendSpace
-  /** Stable ordered frame IDs; every frame shares canvas size and registration. */
+  /** Sparse held durations in FPS ticks, keyed by source frame ID. */
+  frameHolds?:Readonly<Record<string,number>>
+  /** Stable ordered frame IDs. Every frame shares canvas size and registration. */
   frames:readonly string[]; layers:readonly ImageDocumentLayer[]
   /** Editor-only lines at integer document-pixel edges, shared by all frames. */
   editorGuides?:SceneGuideData

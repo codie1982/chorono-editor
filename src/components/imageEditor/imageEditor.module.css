@@ -276,6 +276,12 @@
 .repeatGrid > .canvasWrap { grid-area: 2 / 2; }
 .repeatCanvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
 .timeline { display: flex; flex-direction: column; flex: 0 0 clamp(120px, 25vh, 225px); min-height: 0; background: var(--ie-panel); border-block-start: 1px solid var(--ie-border); }
+.hold, .celTools { display: flex; align-items: center; gap: 6px; }
+.hold { width: 122px; color: var(--ie-muted); }
+.workspace .timelineBar .hold input { height: 28px; padding-inline-end: 48px; }
+.workspace .timelineBar .hold button { min-height: 0; padding: 0; border: 0; }
+.celTools { position: sticky; left: 0; flex-wrap: wrap; padding: 4px 9px; }
+.celTools :is(button, select) { min-height: 24px; }
 .timelineBar { flex-wrap: wrap; min-height: 37px; padding: 4px 9px; }
 .workspace .timelineBar :is(button, input) { min-height: 24px; padding: 2px 5px; background: var(--ie-control); }
 .timelineBar > label { gap: 4px; color: var(--ie-muted); }

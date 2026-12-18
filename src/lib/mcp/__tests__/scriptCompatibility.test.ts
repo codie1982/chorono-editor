@@ -19,7 +19,7 @@ function hostAPI() {
     get scene() { return scene }, get writes() { return writes } }
 }
 const publicNames = (prototype: object, privateNames: string[] = []) => Object.getOwnPropertyNames(prototype).filter(name => !['constructor', ...privateNames].includes(name)).sort()
-const brokerMethods = ['material','uv','image','model','render', 'prepareDynamicMeshBake', 'preparePhysicsWorldBake', 'preparePhysicsSimulationBake', 'prepareParticleBake',
+const brokerMethods = ['texture','material','uv','image','model','render', 'prepareDynamicMeshBake', 'preparePhysicsWorldBake', 'preparePhysicsSimulationBake', 'prepareParticleBake',
   'inspectParticleSimulation', 'measureParticleGeometry', 'controlParticleCapture', 'prepareFractureGeometry', 'prepareAppliedFractureBake']
 
 describe('Script Console / QuickJS feature compatibility', () => {

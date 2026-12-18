@@ -100,6 +100,10 @@ const facade = `
       read: request => call('scene.material.read', request),
       edit: request => call('scene.material.edit', request),
     }),
+    texture: Object.freeze({
+      read: request => call('scene.texture.read', request),
+      edit: request => call('scene.texture.edit', request),
+    }),
     uv: Object.freeze({
       read: request => call('scene.uv.read', request),
       edit: request => call('scene.uv.edit', request),

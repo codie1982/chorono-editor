@@ -20,6 +20,8 @@ import { bootstrapMCPActions } from './actions'
 import { shaderReport } from '../model3d/material/toonSurface'
 import { materialMethods } from './model3d/materialTools'
 import { runMaterialOperation } from './model3d/materialAuthoring'
+import { textureOperation } from './texture/operation'
+import { textureMethods } from './texture/tools'
 import { imageOperation } from './image/drafts'
 import { validateToolCall } from './catalog'
 import { assertCloneBudget, assertScene, LIMITS, summarize, type BridgeJob, type JsonObject, type Snapshot } from './protocol'
@@ -199,6 +201,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id),
         addedProjectModelSceneIds: (next.projectModelScenes ?? []).filter(item =>
           !before.projectModelScenes?.some(previous => previous.id === item.id)).map(item => item.id) }
+    }
+    if (method===textureMethods.read||method===textureMethods.edit) {
+      const lifetime=editor.getDocumentSignal()
+      return textureOperation({scene:before,revision,lifetime,signal:signal?AbortSignal.any([signal,lifetime]):lifetime,
+        writable:ensureWritable,commit:(next,label)=>commit(next,label,{},undefined,'edit_texture','3d')},args,method)
     }
     if (method==='image_document_operation') return imageOperation(before,revision,editor.getDocumentSignal(),
       args,ensureWritable,command=>commit(command.execute(before),command.label,commandAuthoringHints(command),undefined,'edit_texture'),

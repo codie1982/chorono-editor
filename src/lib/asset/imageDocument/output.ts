@@ -1,3 +1,4 @@
+import {imagePlaybackFrames} from './timing'
 import { describeDocument, withSourceInfo } from '../../../../packages/desktop/project/document.cjs'
 import { applicationBuildInfo } from '../../version/applicationBuildInfo'
 import type { Asset } from '../../types'
@@ -17,10 +18,11 @@ import { encodeImagePng } from './f1/encodeImagePng'
 /** Fixed-grid atlas dimensions compatible with the existing frameSequence
  * runtime. No variable durations/trimmed packing are silently approximated. */
 export function imageSheetLayout(document:LayeredImageDocument){
-  const columns=Math.ceil(Math.sqrt(document.frames.length)),rows=Math.ceil(document.frames.length/columns)
+  const frameCount=imagePlaybackFrames(document).length
+  const columns=Math.ceil(Math.sqrt(frameCount)),rows=Math.ceil(frameCount/columns)
   const width=columns*document.width,height=rows*document.height
   if(width>8192||height>8192||width*height>16777216)throw new RangeError('Sprite sheet exceeds 8192 px / 16 megapixels. Reduce canvas size or frames.')
-  return {columns,rows,width,height}
+  return {columns,rows,width,height,frameCount}
 }
 /** Acquire only referenced immutable images. Caller releases on stale result,
  * decode error or consumption; no native element is stored in document source. */
@@ -39,7 +41,7 @@ export function acquireImageDocumentRaster(document:LayeredImageDocument,assets:
     const sources=await acquireImageDocumentSources(document,assets,signal)
     try{
       const layout=options.sheet?imageSheetLayout(document):{width:document.width,height:document.height,columns:1,rows:1}
-      const frames=options.sheet?document.frames:[options.frame??document.frames[0]]
+      const frames=options.sheet?imagePlaybackFrames(document):[options.frame??document.frames[0]]
       if(document.schemaVersion===5&&(!options.format||options.format==='png')){
         const atlas=scope.own(layout.width*layout.height*4,()=>new Uint8ClampedArray(layout.width*layout.height*4))
         try{

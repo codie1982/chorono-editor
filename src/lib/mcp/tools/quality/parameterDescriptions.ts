@@ -69,18 +69,49 @@ export const parameterDescriptions: Readonly<Record<string, string>> = {
  * unless one of these entries explicitly corrects or clarifies its contract. */
 const uvDescriptions = {
   offset:'First logical face, zero-based.',limit:'Number of logical faces in one page.',
-  kind:'Seam, pin or solver operation.',edgeIds:'Stable edge IDs on the current evaluated mesh.',
+  tile:'Standard UDIM number. Tile 1001 is implicit.',allowed:'Only these configured UDIM pages may receive the selected chart.',
+  targetTiles:'Registered UDIM pages to search for this layout.',gap:'Minimum gap between charts in pixels.',
+  border:'Minimum clearance to a page edge in pixels.',rotate:'Allow quarter-turn rotation where permitted.',
+  fitToTile:'Search for a scale up to one. Omit scale in this mode.',profile:'Contour or bounding rectangle placement.',
+  scale:'Explicit uniform size multiplier. Defaults to one.',
+  kind:'Seam, pin, solver, UDIM registration, lock or packing operation.',edgeIds:'Stable edge IDs on the current evaluated mesh.',
   cornerIds:'Face corners whose current coordinates become pin targets.',enabled:'Pin when true. Remove pins when false.',
   faceIds:'Explicit nonempty rest-face selection.',method:'Parameterization solver. Automatic uses the workspace fallback policy.',
   autoCut:'Permit additional cuts when a selected chart is closed.',iterations:'Maximum number of relaxation iterations.',
   strength:'Relaxation step fraction from above zero through one.',preserveBoundary:'Keep the chart boundary fixed.',
 }
 
+const textureDescriptions={
+  yaw:'Horizontal orbit in degrees.',pitch:'Elevation in degrees.',roll:'Camera roll in degrees.',
+  targetX:'Orbit target X in scene units.',targetY:'Orbit target Y in scene units.',targetZ:'Orbit target Z in scene units.',
+  distance:'Camera distance to the orbit target in scene units.',fov:'Vertical field of view in degrees.',
+  projection:'Perspective or orthographic surface projection.',orthoHeight:'Orthographic view height in scene units.',
+  kind:'Texture assignment or command type.',objectId:'Native source mesh ID.',instanceId:'Imported instance ID.',
+  meshId:'Mesh from this decoded model.',nodeId:'Node owning the imported mesh.',revision:'Imported model content hash.',
+  resolution:'Width and height in pixels.',uvChannelId:'UV channel for all layers and tiles in the set.',
+  name:'Display name of the new layer.',fill:'Omit to add a paint layer.',enabled:'Enable this layer in the stack.',
+  blend:'Composite operator for this layer.',faceIds:'Logical faces belonging to the assigned slot.',
+  diameter:'Diameter in tile texels or screen CSS pixels for surface.',flow:'Amount per dab.',opacity:'Opacity from zero to one.',
+  hardness:'Hard center fraction.',spacing:'Spacing as a fraction of diameter.',erase:'Erase instead of painting.',
+  mask:'Target the painted mask.',frame:'Viewport width and height in CSS pixels.',camera:'Capture projection for the surface brush.',
+  mode:'Normal or ambient occlusion map.',aoRadius:'AO search radius in evaluated scene units. Required for AO.',
+}
+const focusFields={
+  'focus.distance':'Axial focus distance in scene units.',
+  'focus.radius':'Maximum blur radius in output pixels.',
+  'focus.protectEdges':'Reject distant background samples at foreground edges.',
+}
 export const toolParameterDescriptions: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  start_model3d_render:{...focusFields,'ao.radius':'Occlusion search radius in scene units.','ao.samples':'Cosine hemisphere samples per hit.'},
+  apply_model3d_render:{...focusFields,...Object.fromEntries(Object.entries(focusFields).map(([key,value])=>['edits[].'+key,value]))},
+  get_model3d_texture:textureDescriptions,edit_model3d_texture:textureDescriptions,
   get_model3d_uv:uvDescriptions,edit_model3d_uv:uvDescriptions,
   get_model3d_material:{offset:'First slot, zero-based.',limit:'Maximum number of slots in the page.'},
   apply_image_document:{mode:'Save updates the same asset for all users. SaveAs allocates an independent asset.'},
   edit_image_document:{
+    'edit.mask':'Apply the mark to the layer mask.',points:'Ordered document-space brush samples.',pressure:'Normalized stylus pressure.',flow:'Paint per dab.',
+    hardness:'Hard center fraction.',params:'Partial correction parameters.',fps:'Sprite ticks per second.',
+    enabled:'Enable this correction.',direction:'Move one position backward or forward.',
     parentId:'Optional destination group ID.',patch:'Only listed layer properties change.',visible:'Show the layer in the composite.',
     locked:'Protect the recipe and its children.',action:'One mask operation on the named layer.',
     color:'sRGB paint color as #RRGGBB.',erase:'Erase inside the clip instead of applying color.',

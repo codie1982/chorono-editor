@@ -20,7 +20,7 @@ export function assetToLayer(asset: Asset): Layer | undefined {
       const layout = imageSheetLayout(source)
       return { ...newImageLayer(asset.id, source.width, source.height), type: 'frameSequence', image: undefined,
         frameSequence: buildSpriteGrid(asset.id, { imageWidth: layout.width, imageHeight: layout.height,
-          columns: layout.columns, rows: layout.rows, frameCount: source.frames.length, fps: source.fps }) }
+          columns: layout.columns, rows: layout.rows, frameCount: layout.frameCount, fps: source.fps }) }
     }
   }
 }

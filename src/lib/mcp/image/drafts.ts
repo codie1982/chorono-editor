@@ -1,3 +1,4 @@
+import { imageFrameTicks } from '../../asset/imageDocument/timing'
 import type { ChronoScene } from '../../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
 import { ImageDocumentStore } from '../../asset/imageDocument/ImageDocumentStore'
@@ -58,6 +59,7 @@ export async function imageOperation(scene: ChronoScene, revision: number, lifet
   ensureWritable: ()=>void, commit: (command: EditorCommand)=>JsonObject, encode: (data:Uint8Array)=>string, signal?: AbortSignal) {
   const {operationName:op,owner,edit} = args
   lifetime.throwIfAborted()
+  signal?.throwIfAborted()
   if (op!==imageMethods.read) ensureWritable()
   const drafts = documents.get(lifetime) ?? new Map<string,Draft>()
   documents.set(lifetime,drafts)
@@ -109,7 +111,7 @@ export async function imageOperation(scene: ChronoScene, revision: number, lifet
     }
     if (!args.previewOnly) draft.revision++
   }
-  const frame = args.frameId ?? edit?.frameId ?? document.frames[0]
+  const frame = args.frameId ?? (edit?.kind==='removeFrame'?document.frames[0]:edit?.kind==='addFrame'?document.frames.at(-1)!:edit?.frameId??document.frames[0])
   if (!document.frames.includes(frame)) throw new Error('Unknown image frame.')
   let pngBase64: string | undefined
   if (args.preview || args.previewOnly) {
@@ -121,9 +123,11 @@ export async function imageOperation(scene: ChronoScene, revision: number, lifet
     } finally { raster.release() }
   }
   return {revision,draftId:draft.id,draftRevision:draft.revision,sourceRevision:draft.source,assetId:draft.assetId,
-    name:document.name,width:document.width,height:document.height,frames:document.frames,frame,pngBase64,
+    name:document.name,width:document.width,height:document.height,frames:document.frames,frame,pngBase64,fps:document.fps,
+    frameInfo:document.frames.map(id=>({id,ticks:imageFrameTicks(document,id),durationMs:1000*imageFrameTicks(document,id)/document.fps})),
     canUndo:store.canUndo,canRedo:store.canRedo,previewOnly:args.previewOnly,lastEdit:args.previewOnly?edit:draft.edits.get(document),
-    selectionSpace:'document pixels',overflow:'clip',layers:document.layers.map(({id,parentId,name,kind,opacity,blend,visible,locked,mask})=>({
-      id,parentId,name,kind,opacity,blend,visible,locked,mask:mask && {scope:mask.scope??'frame',enabled:mask.enabled,linked:mask.linked,inverted:mask.inverted},
+    selectionSpace:'document pixels',overflow:'clip',layers:document.layers.map(({id,parentId,name,kind,opacity,blend,visible,locked,mask,effects,cels})=>({
+      cels:Object.entries(cels).map(([frameId,cel])=>({id:JSON.stringify([id,frameId]),frameId,operationCount:cel.operations.length})),
+      id,parentId,name,kind,opacity,blend,visible,locked,effects,mask:mask && {scope:mask.scope??'frame',enabled:mask.enabled,linked:mask.linked,inverted:mask.inverted},
     }))}
 }

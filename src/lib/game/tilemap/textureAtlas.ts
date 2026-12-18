@@ -49,7 +49,8 @@ export async function acquireGameTextureAtlas(asset: Asset, kind: GameTileAtlasK
   signal?.throwIfAborted()
   if (!canUseTextureAtlas(asset)) throw new Error('Apply a multi-frame Sprite in Texture Edit first.')
   const { frames, fps } = asset.editableImage
-  const { width, height, columns, rows } = imageSheetLayout(asset.editableImage)
+  const { width, height, columns, rows, frameCount } = imageSheetLayout(asset.editableImage)
+  if (frames.length !== frameCount) throw Error('Tile atlases require one tick per sprite frame.')
   if (asset.width !== width || asset.height !== height || width > GAME_TILE_ATLAS_MAX_SIDE || height > GAME_TILE_ATLAS_MAX_SIDE) {
     throw new Error('Apply a Texture Edit atlas within 4096 pixels per side with its original layout.')
   }

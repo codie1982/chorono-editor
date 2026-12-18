@@ -17,6 +17,8 @@ import { ImageHandler } from '@/lib/import/handlers/asset/ImageHandler'
 import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { downloadOutput } from '@/lib/export/resources'
+import ScrubInput from '@/components/inputs/ScrubInput'
+import { imageFrameTicks, imagePlaybackFrames } from '@/lib/asset/imageDocument/timing'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
 import { assignedLayerImageId } from '@/lib/paint/layerImage'
 import { STATIC_IMAGE_ACCEPT } from '@/lib/import/acceptFormats'
@@ -214,19 +216,20 @@ export function ImageEditorWorkspace({ projectSave, asset, assets = [], editor, 
   useEffect(() => {
     if (!playing) return
     const start = performance.now()
-    const index = doc.frames.indexOf(frame)
+    const frames = imagePlaybackFrames(doc)
+    const index = Math.max(0, frames.indexOf(frame))
     let raf = 0
     function tick() {
-      const current = (index + frameAtTime(performance.now() - start, 0, { assetId: doc.id, columns: doc.frames.length,
-        rows: 1, frameCount: doc.frames.length, frameWidth: doc.width, frameHeight: doc.height, fps: doc.fps, loop: true })) % doc.frames.length
-      setFrame(doc.frames[current])
+      const current = (index + frameAtTime(performance.now() - start, 0, { assetId: doc.id, columns: frames.length,
+        rows: 1, frameCount: frames.length, frameWidth: doc.width, frameHeight: doc.height, fps: doc.fps, loop: true })) % frames.length
+      setFrame(frames[current])
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   // Playback advances the frame from a captured clock rather than restarting each frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, doc.fps, doc.frames])
+  }, [playing, doc.fps, doc.frames, doc.frameHolds])
 
   const onComposite = useCallback((canvas: HTMLCanvasElement) => {
     binding?.onComposite?.(canvas)
@@ -676,6 +679,10 @@ export function ImageEditorWorkspace({ projectSave, asset, assets = [], editor, 
             onClick={() => setFrame(doc.frames[frameIndex + 1])}>▶|</button>
           <label>FPS<input aria-label="Sprite FPS" type="number" min={1} max={60} disabled={busy} value={doc.fps}
             onChange={event => { const fps = Number(event.target.value); if (fps >= 1 && fps <= 60) run({ kind: 'metadata', fps }) }} /></label>
+          <div className={styles.hold}>Hold
+            <ScrubInput value={imageFrameTicks(doc,frame)} fieldLabel="Frame duration (ticks)" min={1} max={60}
+              integer resetValue={1} disabled={busy} onChange={ticks=>run({kind:'setFrameDuration',frame,ticks})} />
+          </div>
           <span>{frameIndex + 1} / {doc.frames.length}</span>
           <button type="button" disabled={busy} onClick={() => run({ kind: 'addFrame' })}>＋ Frame</button>
           <button type="button" disabled={busy} onClick={() => run({ kind: 'addFrame', from: frame })}>Duplicate</button>

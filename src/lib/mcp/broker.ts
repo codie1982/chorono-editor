@@ -256,6 +256,8 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
         return {...metadata,...await writeArtifact(input.name??'model-'+Date.now(),'.glb',Buffer.from(data,'base64'),false,'exports')}
       }
       if (Object.values(desktopMethods.render).some(item => item===tool)) return runRender(tool,input)
+      if (Object.values(desktopMethods.texture).some(item=>item===tool))
+        return ask(session,tool,{...input,owner:clients.verify(client).id},90000,authorization)
       if (Object.values(desktopMethods.image).some(item => item===tool))
         return ask(session,'image_document_operation',{...input,operationName:tool,owner:clients.verify(client).id},90000,authorization)
       if ([...Object.values(desktopMethods.model),...Object.values(desktopMethods.uv),...Object.values(desktopMethods.material)].some(item=>item===tool)) return ask(session,tool,input,60000,authorization)

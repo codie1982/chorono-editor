@@ -15,11 +15,14 @@ If the summary includes `catalog.domains`, use a separate filtered request such 
 owns `common`, `motion2d`, `3d` and `image`. Use `query` for a text search.
 Follow `nextCursor` as `cursor` with unchanged filters and page size until null.
 Fetch the exact schema with `toolName`. Respect each result's `target`, `access`
-and `limitation`. Image operations currently assign images, textures and UV maps
-on scene layers. They cannot edit pixels in a draft. Game is reserved.
+and `limitation`. Image/texture assigns scene images, image/document owns
+private pixel drafts and image/surface targets a 3D material assignment. Game is reserved.
 
 | Goal | Preferred standard tool | Important distinction |
 | --- | --- | --- |
+| Paint a sprite | `open_image_document`, `get_image_document`, `edit_image_document`, `apply_image_document` | Work by layer and frame ID. Inspect pixels before Apply. |
+| Pack native UVs | `get_model3d_uv`, `edit_model3d_uv` | Preview the selected tiles and preserve the fingerprint. |
+| Paint a surface or bake a normal or AO map | `get_model3d_texture`, `edit_model3d_texture` | Inspect the exact assignment and high source. Jobs belong to one client and document. |
 | Find and select a folder document | `list_project_documents`, `select_project_document` | Match `kind` and `id`. A 3D or image selection can open an independent user draft. |
 | Organize 2D scenes | `edit_project_2d_scene` | Create opens the scene. Rename uses its history. Duplicate keeps focus. Only the latest removal can be restored by id within 15 seconds. |
 | Organize 3D scenes | `list_project_documents({modelId})`, `edit_project_3d_scene` | Pass edit.id for rename, duplicate, link, unlink or remove. Link by assetId and group (models, textures, images). Review shared boxes before setting reviewedSharedBoxes for removal. |

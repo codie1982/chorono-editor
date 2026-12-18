@@ -25,6 +25,8 @@ export type ImageEdit =
   |{kind:'mask';id:string;action:'add'|'remove'|'toggle'|'invert'|'link';scope?:'all'|'frame'}
   |{kind:'maskScope';id:string;scope:'all'|'frame';frame:string}
   |{kind:'upgrade';blendSpace?:ImageBlendSpace}
+  |{kind:'copyCel'|'moveCel';id:string;from:string;frame:string;replace?:boolean}
+  |{kind:'setFrameDuration';frame:string;ticks:number}
   |{kind:'addFrame';from?:string}
   |{kind:'removeFrame';id:string}
   |{kind:'moveFrame';id:string;direction:-1|1}
@@ -129,16 +131,38 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
       }))}
       break
     }
+    case 'copyCel':
+    case 'moveCel':{
+      writable()
+      if(layer?.kind!=='raster'||!source.frames.includes(edit.from)||!source.frames.includes(edit.frame)||edit.frame===edit.from)
+        throw Error('Choose two distinct frames of a raster layer.')
+      const cel=layer.cels[edit.from]
+      if(!cel?.operations.length)throw Error('Source cel is empty.')
+      if(layer.cels[edit.frame]?.operations.length&&!edit.replace)throw Error('Destination cel is occupied.')
+      const cels={...layer.cels,[edit.frame]:edit.kind==='moveCel'?cel:copyCel(cel)}
+      if(edit.kind==='moveCel')delete cels[edit.from]
+      replace({cels})
+      break
+    }
+    case 'setFrameDuration':{
+      if(!source.frames.includes(edit.frame))throw Error('Frame is missing.')
+      const frameHolds={...source.frameHolds,[edit.frame]:edit.ticks}
+      if(edit.ticks===1)delete frameHolds[edit.frame]
+      next={...source,frameHolds}
+      break
+    }
     case 'addFrame':{const frame=imageId();if(edit.from&&!source.frames.includes(edit.from))throw new Error('Frame is missing.')
       const copy=(cels:ImageDocumentLayer['cels'])=>edit.from&&cels[edit.from]?{...cels,[frame]:copyCel(cels[edit.from])}:cels
-      next={...source,frames:[...source.frames,frame],layers:source.layers.map(l=>{
+      next={...source,frames:[...source.frames,frame],
+        ...(edit.from&&source.frameHolds&&Object.hasOwn(source.frameHolds,edit.from)
+          ?{frameHolds:{...source.frameHolds,[frame]:source.frameHolds[edit.from]}}:{}),layers:source.layers.map(l=>{
         const mask=l.mask,base=edit.from?mask?.frameBases?.[edit.from]:undefined
         return {...l,cels:copy(l.cels),...(mask&&mask.scope!=='all'?{mask:{...mask,cels:copy(mask.cels),
           ...(base?{frameBases:{...mask.frameBases,[frame]:base}}:{})}}:{})}
       })};break}
     case 'removeFrame':{if(source.frames.length===1)throw new Error('Keep at least one frame.')
       const clean=<T>(cels:Readonly<Record<string,T>>)=>Object.fromEntries(Object.entries(cels).filter(([id])=>id!==edit.id))
-      next={...source,frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),
+      next={...source,frameHolds:source.frameHolds&&clean(source.frameHolds),frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),
         ...(l.mask&&l.mask.scope!=='all'?{mask:{...l.mask,cels:clean(l.mask.cels),
           ...(l.mask.frameBases?{frameBases:clean(l.mask.frameBases)}:{})}}:{})}))};break}
     case 'moveFrame':{const frames=[...source.frames],a=frames.indexOf(edit.id),b=a+edit.direction;if(a<0||b<0||b>=frames.length)return source;[frames[a],frames[b]]=[frames[b],frames[a]];next={...source,frames};break}
