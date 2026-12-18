@@ -12,12 +12,14 @@ import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
 import { InkHistoryFields } from './InkHistoryFields'
 import { ToonLightingSettings } from './ToonLightingSettings'
 import { ModelNumber } from './ModelNumber'
+import { ServerRenderPanel } from './ServerRenderPanel'
 import { ModelRenderProduction, renderEngineLabels, type ModelRenderCapture, type ModelRenderProductionSource } from './ModelRenderProduction'
 import styles from './ModelRenderWorkspace.module.css'
 
 /** Set up final output using either the native queue or the browser frame service. */
 export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, selectedMaterial, sceneSettings, cameraControls, onFrameFromView, onCameraChange, onAddCameraFromView,
-  prepareRenderCapture, renderTimeMs = 0 }: {
+  prepareRenderCapture, renderTimeMs = 0, projectName = 'Chorono', durationMs = 0 }: {
+  projectName?: string; durationMs?: number
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
   onChange(data: Model3DData): void; disabled?: boolean; production?: ModelRenderProductionSource; sceneSettings?: ReactNode
   prepareRenderCapture?: ModelRenderProductionSource['prepareCapture']
@@ -28,7 +30,10 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   selectedMaterial?: RenderSlotSelection
   cameraControls?: ReactNode
 }) {
-  const value = data.render ?? defaultModelRenderSettings()
+  const [destination,setDestination] = useState<'initial' | 'local' | 'remote'>('initial')
+  const remote = destination === 'remote'
+  const local = data.render ?? defaultModelRenderSettings()
+  const value = remote ? { ...local, device:'cpu' as const } : local
   const [gpuRenderer, setGpuRenderer] = useState<Exclude<DesktopRenderer, 'cpu-embree'>>('gpu-webgl2')
   useEffect(() => {
     const renderer = production?.recall?.job.settings.renderer
@@ -49,8 +54,10 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   const [result, setResult] = useState<{ url: string; name: string } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const resultUrl = useRef<string | null>(null)
+  /** The server displays a CPU projection. Apply shared edits to the saved local
+   * renderer so changing a remote field never switches the local GPU to CPU. */
   const set = (patch: Partial<ModelRenderSettings>) => {
-    const next={...value,...patch}
+    const next={...local,...patch}
     if(!next.history||next.device!=='cpu'||next.shader!=='toon')delete next.history
     if(next.device!=='cpu'&&next.toonGI?.quality==='reference')next.toonGI={enabled:false,quality:'balanced',strength:1}
     onChange({...data,render:next})
@@ -131,13 +138,13 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
         {activeCamera && onFrameFromView && <button type="button" className={styles.button} onClick={onFrameFromView}>Set camera from viewport</button>}
         {cameraControls && <details className={styles.group}><summary>Camera controls</summary>{cameraControls}</details>}
         <ModelRenderFrameSettings width={value.width} height={value.height} onSize={set} />
-        {!integrated && choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
+        {!integrated && !remote && choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
       </div>
     </section>
   const engineSettings = <>
   <section className={styles.group} aria-label="Renderer">
     <div className={styles.fields}>
-      {integrated ? <label className={styles.field}>Render engine
+      {remote ? null : integrated ? <label className={styles.field}>Render engine
         <select value={renderer} onChange={event => {
           const engine = event.target.value as DesktopRenderer
           if (engine === 'cpu-embree') set({ device: 'cpu' })
@@ -151,14 +158,14 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       </label> : choice('Render engine', 'device', [['gpu', 'GPU · WebGL2'], ['cpu', 'CPU · Embree']], value.device)}
       {clustered ? <p className={styles.hint}>PBR · Standard AA. Requires opaque front-sided materials with standard UV coordinates.</p>
         : choice('Shader', 'shader', [['pbr', 'PBR'], ['toon', 'Toon']], value.shader)}
-      <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated} />
+      <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated && !remote} />
     </div>
   </section>
-    {supportsToonGI(value, renderer) &&
+    {!remote && supportsToonGI(value, renderer) &&
       <ToonLightingSettings integrated={integrated} device={value.device} value={value.toonGI} onChange={toonGI => set({ toonGI })} />}
   </>
   const settings = <>
-    {integrated && value.device==='cpu' && value.shader==='toon' &&
+    {integrated && !remote && value.device==='cpu' && value.shader==='toon' &&
       <InkHistoryFields value={value} onChange={history=>set({history})}/>}
     <details className={styles.group}>
       <summary>Quality <small>{value.device === 'cpu' ? `${value.samples} samples` : value.antiAliasing === 'high' ? 'High AA' : 'Standard AA'}</small></summary>
@@ -166,9 +173,9 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
         {!clustered && choice('Anti-aliasing', 'antiAliasing', [['standard', 'Standard'], ['high', 'High']], value.antiAliasing)}
         {value.device === 'cpu' && <>
           <ModelNumber label="Samples per pixel" value={value.samples} {...modelRenderIntegerLimits.samples} onChange={samples => set({ samples })} />
-          <ModelNumber label="CPU threads · 0 = auto" value={value.threads} {...modelRenderIntegerLimits.threads} onChange={threads => set({ threads })} />
+          {!remote && <ModelNumber label="CPU threads · 0 = auto" value={value.threads} {...modelRenderIntegerLimits.threads} onChange={threads => set({ threads })} />}
         </>}
-        {value.device === 'cpu' && value.shader === 'toon' && <p className={styles.hint}>{integrated
+        {value.device === 'cpu' && value.shader === 'toon' && <p className={styles.hint}>{integrated && !remote
           ? 'CPU · Material Output controls the ramp per slot. Unassigned lit surfaces use Soft Toon. GPU profiles are inactive.'
           : 'CPU service · GLB materials only. Slot ramps require Desktop CPU. GPU profiles are inactive.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
@@ -199,8 +206,19 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   return <section aria-label="Chorono Render settings" className={styles.panel}>
     <header className={styles.header}>
       <h2>Render settings</h2>
+      <div className={styles.tabs} role="group" aria-label="Render destination">
+        <button type="button" aria-pressed={!remote} onClick={() => setDestination('local')}>Local</button>
+        <button type="button" aria-pressed={remote} disabled={busy} onClick={() => setDestination('remote')}>Render on server</button>
+      </div>
     </header>
-    {production ? <ModelRenderProduction source={production} settings={value} environment={data.renderEnvironment}
+    {destination !== 'initial' && <div style={{display:remote ? 'contents' : 'none'}}>
+      <ServerRenderPanel settings={value} request={remote ? production?.startRequest : undefined} prepare={production?.prepareCapture ?? prepareRenderCapture}
+      project={production?.name ?? projectName} timeMs={renderTimeMs} durationMs={production?.durationMs ?? durationMs}
+      disabled={disabled} blocker={cameraBlocker || blocker}>
+      {remote && <>{engineSettings}{cameraSettings}{settings}</>}
+      </ServerRenderPanel>
+    </div>}
+    {remote ? null : production ? <ModelRenderProduction source={production} settings={value} environment={data.renderEnvironment}
       onBackground={background => {
         const device = background === 'transparent' ? 'cpu' : 'gpu'
         onChange({ ...data, render: { ...value, device },

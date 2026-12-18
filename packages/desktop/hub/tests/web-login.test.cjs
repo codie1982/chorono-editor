@@ -34,6 +34,10 @@ test('sign-in opens Chorono Web, redeems a matching one-time callback and restor
         assert.equal(body.code, code)
         assert.equal(digest(body.verifier), callbackDetails.challenge)
         return Response.json({ access_token: access, refresh_token: refresh, expires_in: 900 })
+      case '/render/jobs':
+        assert.equal(request.headers.Authorization, 'Bearer ' + access)
+        assert.equal(request.redirect, 'error')
+        return Response.json([])
       case '/desktop-hub/me':
         assert.equal(request.headers.Authorization, 'Bearer ' + access)
         return Response.json({ data: owner })
@@ -65,6 +69,9 @@ test('sign-in opens Chorono Web, redeems a matching one-time callback and restor
     assert.equal(valid.status, 200)
     assert.ok(returned)
     assert.deepEqual(first.state().profile, owner)
+    assert.deepEqual(await (await first.request('/render/jobs', {}, owner.id)).json(), [])
+    await assert.rejects(first.request('/render/../cms'), /Invalid Hub/)
+    await assert.rejects(first.request('/render/jobs', {}, 'another'), /account changed/)
     first.stop()
 
     second = desktopAccount(deps)
