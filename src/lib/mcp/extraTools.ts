@@ -273,6 +273,21 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       width: { type: 'integer', minimum: 16, maximum: 2048, description: 'Output width in pixels; aspect ratio is preserved. Default min(1280, composition.width). Output is limited to 4,194,304 pixels; source composition to 16,777,216 pixels.' },
       parameters, profile:renderProfile,
     }, [], true),
+  extra('export_model3d_glb','Inspect the current 3D pose, units, installed formats and GLB losses. Only write:true creates a self-contained GLB in exports.',{
+    ownerId:{type:'string',minLength:1,maxLength:128,description:'Source 3D layer or project scene ID.'},
+    timeMs:{...timeMs,description:'Pose time in milliseconds, default zero.'},
+    format:{type:'string',minLength:1,maxLength:25,description:'Require this installed format during preflight. Automated output supports glb.'},
+    write:{type:'boolean',description:'Write and verify the embedded GLB. Defaults to inspection only.'},
+    name:{type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$',description:'New GLB base name.'},
+  },['ownerId']),
+  extra('list_model3d_render_jobs','List current Desktop renders started by this connection in the active document. Does not download images.',{},[],true),
+  extra('export_model3d_layers','Export original CPU or GPU layers and identity tables to a verified ZIP in exports. Limit 30 MiB per request.',{
+    jobId:outputOptions.jobId, expectedOutputRevision:outputOptions.expectedOutputRevision,
+    passes:{...renderOptions.passes,description:'Select one or more completed layers. Beauty is optional.'},
+    from:{type:'integer',minimum:0,maximum:1799,description:'First output frame, zero based.'},
+    count:{type:'integer',minimum:1,maximum:1800,description:'Frame count. Defaults to one.'},
+    name:{type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$',description:'New archive base name.'},
+  },['jobId','expectedOutputRevision','passes']),
   extra('start_model3d_render',
     'Render a Model3D layer or project scene. CPU PNG and explicit camera, scope or animation options use the Desktop queue. Other stills use the local Render service. Uses saved settings unless supplied. Poll get_model3d_render_job with the returned jobId.', {
       ...renderOptions,

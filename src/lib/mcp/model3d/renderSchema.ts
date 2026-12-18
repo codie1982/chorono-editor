@@ -23,7 +23,7 @@ export const renderOptions = {
 
 /** Stable handles only. The bridge resolves the native scope after checking
  * connection, document and source revision. No filename or raw IPC endpoint. */
-export const outputOptions = {
+const singleEdit = {
   jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job handle from this connection’s start_model3d_render.' },
   operation: { type: 'string', enum: ['use_render', 'use_sequence', 'live_preview', 'add_layers', 'edit_clip', 'remove_clip'],
     description: 'Bind a still or complete sequence to a 2D box, restore the live camera or edit the saved Export composition.' },
@@ -47,7 +47,15 @@ export const outputOptions = {
   invertMask: { type: 'boolean', description: 'Invert the bound mask coverage.' },
 }
 
+const { jobId: _handle, expectedOutputRevision: _revision, ...change } = singleEdit
+export const outputOptions = { ...singleEdit,
+  operation: { ...singleEdit.operation, enum: [...singleEdit.operation.enum,'batch'] },
+  edits: { type:'array', minItems:1, maxItems:32, description:'One atomic batch on this output. No nested batches or source changes.',
+    items: {type:'object',additionalProperties:false,required:['operation'],
+      properties:{...change,operation:{type:'string',enum:['edit_clip','remove_clip','add_layers']}}} },
+}
 export const scriptRenderTools = {
+  list:'list_model3d_render_jobs', export:'export_model3d_layers',
   start: 'start_model3d_render', capabilities: 'start_model3d_render',
   status: 'get_model3d_render_job', outputs: 'get_model3d_render_job', composition: 'get_model3d_render_job',
   preview: 'get_model3d_render_job', cancel: 'cancel_model3d_render', edit: 'apply_model3d_render',
@@ -58,6 +66,12 @@ export type ScriptRenderRequest = { name: typeof scriptRenderTools[keyof typeof 
  * transport has already stripped session, revision and read credentials. */
 export function assertOutputEdit(input: Record<string, unknown>) {
   const { operation, jobId: _jobId, ...fields } = input
+  if (operation === 'batch') {
+    if (!fields.expectedOutputRevision || !Array.isArray(fields.edits) ||
+      Object.keys(fields).some(key=>!['expectedOutputRevision','edits'].includes(key))) throw Error('Supply edits and expectedOutputRevision.')
+    for (const edit of fields.edits) assertOutputEdit({...edit,expectedOutputRevision:fields.expectedOutputRevision})
+    return
+  }
   const box = operation === 'use_render' || operation === 'live_preview'
   const common = ['expectedOutputRevision', 'clipId']
   const allowed = operation === 'use_sequence' ? ['maskPass','maskJobId','invertMask'] : box ? ['index'] : operation === 'add_layers' ? ['expectedOutputRevision', 'passes', 'start']

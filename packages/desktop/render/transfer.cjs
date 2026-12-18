@@ -1,4 +1,4 @@
-const { copyFile, link, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { mkdir, copyFile, link, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { createReadStream, createWriteStream } = require('node:fs')
 const { pipeline } = require('node:stream/promises')
 const {encodeVideo}=require('./videoEncoder.cjs')
@@ -151,8 +151,29 @@ function validateProfile(format,width,height,options) {
   }
 }
 
+/** Read only the alpha byte from native decoded GPU PNGs. */
+async function gpuAlpha(path,width,height) {
+  const bitmap=nativeImage.createFromBuffer(await readFile(path)).toBitmap()
+  if(bitmap.length!==width*height*4)throw Error('Invalid GPU frame.')
+  const alpha=Buffer.alloc(width*height)
+  for(let i=0;i<alpha.length;i++)alpha[i]=bitmap[i*4+3]
+  return alpha
+}
+
 /** Export a finished job's retained artifacts. Encoding never submits a render. */
 async function exportOutput(window, vendor, runtime, jobs, job, format, frame, signal, options) {
+  if (format === 'layers') {
+    const target = await folderTarget(window, options?.name || 'Render layers')
+    if (!target) return null
+    await require('./sequenceDelivery.cjs').publishFolder(target, signal, async root => {
+      for await (const {path,data} of require('./channelDelivery.cjs').channelFiles(jobs,job,options,signal,gpuAlpha)) {
+        const file = join(root,path)
+        await mkdir(dirname(file),{recursive:true})
+        await writeFile(file,data,{flag:'wx',signal})
+      }
+    })
+    return {name:basename(target)}
+  }
   if (!Object.hasOwn(formats, format)) throw new Error('Choose a valid output format.')
   const { state } = job
   const extent = formats[format]
@@ -223,4 +244,4 @@ async function saveTarget(window, title, name, extension) {
   return selected.canceled ? null : selected.filePath
 }
 
-module.exports = { SceneTransfer, exportOutput, beginCompositeDelivery }
+module.exports = { gpuAlpha, SceneTransfer, exportOutput, beginCompositeDelivery }

@@ -145,8 +145,28 @@ const request = { layerId, cameraId, timeMs: 500, settings,
 1. Call `start_model3d_render({...request,checkOnly:true})` to validate and estimate uncompressed bytes. Select an existing instance ID or use `primitiveId` for a native object. Omit target for the entire scene. Mask requires an isolated transparent model. CPU and transparent WebGL2 Toon (material or ramp profile) provide Alpha. Choose GPU with shader toon, PNG and background transparent for that path. Select CPU when WebGL2 alpha is unavailable. Alpha and Mask use coverage from the verified RGBA frame. For sequences supply fps and frameCount, or replace cameraId, timeMs and frameCount with ordered shots. Both shot endpoints are inclusive. At a shared boundary the incoming shot wins.
 2. Submit `start_model3d_render(request)` and poll `get_model3d_render_job({jobId})` from the same connection and editor. Inspect the saved still or use previewIndex with previewPass for a small display thumbnail of a delivered pass. Report missing channels or an interrupted job. Cancel active work with `cancel_model3d_render`. Desktop handles expire after one hour and are limited to 128 per broker.
 3. Read the source again before each `apply_model3d_render` and include expectedRevision and readToken. Use operation `use_render` with a zero-based index to put one frame in the unchanged source box. Use `use_sequence` without an index to bind all 2–1800 frames to the box start. The last frame holds. Optionally select a delivered `maskPass` of alpha or mask. Omit `maskJobId` for the same job. Another owned job needs a matching source, resolution, frame rate and identical camera/time per sample. Re-read before applying. Example QuickJS request `scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})`. Use `live_preview` with the current zero-based index to restore its camera. Standalone scenes have no box. Use portable editor projects or raster outputs for sequences.
-4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` for delivered Beauty or coverage. Coverage clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. Supply maskJobId and maskClipId for an owned mask. A visibleMask clip can mask the same job. Alpha and isolated mask require a different job. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
-5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, status, outputs, preview, composition, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
+4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` for delivered Beauty, baked DOF or coverage. Coverage clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. Supply maskJobId and maskClipId for an owned mask. A visibleMask clip can mask the same job. Alpha and isolated mask require a different job. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
+5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, list, status, outputs, preview, composition, export, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
+
+### Original layer files
+
+`list_model3d_render_jobs({})` and `scene.render.list({})` return live handles owned by this client and editor for the active document. Check the latest `outputRevision` on the completed job. Each example below is a separate QuickJS host request. Replace identifiers with values from that read.
+
+```js
+scene.render.export({jobId,expectedOutputRevision:outputRevision,
+  passes:['depth','objectId'],from:0,count:1,name:'shot-data'})
+```
+
+The equivalent MCP tool is `export_model3d_layers`. The ZIP contains verified original planes, ID dictionaries where required and `layers.json`. Beauty is optional. Indices start at zero and count defaults to one. Choose a new base name. Above 30 MiB, reduce the range or use **3D Export → Show layers → Separate layer files**. The folder picker accepts an inclusive one-based range. Keep linear channels as little-endian floats and IDs as unsigned 32-bit integers. Image Editor copies are display PNGs.
+
+```js
+scene.render.edit({jobId,expectedOutputRevision:outputRevision,operation:'batch',edits:[
+  {operation:'edit_clip',clipId,focus:{distance:3,radius:8,protectEdges:true}},
+  {operation:'edit_clip',clipId,opacity:0.85}
+]})
+```
+
+Use `apply_model3d_render` for the native equivalent. A batch validates up to 32 add, edit or remove operations against one output and publishes once. A stale revision, an unavailable range or an invalid mask rejects the whole update. Focus requires Beauty and retained Depth. Use `clearFocus:true` to restore the original. A clip edit only changes the Export composition.
 
 ### Inspecting CPU data
 

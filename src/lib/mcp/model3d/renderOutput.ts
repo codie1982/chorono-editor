@@ -32,6 +32,19 @@ export async function editRenderOutput(output: NativeOutput, args: JsonObject, g
     throw new Error('Read the current outputRevision before editing.')
   const sources = new Map((await api.list(...scope)).filter(item => item.state === 'completed').map(item => [item.id, item]))
   let next = structuredClone(previous ?? emptyComposition)
+  const changes: JsonObject[] = args.operation === 'batch' ? args.edits : [args]
+  for (const change of changes) {
+    next = applyClipChange(next, sources, job, change)
+  }
+  validateRenderComposition(next, sources)
+  guard()
+  await api.setComposition(...scope, next, previous)
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('chorono:render-composition', { detail: { scope, previous, next } }))
+  return readOutputEdits(next, job)
+}
+
+/** Edit only the private clone. Validate all dependencies against the final batch. */
+function applyClipChange(next: RenderComposition, sources: Map<string,DesktopRenderJob>, job: DesktopRenderJob, args: JsonObject) {
   if (args.operation === 'add_layers') {
     if (!args.passes?.length) throw new Error('Select one or more delivered passes.')
     next = placeRenderLayers(next, sources, job.id, args.passes, args.start).composition
@@ -65,11 +78,7 @@ export async function editRenderOutput(output: NativeOutput, args: JsonObject, g
         if (args[key] !== undefined) Object.assign(clip, { [key]: args[key] })
     }
   }
-  validateRenderComposition(next, sources)
-  guard()
-  await api.setComposition(...scope, next, previous)
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('chorono:render-composition', { detail: { scope, previous, next } }))
-  return readOutputEdits(next, job)
+  return next
 }
 
 /** Keep the active camera independent of the selected output camera. An old

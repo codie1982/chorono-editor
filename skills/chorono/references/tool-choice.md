@@ -209,9 +209,13 @@ IK. `get_model3d_wires` lists typed numeric endpoints; `edit_model3d_wire`
 adds or removes a connection, with the same single-writer and cycle checks as
 the 3D workspace. Exact operation schemas come from `get_capabilities`.
 
-These writes use native MCP commands. QuickJS SceneAPI has no private 3D
-authoring entry. Session-only viewport tools, advanced Dope Sheet commands,
-and camera-sequence/export orchestration stay in the desktop workspace.
+### Model inspection and exchange
+
+Use one Desktop host operation per QuickJS script. The result is in the outer response. Include the fresh source authorization on the outer call. Private rig and animation edits use native MCP commands.
+
+1. Call `scene.model.mesh({ownerId,objectId,domain:'edges'})` or `get_model3d_mesh`. Parse the returned `content` as JSON. Choose an edge ID from `items`. Request `measure:{fingerprint:measurementToken,space:'world',unit:'cm',edgeId}` with the same owner and object. Use one or two `vertexIds` instead of `edgeId` for a point or distance. Reread after topology changes. Object coordinates omit placement. World coordinates include the authored model and scene transforms. Units are m, cm, in or design px at the model PPI.
+2. Use `scene.model.object({ownerId,edit})` or `edit_model3d_object`. For `rename` supply `kind`, `objectId` and `name`. An imported node requires `instanceId` too. Use `remove` for a primitive, shape, camera, light or instance only after checking dependencies. A frozen source, dependent clips and driven fields are protected. For independent copies use `edit:{operation:'mirror',objectIds:['Cube'],axes:['x'],space:'world',origin:{x:1,y:0,z:0}}`. This mirrors about X = 1 metre. Retain returned IDs.
+3. Inspect `scene.model.exchange({ownerId,timeMs:0})` or `export_model3d_glb` for installed formats, material losses, blockers and `requiresBake`. To write a new pose use `scene.model.exchange({ownerId,timeMs:0,format:'glb',write:true,name:'Pair'})`. The self-contained Y-up GLB uses metres and the 16 MiB import limit. Review `reopened` and the file hash. Other installed converters are available through Desktop. Keep the portable project for timelines, simulation caches and editing history.
 
 For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
 The signed `distanceMeters` is object-local and the operation retains its base.

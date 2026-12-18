@@ -71,6 +71,7 @@ class RenderJobs {
     if (project) await ensureProjectDirectory(root, 'temporary')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
     const state = { version: 1, passVersion: passes.some(isDataPass) ? 2 : 1, passes, ...(ao && { ao }), ...(focus && { focus }), transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
+      rendererVersion: this.vendor.RENDERER_VERSIONS?.[renderer],
       settings: { ...settings, renderer, format: 'png' }, fps, startMs, frameCount, revision,
       environment: environment ? this.vendor.validateEnvironment(environment) : null,
       target: target ? { mode: target.mode, instanceId: target.instanceId, nodeId: target.nodeId, name: target.name } : undefined,

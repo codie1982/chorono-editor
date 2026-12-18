@@ -4,7 +4,7 @@ const { mkdir, realpath } = require('node:fs/promises')
 const { createHash, randomUUID } = require('node:crypto')
 const { basename, join } = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
-const { isDataPass, deliveredPasses } = require('./passes.cjs')
+const { isDataPass } = require('./passes.cjs')
 const { RenderJobs } = require('./jobs.cjs')
 const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
@@ -14,46 +14,7 @@ const { beginFrameStream } = require('./frameStream.cjs')
 
 const COMPOSITION_LIMIT = 256 * 1024
 
-/** A composition references local job IDs and frame indices only. Validate the
- * stored data before it reaches a timeline or crosses the project boundary. */
-function validateComposition(value) {
-  const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
-  const text = (s, limit) => typeof s === 'string' && s.length > 0 && s.length <= limit
-  if (!value || value.version !== 1 || !integer(value.fps, 1, 120) || !Array.isArray(value.layers) || value.layers.length > 16)
-    throw new Error('Invalid render composition.')
-  const ids = new Set()
-  for (const layer of value.layers) {
-    if (!layer || !text(layer.id, 100) || ids.has(layer.id) || !text(layer.name, 100) ||
-      typeof layer.visible !== 'boolean' || !Array.isArray(layer.clips) || layer.clips.length > 128) throw new Error('Invalid composition layer.')
-    ids.add(layer.id)
-    for (const clip of layer.clips) {
-      if (!clip || !text(clip.id, 100) || ids.has(clip.id) ||
-        typeof clip.jobId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(clip.jobId) ||
-        !integer(clip.start, 0, 1799) || !integer(clip.inFrame, 0, 1799) || !integer(clip.outFrame, clip.inFrame + 1, 1800) ||
-        (clip.pass !== undefined && !['beauty', 'alpha', 'mask', 'visibleMask','dof'].includes(clip.pass)) ||
-        (clip.opacity !== undefined && (!Number.isFinite(clip.opacity) || clip.opacity < 0 || clip.opacity > 1)) ||
-        (clip.blend !== undefined && !['source-over', 'screen', 'multiply'].includes(clip.blend)) ||
-        (clip.maskClipId !== undefined && !text(clip.maskClipId, 100)) ||
-        (clip.invertMask !== undefined && typeof clip.invertMask !== 'boolean') ||
-        !integer(clip.hold, 1, 1800)) throw new Error('Invalid composition clip.')
-      if (clip.focus !== undefined) {
-        if (clip.pass && clip.pass !== 'beauty') throw Error('Focus requires Beauty and Depth.')
-        require('./passes.cjs').focusSettings(clip.focus)
-      }
-      ids.add(clip.id)
-    }
-  }
-  const clips = new Map(value.layers.flatMap(layer => layer.clips.map(clip => [clip.id, clip])))
-  for (const clip of clips.values()) {
-    if (!clip.maskClipId) continue
-    const mask = clips.get(clip.maskClipId)
-    if (!mask || !['alpha', 'mask', 'visibleMask'].includes(mask.pass) || (mask.jobId === clip.jobId && mask.pass !== 'visibleMask') || clip.pass && !['beauty','dof'].includes(clip.pass))
-      throw new Error('Invalid render mask.')
-  }
-  return { version: 1, fps: value.fps, layers: value.layers.map(({ id, name, visible, clips }) =>
-    ({ id, name, visible, clips: clips.map(({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask }) =>
-      ({ id, jobId, start, inFrame, outFrame, hold, pass, opacity, blend, maskClipId, invertMask })) })) }
-}
+const { validateComposition, verifyCompositionInputs } = require('./compositionStorage.cjs')
 
 /** Bridge the editor sandbox to the bundled renderer. Project roots, HDR
  * assets, converter paths and delivery destinations are owned by main. */
@@ -255,6 +216,10 @@ function registerRender({ window, origin, runtime, profile, projects }) {
         width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)),
       }).toPNG())
     },
+    channelArchive: async (project, scene, id, request) => {
+      const job = await jobs.completed(await scope(project, scene), id)
+      return require('./channelDelivery.cjs').channelArchive(jobs,job,request,AbortSignal.timeout(90000),require('./transfer.cjs').gpuAlpha)
+    },
     exportOutput: async (project, scene, id, format, index, options) => {
       if (delivery) throw new Error('A delivery is already in progress.')
       const controller = new AbortController()
@@ -292,14 +257,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
       const previous = await readComposition(root)
       if (expected !== undefined && JSON.stringify(previous) !== JSON.stringify(expected === null ? null : validateComposition(expected)))
         throw new Error('The Export composition changed. Reopen it before editing.')
-      const key = clip => clip.jobId + '/' + (clip.pass ?? 'beauty')
-      const existing = new Set(previous?.layers.flatMap(layer => layer.clips.map(key)))
-      const verified = new Map()
-      for (const layer of next.layers) for (const clip of layer.clips) {
-        if (existing.has(key(clip))) continue
-        if (!verified.has(clip.jobId)) verified.set(clip.jobId, deliveredPasses((await jobs.completed(root, clip.jobId)).state))
-        if (!verified.get(clip.jobId).includes(clip.pass ?? 'beauty')) throw new Error('This channel was not rendered.')
-      }
+      await verifyCompositionInputs(jobs,root,next,previous)
       await writeAtomic(projectPath(root, 'composition.json', true), json)
     }),
     cancelExport: cancelDelivery,

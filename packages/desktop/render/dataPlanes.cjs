@@ -157,4 +157,4 @@ function previewPlane(bytes, pass, coverage = false) {
   return bitmap
 }
 
-module.exports = { preparePlanes, storePlanes, readPlane, samplePlane, previewPlane, bindPlanes, identityPass }
+module.exports = { suffix, preparePlanes, storePlanes, readPlane, samplePlane, previewPlane, bindPlanes, identityPass }

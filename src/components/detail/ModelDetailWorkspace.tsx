@@ -238,6 +238,7 @@ import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelCurveEditor } from './ModelCurveEditor'
 import { ModelAnimatedRigControls } from './model3d/rig/ModelAnimatedRigControls'
 import { ModelExportWorkspace, ModelSceneExportDialog } from './model3d/ModelExportWorkspace'
+import { useModelExportPanel } from './model3d/ModelExportPanel'
 import { ModelExportComposition } from './model3d/ModelExportComposition'
 import styles from './ItemDetailWorkspace.module.css'
 
@@ -267,7 +268,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [toolbarRenderRequest, setToolbarRenderRequest] = useState<{ consume(): void }>()
   const [scenePlacementSelected, setScenePlacementSelected] = useState(false)
   const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
-  const renderOutputs = useRenderOutputs(renderScope, workspace === 'render' || workspace === 'export')
+  const [dockExport, setDockExport] = useState(false)
+  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
+  const exportPanel = useModelExportPanel(!!renderScope && !linkedTextureEditor)
+  const renderOutputs = useRenderOutputs(renderScope, exportPanel.detached || workspace === 'render' || workspace === 'export')
   const [revealRenderViewport, setRevealRenderViewport] = useState(0)
   const [renderReview, setRenderReview] = useState(false)
   const [renderSequenceSample, setRenderSequenceSample] = useState<RenderSequenceSample>()
@@ -291,12 +295,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setSelectedJobId(id)
     setRevealRenderViewport(request => request + 1)
   }
-  const exportOutput = (id: string) => { setSelectedJobId(id); setWorkspace('export') }
+  /** A second command focuses the current window. Blocked windows fall back to the dock. */
+  const openExport = () => {
+    if (dockExport || !exportPanel.open()) setWorkspace('export')
+  }
+  const exportOutput = (id: string) => { setSelectedJobId(id); openExport() }
   const output: ModelOutputSelection | undefined = renderScope ? {
     scope: renderScope, completed: completedOutputs, job: activeOutput,
     frame: activeOutput ? selectedFrames.get(activeOutput.id) ?? 1 : 1,
     onSelect: setSelectedJobId, onFrame: frame => { if (activeOutput) selectFrame(activeOutput.id, frame) },
-    onRender: () => setWorkspace('render'), loading: renderOutputs.loading, error: renderOutputs.error,
+    onRender: () => { exportPanel.close(); setWorkspace('render') }, loading: renderOutputs.loading, error: renderOutputs.error,
   } : undefined
   const simulationAvailable = !!desktop && !!session.projectModel
   const model = useModelClipEditor(content, draft, {
@@ -382,7 +390,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [materialFocusPort, setMaterialFocusPort] = useState<MaterialTexturePortId>()
   const [uvPick, setUvPick] = useState(true)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
-  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
   const textureReturnWorkspace = useRef<ModelWorkspace>()
   const paintingTexture = !!linkedTextureEditor
   const [textureIndex, setTextureIndex] = useState(0)
@@ -2837,6 +2844,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (next !== 'modeling') setEditSelection(null)
     if (next !== 'animation') model.endCrossfade()
     setPanelRequest(undefined)
+    if (next === 'export' && renderScope) { openExport(); return true }
     if (next === 'render' && next !== workspace) setRenderReview(false)
     setWorkspace(next)
     return true
@@ -2919,12 +2927,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     <div className={styles.modelWorkspaceSurface} role={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? 'tabpanel' : undefined}
       id={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? simulationPanelId : undefined}
       aria-labelledby={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? `${simulationPanelId}-${simulationTask}` : undefined}>
-      {linkedTextureEditor ?? (workspace === 'export' && output ? <ModelExportComposition key={JSON.stringify(output.scope)} output={output}
-        onRerender={recallRenderSettings} />
+      {linkedTextureEditor ?? (workspace === 'export' && output && !exportPanel.detached ? exportPanel.dock
         : <ModelToolbarDock profile={toolbarProfile} bindings={toolbarBindings} actions={toolbarActions}><ModelPanelDock key={inMotion ? `${workspace}:${animationLayout}` : workspace === 'simulation' ? `${workspace}:${simulationTask}` : workspace} registry={registry}
         focused={focused} layout={workspace} workspace={workspace} objectToolOpen={!!activeObjectTool} onPanelClosed={id => { if (id === MODELING_OBJECT_TOOL_PANEL) closeObjectTools() }} animationLayout={animationLayout} simulationTask={simulationTask} desktop={desktop}
         panelRequest={activePanelRequest} revealViewport={workspace === 'render' ? revealRenderViewport : undefined} /></ModelToolbarDock>)}
     </div>
+    {output && (exportPanel.detached || workspace === 'export') && exportPanel.render(
+      <ModelExportComposition key={JSON.stringify(output.scope)} output={output}
+        onRerender={job=>{exportPanel.close();recallRenderSettings(job)}} />, () => { setDockExport(true); setWorkspace('export') },
+        () => { setDockExport(false); setWorkspace('render') })}
     {sceneExport && <ModelSceneExportDialog data={data} resource={primary} lookup={lookup} name={session.layer.name}
       width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} onClose={() => showSceneExport(false)} />}
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>

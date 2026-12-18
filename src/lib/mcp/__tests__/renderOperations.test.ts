@@ -16,6 +16,8 @@ it('checks layers without reserving an output and rejects mixed and forged reque
   app.host.render = { api: { begin, getComposition: vi.fn(), setComposition: vi.fn(), put: vi.fn(), submit: vi.fn(),
     list: vi.fn(), frame: vi.fn(), cancel: vi.fn() } }
   try {
+    expect(await app.call('list_model3d_render_jobs',{})).toEqual({jobs:[]})
+    expect(await app.call('run_script',{code:'scene.render.list()',dryRun:true})).toMatchObject({pendingRender:{name:'list_model3d_render_jobs'}})
     const input = { layerId: 'box', cameraId: 'cameraB', timeMs: 0, background: 'transparent',
       passes: ['beauty','alpha','mask'], target: { mode: 'only', instanceId: 'primary' } }
     const gpu = {...input,settings:{...defaultModelRenderSettings(),device:'gpu',shader:'toon',toonProfile:'material'}}
@@ -77,7 +79,14 @@ it('updates only owned clips and rejects stale, incomplete and foreign edits wit
   const changed = await edit({ ...patch, visible: true, opacity: 0.7, blend: 'multiply' })
   expect(changed.clips[0]).toMatchObject({ opacity: 0.7, visible: true, blend: 'multiply' })
   expect(setComposition).toHaveBeenCalledTimes(2)
-  const removed = await edit({ ...patch, operation: 'remove_clip', expectedOutputRevision: changed.outputRevision })
+  const batch={operation:'batch',expectedOutputRevision:changed.outputRevision,
+    edits:[{operation:'edit_clip',clipId:patch.clipId,opacity:.2},{operation:'edit_clip',clipId:'foreign',visible:false}]}
+  await expect(edit(batch)).rejects.toThrow(/belonging/)
+  expect(setComposition).toHaveBeenCalledTimes(2)
+  const grouped=await edit({...batch,edits:[batch.edits[0],{operation:'edit_clip',clipId:patch.clipId,visible:false}]})
+  expect(grouped.clips[0]).toMatchObject({opacity:.2,visible:false})
+  expect(setComposition).toHaveBeenCalledTimes(3)
+  const removed = await edit({ ...patch, operation: 'remove_clip', expectedOutputRevision: grouped.outputRevision })
   expect(removed.clips).toHaveLength(1)
 })
 

@@ -6,17 +6,22 @@ import { join } from 'node:path'
  * Sample the interior of the longest opaque span so the check follows the
  * authored camera without assuming a fixed pixel location. */
 export async function inspectPlanes({ ctx, call, write, ada, options, dir, evidence, render }) {
-  const passes = ['beauty','alpha','objectId','materialId','visibleMask','depth','normal']
+  const passes = ['beauty','alpha','objectId','materialId','visibleMask','depth','normal','ao','dof']
   const request = { ...options, cameraId: ada.model3d.sceneObjects.activeCameraId, timeMs: 500, passes,
+    focus: { distance:3, radius:8, protectEdges:true }, ao:{radius:.75,samples:16},
     target: { mode: 'visible', instanceId: 'primary' },
     settings: { ...options.settings, width: 640, height: 360, samples: 4 } }
   const script = (method, input) => write('run_script',
     { code: 'scene.render.' + method + '(' + JSON.stringify(input) + ')' })
   const check = await script('capabilities', request)
   assert.deepEqual(check.supportedPasses, passes)
-  assert.equal(check.estimatedUncompressedBytes, 640 * 360 * 48)
+  assert.equal(check.estimatedUncompressedBytes, 640 * 360 * 68)
   const job = await render(call, request, 'ada-planes')
   assert.deepEqual(job.readyPasses, passes)
+  assert.ok((await script('list',{})).jobs.some(item=>item.jobId===job.jobId))
+  const archive = await script('export',{jobId:job.jobId,expectedOutputRevision:job.outputRevision,
+    passes:['depth','objectId','ao','dof'],name:'Ada-layers'})
+  assert.ok(archive.bytes>640*360*20)
   const pixel = await ctx.application.evaluate(({ nativeImage }, path) => {
     const image = nativeImage.createFromPath(path)
     const { width, height } = image.getSize()
@@ -62,22 +67,34 @@ export async function inspectPlanes({ ctx, call, write, ada, options, dir, evide
   const saved = await call('get_model3d_render_job', { jobId: job.jobId })
   assert.equal(saved.clips.find(c => c.id === beauty.id).maskClipId, matte.id)
 
+  const focused=await script('edit',{jobId:job.jobId,operation:'batch',expectedOutputRevision:saved.outputRevision,
+    edits:[{operation:'edit_clip',clipId:beauty.id,focus:request.focus},{operation:'edit_clip',clipId:beauty.id,opacity:.85}]})
+  const clip=focused.clips.find(item=>item.id===beauty.id)
+  assert.deepEqual(clip.focus,request.focus)
+  assert.equal(clip.opacity,.85)
+  const persisted=await call('get_model3d_render_job',{jobId:job.jobId})
+  assert.equal(persisted.outputRevision,focused.outputRevision)
+  assert.deepEqual(persisted.clips.find(item=>item.id===beauty.id).focus,request.focus)
+  await evidence('archive',{bytes:archive.bytes,sha256:archive.sha256,focus:clip.focus})
+
   // The reference shot is an axis-aligned orthographic camera in scene units.
   // Place a native occluder on the sampled ray in this disposable copy.
   const camera = ada.model3d.sceneObjects.objects.find(o => o.id === request.cameraId)
   assert.equal(camera.projection, 'orthographic')
   const objectId = 'foregroundProbe'
-  const editObject = edit => write('edit_model3d_object', { ownerId: ada.id, edit })
-  await editObject({ operation: 'add_primitive', kind: 'sphere', objectId })
+  const editObject = edit => ({name:'edit_model3d_object',arguments:{ownerId:ada.id,edit}})
   const scale = camera.orthoHeight / request.settings.height
   const position = {
     x: camera.position.x + (pixel.x + .5 - request.settings.width / 2) * scale,
     y: camera.position.y - (pixel.y + .5 - request.settings.height / 2) * scale,
     z: camera.position.z - samples.depth.value * .5,
   }
-  for (const [axis, value] of Object.entries(position)) {
-    await editObject({ operation: 'set_channel', property: 'model3d.modeling.objectsById.' + objectId + '.position.' + axis, value })
-  }
+  await write('batch_actions', {actions:[
+    editObject({ operation:'add_primitive',kind:'sphere',objectId }),
+    ...Object.entries(position).map(([axis,value])=>editObject({
+      operation:'set_channel',property:'model3d.modeling.objectsById.'+objectId+'.position.'+axis,value,
+    })),
+  ]})
   const covered = await render(call, request, 'ada-covered')
   const probe = previewPass => call('get_model3d_render_job', {jobId: covered.jobId, previewPass, pixel})
   const mask = await probe('visibleMask')

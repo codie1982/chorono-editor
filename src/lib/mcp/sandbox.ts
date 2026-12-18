@@ -111,7 +111,14 @@ const facade = `
       apply: request => call('scene.image.apply', request),
       discard: request => call('scene.image.discard', request),
     }),
+    model: Object.freeze({
+      exchange: request => call('scene.model.exchange', request),
+      mesh: request => call('scene.model.mesh', request),
+      object: request => call('scene.model.object', request),
+    }),
     render: Object.freeze({
+      list: request => call('scene.render.list', request || {}),
+      export: request => call('scene.render.export', request),
       capabilities: request => call('scene.render.capabilities', request),
       start: request => call('scene.render.start', request),
       status: request => call('scene.render.status', request),

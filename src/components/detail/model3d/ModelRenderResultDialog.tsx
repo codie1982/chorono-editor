@@ -7,7 +7,7 @@ import { ImageEditorWorkspace } from '@/components/imageEditor/ImageEditorWorksp
 import { editImageDocument, imageId, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import type { Asset } from '@/lib/types'
 import { coveragePreview } from '@/lib/model3d/render/coveragePreview'
-import { isDataPass, deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
+import { compositable, isDataPass, deliveredPasses, passNames, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { modelRenderShotFrame } from '@/lib/model3d/render/modelRenderSequence'
 import { useRenderFrame } from './useRenderFrame'
 import styles from './ModelRenderWorkspace.module.css'
@@ -17,22 +17,31 @@ async function renderAlpha(source: string): Promise<string> {
   return (await coveragePreview(source)).toDataURL('image/png')
 }
 
-/** Copy a verified output into editable image layers. Beauty retains its own
- * alpha. The alpha visualization is a separate, initially hidden layer. */
-async function renderImageDocument(source: string, alpha: string | undefined, job: DesktopRenderJob, selected: RenderPass[]): Promise<ImageDocumentSnapshot> {
-  const { width, height } = job.settings
-  let document = newImageDocument(width, height, job.name || 'Rendered frame')
-  const assets: Asset[] = []
+/** Embed a display PNG into an independent image asset. */
+async function imageData(blob: Blob) {
   const reader = new FileReader()
-  const blob = await (await fetch(source)).blob()
-  const url = await new Promise<string>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     reader.onload = () => resolve(String(reader.result))
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
   })
-  const channels = selected.map(pass => ({ name: passNames[pass], url: pass === 'beauty' ? url : alpha! }))
-  for (let index = 0; index < channels.length; index++) {
-    const channel = channels[index]
+}
+
+/** Copy verified color and coverage previews as 8-bit image layers, in pass
+ * order. Only the first is visible. Float originals stay in the render job.
+ * Build the draft privately so a missing frame leaves no partial document. */
+async function renderImageDocument(scope: RenderScope, frame: number, source: string, job: DesktopRenderJob, selected: RenderPass[]): Promise<ImageDocumentSnapshot> {
+  const { width, height } = job.settings
+  let document = newImageDocument(width, height, job.name || 'Rendered frame')
+  const assets: Asset[] = []
+  let alpha: string | undefined
+  for (let index = 0; index < selected.length; index++) {
+    const pass = selected[index]
+    const url = pass === 'beauty' ? await imageData(await (await fetch(source)).blob())
+      : pass === 'dof' || pass === 'visibleMask'
+        ? await imageData(new Blob([new Uint8Array(await desktopRender()!.frame(...scope,job.id,frame,pass))], {type:'image/png'}))
+        : (alpha ??= await renderAlpha(source))
+    const channel = {name: passNames[pass], url}
     if (index) document = editImageDocument(document, { kind: 'addLayer', name: channel.name })
     const layer = document.layers.at(-1)!
     const asset = { id: imageId(), type: 'image' as const, name: channel.name, url: channel.url, width, height }
@@ -110,7 +119,7 @@ export function ModelRenderResultDialog({ scope, jobId, firstFrame = 0, firstPas
   const send = async () => {
     if (!editor || !job || !source || sending || plane) return
     setSending(true)
-    try { setDraft(await renderImageDocument(source, selected.some(pass => pass !== 'beauty') ? alphaUrl ?? await renderAlpha(source) : undefined, job, selected)) }
+    try { setDraft(await renderImageDocument(scope,index,source,job,selected)) }
     catch (error) { setError((error as Error).message) }
     finally { setSending(false) }
   }
@@ -122,11 +131,13 @@ export function ModelRenderResultDialog({ scope, jobId, firstFrame = 0, firstPas
           {channels.map(pass => <button key={pass} className={styles.button} type="button" aria-pressed={channel === pass}
             onClick={() => setChannel(pass)}>{passNames[pass]}</button>)}
         </div>
-        {editor && !plane && channels.length > 1 && channels.filter(pass => !isDataPass(pass)).map(pass => <label key={pass} className={styles.check}>
+        {editor && !plane && channels.length > 1 && channels.filter(compositable).map(pass => <label key={pass} className={styles.check}>
           <input type="checkbox" disabled={sending} checked={selected.includes(pass)} onChange={event => setSelected(
-            channels.filter(item => !isDataPass(item)).filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
+            channels.filter(compositable).filter(item => item === pass ? event.target.checked : selected.includes(item)))} />
           Add {passNames[pass]}
         </label>)}
+        {editor && plane && <small>Select Beauty to copy color and coverage to Image Editor.</small>}
+        {editor && !plane && selected.some(isDataPass) && <small>8-bit PNG copies. Original float layers stay in Render.</small>}
         {editor && !plane && <button type="button" className={styles.button} disabled={!source || sending || !selected.length} onClick={() => void send()}>Send to Image Editor</button>}
         <button type="button" className={styles.button} onClick={onClose}>Close</button>
       </header>

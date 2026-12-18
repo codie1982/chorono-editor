@@ -30,6 +30,11 @@ export class DesktopRenderHandles {
     return { ...summary, state: 'rendering' }
   }
 
+  /** Only return active handles of the requesting connection and editor. */
+  owned(owner:string,session:string) {
+    return Array.from(this.jobs.values()).filter(job=>job.owner===owner && job.session===session && Date.now()-job.created<3600000)
+  }
+
   /** Missing handles may belong to the older loopback service. */
   find(id: string, owner: string, session: string) {
     const job = this.jobs.get(id)

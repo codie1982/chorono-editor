@@ -202,15 +202,29 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
     /** Native tools and QuickJS plans resolve the same connection-owned
      * handle. Only the broker can add a private desktop reference. */
     const runRender = async (name: string, args: JsonObject) => {
+      if (name === 'list_model3d_render_jobs') {
+        const handles=renders.owned(clients.verify(client).id,session.id).map(({summary,ref})=>({jobId:summary.jobId,ref}))
+        return ask(session,'list_desktop_renders',{handles})
+      }
+      if (name === 'export_model3d_layers') {
+        const native=renders.find(args.jobId,clients.verify(client).id,session.id)
+        if (!native) throw Error('Choose an owned Desktop render.')
+        const {data}=await ask(session,'export_desktop_layers',{...args,ref:native.ref},120000)
+        clients.verify(client)
+        return writeArtifact(args.name??'layers-'+Date.now(),'.zip',Buffer.from(data,'base64'),false,'exports')
+      }
       if (name === 'apply_model3d_render') {
         const identity = clients.verify(client)
         const native = renders.find(args.jobId, identity.id, session.id)
         if (!native || !authorization) throw new Error('Choose an authorized Desktop render.')
-        const mask = args.maskJobId && renders.find(args.maskJobId, identity.id, session.id)
-        if ((args.maskClipId || args.maskJobId) && (!mask || mask.ref.documentEpoch !== native.ref.documentEpoch ||
-          mask.ref.layerId !== native.ref.layerId || mask.ref.projectKey !== native.ref.projectKey))
-          throw new Error('Choose an owned mask in the same scene.')
-        return ask(session, 'apply_desktop_render', { ...args, ref: native.ref, maskOutputId: mask?.ref.outputId }, args.operation==='use_sequence' ? 120000 : 30000, authorization)
+        const resolveMask = (change:JsonObject) => {
+          const mask = change.maskJobId && renders.find(change.maskJobId, identity.id, session.id)
+          if ((change.maskClipId || change.maskJobId) && (!mask || mask.ref.documentEpoch !== native.ref.documentEpoch ||
+            mask.ref.layerId !== native.ref.layerId || mask.ref.projectKey !== native.ref.projectKey))
+            throw new Error('Choose an owned mask in the same scene.')
+          return { ...change, maskOutputId: mask?.ref.outputId }
+        }
+        return ask(session, 'apply_desktop_render', { ...resolveMask(args), ref: native.ref, edits:args.edits?.map(resolveMask) }, args.operation==='use_sequence' ? 120000 : 30000, authorization)
       }
       if (name === 'get_model3d_render_job' || name === 'cancel_model3d_render') {
         const identity = clients.verify(client)
@@ -234,11 +248,17 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       }
       throw new Error('Unknown render operation.')
     }
-    const runDesktop = (tool: string, input: JsonObject) => {
+    const runDesktop = async (tool: string, input: JsonObject) => {
+      if (tool==='export_model3d_glb') {
+        const {data,...metadata}=await ask(session,tool,input,120000)
+        clients.verify(client)
+        if (!data) return metadata
+        return {...metadata,...await writeArtifact(input.name??'model-'+Date.now(),'.glb',Buffer.from(data,'base64'),false,'exports')}
+      }
       if (Object.values(desktopMethods.render).some(item => item===tool)) return runRender(tool,input)
       if (Object.values(desktopMethods.image).some(item => item===tool))
         return ask(session,'image_document_operation',{...input,operationName:tool,owner:clients.verify(client).id},90000,authorization)
-      if ([...Object.values(desktopMethods.uv),...Object.values(desktopMethods.material)].some(item=>item===tool)) return ask(session,tool,input,60000,authorization)
+      if ([...Object.values(desktopMethods.model),...Object.values(desktopMethods.uv),...Object.values(desktopMethods.material)].some(item=>item===tool)) return ask(session,tool,input,60000,authorization)
       throw new Error('Unknown desktop operation.')
     }
     if (Object.values(desktopMethods).some(group => Object.values(group).some(item=>item===name))) return runDesktop(name,args)

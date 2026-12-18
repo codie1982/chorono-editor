@@ -18,13 +18,20 @@ async function checkNewDirectory(path) {
 /** Publish only after the final verified frame is copied. The temporary
  * directory is on the destination volume and is owned by this operation. */
 async function writeSequenceFolder(target,source,frameName,signal) {
-  await checkNewDirectory(target)
-  const temporary=await mkdtemp(join(dirname(target),'.chorono-frames-'))
-  try {
+  return publishFolder(target,signal,async temporary=>{
     for(let i=0;i<source.frameCount;i++) {
       signal.throwIfAborted()
       await copyFile(await source.frame(i),join(temporary,frameName(i)))
     }
+  })
+}
+
+/** Stage all entries on one volume and publish the finished directory once. */
+async function publishFolder(target,signal,write) {
+  await checkNewDirectory(target)
+  const temporary=await mkdtemp(join(dirname(target),'.chorono-frames-'))
+  try {
+    await write(temporary)
     await checkNewDirectory(target)
     signal.throwIfAborted()
     await rename(temporary,target)
@@ -33,4 +40,4 @@ async function writeSequenceFolder(target,source,frameName,signal) {
     throw error
   }
 }
-module.exports={rangeOf,writeSequenceFolder}
+module.exports={publishFolder,rangeOf,writeSequenceFolder}

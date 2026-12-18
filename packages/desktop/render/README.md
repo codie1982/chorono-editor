@@ -318,3 +318,70 @@ r·min(1, |1−odak/Z|) değeridir. Kenar koruma açıkken uzak bir yüzey
 yakındaki yüzeye sızmaz. Örtülü renkler yeniden oluşturulamaz. Çekim
 ayarları işe, sonradan değişiklik kompozisyon klibine aittir. Sahne
 oynatma, FX, Wire ve State Machine kanallarına yazılmaz.
+
+### İşler ve ayrı katman dosyaları
+
+3D çalışma alanında **Export** ile Render sonuçlarındaki **Open Export**,
+aynı sahneye ait tek pencereyi açar. **Dock panel** görünümü ve alanları
+koruyarak bunu çalışma alanına taşır. **Open in window** yeniden ayırır.
+Model dosyası dönüştürme ve 2D film teslimi kendi sahiplerinde kalır.
+
+1. Üretim öncesinde **Render Layers** ile istenen kanalları seçin. Bir
+   kanal eksikse **Rerender** ile yeni bir iş hazırlayın.
+2. **Render Outputs → Show layers** altında renk veya kapsam kanallarını
+   seçip **Add selected** ile zaman çizelgesine ekleyin. Aynı görüntünün
+   alfa ve izole maskesi tekrar kendisine çarpılamaz. Kapsam klipleri gizli
+   başlar. Sayısal kanallar inceleme ve ayrı dosya için kullanılabilir.
+3. **Separate layer files** altındaki kutular dosya seçimini belirler.
+   İlk ve son kare arayüzde 1 tabanlı ve dahildir. Gönderilen sıra
+   sıfırdan başlar. Aynı adla var olan klasör korunur. Geçici klasör
+   yalnız bütün dosyalar doğrulanınca teslim edilir. **Cancel** işlemi
+   geçici kopyayı temizler.
+4. Proje ağacından bir kare açıp Beauty görünümünde **Send to Image Editor**
+   ile istediğiniz renk ve maske katmanlarını kopyalayın. Bu belge 8 bit
+   PNG kopyalarını kullanır. Hassas değerleri ayrı dosyalarda saklayın.
+
+`channelDelivery.cjs` hem klasör hem ZIP için aynı kareleri okur.
+`layers.json` kamera ve kaynak kareyi, çözünürlüğü, kanal biçimlerini, iş
+ve kaynak sürümünü, motor sürümünü (kaydedilmişse), boyutları ve SHA-256
+özetlerini içerir. Köken sol üst, sıra satır öncelikli, bayt sırası küçük
+uçludur. Beauty düz alfa ile sRGB PNG, Alpha ve Mask CPU üzerinde F32,
+uygun WebGL2 Toon çıktısında U8, görünür maske F32'dir. Kimlikler U32 ve
+kareye ait JSON sözlüğüyle teslim edilir. Derinlik, normal, AO, ışık ve
+odak kanalları F32 kalır. Orijinal kanal dosyalarında Export klibinin
+opaklığı, maskesi ve sonradan ayarlanan odağı uygulanmaz.
+
+`list_model3d_render_jobs` ve `scene.render.list({})` yalnız aynı istemcinin
+etkin belgeye ait işlerini listeler. `get_model3d_render_job` ile güncel
+`outputRevision` değerini alın. Örneğin tek bir QuickJS isteğinde
+`scene.render.export({jobId,expectedOutputRevision:outputRevision,passes:['depth'],from:0,count:1})`
+kullanın. MCP karşılığı `export_model3d_layers`. Tek arşiv en fazla
+30 MiB, varsayılan aralık tek karedir. Büyük teslimler klasöre yapılır.
+`scene.render.edit` ve `apply_model3d_render` ile `operation:'batch'`
+aynı çıktı için en fazla 32 ekleme, düzenleme veya kaldırma işlemini
+tek revizyon kontrolüyle kaydeder. `compositionStorage.cjs` değişen
+aralıklarda dosya varlığı ve boyutunu, okuma yolu içerik özetini denetler.
+
+### Model inceleme ve aktarım
+
+`scene.model.mesh` ve `get_model3d_mesh` değerlendirilen yerel mesh üzerinde
+nokta, iki nokta arası mesafe veya kenar uzunluğu verir. Örneğin
+`domain:'edges'` yanıtındaki `measurementToken` ve bir kenar kimliğini
+`measure:{fingerprint:measurementToken,space:'world',unit:'cm',edgeId}`
+ile aynı sahip ve nesneye gönderin. Ölçüm kaynak pozundadır, nesne ve
+dünya uzayları ayrıdır. `scene.model.object` ve `edit_model3d_object`
+kimlikle ad değiştirir, bağımsız aynalanmış kopyalar üretir veya
+bağımlılığı olmayan nesneyi kaldırır. Kilitler ve bağlı sürücüler korunur.
+Kaynak işlemleri geri alınabilir. Ölçüm ve dosya çıktısı animasyon
+kanalı veya oynatıcı özelliği oluşturmaz.
+
+`scene.model.exchange({ownerId,timeMs:0})` ve `export_model3d_glb`
+hazır dönüştürücüleri, malzeme kayıplarını ve bake gereksinimini gösterir.
+`write:true` ile gömülü GLB oluşturulur ve dosya yayımlanmadan içe alma
+okuyucusuyla tekrar açılır. Üst sınır 16 MiB, eksen Y yukarı, birim metre.
+Tek poz teslim edilir. Zaman çizelgesi ve düzenleme geçmişi projede kalır.
+Dönüştürücüler masaüstü model aktarımında seçilir.
+
+Gerçek motor ve kurtarma testi için `node scripts/qa/v063-render-planes.mjs`,
+paketlenmiş uygulamada pencere, ölçüm ve GLB için
+`node scripts/qa/v063-e3-workspace.mjs` çalıştırın.

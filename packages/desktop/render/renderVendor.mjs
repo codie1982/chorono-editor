@@ -11,4 +11,5 @@ export { frameName, checkPNG, frameRecord } from 'chorono-render-source/cli/outp
 export { RENDERER_VERSIONS, validateRenderer } from 'chorono-render-source/companion/render-workflow.ts'
 export { extractZip, verifyRef } from 'chorono-render-source/companion/storage.ts'
 export { assertModelRenderSettings } from '../../../src/lib/model3d/renderSettings/modelRenderSettings.ts'
+export { modelRenderShotSample } from '../../../src/lib/model3d/render/modelRenderSequence.ts'
 export { Zip, ZipPassThrough } from 'fflate'

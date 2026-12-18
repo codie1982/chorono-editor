@@ -306,6 +306,41 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if(editor.getRevision()!==revision||editorDocumentEpoch(editor)!==documentEpoch)
         throw new Error('Source changed during delivery. Render again.')
     }
+    if (method==='export_model3d_glb') {
+      await validateToolCall(method,args)
+      const formats=Array.from(new Set(['glb',...await host.render?.api.formats?.()??[]]))
+      if (args.format && !formats.includes(args.format)) throw Error('This converter is unavailable.')
+      if (args.write && args.format && args.format!=='glb') throw Error('Use 3D Export for a converted file. Automation writes GLB only.')
+      const {exchangeModel}=await import('./model3d/modelExchange')
+      const {summary,bytes}=await exchangeModel(before,args.ownerId,args.timeMs??0,!!args.write,formats,signal??editor.getDocumentSignal())
+      guardDelivery()
+      return {...summary,revision,...(bytes&&{data:outputBase64(scope,bytes,16*1024**2,signal).value})}
+    }
+    if (method === 'list_desktop_renders') {
+      const entries = []
+      const byLayer = new Map<string,import('../../components/desktop/desktopRender').DesktopRenderJob[]>()
+      for (const {jobId,ref} of args.handles) {
+        if (!host.render || ref.projectKey!==host.render.projectKey || ref.documentEpoch!==documentEpoch) continue
+        if (!byLayer.has(ref.layerId)) byLayer.set(ref.layerId,await host.render.api.list(ref.projectKey,ref.layerId))
+        const item=byLayer.get(ref.layerId)!.find(job=>job.id===ref.outputId)
+        if (item) entries.push({jobId,layerId:ref.layerId,...desktopRenderStatus(item),frameCount:item.frameCount,passes:item.passes})
+      }
+      guardDelivery()
+      return {jobs:entries}
+    }
+    if (method==='export_desktop_layers') {
+      const {api,scope:owner,job:output}=await lookupDesktopRender(host,args.ref)
+      if (!api.channelArchive || output.state!=='completed') throw Error('Choose a completed Desktop job.')
+      const check=async()=>{
+        if (readOutputEdits(await api.getComposition(...owner),output).outputRevision!==args.expectedOutputRevision)
+          throw Error('Read the current outputRevision before exporting.')
+        guardDelivery()
+      }
+      await check()
+      const bytes=await api.channelArchive(...owner,output.id,{passes:args.passes,from:args.from??0,count:args.count??1})
+      await check()
+      return {data:outputBase64(scope,bytes,30*1024**2,signal).value}
+    }
     if(method==='export_desktop_render') {
       await validateToolCall('render_2d',args.input)
       const result=await exportDesktopRender(host,args.refs,args.input,scope,signal??editor.getDocumentSignal(),guardDelivery)

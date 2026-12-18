@@ -38,7 +38,7 @@ interface Membership { readonly domain: Domain; readonly category: string }
 export function toolTarget(member: Membership, tool: ToolDefinition) {
   if (member.domain === 'image') return member.category==='document' ? {target:'imageDocument'} : { target: 'layer2d', limitation: 'Scene assignment only. No pixel draft access.' }
   if (member.domain === '3d') {
-    if (tool.inputSchema.properties.jobId) return { target: 'renderJob' }
+    if (tool.name === 'list_model3d_render_jobs' || tool.inputSchema.properties.jobId) return { target: 'renderJob' }
     if (tool.name === 'create_model3d_scene') return { target: 'project' }
     if (tool.name === 'start_model3d_render' || tool.inputSchema.properties.ownerId) {
       return { target: 'boxedOrProject3d' }

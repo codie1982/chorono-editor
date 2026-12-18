@@ -113,3 +113,70 @@ describe('3D project MCP authoring', () => {
     expect(inspect(clip, 'get_model3d_wires').connections).toEqual([wire])
   })
 })
+
+it('keeps IDs through rename and Undo, and mirrors independently in a standalone scene',async()=>{
+  const source=addCube(fixture())
+  const object=(scene:ChronoScene, fields:object)=>edit(scene,'edit_model3d_object',fields)
+  const rename={operation:'rename',kind:'primitive',objectId:'Cube',name:'Ada'}
+  const named=object(source,rename)
+  expect(named.projectModelScenes![0].model3d.modeling!.objects[0]).toMatchObject({id:'Cube',name:'Ada'})
+  const mirror={operation:'mirror',objectIds:['Cube'],space:'world',axes:['x'],origin:{x:1,y:0,z:0}}
+  const remove={operation:'remove',kind:'primitive',objectId:'Cube'}
+  for (const action of [rename,mirror,remove]) await validateToolCall('edit_model3d_object',{ownerId:projectId,edit:action},{withinBatch:true})
+  const mirrored=object(named,mirror)
+  const copy=mirrored.projectModelScenes![0].model3d.modeling!.objects[1]
+  expect(copy.position.x).toBeCloseTo(2)
+  expect(copy.referenceOf).toBeUndefined()
+  const deletion=command(mirrored,'edit_model3d_object',{ownerId:projectId,edit:remove})
+  const next=deletion.execute(mirrored)
+  expect(parseSceneJson(JSON.stringify(next),true).projectModelScenes![0].model3d.modeling!.objects.map(o=>o.id)).toEqual([copy.id])
+  expect(deletion.undo(next)).toEqual(mirrored)
+  expect(()=>deletion.execute(named)).toThrow(/changed/)
+  const frozen=structuredClone(source)
+  frozen.projectModelScenes![0].model3d.modeling!.objects[0].frozen=true
+  for (const action of [rename,mirror,remove]) expect(()=>object(frozen,action)).toThrow(/frozen/)
+  const clip=edit(source,'edit_model3d_animation',{operation:'create_clip',clipId:'walk',durationMs:1000})
+  const keyed=edit(clip,'edit_model3d_animation',{clipId:'walk',operation:'upsert_keys',property:x,keys:[{timeMs:0,value:1}]})
+  expect(()=>object(keyed,remove)).toThrow(/clip/)
+})
+
+it('measures the evaluated mesh in its own frame or through both transforms and rejects stale components',async()=>{
+  const scene=addCube(fixture())
+  const model=scene.projectModelScenes![0].model3d
+  model.scale=3
+  const cube=model.modeling!.objects[0]
+  cube.scale=2
+  cube.rotation.z=90
+  cube.position.x=10
+  const args={objectId:'Cube',domain:'edges',limit:1}
+  const {fingerprint,items:[edge]}=inspect(scene,'get_model3d_mesh',args)
+  const measure={space:'world',unit:'cm',edgeId:edge.id,fingerprint}
+  await validateToolCall('get_model3d_mesh',{ownerId:projectId,...args,measure})
+  const read=(query:object)=>inspect(scene,'get_model3d_mesh',{...args,measure:query}).measurement
+  expect(read(measure).length).toBeCloseTo(600)
+  expect(read({...measure,space:'object',unit:'m'}).length).toBeCloseTo(1)
+  expect(read({space:'world',unit:'m',vertexIds:edge.vertices,fingerprint}).length).toBeCloseTo(6)
+  const point=read({space:'world',unit:'m',vertexIds:[edge.vertices[0]],fingerprint})
+  expect(point.points[0].xyz[0]).toBeGreaterThan(26)
+  expect(point.length).toBeUndefined()
+  expect(()=>read({...measure,vertexIds:edge.vertices})).toThrow(/Choose/)
+  expect(()=>read({...measure,edgeId:'gone'})).toThrow(/selection/)
+  const cut=edit(scene,'edit_model3d_object',{operation:'set_segments',objectId:'Cube',axis:'x',count:2})
+  expect(()=>inspect(cut,'get_model3d_mesh',{...args,measure})).toThrow(/Topology/)
+})
+
+it('exposes the same mesh, object and converter preflight through isolated scripts',async()=>{
+  const {fakeEditor}=await import('./support/fakeEditor')
+  const app=fakeEditor('Model E3')
+  try {
+    app.replaceDocument(addCube(fixture()))
+    const script=(method:string,input:object)=>app.call('run_script',{code:'scene.model.'+method+'('+JSON.stringify({ownerId:projectId,...input})+')'})
+    await script('object',{edit:{operation:'rename',kind:'primitive',objectId:'Cube',name:'Measured'}})
+    const read=await script('mesh',{objectId:'Cube',domain:'edges'})
+    const {measurementToken,items}=JSON.parse(read.content)
+    const result=await script('mesh',{objectId:'Cube',measure:{fingerprint:measurementToken,space:'world',edgeId:items[0].id,unit:'cm'}})
+    expect(JSON.parse(result.content).measurement.length).toBeCloseTo(100)
+    await expect(script('exchange',{format:'unavailable'})).rejects.toThrow(/converter/)
+    expect(app.historyLength()).toBe(1)
+  } finally {await app.close()}
+})

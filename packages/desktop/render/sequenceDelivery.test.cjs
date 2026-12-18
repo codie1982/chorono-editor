@@ -130,3 +130,46 @@ test('preserve 192 and 72 actual transparent PNGs including camera cuts in folde
       assert.ok(decoded.equals(rgba.subarray(from*4096,(from+count)*4096)))
     }
   })
+
+test('original layer files preserve float coverage, source frames and both camera cuts atomically',async t=>{
+  const dir=await fs.mkdtemp(join(tmpdir(),'layer-cuts-'))
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+  const {exportOutput}=transferFor(t,{showOpenDialog:async()=>({filePaths:[dir]})})
+  const {modelRenderShotSample}=await import('../../../src/lib/model3d/render/modelRenderSequence.ts')
+  const vendor={modelRenderShotSample,frameName:(i,ext)=>String(i)+'.'+ext}
+  const raw=Buffer.alloc(16)
+  raw.writeFloatLE(.375,12)
+  await fs.writeFile(join(dir,'raw'),raw)
+  await fs.writeFile(join(dir,'png'),Buffer.from('original'))
+  const job={state:{id:'cuts',state:'completed',fps:24,frameCount:192,
+    settings:{width:1,height:1,device:'cpu'},passes:['beauty','alpha'],
+    frames:Array(192).fill({raw:{}}),sourceHashes:Array(192).fill('source'),
+    shots:[{cameraId:'a',firstFrame:0,frameCount:44},{cameraId:'b',firstFrame:20,frameCount:116},
+      {cameraId:'c',firstFrame:160,frameCount:32}]}}
+  const jobs={vendor,artifact:async(_,i,float)=>join(dir,float?'raw':'png')}
+  const controller=new AbortController()
+  const save=(name,from)=>exportOutput(null,vendor,null,jobs,job,'layers',0,controller.signal,
+    {from,count:2,name,passes:['beauty','alpha']})
+  for(const [from,cameras,frames] of [[43,['a','b'],[43,20]],[159,['b','c'],[135,160]]]){
+    const name='Cut'+from
+    await save(name,from)
+    const {files}=JSON.parse(await fs.readFile(join(dir,name,'layers.json'),'utf8'))
+    assert.equal(files.length,4)
+    for(const pass of ['beauty','alpha']){
+      const rows=files.filter(row=>row.pass===pass)
+      assert.deepEqual(rows.map(row=>row.cameraId),cameras)
+      assert.deepEqual(rows.map(row=>row.sourceFrame),frames)
+      for(const row of rows) {
+        const bytes=await fs.readFile(join(dir,name,row.path))
+        if(pass==='beauty')assert.equal(bytes.toString(),'original')
+        else assert.equal(bytes.readFloatLE(),.375)
+      }
+    }
+    await assert.rejects(save(name,from),/exists/)
+  }
+  job.state.frames[44]=undefined
+  await assert.rejects(save('Incomplete',43),/Missing rendered frame/)
+  controller.abort()
+  await assert.rejects(save('Cancelled',159),{name:'AbortError'})
+  assert.deepEqual((await fs.readdir(dir)).sort(),['Cut159','Cut43','png','raw'])
+})

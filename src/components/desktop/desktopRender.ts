@@ -88,7 +88,8 @@ interface DesktopRenderApi extends Partial<DesktopFrameStream>, Partial<Omit<Des
   frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail' | import('@/lib/model3d/render/renderComposition').FrameVariant | import('@/lib/model3d/render/renderPasses').DataPass | 'maskCoverage' | { thumbnail: import('@/lib/model3d/render/renderPasses').DataPass }]): Promise<Uint8Array>
   sample(...args: [...RenderScope, jobId: string, index: number, pass: import('@/lib/model3d/render/renderPasses').DataPass,
     x: number, y: number]): Promise<{value: number | number[]; identity?: string[]; unit: string}>
-  exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number, ({from:number; count:number; name:string} & VideoOptions)?]): Promise<{ name: string } | null>
+  channelArchive(...args: [...RenderScope, string, { passes:string[]; from:number; count:number }]): Promise<Uint8Array>
+  exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat | 'layers', number, ({from:number; count:number; name:string; passes?: string[]} & VideoOptions)?]): Promise<{ name: string } | null>
   getComposition(...scope: RenderScope): Promise<RenderComposition | null>
   setComposition(...args: [...RenderScope, RenderComposition, (RenderComposition | null)?]): Promise<void>
   beginComposite(request: VideoOptions & { width: number; height: number; fps: number; frameCount: number; format: CompositeDeliveryFormat; name: string }): Promise<string | null>
