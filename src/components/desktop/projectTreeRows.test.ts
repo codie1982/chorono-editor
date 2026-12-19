@@ -47,3 +47,12 @@ it('shows authored Game records and saved folders inside the existing Project tr
     { file: { path: 'game/levels/Outdoor/scene-notes.txt', assetLocation: 'entry' } }, { ...level, name: 'Courtyard Gate' },
   ] })
 })
+
+it('hides reserved content addresses without hiding regular model files', () => {
+  const names = ['ada.glb', 'a'.repeat(64)+'.glb', 'ada-0123456789abcdef.glb']
+  const rows = projectTreeRows({ assets: [] }, [{ name: 'assets', path: 'assets', children: [
+    { name: 'models', path: 'assets/models', children: names.map(name => ({ name, path: 'assets/models/'+name })) },
+  ] }])
+  expect(findRow(rows, 'assets/models/ada.glb')).toBeDefined()
+  for (const name of names.slice(1)) expect(findRow(rows, 'assets/models/'+name)).toBeUndefined()
+})

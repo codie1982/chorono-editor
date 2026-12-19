@@ -1,5 +1,6 @@
 import type { Asset, ChronoScene } from '@/lib/types'
 import { PROJECT_MODEL_ASSET_GROUPS, projectModelGroupAssets, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
+import { managedMedia } from '../../../packages/desktop/project/managedMedia.cjs'
 import type { ProjectFile } from './desktopProjects'
 import { GAME_FOLDERS, gameLibraryFolderLabel } from '@/lib/game/libraryFolders'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
@@ -69,7 +70,7 @@ const categoryByType: Partial<Record<Asset['type'], MediaCategory>> = {
 function diskRows(files: ProjectFile[], sceneId: string, group: ProjectModelAssetGroup): ProjectTreeRow[] {
   return files.flatMap<ProjectTreeRow>(file => {
     if (file.children) return [{ ...fileRow(file), children: diskRows(file.children, sceneId, group) }]
-    return /-[a-f0-9]{16}\.[a-z0-9]{1,8}$/i.test(file.name) ? [] : [{ ...fileRow(file), sceneId, group }]
+    return managedMedia(file.path) ? [] : [{ ...fileRow(file), sceneId, group }]
   })
 }
 
@@ -191,7 +192,7 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     const categories = Object.entries(mediaCategories).map(([name, title]): ProjectTreeRow => {
       const file = directory?.children?.find(item => item.name === name && item.children)
       const olderItems = mode === '2d' ? legacyMedia.get(name)?.children ?? [] : []
-      const legacyRows = olderItems.filter(item => item.children || !/-[a-f0-9]{16}\.[a-z0-9]{1,8}$/i.test(item.name)).map(fileRow)
+      const legacyRows = olderItems.filter(item => item.children || !managedMedia(item.path)).map(fileRow)
       return { key: base + '/' + name, name: title, file, category: name as MediaCategory, children: [
         ...(file?.children ?? []).map(fileRow), ...legacyRows, ...(authored.get(name as MediaCategory) ?? []),
       ] }

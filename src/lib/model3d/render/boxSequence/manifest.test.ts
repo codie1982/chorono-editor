@@ -139,7 +139,7 @@ it('stores each unique project PNG once and validates it again on seek',async()=
     const reused: string[] = []
     await folderSequences([asset,asset], async()=>{throw Error('Unexpected PNG upload')}, signal,
       async(kind, hashes)=>{expect(kind).toBe('frame'); reused.push(...hashes)})
-    expect(reused).toEqual([...stored.keys()])
+    expect(reused).toEqual(Array.from(stored.keys()))
     expect(asset.url).toMatch(/^chorono-sequence:[0-9a-f]{64}$/)
     const {vi}=await import('vitest')
     try {

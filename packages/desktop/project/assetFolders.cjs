@@ -4,6 +4,14 @@ const path = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('./files.cjs')
 const { gameAssetLocation } = require('./gameFolders.cjs')
 
+const { managedMedia } = require('./managedMedia.cjs')
+
+/** Check the final relative name even when a user file enters via merge. */
+function userDestination(root, relative) {
+  if (managedMedia(relative)) throw Error('This name is reserved for project media.')
+  return projectPath(root, relative, true)
+}
+
 const MODES = ['2d', '3d', 'image']
 const GROUPS = ['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos']
 const MODE_INDEX = 'assets/asset-modes.chorono.json'
@@ -61,7 +69,7 @@ function assetLocation(relative, directory) {
       ? (parts[0] === 'assets' ? 5 : 3) : 0
   if (!mediaRoot) return
   if (parts.length === mediaRoot) return directory ? 'root' : undefined
-  if (parts.length === mediaRoot + 1 && !directory && /-[a-f0-9]{16}\.[a-z0-9]{1,8}$/iu.test(parts.at(-1))) return
+  if (managedMedia(relative)) return
   return 'entry'
 }
 
@@ -169,7 +177,7 @@ async function importAssetFiles(root, relative, paths) {
     if ((await io.lstat(source)).isSymbolicLink()) throw new Error('Choose regular files or folders.')
     const name = path.basename(source)
     if (name.startsWith('.')) throw new Error('Choose a visible file or folder.')
-    entries.push({ source: await io.realpath(source), target: projectPath(root, relative + '/' + name, true) })
+    entries.push({ source: await io.realpath(source), target: userDestination(root, relative + '/' + name) })
   }
   await copyEntries(entries, destination)
 }
@@ -195,7 +203,7 @@ async function changeAssetFolder(root, operation) {
   if (operation?.kind === 'create') {
     await assetDestination(root, operation.destination)
     const name = assetName(operation.name, 72)
-    await io.mkdir(projectPath(root, operation.destination + '/' + name, true))
+    await io.mkdir(userDestination(root, operation.destination + '/' + name))
     return
   }
   const source = projectPath(root, operation?.source)
@@ -205,7 +213,7 @@ async function changeAssetFolder(root, operation) {
   }
   if (operation.kind === 'rename') {
     const name = assetName(operation.name, 200)
-    const target = projectPath(root, path.posix.dirname(operation.source) + '/' + name, true)
+    const target = userDestination(root, path.posix.dirname(operation.source) + '/' + name)
     if (source === target) return
     const existing = await statIfPresent(target)
     // On case-insensitive volumes a case-only rename resolves to the same entry.
@@ -227,7 +235,7 @@ async function changeAssetFolder(root, operation) {
         if (!await statIfPresent(path.join(destination, name))) break
       }
     }
-    const target = projectPath(root, operation.destination + '/' + name, true)
+    const target = userDestination(root, operation.destination + '/' + name)
     if (operation.kind === 'copy') await copyEntries([{ source, target }], destination)
     else if (source !== target) await moveEntry(source, target, stats.isDirectory())
     return
@@ -236,6 +244,7 @@ async function changeAssetFolder(root, operation) {
     throw new Error('Choose two separate folders to merge.')
   const moves = [], emptyDirs = [], completed = []
   await planMerge(source, destination, moves, emptyDirs, { remaining: 1000 })
+  for (const move of moves) userDestination(root, path.relative(root, move.target).split(path.sep).join('/'))
   try {
     for (const move of moves) {
       await moveEntry(move.source, move.target, move.directory)

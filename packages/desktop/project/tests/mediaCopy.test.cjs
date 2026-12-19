@@ -58,3 +58,23 @@ test('damage, missing dependency, invalid identifier and cancellation cannot pub
   await assert.rejects(store.create(input), /expired/)
   await assert.rejects(fs.stat(join(project.folder, '..', 'Copy')), { code: 'ENOENT' })
 })
+
+test('generated media cannot move, change names or be shadowed by user files', async t => {
+  const { store, project: { folder, key } } = await setup(t)
+  await store.writeProjectModel(key, digest(model), model)
+  await store.writeSequenceFrame(key, digest(frame), frame)
+  const path = 'assets/models/' + digest(model) + '.glb'
+  const old = 'assets/models/hero-0123456789abcdef.glb'
+  const user = 'assets/models/hero.glb'
+  for (const name of [old, user]) await fs.writeFile(join(folder, name), model)
+  for (const source of [path, old, 'assets/render-sequences/' + digest(frame) + '.png', 'assets/models', 'assets/render-sequences']) {
+    for (const kind of ['rename', 'move', 'copy', 'merge']) {
+      await assert.rejects(store.changeAssetFolder(key, { kind, source, destination: 'assets/raw', name: 'new.glb' }))
+    }
+  }
+  await assert.rejects(store.changeAssetFolder(key, { kind: 'rename', source: user, name: 'a'.repeat(64) + '.glb' }), /reserved/)
+  await store.changeAssetFolder(key, { kind: 'move', source: user, destination: 'assets/raw' })
+  assert.deepEqual(await fs.readFile(join(folder, 'assets/raw/hero.glb')), model)
+  assert.deepEqual(Buffer.from(await store.readProjectModel(digest(model))), model)
+  assert.deepEqual(Buffer.from(await store.readSequenceFrame(digest(frame))), frame)
+})
