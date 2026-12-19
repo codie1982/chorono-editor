@@ -35,7 +35,7 @@ jobs:
     if: inputs.mode == 'review' || github.ref == 'refs/heads/main'
     runs-on: ${{ fromJSON('{"mac-arm64":"macos-15","mac-x64":"macos-15-intel","windows-x64":"windows-2025","linux-x64":"ubuntu-24.04"}')[inputs.target] }}
     environment: ${{ inputs.mode == 'signed' && 'desktop-release' || 'desktop-review' }}
-    timeout-minutes: 100
+    timeout-minutes: ${{ inputs.target == 'windows-x64' && 160 || 100 }}
     defaults:
       run:
         shell: bash
@@ -76,8 +76,13 @@ jobs:
           npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
           cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
-          ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" -C Release --output-on-failure
           cmake --install "$CHORONO_RENDER_CHECKOUT/build" --config Release --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # CTest starts the build-tree executable. MSVC puts oneTBB in a
+            # separate toolchain directory, so use the DLL shipped with the app.
+            cp "$CHORONO_RENDER_CHECKOUT/build/install/bin/tbb12.dll" "$CHORONO_RENDER_CHECKOUT/build/Release/"
+          fi
+          ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" -C Release --timeout 120 --output-on-failure
       - name: Restore the verified platform tools
         run: node packages/desktop/updates/restoreReleaseTools.mjs "$RELEASE_TARGET" "$RELEASE_MODE"
       - name: Build and notarize the macOS desktop package
