@@ -15,7 +15,8 @@ it('checks layers without reserving an output and rejects mixed and forged reque
   scene.layers[0].model3d!.render!.device = 'cpu'
   app.replaceDocument(scene)
   const begin = vi.fn()
-  app.host.render = { api: { begin, getComposition: vi.fn(), setComposition: vi.fn(), put: vi.fn(), submit: vi.fn(),
+  const capacity = vi.fn(async () => ({ maxOutputBytes: 4 * 1024 ** 3, maxSourceBytes: 2 * 1024 ** 3, pressure: 'normal' }))
+  app.host.render = { api: { capacity, begin, getComposition: vi.fn(), setComposition: vi.fn(), put: vi.fn(), submit: vi.fn(),
     list: vi.fn(), frame: vi.fn(), cancel: vi.fn() } }
   try {
     expect(await app.call('list_model3d_render_jobs',{})).toEqual({jobs:[]})
@@ -29,6 +30,9 @@ it('checks layers without reserving an output and rejects mixed and forged reque
       passes: ['beauty','objectId','materialId','visibleMask','depth','normal'] }
     const checked = await app.call('start_model3d_render', { ...data, checkOnly: true })
     expect(checked).toMatchObject({ passes: data.passes, addedFrameFiles: 6 })
+    expect(checked.capacity).toMatchObject({pressure:'normal',maxOutputBytes:4 * 1024 ** 3})
+    capacity.mockResolvedValueOnce({maxOutputBytes:0,maxSourceBytes:0,pressure:'critical'})
+    await expect(app.call('start_model3d_render', { ...data, checkOnly: true })).rejects.toThrow(/storage/)
     expect(checked.estimatedUncompressedBytes).toBe(48 * checked.settings.width * checked.settings.height)
     await expect(app.call('start_model3d_render', { ...data, target: input.target, checkOnly: true })).rejects.toThrow(/visible/)
     await expect(app.call('start_model3d_render', { ...data, settings: gpu.settings, checkOnly: true })).rejects.toThrow(/CPU/)

@@ -3,6 +3,16 @@ const { join } = require('node:path')
 const { readFile, writeFile, rename, unlink } = require('node:fs/promises')
 const { randomUUID } = require('node:crypto')
 
+// electron-builder copies the host-neutral policy into the application.
+const packagedPolicy = join(__dirname, 'modelProfiles.cjs')
+const { limitsFor } = require('node:fs').existsSync(packagedPolicy)
+  ? require(packagedPolicy) : require('../../../src/lib/resources/modelProfiles.cjs')
+let launch = limitsFor(0, 'standard')
+
+/** Only Desktop startup can select a larger file ceiling. Project files
+ * and renderer requests do not provide memory policy. */
+function configureModelMemory(gib, mode) { launch = limitsFor(gib, mode) }
+
 const preferences = profile => join(profile, 'model-memory.json')
 function supported(mode, gib) {
   return mode === 'auto' || mode === 'standard' || (mode === 'medium' && gib >= 6) || (mode === 'studio' && gib >= 8)
@@ -32,4 +42,4 @@ async function saveModelMemory(profile, gib, mode) {
   }
 }
 
-module.exports = { readModelMemory, saveModelMemory }
+module.exports = { readModelMemory, saveModelMemory, configureModelMemory, profile: () => launch }

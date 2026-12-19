@@ -71,8 +71,8 @@ function compact(ids: Uint32Array, vertexCount: number, rows: Stream[], index: S
  * Planar channels with no UV area carry no island orientation. Preserve
  * such data channels for legacy imports. A LOD still requires valid UVs. */
 export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget & {limitColor?:boolean}, expectedDigest?: string,
-  inspect?: (candidate: OptimizeCandidate, retry?: Uint8Array) => boolean) {
-  const {json:doc,binary,estimatedBytes} = inspectOptimizeSource(buffer)
+  inspect?: (candidate: OptimizeCandidate, retry?: Uint8Array) => boolean, limits?: Parameters<typeof inspectOptimizeSource>[1]) {
+  const {json:doc,binary,estimatedBytes} = inspectOptimizeSource(buffer, limits)
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),x=>x.toString(16).padStart(2,'0')).join('')
   if (expectedDigest && digest !== expectedDigest) throw Error('Needs Rebind: original GLB digest changed.')
   if (doc.asset.extras?.choronoOptimize) throw Error('Reconnect the original GLB for another LOD.')

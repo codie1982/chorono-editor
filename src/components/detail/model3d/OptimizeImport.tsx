@@ -1,4 +1,6 @@
 'use client'
+import { modelLimits } from '@/lib/resources/modelLimits'
+import { editorResourceBudget, type ResourceReservation } from '@/lib/resources/budget'
 import { useEffect, useRef, useState } from 'react'
 import { defaultOptimize, type OptimizeTarget } from '@/lib/model3d/modeling/optimize/target'
 import type { optimizeGlb } from '@/lib/model3d/modeling/optimize/dense'
@@ -34,29 +36,39 @@ export function OptimizeImport({file,signal,close,accept}:{file:File;signal:Abor
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const job=useRef<Worker|null>(null)
+  const ticket=useRef<ResourceReservation|null>(null)
+  /** Terminate the disposable worker before releasing its peak allocation. */
+  const stop=()=>{
+    job.current?.terminate()
+    job.current=null
+    ticket.current?.release()
+    ticket.current=null
+  }
   useEffect(()=>{
-    const stop=()=>{job.current?.terminate();job.current=null}
     signal.addEventListener('abort',stop)
     return ()=>{signal.removeEventListener('abort',stop);stop()}
   },[signal])
   const run=()=>{
     setError('')
     try {
+      if (signal.aborted || job.current) return
+      if (file.size>modelLimits.folderInput) throw Error('Source exceeds the current memory profile.')
+      ticket.current=editorResourceBudget.reserve('scratch',file.size + modelLimits.folderDecoded)
+      if (!ticket.current) throw Error('Insufficient free memory. Close unused assets and try again.')
       const worker=new Worker(new URL('../../../lib/model3d/modeling/optimize/optimize.worker.ts',import.meta.url))
       job.current=worker
       setBusy(true)
       const finish=(message:string,output?:Result)=>{
         if(signal.aborted || job.current!==worker) return
-        worker.terminate()
-        job.current=null
+        stop()
         setBusy(false)
         setError(message)
         if(output) setResult(output)
       }
       worker.onmessage=({data})=>data.error?finish(data.error):finish('',data)
       worker.onerror=()=>finish('Could not start the Mesh Optimize worker.')
-      worker.postMessage({file,settings:{...settings,...(limitColor&&{limitColor})},digest:result?.digest})
-    } catch(e) { job.current?.terminate();setBusy(false);setError((e as Error).message) }
+      worker.postMessage({file,tier:modelLimits.tier,settings:{...settings,...(limitColor&&{limitColor})},digest:result?.digest})
+    } catch(e) { stop();setBusy(false);setError((e as Error).message) }
   }
   const report=result?.report
   return <section role="dialog" aria-label="Optimize and import GLB" onKeyDown={e=>{if(e.key==='Escape')close()}}

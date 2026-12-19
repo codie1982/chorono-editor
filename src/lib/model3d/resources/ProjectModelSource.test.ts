@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { editorResourceBudget } from '../../resources/budget'
-import { MAX_MODEL_BYTES } from '../source/readModelDocument'
 import { projectModelInput } from './ProjectModelSource'
 
 const digest = 'b'.repeat(64)
@@ -21,7 +20,7 @@ it('only admits complete buffers from the folder broker and releases the input c
   try {
     expect(input.buffer).toBe(bytes.buffer)
     expect(readProjectModel).toHaveBeenCalledWith(digest)
-    expect(snapshot()).toBe(initial + 4 * MAX_MODEL_BYTES)
+    expect(snapshot()).toBe(initial + bytes.byteLength)
   } finally { input.release() }
   await expect(projectModelInput(url, signal)).rejects.toThrow(/Invalid project/)
   expect(snapshot()).toBe(initial)

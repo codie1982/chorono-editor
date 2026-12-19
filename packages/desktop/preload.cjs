@@ -6,8 +6,20 @@ const memoryArg = process.argv.find(arg => arg.startsWith('--chorono-model-memor
 if (memoryArg) {
   const [gib, mode] = memoryArg.split('=')[1].split(',')
   let preference = mode
+  let pressure = 'normal'
+  const subscribers = new Set()
+  ipcRenderer.on('chorono:pressure', (_, value) => {
+    if (!['normal', 'elevated', 'critical'].includes(value)) return
+    pressure = value
+    for (const notify of subscribers) notify(value)
+  })
   contextBridge.exposeInMainWorld('choronoModelMemory', {
     gib: Number(gib), mode, preference: () => preference,
+    onPressure: notify => {
+      subscribers.add(notify)
+      notify(pressure)
+      return () => { subscribers.delete(notify) }
+    },
     save: async value => {
       const saved = await ipcRenderer.invoke('chorono:save-model-memory', value)
       if (saved) preference = value
@@ -34,7 +46,7 @@ contextBridge.exposeInMainWorld('choronoGameCheckpoints', {
 })
 
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
-  'videoProfiles', 'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'sample', 'channelArchive', 'exportOutput', 'cancelExport',
+  'videoProfiles', 'formats', 'importScene', 'exportScene', 'pickHdr', 'capacity', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'remove', 'save', 'live', 'frame', 'sample', 'channelArchive', 'exportOutput', 'cancelExport',
   'beginMovieFile', 'movieRecovery', 'putMovieAudio', 'finishMovieFile',
   'beginComposite', 'putComposite', 'finishComposite', 'beginFrameStream', 'finishFrameStream', 'getComposition', 'setComposition', 'removeMany', 'temporarySize',
 ].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))
@@ -74,6 +86,7 @@ contextBridge.exposeInMainWorld('choronoProjects', {
     destination, files.map(file => webUtils.getPathForFile(file))),
   readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
   writeSequenceFrame: (key,digest,bytes) => ipcRenderer.invoke('chorono:projects','writeSequenceFrame',key,digest,bytes),
+  writeProjectModel: (key,digest,bytes) => ipcRenderer.invoke('chorono:projects','writeProjectModel',key,digest,bytes),
   readProjectModel: digest => ipcRenderer.invoke('chorono:projects','readProjectModel',digest),
   readSequenceFrame: digest => ipcRenderer.invoke('chorono:projects','readSequenceFrame',digest),
   readAsset: (key, path, maxBytes) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path, maxBytes),

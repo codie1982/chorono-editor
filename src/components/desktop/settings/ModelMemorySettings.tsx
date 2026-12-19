@@ -6,6 +6,8 @@ import { SettingsRow } from './SettingsRow'
 
 export function ModelMemorySettings() {
   const [mode, setMode] = useState<MemoryMode>()
+  const [pressure, setPressure] = useState<import('@/lib/resources/budget/pressure').MemoryPressure>()
+  useEffect(() => window.choronoModelMemory?.onPressure?.(setPressure), [])
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   useEffect(() => { setMode(window.choronoModelMemory?.preference()) }, [])
@@ -34,7 +36,10 @@ export function ModelMemorySettings() {
       </select>
     </SettingsRow>
     <div aria-live="polite">
-      <p>{preview.input / 1024 ** 2} MiB per file · {preview.instances} instances per layer · {preview.shared / 1024 ** 2} MiB shared budget</p>
+      <p>{preview.input / 1024 ** 2} MiB per file · {preview.instances} instances per layer · {preview.shared / 1024 ** 2} MiB shared ceiling</p>
+      {pressure && <p>Memory pressure · {pressure}. {pressure === 'critical'
+        ? 'Idle resources released. Rendering waits up to one minute between frames. Close unused applications.'
+        : pressure === 'elevated' ? 'Reduced cache budget. Active work stays in memory.' : 'Full budget available.'}</p>}
       {preview.tier !== modelLimits.tier && <p>Save your work and restart Chorono Editor to apply these limits.</p>}
       {failed && <p role="alert">Could not save the memory profile. Try again.</p>}
     </div>

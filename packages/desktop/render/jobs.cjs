@@ -11,6 +11,13 @@ const { refocus, focusBitmap } = require('./focus.cjs')
 const { retainRawBeauty, bakeSettings, aoSettings, isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const { PoseStorage, poseFile, materializePose } = require('./poseStorage.cjs')
+const { measure, requireSpace } = require('../project/capacity.cjs')
+const { waitForMemory } = require('../project/pressure.cjs')
+
+/** Conservative uncompressed frame estimate including requested channels. */
+function outputBytes({settings, frameCount, passes}, count = frameCount) {
+  return estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty)
+}
 const MAX_ACTIVE_JOBS = 8
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -28,6 +35,15 @@ class RenderJobs {
     this.vendor = vendor
     this.runtime = runtime
     this.onSaved = onSaved
+  }
+
+  /** Include remaining frames of active jobs. Counting another volume's
+   * queue too is conservative and avoids exposing project locations. */
+  async capacity(root, folder) {
+    let pending = 0
+    for (const { state } of this.#active.values())
+      pending += outputBytes(state, state.frameCount - state.frames.length)
+    return measure(root, folder, pending)
   }
 
   async begin(root, request, environmentFile, project) {
@@ -66,10 +82,13 @@ class RenderJobs {
     if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
     const focus = bakeSettings(passes, request.focus)
     const ao = aoSettings(passes, request.ao)
-    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > MAX_OUTPUT_BYTES)
-      throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
+    const limits = await this.capacity(root, !!project)
+    if (this.#active.size >= MAX_ACTIVE_JOBS) throw Error('The render queue is full.')
+    if (outputBytes({settings, frameCount, passes}) > limits.maxOutputBytes)
+      throw new Error(limits.maxOutputBytes === MAX_OUTPUT_BYTES ? 'Estimated frame data exceeds 4 GiB. Reduce the range or resolution.'
+        : 'Estimated frame data exceeds available storage. Free disk space or shorten the range.')
     const directory = project ? join(projectPath(root, 'temporary'), id) : join(root, id)
     const state = { version: 1, passVersion: passes.some(isDataPass) ? 2 : 1, passes, ...(ao && { ao }), ...(focus && { focus }), transparentToon, id, state: 'preparing', createdAt: new Date().toISOString(),
       rendererVersion: this.vendor.RENDERER_VERSIONS?.[renderer],
@@ -82,7 +101,7 @@ class RenderJobs {
       cameraName: isLabel(request.cameraName) ? request.cameraName : undefined,
       shots: shots?.map(({ cameraId, cameraName, firstFrame, lastFrame, frameCount }) => ({ cameraId, cameraName, firstFrame, lastFrame, frameCount })),
       sourceHashes: [], frames: [], warnings: [] }
-    const active = { root, directory, state, next: 0, poses: new PoseStorage(), controller: new AbortController(), writing: false }
+    const active = { root, directory, state, next: 0, poses: new PoseStorage(limits.maxSourceBytes), controller: new AbortController(), writing: false }
     this.#active.set(id, active)
     try {
       await mkdir(directory, { mode: 0o700 })
@@ -365,6 +384,9 @@ class RenderJobs {
       const start = resumeFrame(state, verified)
       state.frames.length = start
       for (let index = start; index < state.frameCount; index++) {
+        signal.throwIfAborted()
+        await waitForMemory(signal)
+        await requireSpace(directory, outputBytes(state, 1) * 2)
         signal.throwIfAborted()
         const temporary = await mkdtemp(join(directory, '.frame-'))
         try {

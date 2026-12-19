@@ -503,8 +503,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (extended && !host.render) throw new Error('These render options require the Desktop queue.')
       if (host.render && (extended || (settings.device === 'cpu' && settings.format === 'png'))) {
         const base = desktopStill(before, args.layerId, settings, revision, timeMs)
-        const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs)
-        if (args.checkOnly) return { checkOnly: true, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
+        const capacity = await host.render.api.capacity?.(host.render.projectKey, args.layerId)
+        if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch)
+          throw new Error('Scene changed during capacity check. Read the scene and retry.')
+        const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs, capacity?.maxOutputBytes)
+        if (args.checkOnly) return { checkOnly: true, capacity, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
           supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi)
             .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
           passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,

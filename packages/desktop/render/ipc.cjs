@@ -157,6 +157,8 @@ function registerRender({ window, origin, runtime, profile, projects }) {
       await projects.renderEnvironments.add(bytes, hash)
       return { hash, name: basename(filename).slice(0, 200) }
     },
+    // A read-only preflight must never create a scene directory.
+    capacity: project => jobs.capacity(project ? projects.renderRoot(project) : profile, !!project),
     begin: async (project, scene, request) => {
       const root = await scope(project, scene)
       const hash = request?.environment?.hdrHash

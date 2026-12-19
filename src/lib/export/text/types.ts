@@ -8,7 +8,7 @@ import type { LottieExportOptions } from '../../format/lottie/LottieExporter'
  * export schema/parity is a later phase. Source-only editor-json/html retain their former source-URL policy. An
  * editor-json session option explicitly prepares a portable history envelope. */
 export type SceneTextKind='editor-json'|'runtime-json'|'legacy-runtime-json'|'web-player-json'|'html'|'svg'|'lottie-json'
-export interface SceneTextOptions{html?:HTMLExportOptions;svg?:SVGExportOptions;runtime?:RuntimeExportOptions;lottie?:LottieExportOptions;session?:{storeFrame?:import('../../model3d/render/boxSequence/folder').StoreFrame;sessionId:string;history:HistoryState;start?:import('../../../../packages/desktop/project/document.cjs').DocumentRef}}
+export interface SceneTextOptions{html?:HTMLExportOptions;svg?:SVGExportOptions;runtime?:RuntimeExportOptions;lottie?:LottieExportOptions;session?:{storeModel?:import('../../model3d/resources/folderModels').StoreModel;storeFrame?:import('../../model3d/render/boxSequence/folder').StoreFrame;sessionId:string;history:HistoryState;start?:import('../../../../packages/desktop/project/document.cjs').DocumentRef}}
 export interface TextOutputResult{
   readonly text:string
   readonly filename:string

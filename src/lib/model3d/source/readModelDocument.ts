@@ -24,10 +24,10 @@ export function readModelDocument(buffer: ArrayBuffer): ModelDocument {
 }
 
 /** M14 worker admission only. Never pass this result to the scene loader.
- * One local BIN, at most 64 MiB encoded, 8M elements and 384 MiB estimated
+ * One local BIN, at most 8M elements. The launch profile bounds input and
  * working buffers. A derived file must still pass readModelDocument. */
-export function inspectOptimizeSource(buffer: ArrayBuffer): ModelDocument {
-  return inspectDocument(buffer, true)
+export function inspectOptimizeSource(buffer: ArrayBuffer, limits = modelLimits): ModelDocument {
+  return inspectDocument(buffer, true, limits)
 }
 
 /** Desktop project GLB only. Keep the regular 16 MiB admission unchanged.
@@ -35,6 +35,9 @@ export function inspectOptimizeSource(buffer: ArrayBuffer): ModelDocument {
  * morph targets or compression extensions. All normal import checks apply.
  * Refuse formats whose peak decoded size cannot use this estimate. */
 export function readProjectModelDocument(buffer:ArrayBuffer):ModelDocument {
+  // Large profiles can also reopen ordinary GLB imports using the same
+  // packed-buffer accounting and extension checks as the library.
+  if (modelLimits.large) return readModelDocument(buffer)
   const result=inspectDocument(buffer,true)
   const {json}=result
   if(json.accessors?.some((a:Record<string,unknown>)=>a.sparse || a.bufferView===undefined) ||
@@ -46,8 +49,10 @@ export function readProjectModelDocument(buffer:ArrayBuffer):ModelDocument {
 }
 
 /** Share all structural, hierarchy and texture checks between budgets. */
-function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
-  if (!buffer.byteLength || buffer.byteLength > (dense ? MAX_MODEL_BYTES * 4 : modelLimits.input)) throw new Error(dense ? 'Optimize accepts up to 64 MiB.' : `3D input must be at most ${modelLimits.input / 1024 ** 2} MiB.`)
+function inspectDocument(buffer: ArrayBuffer, dense: boolean, limits = modelLimits): ModelDocument {
+  const maximum = dense ? limits.folderInput : limits.input
+  if (!buffer.byteLength || buffer.byteLength > maximum)
+    throw Error(`${dense ? 'Optimize accepts up to' : '3D input must be at most'} ${maximum / 1024 ** 2} MiB.`)
   const bytes = new Uint8Array(buffer), view = new DataView(buffer)
   let jsonBytes = bytes, binary: Uint8Array | undefined
   if (bytes.length >= 4 && view.getUint32(0, true) === 0x46546c67) {
@@ -141,7 +146,8 @@ function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
     if (header.width > 4096 || header.height > 4096) throw new Error('3D texture dimensions exceed 4096 px.')
     estimate += header.width * header.height * 12 // bitmap + GPU + mip policy estimate
   }
-  if (dense && estimate > 384 * 1024 ** 2) throw new Error('Optimize working estimate exceeds 384 MiB. Reduce textures separately.')
+  if (dense && estimate > limits.folderDecoded)
+    throw Error(`Optimize working estimate exceeds ${limits.folderDecoded / 1024 ** 2} MiB. Reduce textures separately.`)
   if (!dense && (!Number.isSafeInteger(estimate) || estimate > modelLimits.decoded)) throw new Error(`3D decoded resource estimate exceeds ${modelLimits.decoded / 1024 ** 2} MiB.`)
   const warnings = ['Imported hierarchy, materials and native clips are preserved. The default import shows the rest pose; enable part editing and choose a native clip in Edit content. Bone keys are not copied to the 2D Timeline.']
   return { json, binary, estimatedBytes: Math.max(estimate, 1024), warnings }

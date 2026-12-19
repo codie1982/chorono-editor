@@ -63,17 +63,23 @@ describe('server CPU render',() => {
     expect(release).toHaveBeenCalledOnce()
   })
 
+  it('stops before creating a server draft when disk is exhausted', async () => {
+    const send = vi.fn(async () => Response.json({resourceBudget:{version:1, uploadBytes:0}}))
+    await expect(new RenderClient(send).submit(settings,sample(0),signal,vi.fn())).rejects.toThrow('insufficient storage')
+    expect(send).toHaveBeenCalledOnce()
+  })
+
   it('sends only CPU settings and hashes the uploaded bytes before queueing',async () => {
     const scene = sample(0)
     const send = vi.fn(async (_path:string,_options:unknown) => Response.json({jobId:'abc'}))
     const client = new RenderClient(send)
     const toonGI = { quality:'high' as const, strength:2.5 }
     await client.submit({ ...settings, toonGI },scene,signal,vi.fn())
-    expect(send.mock.calls.map(([path])=>path)).toEqual(['/jobs','/jobs/abc/inputs/0','/jobs/abc/submit'])
-    const request = send.mock.calls[0][1] as {key:string;body:string}
+    expect(send.mock.calls.map(([path])=>path)).toEqual(['/capabilities','/jobs','/jobs/abc/inputs/0','/jobs/abc/submit'])
+    const request = send.mock.calls[1][1] as {key:string;body:string}
     expect(request.key).toHaveLength(36)
     expect(JSON.parse(request.body)).toMatchObject({engine:'cpu-embree',frames:3,toonGI,input:{sha256:await digest(scene),bytes:scene.length,type:'glb'}})
-    expect(send.mock.calls[1][1]).toEqual({method:'PUT',body:scene})
+    expect(send.mock.calls[2][1]).toEqual({method:'PUT',body:scene})
   })
 
   it('reads split UTF-8 with CRLF, ignores comments and clears invalid cursors', async () => {

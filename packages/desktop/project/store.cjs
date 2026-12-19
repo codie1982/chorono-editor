@@ -427,10 +427,12 @@ class ProjectStore {
   async readProjectModel(digest) {
     if(!this.#active || typeof digest!=='string' || !/^[a-f0-9]{64}$/.test(digest))
       throw Error('Open the model project before reading its media.')
-    const data=await readBounded(projectPath(this.#active.folder,'assets/models/'+digest+'.glb'),SCENE_LIMIT)
-    if(data.length<20 || data.readUInt32LE(0)!==0x46546c67 || sourceRevision(data)!==digest)
-      throw Error('Missing or damaged project model.')
-    return new Uint8Array(data)
+    return require('./modelMedia.cjs').readModel(this.#active.folder, digest)
+  }
+
+  /** Only a currently adopted folder accepts new model content. */
+  async writeProjectModel(key, digest, bytes) {
+    return require('./modelMedia.cjs').writeModel(this.#root(key), digest, bytes)
   }
 
   /** Bind writes to the active key so a project switch cannot redirect an in-flight save. */

@@ -100,6 +100,7 @@ async function packageInto(output, target = releaseTargets['darwin-arm64'], rele
       directories: { output },
       afterPack: ({ appOutDir, packager }) => verifyRenderBridge(join(packager.getResourcesDir(appOutDir), 'chorono-render')),
       files: [
+        { from: join(root, 'src/lib/resources'), to: 'project', filter: ['modelProfiles.cjs'] },
         'main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs',
         'examples/*.cjs', '!examples/*.test.cjs', 'hub/*.cjs', 'project/*.cjs', 'project/game-folders.json',
         'render/*.cjs', 'updates/*.cjs', 'game/checkpointFile.cjs', 'game/checkpointIpc.cjs',

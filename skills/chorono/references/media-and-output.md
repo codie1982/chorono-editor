@@ -720,3 +720,12 @@ requests on toonGI. A server needs an explicit matching capability before upload
 In Material Output, edit the face masks as a draft. Brush, Eraser, Undo stroke
 and Redo act on that mask. The optional island lock follows four-connected
 white texels of the face region. Apply publishes the draft. Cancel discards it.
+
+Desktop render preflight can return `capacity` from both `start_model3d_render`
+with `checkOnly:true` and `scene.render.capabilities`. Compare
+`estimatedUncompressedBytes` with `maxOutputBytes`. The source allowance
+`maxSourceBytes` shares that disk. Never add the values or send them back
+as settings. Pressure is normal, elevated or critical. At critical pressure
+Desktop waits between frames for up to one minute. Free memory before retrying
+the saved job. Older hosts can omit capacity. Copy an entire project folder
+to preserve hash-addressed GLBs and PNGs.

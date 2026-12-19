@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada caa1479 sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 3bf6206 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `caa1479` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `3bf6206` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -494,3 +494,36 @@ CHORONO_DESKTOP_OUTPUT_ROOT="$PWD/build/desktop" node scripts/qa/v063-gi.mjs /pa
 ```
 
 Çıktı klasörü yeni olmalı. Girdi, etkin Diffuse GI, birden fazla kamera çekimi, görünür bir eklem takipçisi ve birincil örneğin `m0` malzemesinde UV yüz maskesi taşıyan taşınabilir Ada sahnesidir. 86. karede karakter görünür olmalı. Betik sahneyi özel profile kopyalar, kaydetme ve açma sonrası çekimleri ve eklem bağını kontrol eder. QuickJS ön denetimi, geçersiz GPU işi, CPU Toon ve PBR kanalları ile Beauty klibini sınar. Ayrı bir kopyada yön maskelerini tümüyle gölgeye alarak tanı kanalının boş bir PNG ile geçmesini önler. Kaynak dosyanın özeti işlem sonunda aynı kalmalıdır.
+
+### Desktop resource management
+
+At launch, `src/lib/resources/modelProfiles.cjs` clamps a preference to physical RAM.
+Standard, Medium and Studio accept respectively 64, 160 and 320 MiB per
+folder GLB or dense CPU pose. Ordinary poses, inline MCP transport and scene
+JSON keep independent bounds. Main validates GLB length, header and content
+digest. The loader checks decoded size. The editor serializes large local
+GLBs and library sources to immutable files in assets/models, alongside
+PNG sequences under assets/render-sequences. Transfer the complete folder.
+Undo and history retain their original resource identities.
+
+Every two seconds Desktop estimates memory pressure from free and file-backed
+pages. Below 12% the managed target falls to 60% and automatic CPU thread
+counts shrink. Below 3.5% it falls to 25%, idle owners are asked to release
+resources, and the next frame waits up to 60 seconds. Three recovery samples
+restore the budget. Pinned surfaces stay live through sink acknowledgement.
+When critical pressure persists, the user can retry the saved job. Native
+allocations outside the ledger can exceed these estimates.
+
+`choronoRender.capacity(projectKey, sceneId)` measures the destination
+before capture. Queue estimates include remaining active frames. Reserve
+5% of volume size bounded to 512 MiB–16 GiB. A project can use 80% of the
+remainder up to 128 GiB for outputs and up to 32 GiB for sources, sharing
+the same disk. Standalone jobs retain 4/2 GiB caps. Check available space
+again before staging a pose, materializing its blocks and rendering each
+frame. External writers can still exhaust storage. No path or raw memory
+counter is returned to automation.
+
+These host policies have no timeline, Wire, FX, State Machine or Player
+property. Existing sequence playback provides a lightweight view without
+substituting low-resolution geometry in the final capture. For automation
+use the read-only MCP and QuickJS preflight described in the authoring skill.

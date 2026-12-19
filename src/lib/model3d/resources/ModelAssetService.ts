@@ -38,10 +38,9 @@ export class ModelBudgetError extends RangeError {
 export class ModelAssetService {
   private admission?: ModelAdmission
   private readonly cache = new ResidentResourceCache<Model3DResource>({ category: 'derived', label: '3D model', maxBytes: modelLimits.cache, maxEntries: modelLimits.instances, budget: editorResourceBudget, dispose: resource => resource.dispose() })
-  // One dense folder model, sharing the global 512 MiB ledger and decoder
-  // queue. It cannot increase the ordinary 128 MiB preview allowance.
+  // Folder GLBs share the launch ceiling and one serial decoder with URL imports.
   private readonly dense = new ResidentResourceCache<Model3DResource>({category:'derived',label:'Project GLB',
-    maxBytes:384*1024**2,maxEntries:1,budget:editorResourceBudget,dispose:resource=>resource.dispose()})
+    maxBytes:Math.max(modelLimits.folderDecoded, modelLimits.cache),maxEntries:modelLimits.large ? modelLimits.instances : 1,budget:editorResourceBudget,dispose:resource=>resource.dispose()})
   /** Dispatch by verified URI class, never by extension or display name. */
   private cacheFor(url:string) {return projectModelPattern.test(url)?this.dense:this.cache}
   private readonly reader = new BoundedBinaryReader({ maxBytes: modelLimits.input, budget: editorResourceBudget })

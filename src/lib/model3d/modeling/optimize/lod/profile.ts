@@ -37,14 +37,14 @@ export interface LodLevel {
  * be selected as LOD0. Call select once per shot or on viewport transitions,
  * not per pixel. Releasing the profile releases all private byte buffers.
  * Distances are sampled, never bounds on unsampled animation or geometry. */
-export async function buildMeshLodProfile(source: ArrayBuffer, build: LodBuild, expectedDigest?: string, signal?: AbortSignal) {
+export async function buildMeshLodProfile(source: ArrayBuffer, build: LodBuild, expectedDigest?: string, signal?: AbortSignal, limits?: Parameters<typeof inspectOptimizeSource>[1]) {
   signal?.throwIfAborted()
   if (!Array.isArray(build.targets) || !build.targets.length || build.targets.length > 3)
     throw Error('LOD requires one to three derived levels.')
   const targets = build.targets.map(({mode,target,error}) => ({mode,target,error}))
   const poses = build.poses ?? []
   if (!Array.isArray(poses) || poses.length > 8) throw Error('LOD supports at most eight sampled poses.')
-  const { json } = inspectOptimizeSource(source)
+  const { json } = inspectOptimizeSource(source, limits)
   const parts = json.meshes.flatMap((m:{ primitives:unknown[] })=>m.primitives).length
   let poseBytes = 0
   for (const pose of poses) {
@@ -70,7 +70,7 @@ export async function buildMeshLodProfile(source: ArrayBuffer, build: LodBuild, 
       deformable ||= audit.deformable
       sampledDistance = Math.max(sampledDistance, audit.distance)
       return true
-    })
+    }, limits)
     signal?.throwIfAborted()
     revision = derived.digest
     const { before, after, error, stop, target: requested, profileRetries:uvRetries=0 } = derived.report

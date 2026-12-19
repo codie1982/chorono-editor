@@ -37,16 +37,17 @@ function resolveTarget(model: Model3DData, target: NonNullable<RenderOptions['ta
 }
 
 /** Use the native queue budget even for checkOnly and before GLB capture. */
-function withinBudget(request: DesktopRenderRequest) {
+function withinBudget(request: DesktopRenderRequest, maxBytes = MAX_OUTPUT_BYTES) {
   const { width, height, device } = request.settings
-  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu', request.passes, request.settings.toonFinish?.compactBeauty) > MAX_OUTPUT_BYTES)
-    throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
+  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu', request.passes, request.settings.toonFinish?.compactBeauty) > maxBytes)
+    throw new Error(maxBytes === MAX_OUTPUT_BYTES ? 'Estimated frame data exceeds 4 GiB. Reduce the range or resolution.'
+      : 'Estimated frame data exceeds available storage. Free disk space or shorten the range.')
   return request
 }
 
 /** Validate before allocating a queue slot. Times are source milliseconds,
  * shots are inclusive source indices with the same cut rule as Render Settings. */
-export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData, options: RenderOptions, durationMs: number): DesktopRenderRequest {
+export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData, options: RenderOptions, durationMs: number, maxBytes?: number): DesktopRenderRequest {
   const { settings } = base
   const cpu = settings.device === 'cpu'
   const fps = options.fps ?? base.fps
@@ -69,12 +70,12 @@ export function withRenderOptions(base: DesktopRenderRequest, model: Model3DData
     if (plan.error) throw new Error(plan.error)
     return withinBudget({ ...request, cameraId: undefined, cameraName: undefined, range: 'camera-sequence',
       startMs: plan.items[0].firstFrame * 1000 / fps, frameCount: plan.frameCount,
-      shots: plan.items.map(({error: _, ...shot}) => shot) })
+      shots: plan.items.map(({error: _, ...shot}) => shot) }, maxBytes)
   }
   const cameraId = options.cameraId ?? base.cameraId
   if (!cameraId || !cameras.has(cameraId)) throw new Error('The 3D scene needs an enabled output camera.')
   const frameCount = options.frameCount ?? 1
   if (frameCount > 1 && base.startMs + (frameCount - 1) * 1000 / fps >= durationMs)
     throw new Error('The animation extends beyond the source duration.')
-  return withinBudget({ ...request, cameraId, cameraName: cameras.get(cameraId), frameCount, range: frameCount > 1 ? 'animation' : 'frame' })
+  return withinBudget({ ...request, cameraId, cameraName: cameras.get(cameraId), frameCount, range: frameCount > 1 ? 'animation' : 'frame' }, maxBytes)
 }

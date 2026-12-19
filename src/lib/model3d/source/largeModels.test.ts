@@ -35,3 +35,24 @@ it('rejects invalid ranges, workload and sparse expansion in the larger profile'
   expect(() => readModelDocument(glb({ ...item, count: 11_000_000, sparse: {} }))).toThrow(/decoded/)
   expect(() => readModelDocument(glb({ count: 48_000_001 }))).toThrow(/workload/)
 })
+
+it('stages one immutable model per local URL and releases the input lease', async () => {
+  vi.stubEnv('CHORONO_MODEL_MEMORY', '8,auto')
+  vi.resetModules()
+  const { folderModels } = await import('../resources/folderModels')
+  const { ResourceBudget } = await import('../../resources/budget')
+  const budget = new ResourceBudget({maxBytes:128 * 1024 ** 2})
+  const file = glb({count:5_000_000, type:'SCALAR', componentType:5125, bufferView:0}, 20_000_000)
+  const url = URL.createObjectURL(new Blob([file]))
+  const asset = {type:'model3d',url,metadata:{filesize:file.byteLength}} as import('../../types').Asset
+  const save = vi.fn(async () => {})
+  try {
+    const map = await folderModels([asset,asset], save, budget)
+    expect(save).toHaveBeenCalledOnce()
+    expect(map.get(url)).toMatch(/^chorono-model:[a-f0-9]{64}$/)
+    expect(asset.url).toBe(url)
+    expect(budget.getSnapshot().chargedBytes).toBe(0)
+    await expect(folderModels([asset], async () => { throw Error('disk full') }, budget)).rejects.toThrow('disk full')
+    expect(budget.getSnapshot().chargedBytes).toBe(0)
+  } finally { URL.revokeObjectURL(url) }
+})

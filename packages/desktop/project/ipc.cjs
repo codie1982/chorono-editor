@@ -86,6 +86,7 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
     },
     readVersion: (key, relative) => store.readVersion(key, relative),
     writeSequenceFrame: (key,digest,bytes) => store.writeSequenceFrame(key,digest,bytes),
+    writeProjectModel: (key, digest, bytes) => store.writeProjectModel(key, digest, bytes),
     readProjectModel: digest => store.readProjectModel(digest),
     readSequenceFrame: digest => store.readSequenceFrame(digest),
     readAsset: (key, relative, maxBytes) => store.readAsset(key, relative, maxBytes),

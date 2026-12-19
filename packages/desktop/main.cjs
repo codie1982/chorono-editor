@@ -90,6 +90,7 @@ async function launchEditor() {
   }
   const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
   const { gib, mode } = await readModelMemory(profile)
+  require('./project/modelMemory.cjs').configureModelMemory(gib, mode)
   const modelMemory = `${gib},${mode}`
   host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
@@ -131,6 +132,7 @@ async function launchEditor() {
   updateInstalling = updates.isInstalling
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
+  require('./project/pressure.cjs').watchPressure(contents, allowed)
   ipcMain.handle('chorono:save-model-memory', (event, value) => {
     const frame = event.senderFrame
     if (event.sender !== contents || !frame || frame !== contents.mainFrame || !allowed(frame.url)) return false

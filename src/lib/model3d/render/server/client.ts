@@ -111,6 +111,10 @@ export class RenderClient {
    * incomplete drafts on failure. A lost submit response can be recovered in Jobs. */
   async submit(settings: Settings, scene: Uint8Array<ArrayBuffer>, signal: AbortSignal, onCreated: (id: string) => void) {
     if (scene.length > 256 * 1024 ** 2) throw Error('The scene exceeds 256 MiB.')
+    const caps = await (await this.request('/capabilities', signal)).json()
+    const budget = caps?.resourceBudget
+    if (budget?.version === 1 && (!Number.isSafeInteger(budget.uploadBytes) || scene.length > budget.uploadBytes))
+      throw Error('The render server has insufficient storage. Try again later or render locally.')
     const input = { type:'glb', bytes:scene.length, sha256:await digest(scene) }
     const options = { method:'POST' as const, key:crypto.randomUUID(),
       body:JSON.stringify({ ...settings, engine:'cpu-embree', startFrame:1, input, acceptWarnings:true }) }

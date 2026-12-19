@@ -1,6 +1,7 @@
 const {createHash}=require('node:crypto')
 const {existsSync}=require('node:fs')
 const {ensureProjectDirectory,projectPath,readBounded,writeAtomic}=require('./files.cjs')
+const {requireSpace}=require('./capacity.cjs')
 const folder='assets/render-sequences'
 const limit=96*1024**2
 const signature=Buffer.from([137,80,78,71,13,10,26,10])
@@ -35,6 +36,7 @@ async function writeSequenceFrame(root,digest,bytes) {
   await ensureProjectDirectory(root,folder)
   const target=mediaPath(root,digest,true)
   if(!existsSync(target)) {
+    await requireSpace(root,bytes.length)
     try { await writeAtomic(target,bytes,{exclusive:true}); return }
     catch(error) { if(error.code!=='EEXIST')throw error }
   }

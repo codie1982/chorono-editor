@@ -1,11 +1,13 @@
-const { createHash } = require('node:crypto')
+const { open, rename, unlink } = require('node:fs/promises')
+const { randomUUID, createHash } = require('node:crypto')
 const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
 
+const { requireSpace } = require('../project/capacity.cjs')
 const MiB = 1024 ** 2
 const ordinaryLimit = 16 * MiB
-const denseLimit = 64 * MiB
+const { profile } = require('../project/modelMemory.cjs')
 const sourceLimit = 2 * 1024 * MiB
 const chunkSize = MiB
 
@@ -27,17 +29,20 @@ function binaryOffset(bytes) {
 
 /** One serialized capture stream, disposed with the job. The set contains
  * hashes only. Write each distinct block once and charge the physical payload
- * and indices against the existing 2 GiB budget before any writes. A partial
+ * and indices against the job storage budget before any writes. A partial
  * capture is never submitted. Frames up to 16 MiB keep the old file layout. */
 class PoseStorage {
   #saved = new Set()
   #bytes = 0
+  #limit
+
+  constructor(limit = sourceLimit) { this.#limit = limit }
 
   /** Copy the IPC input before yielding. Only project CPU jobs admit a larger
    * pose. Return the original, complete GLB hash for normal replay validation. */
   async put(directory, name, input, dense, signal) {
     signal.throwIfAborted()
-    const limit = dense ? denseLimit : ordinaryLimit
+    const limit = dense ? profile().folderInput : ordinaryLimit
     if (!(input instanceof Uint8Array) || input.length < 20 || input.length > limit)
       throw Error('Expected a GLB pose up to ' + limit / MiB + ' MiB.')
     const bytes = Buffer.from(input)
@@ -59,7 +64,8 @@ class PoseStorage {
     }
     let cost = data.length
     for (const chunk of missing.values()) cost += chunk.length
-    if (this.#bytes + cost > sourceLimit) throw Error('The captured sources exceed 2 GiB.')
+    if (this.#bytes + cost > this.#limit) throw Error('The captured sources exceed the available storage budget.')
+    await requireSpace(directory, cost)
     for (const [key, chunk] of missing) {
       signal.throwIfAborted()
       await writeAtomic(projectPath(directory, key + '.block', true), chunk, { exclusive: true })
@@ -86,25 +92,36 @@ function poseFile(directory, name) {
 async function materializePose(directory, name, temporary, signal) {
   const path = poseFile(directory, name)
   if (!path.endsWith('.pose')) return path
-  const index = JSON.parse(await readBounded(path, 8192))
+  const denseLimit = profile().folderInput
+  const index = JSON.parse(await readBounded(path, 1024 + 70 * (denseLimit / chunkSize + 1)))
   if (index.version !== 1 || !Number.isInteger(index.size) || index.size <= ordinaryLimit || index.size > denseLimit ||
       !Array.isArray(index.parts) || index.parts.length > denseLimit / chunkSize + 1)
     throw Error('Invalid project GLB pose index.')
-  const bytes = Buffer.alloc(index.size)
-  let offset = 0
-  for (const key of index.parts) {
-    signal.throwIfAborted()
-    if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw Error('Invalid project GLB block identifier.')
-    const part = await readBounded(projectPath(directory, key + '.block'), chunkSize)
-    if (!part.length || offset + part.length > bytes.length || digest(part) !== key)
-      throw Error('A captured GLB block changed on disk.')
-    offset += part.copy(bytes, offset)
-  }
-  if (offset !== bytes.length) throw Error('Missing project GLB pose data.')
-  signal.throwIfAborted()
+  await requireSpace(temporary, index.size)
   const result = join(temporary, name)
-  await writeAtomic(result, bytes)
-  return result
+  const staged = join(temporary, randomUUID() + '.partial')
+  const file = await open(staged, 'wx', 0o600)
+  try {
+    try {
+      let offset = 0
+      for (const key of index.parts) {
+        signal.throwIfAborted()
+        if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw Error('Invalid project GLB block identifier.')
+        const part = await readBounded(projectPath(directory, key + '.block'), chunkSize)
+        if (!part.length || offset + part.length > index.size || digest(part) !== key)
+          throw Error('A captured GLB block changed on disk.')
+        await file.writeFile(part, { signal })
+        offset += part.length
+      }
+      if (offset !== index.size) throw Error('Missing project GLB pose data.')
+      signal.throwIfAborted()
+    } finally { await file.close() }
+    await rename(staged, result)
+    return result
+  } catch (error) {
+    await unlink(staged).catch(() => {})
+    throw error
+  }
 }
 
 module.exports = { PoseStorage, poseFile, materializePose }

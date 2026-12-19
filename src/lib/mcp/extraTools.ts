@@ -293,7 +293,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
   extra('start_model3d_render',
     'Render a Model3D layer or project scene. CPU PNG and explicit camera, scope or animation options use the Desktop queue. Other stills use the local Render service. Uses saved settings unless supplied. Poll get_model3d_render_job with the returned jobId.', {
       ...renderOptions,
-      checkOnly: { type: 'boolean', description: 'Validate PNG options and return supported layers and byte estimates without queueing a job.' },
+      checkOnly: { type: 'boolean', description: 'Validate PNG options and return supported layers, byte estimates and host capacity when available without queueing a job.' },
       layerId: { type: 'string', minLength: 1, description: 'Model3D layer ID or projectModelScenes ID, as returned by get_scene.' },
       timeMs: { type: 'number', minimum: 0, description: 'Composition milliseconds for a boxed layer (playhead default), model-local milliseconds for a project 3D scene (0 default).' },
       name: exportName,

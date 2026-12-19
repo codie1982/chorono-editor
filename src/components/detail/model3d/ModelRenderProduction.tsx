@@ -67,6 +67,21 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   children: ReactNode
 }) {
   const env = environment ?? defaultModelEnvironment()
+  const [folderKey, sceneId] = source.scope
+  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string}>()
+  useEffect(() => {
+    let active = true
+    const update = async () => {
+      try {
+        const next = await desktopRender()?.capacity?.(folderKey, sceneId)
+        if (active) setCapacity(next)
+      } catch { if (active) setCapacity(undefined) }
+    }
+    setCapacity(undefined)
+    void update()
+    const timer = setInterval(update, 10000)
+    return () => { active = false; clearInterval(timer) }
+  }, [folderKey, sceneId])
   const [range, setRange] = useState<NonNullable<DesktopRenderJob['range']>>('frame')
   const [autoSave, setAutoSave] = useState(false)
   const [focus, setFocus] = useState(defaultFocus)
@@ -135,8 +150,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader, !!settings.gi)
   const passError = passes.includes('indirectDiffuse') && !settings.toonGI?.enabled ? 'Enable Toon GI or clear Indirect Diffuse in Render Layers.'
     : passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
-    : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > MAX_OUTPUT_BYTES
-      ? 'Estimated frame data exceeds 4 GiB. Reduce the range, channels or resolution.' : ''
+    : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > (capacity?.maxOutputBytes ?? MAX_OUTPUT_BYTES)
+      ? 'Estimated frame data exceeds the storage budget. Free space or reduce the range, channels or resolution.' : ''
   const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
@@ -298,6 +313,8 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       </section>
       <ModelRenderLayers compactBeauty={settings.toonFinish?.compactBeauty} diffuse={!!settings.gi} indirect={settings.toonGI?.enabled} focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
         isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
+      {capacity && <p className={styles.hint}>Output budget · {(capacity.maxOutputBytes / 1024 ** 3).toFixed(2)} GiB
+        {capacity.pressure === 'critical' && ' · Low memory. Waiting between frames.'}</p>}
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically
       </label>}

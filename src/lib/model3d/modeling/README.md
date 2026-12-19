@@ -1349,8 +1349,10 @@ değerlendirilmiş GLB ya da render kullanılır.
 
 3D galerisinde File → Import → Optimize and Import GLB veya 16 MiB üstü
 Open GLB / glTF. İşçi boyut ve başlık kontrolünden sonra tek BIN, en fazla
-64 MiB girdi, 8 milyon accessor öğesi ve 384 MiB tahmini iş verisi kabul
-eder. Bu tahmin süreç RSS sınırı değildir. Yalnız sıkı paketlenmiş bağımsız
+8 milyon accessor öğesi kabul eder. Girdi ve çalışma belleği üst sınırları
+Standart profilinde 64/384 MiB, Medium profilinde 160/576 MiB, Studio
+profilinde 320/1152 MiB olur. Kullanılabilir ortak bütçe yetersizse işlem
+başlatılmaz. Üretilen türev ayrıca normal içe alma denetiminden geçer. Bu tahmin süreç RSS sınırı değildir. Yalnız sıkı paketlenmiş bağımsız
 indeksli üçgen akışları desteklenir. Harici, sparse, sıkıştırılmış,
 interleaved ve ortak accessor'lar reddedilir. Doku boyutu varsayılan olarak
 korunur. İsteğe bağlı temel renk küçültme, veri kanallarıyla paylaşılmayan

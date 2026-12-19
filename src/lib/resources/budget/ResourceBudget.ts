@@ -32,13 +32,14 @@ export class ResourceBudget implements ResourceAllocator {
   private reclaims = 0
   private reclaimFailures = 0
   private reclaiming = false
-  private readonly maxBytes: number
+  private maxBytes: number
+  private readonly ceiling: number
   private readonly maxEntries: number
 
   /** Immutable limits use estimated bytes and record count. Zero bytes disables
    * admission; capacity must remain a positive safe integer. No allocation here. */
   constructor(options: { maxBytes: number; maxEntries?: number }) {
-    this.maxBytes = options.maxBytes; this.maxEntries = options.maxEntries ?? 4096
+    this.ceiling = this.maxBytes = options.maxBytes; this.maxEntries = options.maxEntries ?? 4096
     if (!Number.isSafeInteger(this.maxBytes) || this.maxBytes < 0
       || !Number.isSafeInteger(this.maxEntries) || this.maxEntries < 1) throw new RangeError('Invalid shared resource budget limits.')
   }
@@ -63,6 +64,18 @@ export class ResourceBudget implements ResourceAllocator {
     }
   }
 
+  /** Adjust future admissions and evict idle LRU entries up to the new
+   * target. Protected leases may temporarily exceed it until released. */
+  setTargetBytes(bytes: number): void {
+    if (this.reclaiming || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.ceiling)
+      throw RangeError('Invalid managed memory target.')
+    this.maxBytes = bytes
+    for (const record of Array.from(this.idle.values())) {
+      if (this.charged <= bytes) break
+      this.reclaim(record)
+    }
+  }
+
   /** Ask all currently idle owners to dispose. Protected/pending allocations
    * stay valid; callback failures are reported numerically without uncharging
    * uncertain resources. No scene, source, history or active lease is touched. */
@@ -84,7 +97,7 @@ export class ResourceBudget implements ResourceAllocator {
     return { maxBytes: this.maxBytes, maxEntries: this.maxEntries, chargedBytes: this.charged,
       residentBytes: this.charged - this.reserved, reservedBytes: this.reserved,
       protectedBytes: this.charged - this.reclaimable, reclaimableBytes: this.reclaimable,
-      availableBytes: this.maxBytes - this.charged, peakBytes: this.peak, entries: this.entries.size,
+      availableBytes: Math.max(0, this.maxBytes - this.charged), peakBytes: this.peak, entries: this.entries.size,
       admissions: this.admissions, denials: this.denials, reclaims: this.reclaims, reclaimFailures: this.reclaimFailures, categories }
   }
 
