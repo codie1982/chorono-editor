@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: codie1982/chorono-render
-          ref: 0e6fdcd856120ef4dfabc5cfe1e3718c5c8e7b14
+          ref: 6dcd5fa5579ccb29efc67fc2a479bc55b7e9c440
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: release-render
           persist-credentials: false

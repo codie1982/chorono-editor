@@ -34,3 +34,15 @@ test('soft cel studio leaves point lights and texture bindings intact',()=>{
   assert.equal(m.toonControls.edges.normalDegrees,65)
   assert.equal(m.ramp.stops[1].position,.37)
 })
+
+test('frozen overrides are scoped to CPU Toon and local Linear WebGL2 capture',()=>{
+  const {usesToonSlots}=require('./toonMaterials.cjs')
+  const gpu={device:'gpu',shader:'toon',renderer:'gpu-webgl2',toonProfile:'linear'}
+  assert.equal(usesToonSlots(gpu),true)
+  for(const toonProfile of ['legacy','material','ramp','geometry',undefined])
+    assert.equal(usesToonSlots({...gpu,toonProfile}),false)
+  assert.equal(usesToonSlots({...gpu,renderer:'remote'}),false)
+  assert.equal(usesToonSlots({...gpu,shader:'pbr'}),false)
+  assert.equal(usesToonSlots({device:'cpu',shader:'toon'}),true)
+  assert.equal(usesToonSlots({device:'cpu',shader:'pbr'}),false)
+})

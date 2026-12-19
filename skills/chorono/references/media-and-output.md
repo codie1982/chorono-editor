@@ -560,6 +560,15 @@ or brows. Source occlusion needs a bound linear red channel. Null removes
 the region. Use CPU Toon PNG to inspect. Ordinary GLB viewers, GPU preview,
 Timeline, Wire and state actions cannot reproduce or drive these static controls.
 
+For a local Desktop GPU capture, choose `device:"gpu"`, `shader:"toon"`,
+`toonProfile:"linear"` and material `view:"composite"`. Linear v5 uses
+the frozen per-slot ramp, key and fill gains, cast and receive permissions,
+directional face mask and painted palette. Geometry edges and regional ink
+require WebGL2 floating-point render targets. Use CPU for blended contours,
+conflicting shadow flags on a single grouped mesh, diagnostics, and Diffuse
+GI planes. Probe Toon GI remains separate. An external GLB service does
+not bind the Editor's slot overrides. No new timeline parameter is required.
+
 ### Character delivery
 
 Use `export_model3d_character({ownerId, instanceId, assetRevision, rate:24})`

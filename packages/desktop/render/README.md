@@ -12,7 +12,10 @@ seçin. CPU Toon'da bölge maskesi için UV0'da boyayın veya bağlı Occlusion
 haritasının doğrusal kırmızı kanalını seçin. Korunacak yerleri Protect
 ile sıfırlayın. Mask ile denetleyip film için Composite'e dönün. Tanı
 görünümü işin renk çıktısını da değiştirir. `toonMaterials.cjs` kayıtlı
-slot ayarlarını CPU paketine aktarır. [Hedef desteği](../../../src/lib/model3d/material/WORKFLOW.md)
+slot ayarlarını CPU paketine ve yerel **GPU → Toon → Linear lighting · v5** profiline aktarır.
+Linear için **Composite** seçin. Yüz gölgesi bir yönlü ana ışık ve UV0 ister.
+Kontur eşikleri ve bölgesel mürekkep için WebGL2 kayan noktalı hedef gerekir.
+Yarı saydam konturlarda, tanı görünümlerinde ve Diffuse GI kanallarında CPU kullanın. [Hedef desteği](../../../src/lib/model3d/material/WORKFLOW.md)
 standart GLB ve GPU farklarını açıklar.
 
 **3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. CPU, Chorono Render’ın ortam aydınlatması yaklaşımını kullanır. GPU, HDR ortamını ve istenirse arka planı kullanır.
@@ -166,7 +169,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `0e6fdcd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `6dcd5fa` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.

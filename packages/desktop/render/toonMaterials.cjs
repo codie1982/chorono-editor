@@ -126,4 +126,10 @@ async function bindToonMaterials(root,signal,look) {
   if (assigned) await writeFile(path,JSON.stringify(record),{signal})
   return assigned
 }
-module.exports = { bindToonMaterials, stops, faceKey }
+/** Only local CPU Toon and the opt-in WebGL2 Linear profile consume frozen
+ * per-primitive overrides. Earlier profiles retain their GLB appearance. */
+function usesToonSlots({device,shader,renderer,toonProfile}) {
+  return shader==='toon' && (device==='cpu' ||
+    (device==='gpu' && renderer==='gpu-webgl2' && toonProfile==='linear'))
+}
+module.exports = { bindToonMaterials, stops, faceKey, usesToonSlots }

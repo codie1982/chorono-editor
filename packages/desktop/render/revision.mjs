@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** Full source identity shared by local builds and supplied runtimes. */
-export const renderRevision = '0e6fdcd856120ef4dfabc5cfe1e3718c5c8e7b14'
+export const renderRevision = '6dcd5fa5579ccb29efc67fc2a479bc55b7e9c440'
 
 /** Check provenance before consuming a prebuilt bundle or publishing it. */
 export async function verifyRenderRevision(root) {

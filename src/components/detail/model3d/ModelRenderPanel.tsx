@@ -190,6 +190,10 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
           : 'CPU service · GLB materials only. Slot ramps require Desktop CPU. GPU profiles are inactive.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
           [['linear', 'Linear lighting · v5'], ['geometry', 'Geometry contours · v4'], ['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
+        {value.device === 'gpu' && value.shader === 'toon' && value.toonProfile === 'linear' &&
+          <p className={styles.hint}>{integrated && !remote
+            ? 'Desktop · Composite uses slot ramps, shadows, face masks and regional ink and paint. Use CPU for blended contour surfaces, diagnostic views and Diffuse GI.'
+            : 'Service · GLB lighting only. Use local Desktop for Toon slot overrides.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && value.toonProfile === 'geometry' &&
           <p className={styles.hint}>Edit silhouette, depth and crease in Material Output. Requires WebGL2 float targets. Use CPU for blended surfaces and painted regions.</p>}
       </div>

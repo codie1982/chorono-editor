@@ -3,7 +3,7 @@ import { fakeEditor } from './support/fakeEditor'
 import { modelBoxScene } from '../../model3d/__tests__/modelBoxScene'
 import { withModelContent } from '../../model3d/content/modelContent'
 import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
-import { cartoonFilm,shaderReport } from '../../model3d/material/toonSurface'
+import { cartoonFilm,shaderReport,newToonRegion } from '../../model3d/material/toonSurface'
 import { defaultModelRenderSettings } from '../../model3d/renderSettings/modelRenderSettings'
 import { materialOperation } from '../model3d/materialAuthoring'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -106,4 +106,24 @@ it('round trips M14 and MAT63 through native read, QuickJS and Undo',async()=>{
     await app.call('undo')
     expect((await read()).surface.toon).toBeUndefined()
   } finally {await app.close()}
+})
+
+it('reports Desktop Linear composite slots without enabling them in earlier GPU profiles',async()=>{
+  const {newToonFace}=await import('../../model3d/material/toonFace')
+  const settings={...defaultModelRenderSettings(),device:'gpu',shader:'toon',toonProfile:'linear'} as const
+  const surface={...cartoonFilm,face:newToonFace(4),region:newToonRegion()}
+  const local=shaderReport(settings,surface)
+  expect(local.effective.face?.size).toBe(4)
+  expect(local.effective.family).toBe('celToon')
+  expect(local.unsupported).toEqual([])
+  expect(local.effective.edges).toBeNull()
+  const ink=shaderReport(settings,{...surface,region:{...surface.region,ink:.2}})
+  expect(ink.effective.edges?.depth).toBe(true)
+  expect(shaderReport(settings,{...cartoonFilm,family:'pbr'}).effective.family).toBe('from GLB')
+  const diagnostic=shaderReport(settings,{...surface,view:'mask'})
+  expect(diagnostic.effective.face).toBeNull()
+  expect(diagnostic.unsupported.join(' ')).toContain('Diagnostic views')
+  const older=shaderReport({...settings,toonProfile:'ramp'},surface)
+  expect(older.effective.face).toBeNull()
+  expect(older.unsupported.join(' ')).toContain('GPU GLB import')
 })

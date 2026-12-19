@@ -5,7 +5,7 @@ const { promisify } = require('node:util')
 const { retainRawBeauty } = require('./passes.cjs')
 const { refocus } = require('./focus.cjs')
 const { preparePlanes, storePlanes } = require('./dataPlanes.cjs')
-const { bindToonMaterials } = require('./toonMaterials.cjs')
+const { bindToonMaterials, usesToonSlots } = require('./toonMaterials.cjs')
 const { captureFrame } = require('./capture.cjs')
 const { nativeTool } = require('./toolPaths.cjs')
 
@@ -32,12 +32,14 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
   }
   if (settings.device==='gpu' && settings.shader==='toon' && settings.toonProfile==='geometry' && !options.toonProfile)
     throw Error('Geometry contours require an updated Chorono Render engine.')
+  if (usesToonSlots(settings) && settings.device==='gpu' && !options.toonProfile)
+    throw Error('Linear Toon slots require an updated Chorono Render engine.')
   delete options.toonFinish
   delete options.giPreferences
   if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
-  if (settings.device==='cpu' && settings.shader==='toon')
+  if (usesToonSlots(settings))
     await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
   if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
