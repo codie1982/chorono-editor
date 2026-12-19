@@ -1,8 +1,7 @@
 'use client'
-import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
-import { gameImageAssetIds } from '@/lib/game/sprite/gameSpriteSource'
+import { projectAssetIndex } from '@/lib/editor/session/ProjectAssetUsage'
+import { makeRemoveUnusedAssetsCmd } from '@/lib/editor/commands-project-assets'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
-import { AssetIndex } from '@/lib/asset/AssetIndex'
 import { assetToLayer } from '@/lib/asset/assetToLayer'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── AssetsPanel ───────────────────────────────────────────────────────────────
@@ -11,18 +10,15 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 //
 //   ➕ Add layer  — creates a new image / video / audio layer referencing
 //                    this asset (so the same upload can be reused N times)
-//   ✕  Delete    — removes the asset; any layers still referencing it are
-//                    also removed (single batched undo step)
-//
+//   Delete checks the whole project and preserves layers and source files.
 // The asset registry is `scene.assets`. Each upload via LayerPanel populates
 // an Asset entry; this panel surfaces them in one place.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChronoScene, Asset, AssetType } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import { makeAddLayerCmd, makeDeleteLayerCmd } from '@/lib/editor/commands-layer'
+import { makeAddLayerCmd } from '@/lib/editor/commands-layer'
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
-import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { toast } from '@/lib/toast/toast'
 import { COMPOSITION_IMPORT_ACCEPT, IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
 import { formatBytes } from '@/lib/format/formatBytes'
@@ -62,6 +58,7 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   spriteSheet: { bg: 'bg-teal-900/50',    fg: 'text-teal-300',    icon: '⊞' },
   gif:         { bg: 'bg-pink-900/50',    fg: 'text-pink-300',    icon: '⟳' },
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
+  modelRenderSequence: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: 'SEQ' },
   meshSurfaceMask: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: 'UV' },
   particlePlayback: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: '◌' },
   fluidPlayback: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '≈' },
@@ -98,26 +95,17 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   // Width comes from the shared ResizeObserver; it does not follow playback.
   useEffect(() => { setGridWidth(windowed.viewport.width) }, [windowed.viewport.width])
 
-  const assetIndex = useMemo(() => { const index = new AssetIndex(); index.build(scene.layers, scene.composition, scene.assets); return index }, [scene.layers, scene.composition, scene.assets])
-  const layersByAsset = useMemo(() => new Map(scene.assets.map(asset => [asset.id, assetIndex.getLayerIds(asset.id)])), [scene.assets, assetIndex])
+  const { consumers } = useMemo(() => projectAssetIndex(editor.committedHistory), [editor.committedHistory])
 
-  const gameSource = editor.committedHistory.gameWorkspace?.present
-  const projectAssetIds = useMemo(() => new Set([
-    ...(scene.projectModelScenes ?? []).flatMap(model =>
-      (['models', 'textures', 'images'] as const).flatMap(group => projectModelGroupAssets(model, group))),
-    ...Array.from(gameImageAssetIds(gameSource)),
-  ]), [scene.projectModelScenes, gameSource])
-
-  // Inventory summary: total bytes + count of assets no layer references.
   const inventory = useMemo(() => {
     let totalBytes = 0
     let unused = 0
     for (const a of scene.assets) {
       totalBytes += a.metadata?.filesize ?? 0
-      if (assetIndex.isOrphan(a.id) && !projectAssetIds.has(a.id)) unused++
+      if (!consumers.has(a.id)) unused++
     }
     return { totalBytes, unused }
-  }, [scene.assets, assetIndex, projectAssetIds])
+  }, [scene.assets, consumers])
 
   // ── Import via the universal pipeline ────────────────────────────────────
   const handleImportClick = () => importInputRef.current?.click()
@@ -142,80 +130,18 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
     toast.success(`Added ${a.type} layer from ${a.name}`)
   }
 
-  // ── Delete asset + cascade-delete referencing layers ───────────────────
-  const deleteAsset = (a: Asset) => {
-    if (assetIndex.getSourceDocumentOwners(a.id).length) {
-      toast.warning('This image is used by an editable texture source. Remove its source reference first.')
-      return
-    }
-    if (isProjectModelAsset(editor.getCommittedScene(), a.id)) {
-      toast.warning('This asset is used in a project 3D scene.')
-      return
-    }
-    if (gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present).has(a.id)) {
-      toast.warning('This asset is used by a Game sprite or tile atlas.')
-      return
-    }
-    const refLayerIds = layersByAsset.get(a.id) ?? []
-    const refLayers   = scene.layers.filter(l => refLayerIds.includes(l.id))
-    const layerCount  = refLayers.length
-
-    if (layerCount > 0 || assetIndex.hasCompositionReference(a.id)) {
-      const ok = confirm(
-        `Delete asset "${a.name}"?\n\n` +
-        `${layerCount} layer${layerCount === 1 ? '' : 's'} referencing it will also be removed.` + (assetIndex.hasCompositionReference(a.id) ? '\nThe composition background also uses this image.' : ''),
-      )
-      if (!ok) return
-    }
-
-    const cmds = [
-      ...refLayers.map(l => makeDeleteLayerCmd(l)),
-      {
-        label: `Delete asset ${a.name}`,
-        execute: (s: ChronoScene) => {
-          if (isProjectModelAsset(s, a.id)) throw new Error('This asset is used in a project 3D scene.')
-          if (gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present).has(a.id)) {
-            throw new Error('This asset is used by a Game sprite or tile atlas.')
-          }
-          return { ...s, assets: s.assets.filter(x => x.id !== a.id) }
-        },
-        undo:    (s: ChronoScene) => ({ ...s, assets: [...s.assets, a] }),
-      },
-    ]
-    editor.dispatchCommand(makeBatchCmd(`Delete asset "${a.name}"`, cmds))
-    toast.info(`Deleted asset "${a.name}"`, {
-      detail: layerCount > 0 ? `${layerCount} layer(s) also removed` : undefined,
-    })
-    // Source URLs remain owned by the editor resource lifecycle: undo can still
-    // restore this asset. Removing a thumbnail must not revoke shared sources.
+  /** Check all current consumers before confirming. Undo retains media leases. */
+  const remove = (ids: string[], label: string) => {
+    if (!ids.length || editor.isTransactionActive()) return
+    try {
+      const command = makeRemoveUnusedAssetsCmd(editor.getCommittedHistory(), ids)
+      if (!confirm('Remove ' + label + ' from this canvas library? Files and other canvas copies will be kept.')) return
+      editor.dispatchCommand(command)
+      toast.info('Removed ' + label)
+    } catch (error) { toast.warning((error as Error).message) }
   }
-
-  // ── Discovery: remove all unused (orphan) assets in one undo step ────────
-  const cleanupUnused = () => {
-    const orphans = scene.assets.filter(a => assetIndex.isOrphan(a.id) && !projectAssetIds.has(a.id))
-    if (orphans.length === 0) return
-    const ok = confirm(
-      `Remove ${orphans.length} unused asset${orphans.length === 1 ? '' : 's'}?\n\n` +
-      `These assets aren't referenced by any layer. No layers will be affected.`,
-    )
-    if (!ok) return
-
-    const orphanIds = new Set(orphans.map(a => a.id))
-    editor.dispatchCommand(makeBatchCmd(`Clean up ${orphans.length} unused asset${orphans.length === 1 ? '' : 's'}`, [
-      {
-        label: 'Remove unused assets',
-        execute: (s: ChronoScene) => {
-          const gameIds = gameImageAssetIds(editor.getCommittedHistory().gameWorkspace?.present)
-          if (orphans.some(asset => isProjectModelAsset(s, asset.id) || gameIds.has(asset.id))) {
-            throw new Error('An asset is now used by the project. Refresh the asset list and try again.')
-          }
-          return { ...s, assets: s.assets.filter(x => !orphanIds.has(x.id)) }
-        },
-        undo:    (s: ChronoScene) => ({ ...s, assets: [...s.assets, ...orphans.filter(o => !s.assets.some(x => x.id === o.id))] }),
-      },
-    ]))
-    toast.info(`Removed ${orphans.length} unused asset${orphans.length === 1 ? '' : 's'}`)
-  }
+  const deleteAsset = (asset: Asset) => remove([asset.id], asset.name)
+  const cleanupUnused = () => remove(scene.assets.filter(a => !consumers.has(a.id)).map(a => a.id), inventory.unused + ' unused assets')
 
   return (
     <div className="flex flex-col h-full text-xs text-gray-300">
@@ -230,14 +156,14 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
             {scene.assets.length} item{scene.assets.length === 1 ? '' : 's'}
             {inventory.totalBytes > 0 && <> · {formatBytes(inventory.totalBytes)}</>}
             {inventory.unused > 0 && (
-              <> · <span className="text-amber-500" title="Assets no layer references">{inventory.unused} unused</span></>
+              <> · <span className="text-amber-500" title="No project references">{inventory.unused} unused</span></>
             )}
           </span>
           {inventory.unused > 0 && (
             <button
               onClick={cleanupUnused}
               className="text-[10px] px-2 py-0.5 rounded bg-gray-800 hover:bg-amber-700 text-amber-400 hover:text-white transition-colors"
-              title={`Remove ${inventory.unused} asset${inventory.unused === 1 ? '' : 's'} no layer references`}
+              title={`Remove ${inventory.unused} asset${inventory.unused === 1 ? '' : 's'} without project references`}
             >
               Clean up ({inventory.unused})
             </button>
@@ -294,7 +220,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
           renderRow={(index, attributes) => <div {...attributes} className="grid grid-cols-2 gap-2 items-start"
             style={{ height: rowHeight, paddingBottom: 8 }}>
         {visibleAssets.slice(index * 2, index * 2 + 2).map(a => {
-          const refCount = assetIndex.getRefCount(a.id)
+          const refCount = consumers.get(a.id)?.length ?? 0
           const badge    = TYPE_BADGES[a.type]
           const dropHelp = desktop && a.type === 'image'
             ? 'Drag onto an object to assign or onto empty canvas to add'
@@ -348,7 +274,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                     <span>{Math.round(a.durationMs / 100) / 10}s</span>
                   )}
                   {refCount === 0 && (
-                    <span className="ml-auto text-amber-500" title="No layer uses this asset">unused</span>
+                    <span className="ml-auto text-amber-500" title="No project references">unused</span>
                   )}
                 </div>
                 <div className="flex gap-1 pt-0.5">
@@ -365,9 +291,8 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                   <button
                     onClick={() => deleteAsset(a)}
                     className="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 hover:bg-red-700 text-gray-500 hover:text-white transition-colors"
-                    title={refCount > 0
-                      ? `Delete asset (and ${refCount} layer${refCount === 1 ? '' : 's'} using it)`
-                      : 'Delete asset'}
+                    disabled={refCount > 0}
+                    title={refCount ? 'In use. See Project → Find References.' : 'Remove unused asset'}
                   >
                     ✕
                   </button>
@@ -394,7 +319,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               },
               { kind: 'separator' },
               {
-                kind: 'action', label: 'Delete Asset',
+                kind: 'action', label: 'Delete Asset', disabled: consumers.has(asset.id),
                 onSelect: () => { deleteAsset(asset); ctxMenu.close(); setCtxAssetId(null) },
               },
             ]}

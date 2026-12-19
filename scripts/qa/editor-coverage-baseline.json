@@ -1,0 +1,38 @@
+{
+  "src/components/timeline": {
+    "covered": 475,
+    "total": 2508
+  },
+  "src/app/hooks": {
+    "covered": 190,
+    "total": 996
+  },
+  "src/lib/timeline": {
+    "covered": 1725,
+    "total": 2133
+  },
+  "src/lib/format": {
+    "covered": 729,
+    "total": 976
+  },
+  "src/lib/editor/persistence": {
+    "covered": 199,
+    "total": 343
+  },
+  "src/lib/editor": {
+    "covered": 5425,
+    "total": 6972
+  },
+  "src/lib/geometry": {
+    "covered": 2165,
+    "total": 2550
+  },
+  "src/lib/path": {
+    "covered": 121,
+    "total": 182
+  },
+  "src/lib/registry": {
+    "covered": 175,
+    "total": 225
+  }
+}

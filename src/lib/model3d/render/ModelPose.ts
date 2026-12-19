@@ -107,7 +107,7 @@ export class ModelPose {
    * The driver samples the solved segment, then applies local offsets. A
    * failed saved solve blocks output and returns a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext,
-    preview?: ModelRigPreview, rest?: ModelUvFaceTarget, uvTexturePreview?: ModelUvTexturePreview): ModelRigGuidePoints | undefined {
+    preview?: ModelRigPreview, rest?: ModelUvFaceTarget, uvTexturePreview?: ModelUvTexturePreview, frameModel?:import('../types').Model3DData): ModelRigGuidePoints | undefined {
     this.resetSample()
     if (instance && instance.revision !== this.source.inventory.revision) throw new Error('3D asset revision changed. Reimport explicitly before editing its nodes.')
     const native = instance?.native
@@ -150,7 +150,7 @@ export class ModelPose {
     if (face) applyModelFace(face, id => this.getNode(id))
     const nodeFor = (id: string) => this.getNode(id)
     const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
-      : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved) : undefined
+      : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved,frameModel) : undefined
     const invalidSolve = guides?.status === 'unsupported-transform' || guides?.status === 'degenerate-chain'
     if (!test && saved && (!guides || !inspection && invalidSolve))
       throw new Error('Saved 3D IK requires a valid chain with positive, uniform transforms.')

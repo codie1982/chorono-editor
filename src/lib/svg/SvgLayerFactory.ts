@@ -141,7 +141,10 @@ function collectPoints(cmds: NormalizedPathCommand[]): { x: number; y: number }[
 // BezierPath stores anchors with optional in/out handles (cubic only — quad is
 // converted on the fly). Convert each L/C/Q to one anchor.
 
-function commandsToBezierPath(cmds: NormalizedPathCommand[]): BezierPath {
+/** Convert absolute layer-local commands to independent Pen anchors. Elevate
+ * quadratics exactly to cubic handles. A BezierPath has one closed flag, so
+ * editing callers must first exclude compound or partially closed contours. */
+export function commandsToBezierPath(cmds: readonly NormalizedPathCommand[]): BezierPath {
   const anchors: PathAnchor[] = []
   let closed = false
 

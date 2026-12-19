@@ -8,6 +8,9 @@ import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRend
 import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { planModelRenderSequence, type ModelRenderShot } from '@/lib/model3d/render/modelRenderSequence'
+import { defaultFocus } from './ModelFocusSettings'
+import { ModelRenderLayers } from './ModelRenderLayers'
+import { estimatedFrameBytes, MAX_OUTPUT_BYTES, supportsTransparentToon, deliveredPasses, supportedPasses, type RenderPass } from '@/lib/model3d/render/renderPasses'
 import { ModelRenderShots, type RenderCameraOption } from './ModelRenderShots'
 import { ModelRenderSequencePreview, type RenderSequenceSample } from './ModelRenderSequencePreview'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -16,6 +19,7 @@ import styles from './ModelRenderWorkspace.module.css'
 
 /** One job's source leases, held until its last frame is uploaded or preparation ends. */
 export interface ModelRenderCapture {
+  modelSourceHash?: string
   capture(timeMs: number, width: number, height: number, cameraId?: string): Promise<Uint8Array>
   release(): void
 }
@@ -33,6 +37,8 @@ export interface ModelRenderProductionSource {
   onChooseModel(): void
   onReview(id: string): void
   previewVisible: boolean
+  boxShots?:import('@/lib/model3d/animation/boxShots').BoxShots
+  onBoxShots?(sequence?:import('@/lib/model3d/animation/boxShots').BoxShots):void
   onSequencePreview(sample?: RenderSequenceSample): void
   startRequest?: { consume(): void }
 }
@@ -45,11 +51,12 @@ export const renderEngineLabels: Record<DesktopRenderer, string> = {
 }
 
 /** Capture the current draft for the native queue with the selected output renderer. */
-export function ModelRenderProduction({ source, settings, environment, onEnvironment, disabled, blocker, cameraBlocker, cameras, renderer, engineSettings, cameraSettings, children }: {
+export function ModelRenderProduction({ source, settings, environment, onEnvironment, onBackground, disabled, blocker, cameraBlocker, cameras, renderer, engineSettings, cameraSettings, children }: {
   source: ModelRenderProductionSource
   settings: ModelRenderSettings
   environment?: ModelEnvironment
   onEnvironment(next: ModelEnvironment): void
+  onBackground(value: 'transparent' | 'opaque' | 'hdri'): void
   disabled?: boolean
   blocker: string
   cameraBlocker: string
@@ -60,15 +67,37 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   children: ReactNode
 }) {
   const env = environment ?? defaultModelEnvironment()
+  const [folderKey, sceneId] = source.scope
+  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string}>()
+  useEffect(() => {
+    let active = true
+    const update = async () => {
+      try {
+        const next = await desktopRender()?.capacity?.(folderKey, sceneId)
+        if (active) setCapacity(next)
+      } catch { if (active) setCapacity(undefined) }
+    }
+    setCapacity(undefined)
+    void update()
+    const timer = setInterval(update, 10000)
+    return () => { active = false; clearInterval(timer) }
+  }, [folderKey, sceneId])
   const [range, setRange] = useState<NonNullable<DesktopRenderJob['range']>>('frame')
   const [autoSave, setAutoSave] = useState(false)
-  const [shots, setShots] = useState<ModelRenderShot[]>([])
+  const [focus, setFocus] = useState(defaultFocus)
+  const [ao, setAo] = useState({ radius: 1, samples: 16 })
+  const [passes, setPasses] = useState<RenderPass[]>(['beauty'])
+  const [jobCamera, setJobCamera] = useState('')
+  const [shots, setShots] = useState<ModelRenderShot[]>(source.boxShots?.shots??[])
   const [renderScope, setRenderScope] = useState<'scene' | 'only' | 'exclude'>('scene')
   const [requestedTime, setRequestedTime] = useState<number>()
-  const [fps, setFps] = useState(30)
+  const [fps, setFps] = useState(source.boxShots?.fps??30)
   const [rangeEnd, setRangeEnd] = useState<number>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [gpuAlpha,setGpuAlpha] = useState(false)
+  const canUseGpuAlpha = supportsTransparentToon(settings,renderer)
+  const transparentToon = canUseGpuAlpha && gpuAlpha
   const [hdrError, setHdrError] = useState('')
   const [busy, setBusy] = useState(false)
   const [pickingHdr, setPickingHdr] = useState(false)
@@ -80,7 +109,12 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     if (!saved) return
     setRange(saved.range ?? (saved.frameCount > 1 ? 'animation' : 'frame'))
     if (saved.shots) setShots(saved.shots.map(({ cameraId, firstFrame, lastFrame }) => ({ cameraId, firstFrame, lastFrame })))
-    setRenderScope(saved.target?.mode ?? 'scene')
+    setRenderScope(saved.target?.mode === 'visible' ? 'scene' : saved.target?.mode ?? 'scene')
+    setJobCamera(saved.cameraId ?? '')
+    setGpuAlpha(!!saved.transparentToon)
+    setFocus(saved.focus ?? defaultFocus)
+    setAo(saved.ao ?? { radius: 1, samples: 16 })
+    setPasses(deliveredPasses(saved))
     setRequestedTime(saved.startMs)
     setAutoSave(saved.autoSave ?? false)
     setFps(saved.fps)
@@ -88,9 +122,15 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     setError('')
     setStatus('')
   }, [source.recall])
-  const target = renderScope !== 'scene' && source.selectedModel ? { ...source.selectedModel, mode: renderScope } : undefined
+  const visible = renderScope === 'scene' && !!source.selectedModel
+  const mode = renderScope === 'scene' ? passes.includes('visibleMask') ? 'visible' : undefined : renderScope
+  const target: ModelRenderTarget | undefined = mode && source.selectedModel ? { ...source.selectedModel, mode } : undefined
   const scopeError = renderScope !== 'scene' && !target ? 'Choose a model in Scene Explorer.'
-    : target?.mode === 'only' && renderer !== 'cpu-embree' ? 'Choose CPU · Embree for a transparent model render.' : ''
+    : target?.mode === 'only' && renderer !== 'cpu-embree' && !transparentToon ? 'Choose Transparent · GPU Toon or CPU · Embree.' : ''
+  const cameraId = jobCamera || source.cameraId
+  const camera = cameras.find(item => item.id === cameraId && item.renderable !== false)
+  const cameraError = jobCamera ? (camera ? '' : 'The camera for this job is unavailable.') : cameraBlocker
+  const background = transparentToon ? 'gpu-alpha' : settings.device === 'cpu' ? 'transparent' : env.visible && env.hdrHash ? 'hdri' : 'opaque'
   const sequence = range === 'animation'
   const cameraSequence = range === 'camera-sequence'
   const lastSourceFrame = source.durationMs > 0 ? Math.max(0, Math.ceil(source.durationMs * fps / 1000) - 1) : 1799
@@ -107,7 +147,12 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const renderBlocker = blocker || scopeError || (cameraSequence ? sequencePlan.error : cameraBlocker || rangeError)
+  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader, !!settings.gi)
+  const passError = passes.includes('indirectDiffuse') && !settings.toonGI?.enabled ? 'Enable Toon GI or clear Indirect Diffuse in Render Layers.'
+    : passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
+    : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > (capacity?.maxOutputBytes ?? MAX_OUTPUT_BYTES)
+      ? 'Estimated frame data exceeds the storage budget. Free space or reduce the range, channels or resolution.' : ''
+  const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
   /** Upload poses individually, then hand the immutable job to the queue.
@@ -131,15 +176,16 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       capture = await source.prepareCapture(shotOutput ? toMs(first) : startMs, fps,
         shotOutput ? last - first + 1 : count, controller.signal, target)
       controller.signal.throwIfAborted()
-      id = await api.begin(...source.scope, { settings, renderer, fps, frameCount: count,
+      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, focus: passes.includes('dof') ? focus : undefined, ao: passes.includes('ao') ? ao : undefined, frameCount: count,
+        modelSourceHash: capture.modelSourceHash,
         revision: source.revision, startMs: shotOutput ? toMs(shotOutput[0].firstFrame) : startMs,
-        cameraId: cameraSequence ? undefined : source.cameraId, target, range, shots: shotOutput,
-        cameraName: cameraSequence ? undefined : cameras.find(camera => camera.id === source.cameraId)?.name,
+        cameraId: cameraSequence ? undefined : cameraId, target, range, shots: shotOutput,
+        cameraName: cameraSequence ? undefined : camera?.name,
         name: source.name, autoSave,
         restoreJobId: source.recall?.job.id,
-        environment: target?.mode === 'only' ? { ...env, visible: false } : env })
+        environment: { ...env, visible: background === 'hdri' } })
       let index = 0
-      for (const shot of shotOutput ?? [{ cameraId: undefined, firstFrame: 0, frameCount: count }]) {
+      for (const shot of shotOutput ?? [{ cameraId, firstFrame: 0, frameCount: count }]) {
         for (let offset = 0; offset < shot.frameCount; offset++) {
           controller.signal.throwIfAborted()
           setStatus(`Preparing frame ${index + 1} of ${count}…`)
@@ -197,6 +243,13 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       <section className={styles.group} aria-label="Render scope">
         <h3 className={styles.groupTitle}>Render scope</h3>
         <div className={styles.fields}>
+          {!cameraSequence && <label className={styles.field}>Camera for this job
+            <select value={jobCamera} onChange={event => setJobCamera(event.target.value)}>
+              <option value="">Use active camera</option>
+              {jobCamera && !camera && <option disabled value={jobCamera}>Unavailable camera</option>}
+              {cameras.map(item => <option key={item.id} disabled={item.renderable === false} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           <label className={styles.field}>Objects
             <select value={renderScope} onChange={event => setRenderScope(event.target.value as typeof renderScope)}>
               <option value="scene">Full scene</option>
@@ -207,6 +260,20 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
           {renderScope !== 'scene' && (source.selectedModel
             ? <p className={styles.hint}>{source.selectedModel.name}</p>
             : <button type="button" className={styles.button} onClick={source.onChooseModel}>Open Scene Explorer</button>)}
+          <label className={styles.field}>Background
+            <select value={background} onChange={event => {
+              const value=event.target.value as typeof background
+              setGpuAlpha(value==='gpu-alpha')
+              onBackground(value==='gpu-alpha'?'opaque':value)
+            }}>
+              <option value="gpu-alpha" disabled={!canUseGpuAlpha}>Transparent · GPU Toon</option>
+              <option value="transparent">Transparent · CPU</option>
+              <option value="opaque" disabled={renderScope === 'only'}>Opaque · GPU</option>
+              <option value="hdri" disabled={!env.hdrHash || renderScope === 'only'}>HDRI · GPU</option>
+            </select>
+          </label>
+          <p className={styles.hint}>{renderScope === 'only' ? 'Choose transparent CPU or WebGL2 Toon (Material or Ramp).'
+            : 'Background selects the engine shown. Environment lighting stays active.'}</p>
         </div>
       </section>
       <section className={styles.group} aria-label="Render range">
@@ -235,10 +302,19 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             step={1} integer onChange={setRangeEnd} />}
           {cameraSequence && <ModelRenderShots shots={shots} cameras={cameras} lastFrame={lastSourceFrame}
             items={sequencePlan.items} frameCount={sequencePlan.frameCount} onChange={setShots} />}
+          {cameraSequence && source.onBoxShots && <div className="flex flex-wrap gap-1 text-xs">
+            <button type="button" className="rounded border border-slate-500 p-1" disabled={!!sequencePlan.error||!!disabled||busy}
+              onClick={()=>source.onBoxShots?.({fps,shots})}>Use cuts in 2D box</button>
+            {source.boxShots&&<button type="button" disabled={!!disabled||busy} onClick={()=>source.onBoxShots?.()}>Clear 2D cuts</button>}
+          </div>}
           {cameraSequence && <ModelRenderSequencePreview shots={sequencePlan.items} fps={fps} count={sequencePlan.frameCount}
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
+      <ModelRenderLayers compactBeauty={settings.toonFinish?.compactBeauty} diffuse={!!settings.gi} indirect={settings.toonGI?.enabled} focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+        isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
+      {capacity && <p className={styles.hint}>Output budget · {(capacity.maxOutputBytes / 1024 ** 3).toFixed(2)} GiB
+        {capacity.pressure === 'critical' && ' · Low memory. Waiting between frames.'}</p>}
       {source.scope[0] && <label className={styles.check}>
         <input type="checkbox" checked={autoSave} onChange={event => setAutoSave(event.target.checked)} /> Save outputs to project automatically
       </label>}
@@ -255,8 +331,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
           {env.hdrHash && <>
             <ModelNumber label="HDRI rotation (°)" value={env.rotationDegrees} min={0} max={360} step={1} onChange={rotationDegrees => set({ rotationDegrees })} />
             <ModelNumber label="HDRI strength" value={env.strength} min={0} max={10} onChange={strength => set({ strength })} />
-            {settings.device === 'gpu' && <label className={styles.check}><input type="checkbox" checked={env.visible}
-              onChange={event => set({ visible: event.target.checked })} /> Show HDRI background in GPU render</label>}
+            <p className={styles.hint}>Use Background in Render scope to show the HDRI.</p>
           </>}
           <label className={styles.split}>Sky color
             <input type="color" value={`#${env.skyColor.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`}

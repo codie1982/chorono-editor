@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 85 focused tools; older clients or
+2.1.0 the 0.6.3 `standard` catalog exposes 196 focused tools. Older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -10,8 +10,27 @@ current discovery surface, use `get_capabilities({summary:true})` and read
 `summary:true` and `toolName` are alternative discovery modes, not combined
 arguments. Script signatures remain in `chorono://scripting`.
 
+If the summary includes `catalog.domains`, use a separate filtered request such as
+`get_capabilities({domain:'motion2d',category:'audio',limit:10})`. The same server
+owns `common`, `motion2d`, `3d` and `image`. Use `query` for a text search.
+Follow `nextCursor` as `cursor` with unchanged filters and page size until null.
+Fetch the exact schema with `toolName`. Respect each result's `target`, `access`
+and `limitation`. Image/texture assigns scene images, image/document owns
+private pixel drafts and image/surface targets a 3D material assignment. Game is reserved.
+
 | Goal | Preferred standard tool | Important distinction |
 | --- | --- | --- |
+| Paint a sprite | `open_image_document`, `get_image_document`, `edit_image_document`, `apply_image_document` | Work by layer and frame ID. Inspect pixels before Apply. |
+| Pack native UVs | `get_model3d_uv`, `edit_model3d_uv` | Preview the selected tiles and preserve the fingerprint. |
+| Paint a surface or bake a normal or AO map | `get_model3d_texture`, `edit_model3d_texture` | Inspect the exact assignment and high source. Jobs belong to one client and document. |
+| Find and select a folder document | `list_project_documents`, `select_project_document` | Match `kind` and `id`. A 3D or image selection can open an independent user draft. |
+| Organize 2D scenes | `edit_project_2d_scene` | Create opens the scene. Rename uses its history. Duplicate keeps focus. Only the latest removal can be restored by id within 15 seconds. |
+| Organize 3D scenes | `list_project_documents({modelId})`, `edit_project_3d_scene` | Pass edit.id for rename, duplicate, link, unlink or remove. Link by assetId and group (models, textures, images). Review shared boxes before setting reviewedSharedBoxes for removal. |
+| Inspect consumers | `get_project_dependencies` | List active records and collections. Use unusedOnly for cleanup or assetId for direct consumers and their other source IDs. Page with offset and limit. |
+| Organize assets | `edit_project_assets` | Supply edit.assetIds. Create with name, add or detach with collectionId, move from fromId to collectionId. QuickJS scene.editAssetCollection accepts the same edit. Desktop-only remove rechecks project references and keeps disk files and other canvas copies. |
+| Filter hierarchy | `query_scene_explorer` | Search by Explorer facets. Supply parentId, recursive and includeAncestors as needed. Use scene.explorer for reviewed edits. |
+| Diagnose 3D memory pressure | `get_project_asset_usage` | For a model, `modelMemory.residency` reports editor-wide estimated bytes. Check `admission.retry` for the last reservation. Leave other views and drafts intact. |
+| Review and refresh shared media | `get_project_asset_usage`, `reimport_asset` | Inspect all reported direct consumers and limitations. Pass the reviewed `sourceRevision` plus a fresh scene grant. |
 | Replace or clear active 2D editor layer selection | `select_layers` | Pass `documentEpoch` and explicit `layerIds` from `get_scene`. `[]` clears. Optional `primaryLayerId` must belong to the new selection. UI focus only, with no source revision, Undo entry or read-token consumption. |
 | Read current editable source and UI selection | `get_scene` | Includes revision, `selected` layer identities, timeline and playhead. Full selected-layer properties stay in `scene.layers`. Legacy `get_scene_json` returns only scene JSON. |
 | List or inspect layers | `list_layers`, `get_layer` | Find ids and read a formatted summary. Legacy inspection is `describe_layer`; neither returns every nested Layer field. |
@@ -26,7 +45,7 @@ arguments. Script signatures remain in `chorono://scripting`.
 | Start a deliberately empty editable scene | `clear_scene` | Clears layers and timelines together with dependent physics, runtime and authoring records in one undo step. It preserves composition settings, assets, asset collections and editor guides. |
 | Build/edit Mesh2D | `convert_layer_to_mesh2d`, `split_mesh2d_edge`, `apply_mesh2d_subdivision`, `create_mesh2d_from_source`, `regenerate_mesh2d`, `set_mesh2d_texture`, `set_mesh2d_pins`, `set_mesh2d_deformation` | Fixed topology, appearance placement, pins and deformation reference are separate contracts. |
 | Review and bake rigid/fracture simulation | `prepare_rigid_body_bake` or `prepare_voronoi_fracture_bake`, then `get_bake_job`, `preview_bake_job` and `commit_bake_job` | Prepare binds a fresh source read but does not edit it; commit needs another fresh source read. For Re-bake pass `replaceRecordId`, inspect with `inspect_physics_bake`, and set `replaceEdited:true` only for an explicit destructive choice. `clear_physics_bake` is separately undoable. None are native batch sub-actions. |
-| Final 2D render | `render_2d` | `auto` prefers Chorono Render and falls back to built-in PNG/PNG-sequence output. It does not mutate source. |
+| Final 2D render | `render_2d` | Use [delivery profiles](media-and-output.md#delivery-profiles) for video with optional audio or a retained render. Legacy auto can recover as PNG. |
 | Read or test live behavior | `get_runtime`, `control_runtime` | Runtime state/parameters are separate from saved authoring definitions. |
 
 The compatibility calls `bake_rigid_bodies` and `bake_voronoi_fracture` still
@@ -77,6 +96,14 @@ read the complete source through `get_scene` (or `layer.data` inside a script).
 The `get_layer` summary is useful for inspection but is not a complete record
 from which to reconstruct that nested data.
 
+For a single schema, `advertised` checks the exact spelling. If the client
+only permits listed tools, follow `route`. For `direct`, call `advertisedName`
+(e.g. `create_layer` for `create_object` in standard). For `batch_actions`,
+use `implementationName` and `batchInputSchema`. For `legacy`, a standalone
+call is needed. In standard this applies to
+`get_scene_json` and `evaluate_at_time`. For full source with authorization,
+use `get_scene`. On older servers inspect the advertised names and batch flag.
+
 For an advanced native edit not advertised directly, request
 `get_capabilities({toolName:'configure_particles'})` (or the exact intended
 name). The result gives that callable schema, implementation/canonical names,
@@ -90,16 +117,14 @@ operation is unavailable.
 Put `expectedRevision` and retry `requestId` on the **outer** `batch_actions`
 call. They cover the whole atomic transaction; common fields inside individual
 sub-actions do not establish independent revision checks. `normalize_audio_clip`
-is a standalone measurement/editor operation, not a batchable native mutation.
-Its `callableInBatch` is false; an operator can select the legacy catalog when
-this direct normalization tool is needed. The script API does not measure source
-peaks as an equivalent replacement.
+measures the trimmed source peak. Call it directly in either profile with fresh source
+authorization. Its `callableInBatch` is false. QuickJS has no equivalent measurement.
 
 Specialized operations remain useful when they express a different workflow:
 for example native spline primitives produce editable point/handle topology,
-while general shapes do not. Discover `add_spline` and invoke it through a
-batch when using the standard catalog; procedural construction may instead use
-`scene.addSpline` through `run_script`. Do not convert a shape into an assumed
+while general shapes do not. Call `add_spline`, `add_path`, `assign_motion_path` and
+`trim_path` directly or inside a batch. Use `scene.addSpline` for procedural
+construction. A motion guide needs nonzero length. Do not convert a shape into an assumed
 editable spline merely because their rendered outlines look alike.
 
 `replace_layer_fields` is the clearer name for legacy `patch_object`; both
@@ -187,16 +212,22 @@ IK. `get_model3d_wires` lists typed numeric endpoints; `edit_model3d_wire`
 adds or removes a connection, with the same single-writer and cycle checks as
 the 3D workspace. Exact operation schemas come from `get_capabilities`.
 
-These writes use native MCP commands. QuickJS SceneAPI has no private 3D
-authoring entry. Session-only viewport tools, advanced Dope Sheet commands,
-and camera-sequence/export orchestration stay in the desktop workspace.
+### Model inspection and exchange
+
+Use one Desktop host operation per QuickJS script. The result is in the outer response. Include the fresh source authorization on the outer call. Private rig and animation edits use native MCP commands.
+
+1. Call `scene.model.mesh({ownerId,objectId,domain:'edges'})` or `get_model3d_mesh`. Parse the returned `content` as JSON. Choose an edge ID from `items`. Request `measure:{fingerprint:measurementToken,space:'world',unit:'cm',edgeId}` with the same owner and object. Use one or two `vertexIds` instead of `edgeId` for a point or distance. Reread after topology changes. Object coordinates omit placement. World coordinates include the authored model and scene transforms. Units are m, cm, in or design px at the model PPI.
+2. Use `scene.model.object({ownerId,edit})` or `edit_model3d_object`. For `rename` supply `kind`, `objectId` and `name`. An imported node requires `instanceId` too. Use `remove` for a primitive, shape, camera, light or instance only after checking dependencies. A frozen source, dependent clips and driven fields are protected. For independent copies use `edit:{operation:'mirror',objectIds:['Cube'],axes:['x'],space:'world',origin:{x:1,y:0,z:0}}`. This mirrors about X = 1 metre. Retain returned IDs.
+3. Inspect `scene.model.exchange({ownerId,timeMs:0})` or `export_model3d_glb` for installed formats, material losses, blockers and `requiresBake`. To write a new pose use `scene.model.exchange({ownerId,timeMs:0,format:'glb',write:true,name:'Pair'})`. The self-contained Y-up GLB uses metres and the 16 MiB import limit. Review `reopened` and the file hash. Other installed converters are available through Desktop. Keep the portable project for timelines, simulation caches and editing history.
 
 For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
 The signed `distanceMeters` is object-local and the operation retains its base.
 
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
-XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
+XForm, multi-axis Mirror, Catmull–Clark Subdivision, Mesh Optimize before Skin, Shell, Bevel, Array, UVW Map and ordered stack row operations. This targets a native modeling object
 inside the specified Model3D layer or project 3D scene.
+
+Use `scene.model.stack` for the same native edits in QuickJS and check `optimizations` on the next mesh read. For regional Cel Toon shading use the revision-bound material slot, `scene.material.edit` and a CPU Toon preview. See [Mesh Optimize and CPU Toon regions](media-and-output.md#mesh-optimize-and-cpu-toon-regions).
 
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
 native object Copy inside a 3D source. This differs from `clone_layer`, which
@@ -247,3 +278,20 @@ evaluated placement, UV and materials as elements of the target.
 `{kind:'detach-element',faceIds}` moves whole connected elements to a new
 object and leaves at least one behind. Both bake evaluated modifier stacks
 and publish a single Undo. Resolve external object bindings first.
+
+### Character animation
+
+1. Read the current scene, then `get_model3d_character({ownerId, instanceId:"primary"})`. Check roles, bones, morphs, diagnostic and assetRevision. Never guess a jaw from a body bone. Copy the revision for `edit_model3d_character`. Supply a new readToken and expectedRevision for every source edit.
+2. The edit kind may be bind_face, pose, save_pose, apply_pose, neutral, clear_face, driver or clear_driver. Use distinct available targets for eyeBlink.L/R, mouthSmile.L/R and optional viseme.AA, viseme.O, viseme.MBP. Supply exact bound role names as a save_pose mask. Driver rotations use {kind:"quaternion",x,y,z,w} with unit norm. Inspect driverAngle in degrees.
+3. Use `get_model3d_animation` for crossfade or mix samples in ms. `edit_model3d_animation` supports mixdown to a new clip, dope_time, note and remove_note. Later strips win within their keyed masks. Choose one root owner. Compare the start, overlap and end. Preserve the source clips.
+4. Use `get_model3d_native_rig` with testBend, then `edit_model3d_native_rig` with operation set_weights and stable vertexIds. Inspect the result. For imported two-bone IK use `inspect_model3d_ik` and `set_model3d_ik`. Contacts are non-overlapping free, plant or slide ranges in ms with local metre anchors. A propId targets a native object. Consume each plant cue once.
+5. In edit_model3d_character, attach uses layerId, jointId and socket in bone coordinates. The default xyMode "pin" suspends existing XY curves. Choose "offset" only to add their change from base. Inspect followers with timeMs for the parent-local pixel translation and visibility. Use camera_cuts with fps and continuous source shots from zero. Preview either side of a cut. Use detach at timeMs, bake_link with timelineId and fps, or clear_link to restore original curves. Use clear_cuts to remove the sequence.
+
+QuickJS exposes scene.model.character, editCharacter, animation, editAnimation,
+rig, editRig, ik, setIk and package. Use one host request per script.
+For example, `scene.model.character({ownerId:"box",instanceId:"primary",timeMs:500})`
+reads the current sampled face after replacing the example IDs.
+
+For [Toon edges and film effects](media-and-output.md#toon-edges-and-film-effects)
+use material surface controls before CPU rendering, apply_model3d_render for
+retained ink, and edit_2d_effect_stack for optional layer effects.

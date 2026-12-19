@@ -17,7 +17,7 @@ async function projectRenderOutputs(root) {
       if (!entry.isDirectory() || !jobId.test(entry.name) || sequences.length >= 300) continue
       const relative = `output/render/${folder.name}/${entry.name}`
       try {
-        const state = JSON.parse(await readBounded(projectPath(root, `${relative}/render.json`), 2 * 1024 ** 2))
+        const state = JSON.parse(await readBounded(projectPath(root, `${relative}/render.json`), 4 * 1024 ** 2))
         if (state.state !== 'completed' || state.id !== entry.name || typeof state.sceneId !== 'string'
           || createHash('sha256').update(state.sceneId).digest('hex').slice(0, 24) !== folder.name) continue
         const groups = new Map()

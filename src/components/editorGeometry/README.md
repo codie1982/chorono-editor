@@ -45,10 +45,12 @@ own pose animation.
 `ModifierStackPanel` owns the selected row and local validation drafts.
 `ModifierSettingsForm` maps registered settings to shared inputs and Timeline
 controls. The **Edit Spline · Source** row exposes Point, Edge and Object controls.
-A modifier row opens its settings directly below its header and retains the
-current source selection. Effect rows open the same settings adapter as Quick
-Appearance, including while a source component is selected. The dock shows
-Source and ordered modifier rows in a bounded list, followed by effects and **Result**. Result
+A modifier row selects one settings form beneath the entire ordered list.
+Source controls occupy the same slot and keep their geometry shortcuts.
+The dock owns scrolling. Long stacks can switch between six rows and the full
+list without changing the scene. Effect rows open the same settings adapter
+as Quick Appearance, including while a source component is selected. The dock
+shows the active form, followed by effects and **Result**. Result
 leaves source editing and shows the evaluated layer, including on effect-only
 layers.
 
@@ -229,7 +231,7 @@ use the native canvas, history and raster paths in disposable scenes.
 
 ## Mesh component editing
 
-The dock exposes Vertex (1), Edge (2), Border (4), Face (3), and Object (5)
+The dock exposes Vertex (1), Edge (2), Face (3), Border (4), and Object (5)
 with transient selection counts and the persisted modifier stack. Spline
 uses 3 for Object. The grid's logical Face owns both renderer triangles.
 Authored and Delaunay triangles count as individual faces. Vertices show at
@@ -244,14 +246,20 @@ one complete outer or inner boundary. Split Edge uses the Edit dock's percentage
 from the dock and the viewport tools. The right-click action splits at the
 pointer's projected location on the chosen edge.
 
+Dock topology actions preview the candidate mesh before **Apply**. Cancel
+or Escape dismisses the preview without changing the scene. Apply commits
+the same validated candidate in one Undo step. A changed selection or document
+invalidates the candidate. Target Weld keeps its two-pick workflow. Quick and
+context commands use the same validation and commit directly.
+
 **Flip Edge** replaces the diagonal shared by two convex triangle faces. For
 **Fill**, select a hole's complete boundary in Edge or Border, or select all
 faces adjacent to exactly one hole in Face. Face Fill uses the same persisted
 boundary operation. Outer boundaries, partial rings and ambiguous Face
 selections leave the mesh unchanged.
 
-In component mode, the modifier picker offers **Smooth** for the selected
-vertices. Edges, borders and faces contribute their shared vertices, so
+In component mode, the picker offers **Smooth**, planar deformations and
+**FFD / Lattice** for selected vertices. Edges, borders and faces contribute their shared vertices, so
 neighboring faces attached to those vertices also deform. The selection is
 captured when the row is added. Object mode exposes whole-mesh modifiers.
 
@@ -290,3 +298,17 @@ sibling playback compatibility check passed. The native browser fixtures
 verified the five mesh edit levels, Target Weld and Undo, selection guides,
 textured hole Fill, UV gizmo drag/Undo/Escape, and a two-target contact map
 with its portable A/B texture result.
+
+
+### Editing an FFD cage
+
+The ordered list and the active form share the dock scroll area. Search by
+category or label, then press Enter. Select **FFD / Lattice** in Flat view.
+Choose a control count, then use **Edit Lattice** to drag a handle. Shift
+toggles membership in the selection. Alt temporarily bypasses Snap. Numeric
+offsets, the canvas overlay and the preview share one row-scoped draft.
+Apply commits once. Cancel discards the draft. Reset and apply before
+changing resolution. Add another cage if a Timeline or Wire uses a control.
+
+The geometrical rules and output limits are in the
+[Mesh2D implementation guide](../../../docs/tr/mesh-skin2d.md#ffd-kafesi-ve-modifier-listesi).

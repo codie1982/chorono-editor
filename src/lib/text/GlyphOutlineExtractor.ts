@@ -16,7 +16,7 @@ import { computeSplineBounds } from '../spline/geometry/computeSplineBounds'
 import { translateSplineData } from '../spline/geometry/translateSplineData'
 import {editorOutlineFonts} from './fonts'
 
-const DEFAULT_FONT_URL = '/fonts/GeistVF.woff'
+export const DEFAULT_FONT_URL = '/fonts/GeistVF.woff'
 
 const EPS = 0.01
 
@@ -102,8 +102,12 @@ export async function textToSplineData(
  * returns lazy glyph/path objects. Command limit counts all glyphs, including
  * contours later discarded as degenerate; no scene/native state is modified.
  * Uses centered editor pixels, EPS=0.01px closure and quadratic elevation.
- * Same input-size/command policy as the asynchronous convenience entry point. */
-export function fontTextToSplineData(font:opentype.Font,text:string,fontSize:number):SplinePathData|null {
+ * Same input-size/command policy as the asynchronous convenience entry point.
+ * A laid-out run can request native kerning, a variable font weight and
+ * charge its command count against one whole text block. Omitting run keeps
+ * the original, unkerned geometry contract for particle and import callers. */
+export function fontTextToSplineData(font:opentype.Font,text:string,fontSize:number,
+  run?: { weight: number; chargeCommands: (count: number) => void }):SplinePathData|null {
   validateOutlineInput(text,fontSize)
   if(!Number.isFinite(font.unitsPerEm)||font.unitsPerEm<=0)throw new RangeError('Outline font units per em must be positive.')
   const scale = fontSize / font.unitsPerEm
@@ -111,10 +115,12 @@ export function fontTextToSplineData(font:opentype.Font,text:string,fontSize:num
   let merged: SplinePathData | null = null
   let commandCount=0
 
-  for (const glyph of font.stringToGlyphs(text)) {
-    const path = glyph.getPath(penX, 0, fontSize)
+  const addGlyph = (glyph: opentype.Glyph, x: number, options?: opentype.RenderOptions) => {
+    if (run && glyph.index === 0) throw new Error('This font is missing a glyph. Import a font that includes the full text.')
+    const path = run ? glyph.getPath(x, 0, fontSize, options, font) : glyph.getPath(x, 0, fontSize)
     commandCount+=path.commands.length
     if(commandCount>50000)throw new RangeError('Outline conversion exceeds the 50000-command limit.')
+    run?.chargeCommands(path.commands.length)
     const contours = glyphPathToContours(path.commands)
     if (contours.length) {
       const data = buildSplineData({
@@ -126,7 +132,15 @@ export function fontTextToSplineData(font:opentype.Font,text:string,fontSize:num
       })
       merged = merged ? mergeSplineData(merged, data) : data
     }
-    penX += (glyph.advanceWidth ?? font.unitsPerEm) * scale
+  }
+  if (run) {
+    const options = { kerning: true, variation: { wght: run.weight } }
+    font.forEachGlyph(text, 0, 0, fontSize, options, (glyph, x) => addGlyph(glyph, x, options))
+  } else {
+    for (const glyph of font.stringToGlyphs(text)) {
+      addGlyph(glyph, penX)
+      penX += (glyph.advanceWidth ?? font.unitsPerEm) * scale
+    }
   }
 
   if (!merged) return null
@@ -135,7 +149,7 @@ export function fontTextToSplineData(font:opentype.Font,text:string,fontSize:num
 }
 
 /** Shared conversion contract checked before IO and by direct converter callers. */
-function validateOutlineInput(text:string,fontSize:number):void {
+export function validateOutlineInput(text:string,fontSize:number):void {
   if(!Number.isFinite(fontSize)||fontSize<=0)throw new RangeError('Outline font size must be positive.')
   if(text.length>4096)throw new RangeError('Outline conversion exceeds the 4096-character limit.')
 }

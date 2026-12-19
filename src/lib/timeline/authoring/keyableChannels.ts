@@ -1,3 +1,5 @@
+import { gradientChannels } from '../../paint/gradientChannels'
+import { isFollowPathOffset } from '../../path/followPathOffsets'
 import { particleParameterChannels } from '../../particles/simulation/ParticleParameterChannels'
 import { modifierParameterChannels } from '../../modifiers/parameterAnimation'
 import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
@@ -12,6 +14,25 @@ import { splineCoordinateAddress } from '../../spline/animation/splineCoordinate
 import { propertyPathsOverlap } from '../../scene/properties/propertyPathsOverlap'
 import { isLayerTimelineProperty } from './timelinePropertyScope'
 import { SCENE_TIMELINE_CONTEXT, type TimelineAuthoringContext } from './TimelineAuthoringContext'
+
+/** All Add Animation entry points use the Set Key admission rules. Existing
+ * tracks stay available to Set Key, never offered as duplicate new tracks. */
+export function addableChannels(layer: Layer, animated: ReadonlySet<string>, scene?: ChronoScene) {
+  const names = new Map(ANIMATABLE_PROPERTIES.map(item => [item.path, item]))
+  const schemas = new Map(gradientChannels(layer).map(item => [item.path, item]))
+  for (const group of layerRegistry.findForLayer(layer)?.getPropertyGroups(layer) ?? [])
+    for (const item of group.schemas) schemas.set(item.path, item)
+  for (const { path, label } of modifierParameterChannels(layer)) names.set(path, { path, label, group: 'Modifiers' })
+  for (const { path, label } of particleParameterChannels(layer)) names.set(path, { path, label, group: 'Particles' })
+  return keyableChannels(layer, [], 'all', new Set()).flatMap(({ path }): import('../../types').AnimatableProperty[] => {
+    if (animated.has(path) || scene && drivenChannelReason(scene, layer, path)) return []
+    const known = names.get(path), schema = schemas.get(path)
+    if (known) return [known]
+    const group = path.startsWith('style.fill.') ? 'Fill' : path.startsWith('style.stroke.') ? 'Stroke'
+      : path.startsWith('text.') ? 'Text' : path.startsWith('particleEmitter.') ? 'Particles' : 'Other'
+    return [{ path, group, label: schema?.label ?? path }]
+  })
+}
 
 export type KeysetMode = 'all' | 'transform' | 'animated' | 'selected'
 export interface KeyableChannel { path: string; value: AnimatableValue; track?: Track }
@@ -38,6 +59,7 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
     if (group.showWhen && !group.showWhen(layer)) continue
     for (const schema of group.schemas) if (!schema.showWhen || schema.showWhen(layer)) metadata.set(schema.path, schema)
   }
+  for (const schema of gradientChannels(layer)) metadata.set(schema.path, schema)
   const paths = new Set<string>(Array.from(metadata.values()).filter(schema => schema.animatable
     || context.kind === 'content' && isLayerTimelineProperty(layer, schema.path, context)).map(schema => schema.path))
   const modifiers = new Map(context.kind === 'scene' ? modifierParameterChannels(layer).map(channel => [channel.path, channel.value]) : [])
@@ -64,13 +86,16 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
   const result: KeyableChannel[] = []
   for (const path of Array.from(paths)) {
     const track = byPath.get(path), schema = metadata.get(path)
+    if (path.includes('.gradient.') && !metadata.has(path)) continue
+    if (isFollowPathOffset(path) && !layer.followPath?.pathLayerId) continue
     if (particles.get(path)?.active === false) continue
 
     if (!isLayerTimelineProperty(layer, path, context) || !modifiers.has(path) && structural.test(path) || mode === 'transform' && !path.startsWith('transform.') && path !== 'opacity'
       || mode === 'animated' && !track || mode === 'selected' && !selectedTargets.has(prefix + path)) continue
     const value = modifiers.get(path) ?? particles.get(path)?.value ?? (context.kind === 'content' && definition?.readContentTimelineValue
       ? definition.readContentTimelineValue(layer, path) : readPropertyPath(layer, path))
-    let sample = value === undefined ? track?.keyframes[0]?.value : value
+    let sample = value === undefined ? track?.keyframes[0]?.value ??
+      (path.startsWith('particleEmitter.emitter.area.') ? schema?.defaultValue : undefined) : value
     const coordinate = splineCoordinateAddress(path)
     if (coordinate) {
       const record = layer.spline?.[coordinate.family][coordinate.id]

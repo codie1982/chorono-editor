@@ -1,3 +1,4 @@
+import { contactCues } from '../../model3d/rig/footContacts'
 import { withModelContent } from '../../model3d/content/modelContent'
 import type { ModelInventory } from '../../model3d/content/types'
 import { modelIkChain, withModelIk, type ModelIkSettings } from '../../model3d/rig/modelRigSource'
@@ -16,7 +17,7 @@ export interface ModelIkEdit extends ModelRigAddress {
 
 /** Resolve the source owner named by the caller and hold its asset lease only
  * during inspection or preparation. The editor owns authorization and commit. */
-async function withModelInventory<T>(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal,
+export async function withModelInventory<T>(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal,
   read: (target: NonNullable<ReturnType<typeof resolveTarget>>, inventory: ModelInventory) => T): Promise<T> {
   const target = resolveTarget(scene, address)
   if (!target) throw new Error('Choose an existing 3D source layer or project 3D scene.')
@@ -57,6 +58,7 @@ export function inspectModelIk(scene: ChronoScene, address: ModelRigAddress, sig
     })
     const instance = data.content?.instances[address.instanceId]
     return { ownerId: address.ownerId, instanceId: address.instanceId, assetRevision: inventory.revision, chains,
+      ...(instance?.rig?.ik.contacts && {contactCues:contactCues(instance.rig.ik.contacts)}),
       ik: structuredClone(instance?.rig?.ik ?? null), poseDriver: structuredClone(instance?.poseDriver ?? null) }
   })
 }

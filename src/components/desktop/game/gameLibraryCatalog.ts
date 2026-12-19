@@ -32,7 +32,7 @@ export const GAME_LIBRARY_ASSET_TYPES: Record<Asset['type'], string> = {
   image: 'Image', video: 'Video', audio: 'Audio', model3d: '3D model', font: 'Font', svg: 'SVG',
   spriteSheet: 'Sprite sheet', gif: 'GIF', lottie: 'Lottie', particlePlayback: 'Particle Playback',
   fluidPlayback: 'Fluid Playback', gasPlayback: 'Gas Playback',
-  meshDeformation: 'Mesh Deformation', meshSurfaceMask: 'Mesh Surface Mask',
+  meshDeformation: 'Mesh Deformation', meshSurfaceMask: 'Mesh Surface Mask', modelRenderSequence: '3D render sequence',
 }
 export type GameLibraryKind = keyof typeof GAME_LIBRARY_KIND
 export type GameLibraryFilterType = GameLibraryKind | `media/${Asset['type']}` | 'all'

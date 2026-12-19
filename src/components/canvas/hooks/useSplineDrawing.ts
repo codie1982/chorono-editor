@@ -19,7 +19,8 @@ import { useSplineStrokeDrawing } from '@/components/splineEdit/drawing/useSplin
 import { SplineLineDraft } from '@/components/splineEdit/drawing/SplineLineDraft'
 import type { SplineDrawPreview } from '@/components/splineEdit/drawing/SplineDrawPreview'
 import type { PointerGestureSample } from '../interactions/PointerGestureSession'
-import { defaultViewportCalibration, formatViewportLength } from '@/lib/geometry/guides/ViewportMeasurement'
+import { formatViewportLength } from '@/lib/geometry/guides/ViewportMeasurement'
+import { deviceCalibration } from '../guides/useViewportCalibration'
 import { L, M, Z } from '@/lib/geometry/PathCommand'
 import type { SnapResult } from '@/lib/snap/SnapCandidate'
 
@@ -169,7 +170,7 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const placed = translateSplineData(gen, spec.centerX, spec.centerY)
     const path = splineToPathDefinition(placed)
     setSplinePreview({ path })
-    const calibration = sceneRef.current?.editorGuides?.calibration ?? defaultViewportCalibration
+    const calibration = sceneRef.current?.editorGuides?.calibration ?? deviceCalibration()
     const format = (pixels: number) => formatViewportLength(pixels, calibration)
     // Primitives such as an arc or a star occupy only part of their drag box.
     // Measure the exact composition-space path passed to the preview renderer.

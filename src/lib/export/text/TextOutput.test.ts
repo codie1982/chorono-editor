@@ -1,3 +1,4 @@
+import { applicationBuildInfo } from '../../version/applicationBuildInfo'
 import {describe,expect,it,vi} from 'vitest'
 import {emptyScene,newRectLayer,newTimeline} from '../../defaults'
 import {OutputResources} from '../resources'
@@ -68,13 +69,13 @@ describe('owned text output',()=>{
     } finally { resources.dispose() }
   })
 
-  it('preserves existing editor/HTML/legacy-runtime bytes, exact metadata and final output lifetime',async()=>{
+  it('adds the editable source header and preserves HTML/legacy-runtime bytes, exact metadata and final output lifetime',async()=>{
     const scene=emptyScene(),resources=new OutputResources()
     scene.composition.id='Şişe <script> & 🧊';scene.layers=[newRectLayer()]
     for(const kind of ['editor-json','html','legacy-runtime-json'] as const){
       const pin=await acquireSceneText(scene,kind,{}, {resources})
       try{
-        const expected=kind==='editor-json'?JSON.stringify(scene,null,2):kind==='html'?exportHTML(scene).html:JSON.stringify(exportToRuntime(scene),null,2)
+        const expected=kind==='editor-json'?JSON.stringify({...scene,choronoSource:{version:1,kind:'2d',editorVersion:applicationBuildInfo.appVersion,documents:[{kind:'2d',id:'main'}],start:{kind:'2d',id:'main'}}},null,2):kind==='html'?exportHTML(scene).html:JSON.stringify(exportToRuntime(scene),null,2)
         expect(pin.value.text).toBe(expected);expect(pin.value.byteLength).toBe(new TextEncoder().encode(expected).length)
         expect(pin.value.lines).toBe(expected.split('\n').length);expect(resources.getSnapshot().residency.protectedBytes).toBeGreaterThan(0)
       }finally{pin.release()}

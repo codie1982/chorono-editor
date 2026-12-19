@@ -131,6 +131,14 @@ export class AssetIndex {
     return result
   }
 
+  /** Snapshot all referenced IDs, including unresolved sources and inactive paint. */
+  referencedIds(): Set<string> {
+    const ids = new Set(this.index.keys())
+    this.documentOwners.forEach((_, id) => ids.add(id))
+    if (this.backgroundId) ids.add(this.backgroundId)
+    return ids
+  }
+
   /** Background ownership is distinct from layer IDs, including inactive paint. */
   hasCompositionReference(assetId: string): boolean { return this.backgroundId === assetId }
 
@@ -145,6 +153,11 @@ export class AssetIndex {
     const ids: string[] = []
     ids.push(...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d), ...modifierAssetIds(layer))
     ids.push(...modelParticlePlaybackAssetIds(layer.model3d))
+    const sequence = layer.model3d?.boxView
+    if (sequence?.kind === 'sequence') {
+      ids.push(sequence.assetId)
+      if (sequence.mask && sequence.mask.assetId !== sequence.assetId) ids.push(sequence.mask.assetId)
+    }
     if (layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video') ids.push(layer.model3d.boxView.assetId)
     const styles = [...layerPaintStyles(layer), ...Object.values(layer.modifierStack?.source.kind === 'spline' ? layer.modifierStack.source.spline.subShapes : {}).flatMap(o => o.paint?.style ? [o.paint.style] : [])]
     for (const style of styles) {

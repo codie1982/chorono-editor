@@ -21,6 +21,8 @@ import type { ModelVector } from '@/lib/model3d/content/types'
 import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObject'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelNumber } from './ModelNumber'
+import { ModelOptimizeSettings } from './ModelOptimizeSettings'
+import type { OptimizeSettings } from '@/lib/model3d/modeling/optimize/native'
 import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
 import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
@@ -186,6 +188,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
           task={skinTask} boneId={resolveNativeBone(skinSource, skinBoneId).id} onBone={setSkinBoneId} onChange={source => patch({ source })} />
       </>}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} part={mode === 'Pattern' ? 'pattern' : mode === 'Placement' ? 'placement' : undefined} /></>}
+      {active.type === 'optimize' && <ModelOptimizeSettings object={object} id={active.id} settings={settings as OptimizeSettings} selection={selection} patch={patch}/>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} part={mode === 'Levels' ? 'levels' : mode === 'Creases' ? 'creases' : undefined} />}
       {active.type === 'mirror' && <ModelMirrorSettings object={object} id={active.id} settings={settings} measure={measure} tool={tool} onChange={patch} part={mode === 'Plane' ? 'plane' : mode === 'Seam' ? 'seam' : undefined} />}
       {active.type === 'xform' && (['translation', 'rotation', 'scale', 'pivot', 'gizmoRotation'] as const)

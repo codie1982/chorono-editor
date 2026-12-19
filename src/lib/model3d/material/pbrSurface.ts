@@ -1,3 +1,4 @@
+import { validToonSurface, type ToonSurface } from './toonSurface'
 import { DoubleSide, FrontSide, MeshPhysicalMaterial, MeshStandardMaterial, type Material } from 'three'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
 import { validMaterialGraph, type MaterialGraph } from './materialGraph'
@@ -7,6 +8,7 @@ import { evaluateMaterialStack, validMaterialStack, type MaterialNode } from './
  * Missing fields preserve the pre-material appearance of older scenes. Texture
  * references belong to the revision-bound imported material record instead. */
 export interface PbrSurfaceOptions {
+  toon?: ToonSurface
   emissiveColor?: string
   emissiveIntensity?: number
   alphaMode?: 'opaque' | 'mask' | 'blend'
@@ -44,6 +46,7 @@ export function validPbrSurface(surface: PbrSurface): boolean {
     && (surface.normalStrength === undefined || range(surface.normalStrength, 0, 4))
     && (surface.aoStrength === undefined || range(surface.aoStrength, 0, 4))
     && (surface.specular === undefined || range(surface.specular, 0, 1))
+    && (surface.toon === undefined || validToonSurface(surface.toon))
     && (surface.stack === undefined || validMaterialStack(surface.stack))
     && (surface.graph === undefined || validMaterialGraph(surface.graph))
 }
@@ -81,6 +84,9 @@ export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurf
     ...surface, specular: surface.specular ?? (baseline instanceof MeshPhysicalMaterial ? baseline.specularIntensity : undefined),
   }).output
   const composed = graph ?? evaluateMaterialStack(surface)
+  // GLTFExporter writes this per-material record to extras. Reset pooled copies too.
+  if (surface.toon) material.userData.choronoToon = {...surface.toon}
+  else delete material.userData.choronoToon
   material.color.set(composed.color)
   material.roughness = composed.roughness
   material.metalness = composed.metalness

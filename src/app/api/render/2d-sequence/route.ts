@@ -69,20 +69,22 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     assertLocalEditor(request, true)
-    if (request.headers.get('content-type') !== 'application/zip') throw new Error('PNG sequence ZIP required')
+    const delivery=request.headers.get('x-chorono-delivery')
+    if(delivery!==null&&!process.env.CHORONO_DESKTOP_SESSION)throw new Error('Desktop video delivery required.')
+    if (request.headers.get('content-type') !== (delivery!==null?'application/octet-stream':'application/zip')) throw new Error('PNG sequence ZIP required')
     const size = Number(request.headers.get('content-length'))
     if (!Number.isSafeInteger(size) || size < 64 || size > MAX_ARCHIVE) throw new Error('Sequence ZIP must be at most 128 MiB')
     const fps = Number(request.headers.get('x-chorono-fps'))
-    if (!Number.isInteger(fps) || fps < 1 || fps > 120) throw new Error('Invalid FPS')
+    if (!(delivery===null?Number.isInteger(fps):Number.isFinite(fps)) || fps < 1 || fps > 120) throw new Error('Invalid FPS')
     const intent = request.headers.get('x-chorono-intent')
-    if (intent !== 'still' && intent !== 'mp4') throw new Error('Invalid render output')
+    if (intent !== 'still' && intent !== 'mp4' && !(intent==='video'&&delivery!==null)) throw new Error('Invalid render output')
     const title = decodeURIComponent(request.headers.get('x-chorono-title') ?? '')
     if (!title.trim() || title.length > 160) throw new Error('Invalid sequence title')
     if (process.env.CHORONO_DESKTOP_SESSION) {
       const directory = process.env.CHORONO_INTEGRATED_RENDER
       if (!directory || !request.body) throw new Error('Integrated Chorono Render is unavailable.')
-      if (intent !== 'mp4') throw new Error('Use the built-in renderer for stills.')
-      return await finishIntegratedVideo(directory, request.body, size, title, fps, request.signal)
+      if (intent !== (delivery===null?'mp4':'video')) throw new Error('Use the built-in renderer for stills.')
+      return await finishIntegratedVideo(directory, request.body, size, title, fps, request.signal,delivery??undefined)
     }
     const record = await service()
     const metadata = Buffer.from(JSON.stringify({ title, fps })).toString('base64url')

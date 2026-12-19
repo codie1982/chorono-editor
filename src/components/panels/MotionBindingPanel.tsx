@@ -14,6 +14,7 @@ import type {
   ChronoScene, Binding, BindingSource, BindingTarget, BindingSourceType, BindingTargetType,
 } from '@/lib/types'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
+import { isFollowPathOffset } from '@/lib/path/followPathOffsets'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { newBinding } from '@/lib/defaults'
 import {
@@ -269,12 +270,11 @@ function TargetPicker({
   }
 }
 
+/** Restrict follower offsets to an assigned layer in both binding selectors. */
 function propertiesForLayer(scene: ChronoScene, layerId?: string) {
-  if (!layerId) return ANIMATABLE_PROPERTIES
   const layer = scene.layers.find((l) => l.id === layerId)
-  if (!layer) return ANIMATABLE_PROPERTIES
   return ANIMATABLE_PROPERTIES.filter(
-    (p) => isPropertyAnimatableOn(p, layer.type),
+    (p) => (!layer || isPropertyAnimatableOn(p, layer.type)) && (!isFollowPathOffset(p.path) || !!layer?.followPath?.pathLayerId),
   )
 }
 

@@ -24,8 +24,8 @@ export async function buildMediaTool(output) {
     await chmod(binary, 0o755)
   }
   const { stdout } = await run(binary, ['-hide_banner', '-encoders'])
-  if (!['libx264', 'libvpx-vp9'].every(codec => new RegExp(`\\b${codec}\\b`).test(stdout)))
-    throw new Error('The packaged FFmpeg must provide H.264 and VP9.')
+  if (!['libx264', 'libx265', 'libvpx-vp9', 'aac'].every(codec => new RegExp(`\\b${codec}\\b`).test(stdout)))
+    throw new Error('The packaged FFmpeg must provide H.264, H.265, VP9 and AAC.')
   return binary
 
   async function stage(original, target, entry) {

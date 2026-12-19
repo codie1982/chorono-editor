@@ -1,3 +1,4 @@
+import { appendMembers } from './commands-asset-collections'
 // ── Import Commands ───────────────────────────────────────────────────────────
 //
 // Atomic EditorCommands for all import types.
@@ -171,38 +172,29 @@ export function makeDeleteAssetCmd(
   }
 }
 
-// ── Move Asset to Collection Command ─────────────────────────────────────────
-
 /**
- * Moves an asset to a different collection.
- * Used by the Asset Library panel's drag-to-collection feature.
+ * Legacy import batches can attach one pending asset ID before registration.
+ * Interactive edits validate registered IDs through makeAssetCollectionCmd.
+ * Preserve a pre-existing membership when undoing a duplicate import.
  */
-export function makeAddAssetToCollectionCmd(
-  assetId: string,
-  collectionId: string,
-): EditorCommand {
+export function makeAddAssetToCollectionCmd(assetId: string, collectionId: string): EditorCommand {
+  let added = false
   return {
     label: 'Add to collection',
-    execute(scene: ChronoScene): ChronoScene {
-      const collections = scene.assetCollections ?? []
-      return {
-        ...scene,
-        assetCollections: collections.map(col => {
-          if (col.id !== collectionId) return col
-          if (col.assetIds.includes(assetId)) return col
-          return { ...col, assetIds: [...col.assetIds, assetId] }
-        }),
-      }
+    execute(scene) {
+      added = false
+      const assetCollections = (scene.assetCollections ?? []).map(collection => {
+        if (collection.id !== collectionId) return collection
+        const next = appendMembers(collection, [assetId])
+        added = next !== collection
+        return next
+      })
+      return !added && scene.assetCollections ? scene : { ...scene, assetCollections }
     },
-    undo(scene: ChronoScene): ChronoScene {
-      const collections = scene.assetCollections ?? []
-      return {
-        ...scene,
-        assetCollections: collections.map(col => {
-          if (col.id !== collectionId) return col
-          return { ...col, assetIds: col.assetIds.filter(id => id !== assetId) }
-        }),
-      }
+    undo(scene) {
+      if (!added) return scene
+      return { ...scene, assetCollections: scene.assetCollections?.map(collection => collection.id !== collectionId
+        ? collection : { ...collection, assetIds: collection.assetIds.filter(id => id !== assetId) }) }
     },
   }
 }

@@ -6,7 +6,8 @@ import type { Asset, ChronoScene } from '@/lib/types'
 import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
-import { makeDeleteGalleryImageCmd, makeDuplicateGalleryImageCmd, makeRenameGalleryImageCmd } from '@/lib/asset/imageDocument/galleryCommands'
+import { makeDuplicateGalleryImageCmd, makeRenameGalleryImageCmd } from '@/lib/asset/imageDocument/galleryCommands'
+import { makeRemoveUnusedAssetsCmd } from '@/lib/editor/commands-project-assets'
 import { resolveDocumentName } from '@/lib/editor/documentName'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import AssetThumbnail from '../panels/assets/AssetThumbnail'
@@ -26,6 +27,9 @@ interface TextureWorkspaceProps {
   layerTarget?: LayerTextureTarget
   surfaceMask?: { id: string; timeMs: number }
   embedded?: boolean
+  projectSave?: import('./ImageProjectSave').ImageProjectSave
+  requestProject?(): void
+  galleryTools?: import('@/components/desktop/DesktopDocumentGallery').GalleryTools
   /** A captured model binding and its painter, owned by the originating draft. */
   linkedEditor?: ReactElement
   viewSettings?: TextureViewSettings
@@ -44,7 +48,7 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, sharedImageIds, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, galleryTools, projectSave, requestProject, initialAsset, sharedImageIds, layerTarget, surfaceMask, meshTexture, embedded = false, viewSettings, linkedEditor, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
@@ -88,8 +92,7 @@ export function TextureWorkspace({
       if (editor.isTransactionActive()) return
       try {
         const history = editor.getCommittedHistory()
-        const otherScenes = history.workspace2D?.scenes.flatMap(scene => scene.history ? [scene.history.present] : [])
-        const command = makeDeleteGalleryImageCmd(history.present, asset.id, otherScenes)
+        const command = makeRemoveUnusedAssetsCmd(history, [asset.id])
         if (!confirm(`Delete “${asset.name}” from the image collection?`)) return
         editor.dispatchCommand(command)
         setRecentDelete({ name: asset.name, result: editor.getScene() })
@@ -132,7 +135,7 @@ export function TextureWorkspace({
   if (surfaceMask && editor) return <SurfaceMaskTextureView editor={editor} id={surfaceMask.id} initialTime={surfaceMask.timeMs} close={onClose} />
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
-    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget} viewSettings={viewSettings}
+    projectSave={layerTarget || meshTexture ? undefined : projectSave} asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget} viewSettings={viewSettings}
     preferSharedAsset={!!entry.asset && sharedImageIds?.has(entry.asset.id)}
     meshTexture={entry.asset?.id === meshTexture?.expectedAssetId ? meshTexture : undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
@@ -158,7 +161,7 @@ export function TextureWorkspace({
       }}>Undo</button>
     </p>}
   </>
-  if (embedded) return <div className={styles.startPage} onKeyDown={event => {
+  if (embedded && galleryTools) return <div className={styles.startPage} onKeyDown={event => {
     event.stopPropagation()
     if (!editor || creating || rename || event.defaultPrevented || editor.isTransactionActive() || event.altKey
       || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
@@ -174,11 +177,11 @@ export function TextureWorkspace({
         setSaved(false)
         setError('')
         setEntry({ draft })
-      }} /> : <TextureProjectGallery projects={projects} sources={sources} loading={loading} messages={messages} getActions={getActions}
+      }} /> : <TextureProjectGallery tools={galleryTools} projects={projects} sources={sources} loading={loading} messages={messages} getActions={getActions}
         focusNew={restoreNewFocus.current} onOpenPackage={() => input.current?.click()} onOpen={asset => {
           restoreNewFocus.current = false
           open(asset)
-        }} onNew={() => { restoreNewFocus.current = false; setCreating(true) }} />}
+        }} onNew={() => { if (requestProject) return requestProject(); restoreNewFocus.current = false; setCreating(true) }} />}
     {rename && !rename.signal.aborted && editor && <ProjectSceneNameDialog initialName={rename.asset.name} kind="image" rename
       onClose={() => setRename(undefined)} onSubmit={value => {
         if (rename.signal.aborted || editor.isTransactionActive()) return 'Finish the current project operation before renaming the image.'

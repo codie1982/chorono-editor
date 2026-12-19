@@ -12,6 +12,15 @@ export function MediaResourcesSection({ snapshot: s, query, onQuery }: {
 }) {
   const m = s.media
   return <>
+    <h3>3D models <span className={styles.badge}>Cache budget · estimated</span></h3>
+    <MetricList rows={[
+      ['Charged / limit', `${formatBytes(s.models.residency.chargedBytes)} / ${formatBytes(s.models.residency.maxBytes)}`],
+      ['Protected / reclaimable', `${formatBytes(s.models.residency.protectedBytes)} / ${formatBytes(s.models.residency.reclaimableBytes)}`],
+      ['Peak / pending', `${formatBytes(s.models.residency.peakBytes)} / ${formatBytes(s.models.residency.reservedBytes)}`],
+      ['Last request', s.models.admission ? formatBytes(s.models.admission.estimatedBytes) : 'None'],
+      ['Budget refusal / retry', `${s.models.admission?.reason ?? 'None'} / ${s.models.admission?.retry ?? 'none'}`],
+    ]} />
+    <p>These estimates share the editor budget. These values do not measure physical RAM or GPU memory.</p>
     <h3>Output preparation <span className={styles.badge}>Policy · jobs and retained output</span></h3>
     <MetricList rows={[
       ['Output jobs · active / queued',`${s.outputs.jobs.active} / ${s.outputs.jobs.queued}`],

@@ -1,4 +1,5 @@
 import type { ChronoScene, Layer } from '../../types'
+import { filmChoices } from '../../effects/film/fields'
 import { EFFECT_PARAMETER_PATH_PREFIX, effectParameterLimits } from '../../effects/EffectParameterChannels'
 import type { PluginEffect } from '../../types/effects'
 import type { MaskDefinition } from '../../types/mask'
@@ -27,7 +28,7 @@ export function canEditLayerEffects(layer: Layer): boolean {
 
 /** Retain a changed legacy effect's other fields. Validate only supplied
  * built-in parameters, using local pixels, ratios or CSS colors. */
-function effectPatch(type: string, params: Record<string, unknown> | undefined) {
+function effectPatch(scene: ChronoScene, type: string, params: Record<string, unknown> | undefined) {
   if (params === undefined) return {}
   if (!params || typeof params !== 'object' || Array.isArray(params) || !PLUGIN_EFFECT_TYPES.some(value => value === type))
     throw new Error('Use parameters of an installed 2D effect.')
@@ -35,7 +36,12 @@ function effectPatch(type: string, params: Record<string, unknown> | undefined) 
   for (const [key, value] of Object.entries(params)) {
     if (!Object.hasOwn(defaults, key)) throw new Error('Unknown effect parameter: ' + key)
     if (key === 'color') validateExpressionResult('color', value)
-    else if (key === 'blend') {
+    else if (key==='sourceId') {
+      if(typeof value!=='string'|| (value && !scene.layers.some(item=>item.id===value && item.type!=='audio' && !item.mesh2d?.spatial)))
+        throw Error('Choose a flat visual layer for the light source.')
+    } else if (filmChoices[key]) {
+      if(typeof value!=='string' || !filmChoices[key].includes(value)) throw Error('Invalid film effect option: '+key)
+    } else if (key === 'blend') {
       if (!['multiply', 'screen', 'overlay', 'color'].some(mode => mode === value)) throw new Error('Invalid Tint blend mode.')
     } else {
       const [min, max] = effectParameterLimits[key]
@@ -121,11 +127,11 @@ export function makeEditLayerEffectCmd(scene: ChronoScene, layerId: string, edit
     if (!PLUGIN_EFFECT_TYPES.some(type => type === edit.type)) throw new Error('Unknown 2D effect.')
     const initial = defaultEffectFor(edit.type, edit.id)
     next = [...rows, { ...initial, id: edit.id, enabled: edit.enabled ?? true,
-      params: { ...initial.params, ...effectPatch(edit.type, edit.params) } }]
+      params: { ...initial.params, ...effectPatch(scene, edit.type, edit.params) } }]
   } else if (edit.kind === 'update') {
     const row = rows[at]
     if (!row) throw new Error('Effect row no longer exists.')
-    const patch = effectPatch(row.type, edit.params)
+    const patch = effectPatch(scene, row.type, edit.params)
     const prefix = 'effectsChain.' + at
     for (const [key, value] of Object.entries(patch)) if (row.params[key] !== value) touched.push(prefix + '.params.' + key)
     if (edit.enabled !== undefined && edit.enabled !== row.enabled) touched.push(prefix + '.enabled')

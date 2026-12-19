@@ -15,6 +15,7 @@ export function primitiveSegmentChangeReason(data: Model3DData, object: Primitiv
   if (object.editPoly || stack?.baseMask || Object.keys(stack?.outputs ?? {}).length ||
     stack?.modifiers.some(({ type, settings }) => type === 'editPoly' || type === 'select' || type === 'skin'
       || type === 'uvwMap' && settings.scope !== undefined || type === 'mirror' && settings.clipping !== undefined
+      || type === 'optimize' && Array.isArray(settings.faceIds) && settings.faceIds.length > 0
       || type === 'subdivision' && Array.isArray(settings.edgeIds) && settings.edgeIds.length > 0))
     return 'This primitive has modifier selections, Skin, or output edits tied to its current segments.'
   if (data.textureSets?.sets.some(set => {

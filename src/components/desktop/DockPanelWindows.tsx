@@ -99,29 +99,34 @@ export function dockWindowSections({ layout, registry, panels, show, hide, reset
 }): ToolbarMenuSection[] {
   const panelGroups = new Map<string, ToolbarMenuSection['items'][number][]>()
   const timing = new Set(['timeline', 'curveEditor', 'dopeSheet', 'motionKeys', 'curveModifiers', 'motionBinding'])
-  const resources = new Set(['assets', 'particles', 'physicsSimulations', 'destruction', 'jobsBake', 'resourceMonitor', 'runtimePreview', 'player'])
+  const resources = new Set(['assets', 'particles', 'particleGraph', 'physicsSimulations', 'destruction', 'jobsBake', 'resourceMonitor', 'runtimePreview', 'modelPreview', 'player'])
   const windows: ToolbarMenuSection['items'][number][] = []
   registry.forEach(panel => {
     const essential = required.includes(panel.id)
     if (essential && !allowRequiredWindows) return
     const detached = panels.openWindows.some(({ id }) => id === panel.id)
     const present = !!findLeafOfPanel(layout, panel.id)
-    if (!essential || detached) {
+    if (!essential) {
       const category = !animation ? 'Panels' : timing.has(panel.id) ? 'Animation panels' : resources.has(panel.id) ? 'Preview, assets and simulation' : 'Editing and scene panels'
       const group = panelGroups.get(category) ?? []
       panelGroups.set(category, group)
       group.push({
         icon: <WelcomeIcon name="panel" size={15} />,
-        kind: 'action', label: detached ? `Focus ${panel.title} Window` : `${present ? 'Hide' : 'Show'} ${panel.title}`,
-        onSelect: () => detached ? panels.openWindow(panel) : present ? hide(panel.id) : show(panel.id),
+        kind: 'action', id: panel.id, label: panel.title, checked: present || detached,
+        onSelect: () => {
+          if (detached) panels.closeWindow(panel.id)
+          if (present || detached) hide(panel.id)
+          else show(panel.id)
+        },
       })
     }
+    if (detached) windows.push({ kind: 'action', id: 'focus:' + panel.id, label: `Focus ${panel.title} Window`, onSelect: () => panels.openWindow(panel) })
     if (panels.enabled) windows.push({
       icon: <WelcomeIcon name="viewport" size={15} />,
-      kind: 'action', label: detached ? `Dock ${panel.title}` : `Open ${panel.title} in Window`,
+      kind: 'action', id: 'window:' + panel.id, label: detached ? `Dock ${panel.title}` : `Open ${panel.title} in Window`,
       onSelect: () => {
         if (detached) { panels.closeWindow(panel.id); show(panel.id) }
-        else panels.openWindow(panel)
+        else panels.openWindow(panel, present ? undefined : () => show(panel.id))
       },
     })
   })

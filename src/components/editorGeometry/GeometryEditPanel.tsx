@@ -1,4 +1,5 @@
 'use client'
+import { MeshLayerTools } from './MeshLayerTools'
 import { MeshEditToolControls } from './MeshEditToolControls'
 
 import { MeshSpatialControls } from './MeshSpatialControls'
@@ -104,7 +105,7 @@ export default function GeometryEditPanel(props: GeometryEditPanelProps) {
         onSplineSourceBaked={editing ? props.onSplineSourceBaked : undefined} />
         : !layer || multiple ? <p className="text-gray-400">Select one layer to edit its geometry and modifiers.</p> : null}
       {!multiple && layer && <LayerScreenFilters layer={layer} onChange={props.onLayerChange} disabled={props.conversionDisabled} />}
-      {!multiple && layer && props.onQuickSelect && props.onEditEffect && <EffectStackRows layer={layer}
+      {!multiple && layer && props.onQuickSelect && props.onEditEffect && <EffectStackRows layer={layer} layers={props.getScene().layers}
         onEdit={operation => props.onEditEffect?.(layer.id, operation)} disabled={props.conversionDisabled}
         selectedId={props.quickSelection?.kind === 'effect' ? props.quickSelection.id : undefined}
         onSelect={id => props.onQuickSelect?.({ kind: 'effect', id })} />}
@@ -169,7 +170,9 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
   const mesh = layer.mesh2d!, hint = meshFaceSourceHint(layer)
   const faces = useMemo(() => new MeshFaceTopology(mesh.geometry, hint).faces, [mesh.geometry.topology, hint])
   const quads = faces.filter(face => face.kind === 'quad').length
-  const selection = props.meshSelection?.layerId === layer.id ? props.meshSelection : null
+  const selection = props.meshSelection?.layerId === layer.id
+    && (!props.editMode || props.meshSelection.mode === props.editMode.mode)
+    && props.meshSelection.topologyHash === mesh.geometry.topology.topologyHash ? props.meshSelection : null
   const [warning, setWarning] = useState('')
   const mode = props.editMode?.mode ?? selection?.mode ?? 'face'
   const modeLabel = MESH_EDIT_LEVELS.find(level => level.mode === mode)!.label
@@ -179,7 +182,9 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     () =>
       editing && selection?.mode === mode
         ? meshTopologyActions(layer, selection, props.getScene, props.dispatchCommand, setWarning, settings.splitPercent / 100, {
-          values: settings, armTargetWeld: changeSettings ? () => changeSettings({ targetWeld: !settings.targetWeld }) : undefined,
+          values: settings,
+          armAddVertex: changeSettings ? () => changeSettings({ addVertex: !settings.addVertex, targetWeld: false }) : undefined,
+          armTargetWeld: changeSettings ? () => changeSettings({ targetWeld: !settings.targetWeld, addVertex: false }) : undefined,
         }) : [],
     [editing, scene, layer, selection, mode, props.getScene, props.dispatchCommand, settings, changeSettings],
   )
@@ -207,8 +212,6 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
       ? resolveLayerWorldMatrix(layer, scene, props.editTime ?? 0, props.editOverrides)
       : Matrix2D.identity()
   const disabled = !!(props.conversionDisabled || layer.locked || layer.hidden || layer.frozen || layer.instanceOf)
-  const nouns = { point: 'Vertices', edge: 'Edges', face: 'Faces', border: 'Borders', object: 'Objects' }
-  const selectedNoun = nouns[props.editMode?.mode ?? selection?.mode ?? 'face']
   return <section aria-label="Mesh editing" className="space-y-3">
     {props.editMode && <div role="group" aria-label="Mesh selection mode" className="flex flex-wrap gap-1.5">
       {MESH_EDIT_LEVELS.map(({ mode, label, key }) => <EditIconButton key={mode} disabled={disabled}
@@ -222,13 +225,20 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
         }} />)}
     </div>}
     <div className="space-y-1 border-b border-gray-700 pb-3 text-gray-300" role="status" aria-label="Mesh component summary">
-      <p>{mesh.geometry.positions.length / 2} vertices · {faces.length} faces ({quads} quads · {faces.length - quads} triangles)</p>
       <p>{editing ? `${modeLabel} selection · ${selection?.selected ?? 0} selected · Move / Rotate / Scale` : 'Choose Vertex, Edge, Border, Face or Object.'}</p>
-      <p className="text-gray-400">Component transforms accumulate in Edit Mesh.</p>
     </div>
-    {editing && <MeshEditToolControls key={mode} mode={mode} actions={actions} settings={settings} onChange={changeSettings}
+    {editing && <MeshEditToolControls key={JSON.stringify([layer.id, mode, selection?.topologyHash, selection?.ids])}
+      mode={mode} actions={actions} settings={settings} onChange={changeSettings}
       selected={selection?.selected ?? 0} disabled={disabled}
       targetWeldSource={selection?.targetWeldSource} />}
+    <details className="space-y-2">
+      <summary className="min-h-8 cursor-pointer font-semibold">Mesh Information</summary>
+      <p>{mesh.geometry.positions.length / 2} vertices · {faces.length} faces ({quads} quads · {faces.length - quads} triangles)</p>
+      <p className="text-gray-400">Component transforms accumulate in Edit Mesh.</p>
+    </details>
+    {editing && selection && selection.selected === 1 && (mode === 'face' || mode === 'border') &&
+      <MeshLayerTools scene={scene} layerId={layer.id} selection={selection} faces={faces.length}
+        disabled={disabled} dispatch={props.dispatchCommand} warning={setWarning} />}
     {editing && center && localModel && selection?.modifierId && <ComponentLayoutControls count={groups.length}
       frame={frame} center={center} pivot={props.pivot} setPivot={props.setPivot} disabled={disabled} apply={action=>{
         try {

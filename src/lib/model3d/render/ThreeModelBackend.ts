@@ -6,9 +6,10 @@ import { modelFraming } from './modelFraming'
 import { BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelInspection, ModelResourceLookup } from '../inspection/types'
+import { DEFAULT_VIEWPORT_GRAPHICS, type ModelInspection, type ModelResourceLookup, type ModelViewportGraphics } from '../inspection/types'
 import { MAX_MODEL_BOX_SIDE, validateModelPlacement } from '../source/modelDefaults'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
+import { readFaceUvTriangles } from '../resources/readFaceUvTriangles'
 import { readModelUvLayouts, readModelUvMesh } from '../resources/readModelUvLayouts'
 import { ModelComposition } from './ModelComposition'
 import { sceneShadowsEnabled } from '../source/modelSceneObjects'
@@ -18,15 +19,29 @@ import { ModelClusteredPreview } from './ModelClusteredPreview'
 import { modelTextureImage } from './modelTextureImage'
 import { isExtendedCanvasContext } from '../../render/color/ExtendedCanvas'
 
-/** One lazy bounded WebGL2 renderer shared by prepared models. Each resource
+/** Prepared models share a lazy bounded WebGL2 renderer. Custom viewport
+ * preferences alone may need a second, budgeted context. Each resource
  * owns a mutable composition; source geometry/textures remain immutable and shared.
  * Draws settle synchronously. No playback timer or inspection state enters source.
  */
 export class ThreeModelBackend {
   private surface?: ModelGpuSurface
+  private viewportSurface?: ModelGpuSurface
   private users = 0
   private readonly worlds = new Set<ModelComposition>()
   private readonly sources = new WeakMap<Model3DResource, ModelPreparedSource>()
+
+  /** Pin viewport context attributes until the last resource closes. Multiple
+   * panes cannot invalidate each other's contexts. Camera thumbnails, boxed
+   * layers and final output always request the original default surface. */
+  private surfaceFor(graphics?: ModelViewportGraphics): ModelGpuSurface {
+    if (!graphics) return this.surface ??= new ModelGpuSurface()
+    if (this.viewportSurface) return this.viewportSurface
+    const shared = graphics.powerPreference === DEFAULT_VIEWPORT_GRAPHICS.powerPreference &&
+      graphics.antialias === DEFAULT_VIEWPORT_GRAPHICS.antialias
+    this.viewportSurface = shared ? (this.surface ??= new ModelGpuSurface()) : new ModelGpuSurface(graphics)
+    return this.viewportSurface
+  }
   /** Adopt parsed ownership; resource disposal destroys its poses before shared
    * trees. Metadata only escapes through inventory. Legacy direct adoption is
    * supported for tests/static callers without loader associations. */
@@ -64,6 +79,11 @@ export class ThreeModelBackend {
         } catch (error) { pose.dispose(); throw error }
       },
       inspector: {
+        jointSockets: (data, links, lookup) => {
+          configure(data, 1, 1, lookup)
+          return links.map(link => world.jointWorld(link))
+        },
+        projectJoint:(data,link,w,h,lookup)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h)},
         projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
         pickUvFace: (data, target, x, y, w, h, view, lookup) => {
@@ -138,6 +158,13 @@ export class ThreeModelBackend {
         const bind = mesh && importedRigTopology(mesh.geometry)?.mesh
         return guide && bind ? { guide, bind } : undefined
       },
+      readFaceUvTriangles: async (instance, materialId, headId, signal) => {
+        if (disposed) throw Error('3D resource lease has expired.')
+        if(instance.revision!==source.inventory.revision) throw Error('The model revision changed. Reload the selected slot.')
+        const triangles = await readFaceUvTriangles(root, instance, materialId, headId, signal)
+        if (disposed) throw Error('3D resource lease has expired.')
+        return triangles
+      },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),
       textureSource: textureIndex => {
@@ -182,7 +209,7 @@ export class ThreeModelBackend {
           && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
         const livePixels = live ? world.withRenderView((scene, camera) =>
           clustered.draw(scene, camera, w, h, { exposure, shadows, environment: intensity }), lighting) : null
-        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, utilityDisplay ? 1 : exposure, !utilityDisplay && intensity > 0, (renderer, studio) => {
+        const pixels = livePixels ?? this.surfaceFor(inspection?.viewportGraphics).draw(w, h, utilityDisplay ? 1 : exposure, !utilityDisplay && intensity > 0, (renderer, studio) => {
           renderer.shadowMap.enabled = shadows
           world.draw(renderer, studio, intensity, lighting)
         }, extendedRange)
@@ -206,6 +233,8 @@ export class ThreeModelBackend {
         if (disposed) return
         disposed = true; placements.forEach(release => release()); clustered.dispose(); world.dispose(); this.worlds.delete(world); this.worlds.forEach(w => w.releaseSource(source)); this.sources.delete(resource); disposeModelTrees(allScenes, extras)
         if (--this.users === 0) {
+          if (this.viewportSurface !== this.surface) this.viewportSurface?.dispose()
+          this.viewportSurface = undefined
           this.surface?.dispose()
           this.surface = undefined
         }

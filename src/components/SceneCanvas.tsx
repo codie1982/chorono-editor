@@ -1,4 +1,5 @@
 'use client'
+import { EmissionHandles } from './particles/EmissionHandles'
 import { pickParticle } from '@/lib/particles/adapters/ParticleFrameGeometry'
 import { FootContactOverlay } from './rig2d/FootContactOverlay'
 import { BoneViewport, type BoneAuthoring } from './rig2d/BoneViewport'
@@ -7,18 +8,22 @@ import { hasSpatial25D } from '@/lib/depth25d/SpatialFrame'
 import { modifierEditsInputSpline } from '@/lib/modifiers/ModifierStackService'
 import { transformAxisFrame, type TransformSpace } from '@/lib/canvas/math/transformAxes'
 import { booleanOwner } from '@/lib/editor/boolean/operationPlan'
-import { projectBooleanOperations } from '@/lib/booleanOperations/projectOperations'
+import { useCanvasInspection } from './canvas/hooks/useCanvasInspection'
 import { useEditorDisplayAvailable } from '@/components/editorDisplay/useEditorDisplay'
-import { useModelCamera } from './canvas/model3d/useModelCamera'
+import { JointLinkControls } from './canvas/model3d/JointLinkControls'
+import { projectJointLinks } from '@/lib/model3d/animation/jointLink'
+import { modelResourceLookup } from '@/lib/model3d/inspection/modelResourceLookup'
+import { prepareRenderFrame } from '@/lib/render/prepareRenderFrame'
+import { ModelBoxViewControls, type ModelPreviewControls } from './canvas/model3d/ModelPreviewPanel'
+import { isModelBoxLocked } from '@/lib/model3d/source/modelBoxSizing'
 import { detailUnavailableReason, hasItemDetailEntry } from '@/lib/editor/detail'
-import { ModelCameraToolbar } from './canvas/model3d/ModelCameraToolbar'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { useRef, useEffect, useCallback, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { AnimatableValue, Asset, ChronoScene, Layer, BezierPath, Timeline } from '@/lib/types'
 import type { TimelineGhostSettings } from '@/lib/types/editor'
-import { projectFrameFonts, projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
+import { projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
 import { materializeRenderScene } from '@/lib/render/materializeOverrides'
 import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 import { hitTestLayer, hitTestLayersAt, type AssetElementMap } from '@/lib/renderer'
@@ -41,6 +46,7 @@ import type { PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
 import type { ViewportKeyframeOptions } from '@/lib/editor/viewportKeyframes'
 import type { ViewportRecordClock } from '@/lib/editor/viewportRecording'
 import type { SnapSettingsHook } from '@/app/hooks/useSnapSettings'
+import { usePrecisionInteraction } from './canvas/controls/usePrecisionInteraction'
 import MotionPathOverlay from './MotionPathOverlay'
 import { ArrayViewportOverlay } from './array/ArrayViewportOverlay'
 import type { ArrayAuthoringController } from './array/useArrayAuthoring'
@@ -50,6 +56,8 @@ import { evaluateTrajectoryFrame, prepareTrajectoryContext } from '@/lib/timelin
 import ViewportPerformanceOverlay from './resources/ViewportPerformanceOverlay'
 import PathGuideOverlay from './PathGuideOverlay'
 import PathEditOverlay from './PathEditOverlay'
+import { canEditPathPoints } from '@/lib/path/editablePath'
+import { PathPointTools } from './canvas/controls/PathPointTools'
 import type { SplineDrawResult } from './splineEdit/drawing/drawingCommand'
 import { SplineDrawingOverlay } from './splineEdit/drawing/SplineDrawingOverlay'
 import { splinePenCursor } from './splineEdit/drawing/splinePenCursor'
@@ -171,6 +179,8 @@ import type { ShortcutContext } from '@/lib/shortcuts'
 import { getProjectAssetDrag, hasProjectAssetDrag, type ProjectAssetDrag } from './desktop/projectAssetDrag'
 import { acceptTextureDrag, droppedTexture } from './panels/assets/textureAssetDrag'
 import { setMesh2DTexture } from '@/lib/mesh2d'
+import { MeshLatticeOverlay } from './canvas/mesh2d/MeshLatticeOverlay'
+import type { LatticeEditor } from './editorGeometry/latticeDraft'
 import { Mesh2DTextureOverlay } from './canvas/mesh2d/Mesh2DTextureOverlay'
 import { PhysicsViewportOverlay } from './physics/PhysicsViewportOverlay'
 import { DestructionViewportOverlay } from './destruction/DestructionViewportOverlay'
@@ -339,6 +349,8 @@ interface Props {
   recordClock?: ViewportRecordClock
   /** Initial visibility of the paused selection’s read-only motion path. */
   showMotionPathByDefault?: boolean
+  /** Disable zoom-based group simplification in the live 2D viewport. */
+  fullDetail2D?: boolean
   onMotionPathVisibilityChange?: (visible: boolean) => void
   /** Show the recording frame whenever REC is armed, including while paused. */
   recordArmed?: boolean
@@ -348,6 +360,7 @@ interface Props {
   helperPlacementRequest?: HelperPlacementRequest
   onHelperPlacementHandled?(request: HelperPlacementRequest): void
   /** Registry-owned UV row selected by the inspector while Texture is active. */
+  latticeEditor?: LatticeEditor
   meshUVModifierId?: string
   meshTextureEditing?: boolean
   meshUVKeyframing?: ViewportKeyframeOptions
@@ -360,7 +373,9 @@ interface Props {
   onAddEffect?(layerId: string, type: PluginEffectType): void
   quickStackTarget?: { kind: 'effect' | 'geometry'; id: string }
   onClearQuickStackTarget?(): void
+  onEmitterChange?: (layer: Layer) => void
   onQuickAppearanceChange?: (layer: Layer) => void
+  modelPreview?: ModelPreviewControls
   /** Fullscreen toggle — when provided, FitMenu shows an "⛶ Fullscreen
    *  canvas" item and reflects the current state. */
   fullscreen?: boolean
@@ -414,6 +429,7 @@ interface Props {
   /** BL-67 — When set, all path layers are drawn as dashed pickable overlays
    *  and a click on one assigns it as the target layer's followPath. */
   pathPickMode?: { targetLayerId: string } | null
+  onFinishPath?(cancel: boolean): void
   /** BL-67 — Called when the user clicks a path in pick mode. */
   onAssignPath?: (targetLayerId: string, pathLayerId: string) => void
   /** BL-67 — Called when the user presses Escape (or clicks outside) to leave pick mode. */
@@ -438,7 +454,6 @@ interface Props {
    * until a canvas placement commits. Repeat drawing supplies a fresh template
    * after each commit; paths/splines keep their dedicated tools. */
   shapePlacementLayer?: Layer | null
-  shapePlacementHint?: { x: number; y: number }
   /** A committed ID selects the new shape and may rearm a fresh template;
    * no ID means cancelled placement. Never reuse an already committed ID. */
   onShapePlacementComplete?: (id?: string) => void
@@ -472,22 +487,23 @@ export default function SceneCanvas({
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap, viewPreferences,
   onSelectByGeometry, selectionContainMode = 'touching', selectionStyle = 'box', transformSpace = 'scene',
-  viewportHelpersHost, helperPlacementRequest, onHelperPlacementHandled, meshUVModifierId, meshTextureEditing, meshUVKeyframing,
+  viewportHelpersHost, helperPlacementRequest, onHelperPlacementHandled, latticeEditor, meshUVModifierId, meshTextureEditing, meshUVKeyframing,
   meshUVDraft, onCommitMeshUVDraft, onExitMeshTexture,
   onAddEffect, onEditEffect, onEditMask, quickStackTarget, onClearQuickStackTarget,
-  fullscreen, showMotionPathByDefault, onMotionPathVisibilityChange, recordArmed, recordDuringPlayback, onQuickAppearanceChange, onToggleFullscreen,
+  fullscreen, showMotionPathByDefault, fullDetail2D, onMotionPathVisibilityChange, recordArmed, recordDuringPlayback, onEmitterChange, onQuickAppearanceChange, modelPreview, onToggleFullscreen,
   menuHandlers, onAfterLayerCommit, onAfterCloneDrag, buildLayerCommitCommands, planTransform, manualTimelineId, recordClock,
   contentInspection = false,
   onEditContent, onIsolateContent,
   ghostSettings, selectedTimeline,
   selectedKeyframeIds, onSelectKeyframes, onSeekKeyframe, onMotionEditingChange, onEditMotionTiming, motionControlsHost, onOpenMotionControls,
-  arrayAuthoring, shapePlacementLayer = null, shapePlacementHint, onShapePlacementComplete, bonePlacement,
+  arrayAuthoring, shapePlacementLayer = null, onShapePlacementComplete, bonePlacement,
   physicsOverlay, onPhysicsBondSelect, destructionPreview, destructionFragmentPickIds, destructionGuides, destructionSplineGuide,
   fractureGuideDrawing, finishFractureGuideToken,
-  pathPickMode = null, onAssignPath, onExitPathPickMode,
+  pathPickMode = null, onAssignPath, onExitPathPickMode, onFinishPath,
   splinePointAuthoring, splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, meshSelection, onMeshSelectionChange, skinSelectionMode, onExitSkinSelection, meshEditTools = defaultMeshEditTools, onMeshEditToolsChange, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
 }: Props) {
   const [hoveredPickPathId, setHoveredPickPathId] = useState<string | null>(null)
+  const [trajectorySource, setTrajectorySource] = useState<string | null>(null)
   const canvasRef    = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
@@ -502,6 +518,7 @@ export default function SceneCanvas({
   // the editor-side mirror of CanvasRenderer's renderMode='preview'.
   const displayAvailable = useEditorDisplayAvailable()
   const hideEditorUI = !!previewMode || (!!isPlaying && !recordDuringPlayback) || !displayAvailable
+  const previewedSourceId = hideEditorUI || isPlaying || pathPickMode ? null : trajectorySource
   const [transformWarning, setTransformWarning] = useState<string | null>(null)
   const [meshUVPreview, setMeshUVPreview] = useState<ReadonlyMap<string, AnimatableValue>>()
   const meshUVPose = useMemo(() => {
@@ -510,7 +527,11 @@ export default function SceneCanvas({
     return new Map([...Array.from(meshUVDraft ?? []), ...Array.from(meshUVPreview)])
   }, [hideEditorUI, meshUVDraft, meshUVModifierId, meshUVPreview, toolMode])
   const [offArtboardDiagnostic, setOffArtboardDiagnostic] = useState('')
-  const [pivotMode, setPivotMode] = useState<'selectionCenter' | 'active'>('selectionCenter')
+  const [pivots, setPivots] = useState<Record<TransformSpace, 'selectionCenter' | 'active' | 'individual'>>({
+    scene: 'selectionCenter', local: 'individual',
+  })
+  const pivotMode = pivots[transformSpace]
+  const setPivotMode = (mode: typeof pivotMode) => setPivots(previous => ({ ...previous, [transformSpace]: mode }))
   const [localMotionPath, setLocalMotionPath] = useState(showMotionPathByDefault ?? false)
   const showMotionPath = onMotionPathVisibilityChange ? !!showMotionPathByDefault : localMotionPath
   const toggleMotionPath = () => (onMotionPathVisibilityChange ?? setLocalMotionPath)(!showMotionPath)
@@ -552,8 +573,9 @@ export default function SceneCanvas({
   const viewportProjection = editor.viewportProjection ?? (scene.composition.depth25d?.enabled?'perspective':'flat2d')
   const inspectionScene = useMemo(()=>depth25DInspectionScene(displayScene,viewportProjection),[displayScene,viewportProjection])
   const spatialView = hasSpatial25D(inspectionScene)
-  const geometryScene = useMemo(() => projectFrameFonts(projectBooleanOperations(inspectionScene), assets.fonts), [inspectionScene, assets])
-  const geometryOverrides = useMemo(() => overrides && projectFrameFontOverrides(scene, overrides, assets.fonts), [scene, overrides, assets])
+  const { linkedPreview, geometryScene, geometryOverrides } = useCanvasInspection(
+    scene, inspectionScene, timeMs, overrides, assets, hideEditorUI,
+  )
   const meshFrameQuery = useMemo(() => ({ meshDeformations: assets.meshDeformations, particleFrames: assets.particleFrames }), [assets])
   const geometrySceneRef = useRef(geometryScene)
   useEffect(() => { geometrySceneRef.current = geometryScene }, [geometryScene])
@@ -573,7 +595,8 @@ export default function SceneCanvas({
   // re-created every settings change (drag handlers run thousands of times).
   // Naming kept ("master/grid/objects/...") so the algorithm below didn't
   // need to be rewritten when the source moved up the tree.
-  const snapSettings = snap.settings
+  const { effective: snapSettings, ids: snapLayerIds, kinds: geometryKinds } =
+    usePrecisionInteraction(snap, containerRef, displayScene.layers, hideEditorUI, editor.getDocumentSignal())
   const snapEnabled   = snapSettings.enabled
   const snapToGridOn  = gridSnappingEnabled(snapSettings)
   const snapToObjects = snapSettings.targets.objects
@@ -591,19 +614,19 @@ export default function SceneCanvas({
     if (!snapEnabled || hideEditorUI || arrayEditing) return { canvasWidth: width, canvasHeight: height, otherLayers: [] }
     return prepareSceneSnapContext(geometryScene, timeMs, geometryOverrides,
       placingShape && shapePlacementLayer ? [shapePlacementLayer.id] : Array.from(selectedLayerIds?.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : []),
-      snapToObjects || snapToPoints ? new Set(displayScene.layers.map(layer => layer.id)) : new Set())
+      snapToObjects || snapToPoints || geometryKinds.length ? snapLayerIds : new Set(), false, false, geometryKinds)
   }, [geometryScene, timeMs, geometryOverrides, selectedLayerIds, selectedLayerId, placingShape, shapePlacementLayer?.id,
-    displayScene.layers, snapEnabled, hideEditorUI, arrayEditing, width, height, snapToObjects, snapToPoints])
+    snapLayerIds, geometryKinds, snapEnabled, hideEditorUI, arrayEditing, width, height, snapToObjects, snapToPoints])
   /** Physical pointer remains unchanged; tools and editor feedback consume the
    * same nearest composition-space target at the actual CSS viewport scale. */
-  const resolvePointerSnap = useCallback((point: { x: number; y: number }) => {
+  const resolvePointerSnap = useCallback((point: { x: number; y: number }, excludedHelperIds?: ReadonlySet<string>, origin?: { x: number; y: number }) => {
     const canvas = canvasRef.current, rect = canvas?.getBoundingClientRect()
-    return engineRef.current!.resolvePoint(point, { ...pointerSnapContext,
+    return engineRef.current!.resolvePoint(point, { ...pointerSnapContext, excludedHelperIds, origin,
       zoom: rect && canvas?.width ? rect.width / canvas.width : zoom })
   }, [pointerSnapContext, zoom, snapSettings])
   const shapePlacement = useShapePlacement({ template: shapePlacementLayer,
     active: placingShape && !hideEditorUI && !arrayEditing, editor, canvasRef,
-    resolveSnap: resolvePointerSnap,
+    resolveSnap: (point, origin) => resolvePointerSnap(point, undefined, origin),
     onComplete: id => onShapePlacementComplete?.(id), onWarning: setTransformWarning })
   const snapRef = useRef({
     master: snapEnabled, grid: snapToGridOn, objects: snapToObjects,
@@ -763,12 +786,17 @@ export default function SceneCanvas({
   // Use the displayed pose for viewport overlays and selection, including a
   // drag preview that has yet to commit its source transform.
   const displayOverrides = useMemo(() => {
+    if (linkedPreview && !dragOverrides.size) return linkedPreview.overrides
     const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
     if (dragOverrides.size === 0) return frame
     const merged: OverrideMap = new Map(frame)
     dragOverrides.forEach((value, key) => merged.set(key, value))
+    if (linkedPreview) {
+      const preview = prepareRenderFrame(inspectionScene, timeMs, merged)
+      return projectJointLinks(preview.scene, timeMs, preview.overrides, modelResourceLookup(assets)).overrides
+    }
     return merged
-  }, [overrides, scene, timeMs, dragOverrides])
+  }, [overrides, scene, timeMs, dragOverrides, linkedPreview, inspectionScene, assets])
 
   const frameGeometryOverrides = useMemo(() => projectFrameFontOverrides(scene, displayOverrides, assets.fonts), [scene, displayOverrides, assets])
   const canInspectAppliedFracture = !hideEditorUI && !isPlaying && viewportProjection === 'flat2d' && !contentInspection
@@ -783,8 +811,6 @@ export default function SceneCanvas({
   }, [canInspectAppliedFracture, showFragmentColors, appliedFracture, destructionFragmentPickIds])
 
   // ── Core transform/drag engine (move/resize/rotate/scale/anchor/path/spline) ─
-  const snapLayerIds = useMemo(() => displayScene === scene ? undefined
-    : new Set(displayScene.layers.filter(layer => !layer.hidden).map(layer => layer.id)), [displayScene, scene])
   const { dragRef, startDrag, snapPoint: dragSnapPoint } = useCanvasDrag({
     snapLayerIds,
     canvasRef, compositionRef, sceneRef, editorRef, snapRef, engineRef, guidesRef,transformSpace,
@@ -796,15 +822,17 @@ export default function SceneCanvas({
   })
 
   // ── Pen tool / path editing (anchors, handles, segment insert, close) ─────
-  const { tryStartPathEdit } = usePathEdit({ editorRef, sceneRef, dragRef, startDrag, toolMode,
+  const pen = usePathEdit({ editorRef, sceneRef, dragRef, startDrag, toolMode, selectedId: selectedLayerId,
+    gridStep: snapEnabled ? snapToGridOn ? gridSize : snapToPixel ? 1 : 0 : 0,
     timeMs, overrides, zoom })
+  const { tryStartPathEdit } = pen
 
 
   // ── BL-73 Spline drawing tools (box-drag primitives + multi-click line) ──
   const splineDrawSnapContext = useMemo(() => toolMode === 'spline-draw' && snapEnabled
-    ? prepareSceneSnapContext(geometryScene, timeMs, geometryOverrides, [], new Set(displayScene.layers.map(layer => layer.id)), snapSettings.targets.vertex)
+    ? prepareSceneSnapContext(geometryScene, timeMs, geometryOverrides, [], snapLayerIds, snapSettings.targets.vertex, false, geometryKinds)
     : { canvasWidth: width, canvasHeight: height, otherLayers: [] },
-  [toolMode, snapEnabled, geometryScene, timeMs, geometryOverrides, displayScene.layers, snapSettings.targets.vertex, width, height])
+  [toolMode, snapEnabled, geometryScene, timeMs, geometryOverrides, snapLayerIds, geometryKinds, snapSettings.targets.vertex, width, height])
   const resolveSplineDrawSnap = useCallback((point: { x: number; y: number }) => engineRef.current!.resolvePoint(point,
     { ...splineDrawSnapContext, zoom: canvasRef.current ? canvasRef.current.getBoundingClientRect().width / width : zoom }), [splineDrawSnapContext, width, zoom])
   const { splinePreview, snappedPoint: splineSnappedPoint, onSplineDrawHover, onSplineDrawPointerDown, onSplineDrawContextMenu } = useSplineDrawing({
@@ -873,7 +901,7 @@ export default function SceneCanvas({
     const copy=cloneMode??resolveCloneDragMode(event)
     if(spatial && copy){setTransformWarning('Use Copy or Instance before moving in Perspective; copy-drag is available in Flat view.');return}
     const prepared = spatial ? preparePerspectiveMoveTargets(viewScene,ids,timeMs,overrides,activeId)
-      : prepareTransformTargets(viewScene,ids,timeMs,overrides,{activeId,pivotMode})
+      : prepareTransformTargets(viewScene,ids,timeMs,overrides,{activeId,pivotMode,transformSpace})
     if(!prepared.ok){setTransformWarning(prepared.reason);return}
     const primary=prepared.activeTarget
     event.preventDefault();setTransformWarning(null);editor.beginTransaction()
@@ -909,11 +937,7 @@ export default function SceneCanvas({
   }, [panMode, editor, hideEditorUI, motionEditing, arrayEditing, selectedLayerIds, selectedLayerId, onSelectLayer, beginMoveForSelection, cancelPan,
     geometryScene, timeMs, geometryOverrides])
 
-  const modelCamera = useModelCamera(scene, selectedLayerId, editor,
-    !hideEditorUI && (!selectedLayerIds || selectedLayerIds.size === 1) && !motionEditing && !arrayEditing && !placingShape && !panMode && (toolMode === 'select' || toolMode === 'move'), setTransformWarning)
-
   const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (modelCamera.begin(e)) return
     // One bounded routing record per down distinguishes an ignored start from
     // a session that actually began and was later cancelled. No scene is copied.
     interactionTrace.recordEvent('viewport', 'pointer-down', { pointerId: e.pointerId, button: e.button,
@@ -1033,7 +1057,7 @@ export default function SceneCanvas({
       return
     }
 
-    if (selectedLayer && selectedLayer.type === 'path' && selectedLayer.path && !selectedLayer.locked) {
+    if (selectedLayer && canEditPathPoints(selectedLayer, toolMode === 'pen')) {
       if (!spatialView && tryStartPathEdit(selectedLayer, cx, cy, e)) return
     }
 
@@ -1099,7 +1123,7 @@ export default function SceneCanvas({
     editor, startDrag, panMode, beginPan, selectedLayerId, selectedLayerIds, previewMode, meshFrameQuery,
     onLayerClickInPreview, toolMode, onSelectByGeometry, beginSelectionDrag, tryStartPathEdit,
     pathPickMode, onExitPathPickMode, onPickSurfaceSource, splineDrawKind, onSplineDrawPointerDown, zoom,
-    beginMoveForSelection, layerIndex, directFractureHits, splineViewport, motionEditing, arrayEditing, arrayAuthoring?.close, placingShape, shapePlacement.begin, cancelPan, modelCamera,
+    beginMoveForSelection, layerIndex, directFractureHits, splineViewport, motionEditing, arrayEditing, arrayAuthoring?.close, placingShape, shapePlacement.begin, cancelPan,
     regionSelectionEnabled, regionStyle, hideEditorUI, geometryEditing, meshEditModifierId, transformSpace, meshComponents,spatialVertices])
 
   // ── Handle pointerdown → start resize ────────────────────────────────────
@@ -1110,6 +1134,7 @@ export default function SceneCanvas({
     e.preventDefault()
     const layer = scene.layers.find((l) => l.id === selectedLayerId)
     if (!layer) return
+    if (isModelBoxLocked(layer)) return
     const textSize = layer.type === 'text' && layer.text ? syncTextLayerSize(layer, scene.assets).size : undefined
     if (!layer.size && !textSize) return
     const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), [layer.id], timeMs, overrides)
@@ -1194,7 +1219,7 @@ export default function SceneCanvas({
     e.stopPropagation()
     e.preventDefault()
     const ids = selectedLayerIds?.size ? Array.from(selectedLayerIds) : [selectedLayerId]
-    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode })
+    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode, transformSpace })
     if (!prepared.ok) { setTransformWarning(prepared.reason); return }
     const primary = prepared.activeTarget
     if (!primary) return
@@ -1215,7 +1240,7 @@ export default function SceneCanvas({
     event.stopPropagation()
     event.preventDefault()
     const ids = selectedLayerIds?.size ? Array.from(selectedLayerIds) : [selectedLayerId]
-    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode })
+    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode, transformSpace })
     if (!prepared.ok) { setTransformWarning(prepared.reason); return }
     const resolveBounds = createLayerWorldBoundsResolver(geometryScene, timeMs, geometryOverrides, meshFrameQuery)
     const bounds = prepared.targets.reduce<PathBounds | null>((value, target) => {
@@ -1231,11 +1256,12 @@ export default function SceneCanvas({
     editor.beginTransaction()
     dragRef.current = { kind: 'scaleAxis', layerId: primary.id, originalLayer: primary.originalLayer,
       axis: 'both', startClientX: event.clientX, startClientY: event.clientY,
-      targets: prepared.targets, pivotX: resize.pivot.x, pivotY: resize.pivot.y,
+      targets: prepared.targets, pivotX: prepared.pivot.x, pivotY: prepared.pivot.y,
+      axisFrame: transformAxisFrame(transformSpace, primary.worldMatrix),
       selectionResize: { bounds, handle } }
     startDrag(event)
   }, [scene, viewportProjection, geometryScene, geometryOverrides, timeMs, overrides, selectedLayerId, selectedLayerIds,
-    pivotMode, editor, dragRef, startDrag, meshFrameQuery])
+    pivotMode, transformSpace, editor, dragRef, startDrag, meshFrameQuery])
 
   // ── Preview-mode drag (fires dragStart/Move/End on draggable layers) ──────
   const { beginPreviewDrag } = usePreviewDrag({
@@ -1255,7 +1281,7 @@ export default function SceneCanvas({
     const pointer = { x: (e.clientX - rect.left) * width / rect.width,
       y: (e.clientY - rect.top) * height / rect.height }
     const ids = selectedLayerIds?.size ? Array.from(selectedLayerIds) : [selectedLayerId]
-    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode })
+    const prepared = prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), ids, timeMs, overrides, { activeId: selectedLayerId, pivotMode, transformSpace })
     if (!prepared.ok) { setTransformWarning(prepared.reason); return }
     const primary = prepared.activeTarget
     if (!primary) return
@@ -1275,7 +1301,7 @@ export default function SceneCanvas({
       gesture, targets: prepared.targets,
     }
     startDrag(e)
-  }, [scene, inspectionScene, viewportProjection, timeMs, overrides, selectedLayerId, selectedLayerIds, editor, dragRef, startDrag, width, height, pivotMode])
+  }, [scene, inspectionScene, viewportProjection, timeMs, overrides, selectedLayerId, selectedLayerIds, editor, dragRef, startDrag, width, height, pivotMode, transformSpace])
 
   // ── Render canvas (scene + ghost / onion-skin overlay) ────────────────────
   const paintDraft = useGradientPreview()
@@ -1292,7 +1318,8 @@ export default function SceneCanvas({
     return paintDraft && !hideEditorUI ? previewSceneGradient(inspectionScene, paintDraft, selectedLayerId) : inspectionScene
   }, [modifierPreviewScene, viewportProjection, paintDraft, hideEditorUI, inspectionScene, selectedLayerId])
   useCanvasRenderer(canvasRef, {
-    viewportRef: containerRef, viewportScale: zoom, viewportKey: `${zoom}:${pan.x}:${pan.y}`,
+    viewportRef: containerRef, viewportScale: fullDetail2D ? undefined : zoom, viewportKey: `${zoom}:${pan.x}:${pan.y}`,
+    previewedSourceId, modelPreview: modelPreview?.settings,
     scene: canvasScene, timeMs, selectedLayerId, selectedLayerIds, assets,
     snapEnabled, snapToGridOn, gridSize, gridVisible: snapSettings.grid.visible, gridInFront, gridColor: snapSettings.grid.color,
     meshTrianglesVisible: showMeshTriangles && !meshComponents.active,
@@ -1380,7 +1407,7 @@ export default function SceneCanvas({
   // BL-66 — during playback / preview ALL gizmos are suppressed (editor chrome).
   // Gating the whole object here means showFrame (depends on gizmo.frame) and
   // every axis/ring/anchor handle below collapse to false in one place.
-  const gizmo = hideEditorUI || !!editingTextId || motionEditing || arrayEditing || placingShape || modelCamera.active || geometryEditing || drawingBone ? {
+  const gizmo = hideEditorUI || !!editingTextId || motionEditing || arrayEditing || placingShape || geometryEditing || drawingBone ? {
     frame: false, resize: false, cornerRot: false, ring: false,
     axisMove: false, axisScale: false, anchor: false,
   } : {
@@ -1397,8 +1424,8 @@ export default function SceneCanvas({
     : { x: 0, y: 0 }
   const multiPreparation = useMemo(() => !hideEditorUI && selectedLayerIds && selectedLayerIds.size > 1
     ? prepareTransformTargets(depth25DInspectionScene(scene,viewportProjection), selectedLayerIds, timeMs, displayOverrides,
-      { activeId: selectedLayerId ?? undefined, pivotMode }) : null,
-  [scene, viewportProjection, selectedLayerIds, selectedLayerId, timeMs, displayOverrides, hideEditorUI, pivotMode])
+      { activeId: selectedLayerId ?? undefined, pivotMode, transformSpace }) : null,
+  [scene, viewportProjection, selectedLayerIds, selectedLayerId, timeMs, displayOverrides, hideEditorUI, pivotMode, transformSpace])
   const selectedAxisFrame = transformAxisFrame(transformSpace, multiPreparation?.ok ? multiPreparation.activeTarget.worldMatrix : selectedWorldMatrix)
   // Rotation/axis-scale tools display their fixed operation pivot. A frame
   // resize instead pins an opposite handle for its calculation; that corner is
@@ -1429,7 +1456,7 @@ export default function SceneCanvas({
   // Regular raster/parametric sized objects keep their size-resize frame.
   const usesWorldFrame = spatialView || usesGeometryDrivenSelectionFrame(selectedLayer)
   const hasFrameGeometry = !!selectedLayer && (usesWorldFrame ? !!selectedWorldBounds : !!selectedLayer.size)
-  const viewportHelpers = useViewportHelpers({ scene, document: editor.getDocumentSignal(), getScene: editor.getScene,
+  const viewportHelpers = useViewportHelpers({ scene, timeMs, document: editor.getDocumentSignal(), getScene: editor.getScene,
     dispatch: editor.dispatchCommand, selected: selectedFrameLayer, matrix: selectedWorldMatrix,
     ownerWindow: viewportHelpersHost?.ownerDocument.defaultView,
     request: helperPlacementRequest, onRequestHandled: onHelperPlacementHandled,
@@ -1446,7 +1473,10 @@ export default function SceneCanvas({
   const explicitQuickRow = quickStackTarget && (quickStackTarget.kind === 'effect'
     ? rawSelectedLayer?.effectsChain?.some(row => row.id === quickStackTarget.id)
     : rawSelectedLayer?.modifierStack?.modifiers.some(row => row.id === quickStackTarget.id))
-  const quickSelection = explicitQuickRow || !splineViewport.active && (!geometryEditing || geometryEditMode === 'object')
+  // Keep the floating inspector out of the next pen stroke and away from
+  // lattice handles. Its saved position and dismissal survive point editing.
+  const quickSelection = toolMode !== 'pen' && !latticeEditor &&
+    (explicitQuickRow || !splineViewport.active && (!geometryEditing || geometryEditMode === 'object'))
   const quickUVRow = quickStackTarget?.kind === 'geometry' && quickStackTarget.id === meshUVModifierId
   const quickLayer = onQuickAppearanceChange && quickSelection && (!meshUVModifierId || quickUVRow) && !multiSelectionBounds && !isPlaying && !dragRef.current &&
     !pathPickMode && !arrayEditing && !motionEditing && !placingShape && !viewportHelpers.kind && !spatialView && !panMode && !contentInspection && rawSelectedLayer && !rawSelectedLayer.locked && !rawSelectedLayer.frozen &&
@@ -1462,7 +1492,7 @@ export default function SceneCanvas({
   const quickTitle = quickEffect ? 'Effect · ' + effectLabel(quickEffect.type)
     : quickModifier ? quickModifier.name ?? geometryModifierRegistry.get(quickModifier.type).descriptor.label
     : ({ mesh2d: 'Mesh', frameSequence: 'Frame Sequence', particleEmitter: 'Particle Emitter', model3d: '3D Layer',
-      pathStroke: 'Path Stroke', path: 'Spline' } as Partial<Record<Layer['type'], string>>)[quickKind] ??
+      pathStroke: 'Path', path: 'Path' } as Partial<Record<Layer['type'], string>>)[quickKind] ??
       quickKind[0].toUpperCase() + quickKind.slice(1)
   const [quickAppearanceClosed, setQuickAppearanceClosed] = useState(false)
   useEffect(() => { if (quickStackTarget) setQuickAppearanceClosed(false) }, [quickStackTarget])
@@ -1596,7 +1626,9 @@ export default function SceneCanvas({
       </div>}
       {geometryEditing && !splineViewport.active && <div role="status" aria-label="Viewport geometry edit mode"
         className="pointer-events-none absolute top-3 left-1/2 z-40 -translate-x-1/2 rounded border border-orange-400/70 bg-orange-950/95 px-3 py-1.5 text-xs font-semibold text-orange-100">
-        {skinSelecting ? `WEIGHTS · ${MESH_EDIT_LEVELS.find(level => level.mode === skinSelectionMode)?.label}` : splineSource?.type === 'mesh2d' ? `MESH EDIT · ${meshEditTools.targetWeld && meshComponents.active
+        {skinSelecting ? `WEIGHTS · ${MESH_EDIT_LEVELS.find(level => level.mode === skinSelectionMode)?.label}` : splineSource?.type === 'mesh2d' ? `MESH EDIT · ${meshEditTools.addVertex && meshComponents.active
+          ? 'Add Vertex · Pick an edge or face · Esc to stop'
+          : meshEditTools.targetWeld && meshComponents.active
           ? `Target Weld · Pick ${meshComponents.targetWeldSource ? 'target' : 'source'} · Esc to cancel`
           : MESH_EDIT_LEVELS.find(({ mode }) => mode === geometryEditMode)?.label}` : 'SPLINE EDIT · Modifiers'}
       </div>}
@@ -1663,9 +1695,10 @@ export default function SceneCanvas({
             height={height}
             onPointerDown={event => {
               if (viewportHelpers.kind && event.button === 0 && !panMode && !viewportHelpers.blocked) {
-                viewportHelpers.begin(event, point => resolvePointerSnap(point).point)
+                viewportHelpers.begin(event, (point, origin) => resolvePointerSnap(point, undefined, origin).point)
                 return
               }
+              if (event.button === 0 && !viewportHelpers.blocked) viewportHelpers.selection?.select(null)
               handleCanvasPointerDown(event)
             }}
             onDoubleClick={(e) => {
@@ -1751,7 +1784,7 @@ export default function SceneCanvas({
             }}
             onPointerMove={(e) => {
               if (viewportHelpers.kind) {
-                viewportHelpers.hover(resolvePointerSnap(canvasPointerWorld(e.currentTarget, e.clientX, e.clientY)).point)
+                viewportHelpers.hover(resolvePointerSnap(canvasPointerWorld(e.currentTarget, e.clientX, e.clientY), undefined, viewportHelpers.draft[0]).point)
                 return
               }
               if (toolMode === 'spline-draw') { onSplineDrawHover(e); return }
@@ -1805,7 +1838,7 @@ export default function SceneCanvas({
               width:  `${width  * zoom}px`,
               height: `${height * zoom}px`,
               touchAction: 'none',
-              cursor: (splineViewport.topologyPick.tool || meshComponents.active && meshEditTools.targetWeld) && !previewMode ? splineTopologyPickCursor
+              cursor: (splineViewport.topologyPick.tool || meshComponents.active && (meshEditTools.targetWeld || meshEditTools.addVertex)) && !previewMode ? splineTopologyPickCursor
                 : toolMode === 'spline-draw' && splineDrawKind === 'custom' && !panMode && !previewMode ? splinePenCursor : undefined,
             }}
           />
@@ -1845,10 +1878,8 @@ export default function SceneCanvas({
           <SpatialMeshVertexOverlay state={spatialVertices} width={width} height={height} zoom={zoom}/>
           {shapePlacement.draft && <ShapePlacementOutline bounds={boundsForFrame(shapePlacement.draft)}
             width={width} height={height} zoom={zoom} />}
-          {!hideEditorUI && dragSnapPoint && <SnapPointOverlay point={dragSnapPoint} zoom={zoom} />}
-          {!hideEditorUI && shapePlacement.snappedPoint && <SnapPointOverlay point={shapePlacement.snappedPoint} zoom={zoom} />}
-          {!hideEditorUI && toolMode === 'spline-draw' && splineSnappedPoint && <SnapPointOverlay point={splineSnappedPoint} zoom={zoom} />}
-          {!hideEditorUI && placingShape && !shapePlacement.draft && shapePlacementHint && <SnapPointOverlay point={shapePlacementHint} zoom={zoom} reference />}
+          {!hideEditorUI && snapEnabled && shapePlacement.snappedPoint && <SnapPointOverlay point={shapePlacement.snappedPoint} zoom={zoom} />}
+          {!hideEditorUI && snapEnabled && toolMode === 'spline-draw' && splineSnappedPoint && <SnapPointOverlay point={splineSnappedPoint} zoom={zoom} />}
 
           {!spatialView && editingTextId && !hideEditorUI && (() => {
             const textLayer = scene.layers.find(layer => layer.id === editingTextId)
@@ -1878,7 +1909,7 @@ export default function SceneCanvas({
               drag is in flight. Matches the layer's rotation so the rect lines
               up with the actual rendered geometry. */}
           {(() => {
-            if (splineViewport.active || placingShape || !hoveredLayerId || hoveredLayerId === selectedLayerId) return null
+            if (splineViewport.active || placingShape || !hoveredLayerId || hoveredLayerId === selectedLayerId || hoveredLayerId === previewedSourceId) return null
             const hl = scene.layers.find((l) => l.id === hoveredLayerId)
             if (!hl || hl.hidden) return null
             const bounds = boundsForFrame(hl)
@@ -1898,7 +1929,7 @@ export default function SceneCanvas({
             )
           })()}
 
-          {!hideEditorUI && dragSnapPoint && <SnapPointOverlay point={dragSnapPoint} zoom={zoom} />}
+          {!hideEditorUI && snapEnabled && dragSnapPoint && <SnapPointOverlay point={dragSnapPoint} zoom={zoom} />}
 
           {/* Motion path — trajectory the selected layer follows over time,
               sampled from the position-keyframe interpolation. Drawn UNDER
@@ -1921,11 +1952,14 @@ export default function SceneCanvas({
               controlsHost={motionControlsHost}
               interactionDisabled={panMode}
               mode={motionMode}
-              showPassivePath={showMotionPath}
+              showPassivePath={showMotionPath && !pathPickMode}
+              onFollowPathPreviewChange={setTrajectorySource}
               onModeChange={mode => { if (mode !== 'off') setPanMode(false); setMotionMode(mode) }}
               snapWorldPoint={point => resolvePointerSnap(point).point}
               onEditPathSource={sourceId => {
-                setMotionMode('off'); onSelectLayer(sourceId); onToolModeChange?.('pen')
+                const source = scene.layers.find(item => item.id === sourceId)
+                setMotionMode('off'); onSelectLayer(sourceId)
+                onToolModeChange?.(source?.type === 'pathStroke' && source.pathStroke?.path.shapeType !== 'custom' ? 'select' : 'pen')
               }}
               onEditProgressTiming={layerId => { setMotionMode('off'); onEditMotionTiming?.(layerId) }}
             />
@@ -1933,6 +1967,9 @@ export default function SceneCanvas({
 
           {arrayAuthoring?.active && !hideEditorUI && <ArrayViewportOverlay authoring={arrayAuthoring} canvasRef={canvasRef} zoom={zoom} />}
 
+          {latticeEditor && selectedWorldMatrix && !hideEditorUI && !spatialView && !isPlaying && !panMode && !placingShape &&
+            <MeshLatticeOverlay {...latticeEditor} zoom={zoom} world={selectedWorldMatrix} canvas={canvasRef}
+              snap={point=>resolvePointerSnap(point).point} />}
           {showMeshTextureOverlay && meshTextureLayer && (selectedMeshTexture || meshUVModifierId) && selectedWorldMatrix && (
             <Mesh2DTextureOverlay layer={meshTextureLayer} texture={selectedMeshTexture} uvModifierId={meshUVModifierId}
               timeMs={timeMs} overrides={geometryOverrides} keyframing={meshUVKeyframing}
@@ -1948,6 +1985,7 @@ export default function SceneCanvas({
             scene={geometryScene} timeMs={timeMs} overrides={geometryOverrides}
             zoom={zoom}
             pathPickMode={pathPickMode}
+            previewedSourceId={previewedSourceId}
             hoveredPickPathId={hoveredPickPathId}
             onHoverPickPath={setHoveredPickPathId}
             onAssignPath={(pathId) => {
@@ -1959,11 +1997,10 @@ export default function SceneCanvas({
             showMotionGuides={!hideEditorUI && !placingShape}
           />
 
-          {/* BL-66 — Anchor + bezier handle visualization for the selected
-              path layer. Shown whenever a path layer is selected (not just
-              in pen mode) so users can see the structure they're editing. */}
-          {selectedLayer && selectedWorldMatrix && selectedLayer.type === 'path' && selectedLayer.path && !hideEditorUI && !motionEditing && !arrayEditing && !placingShape && (
-            <PathEditOverlay layer={selectedLayer} zoom={zoom} worldMatrix={selectedWorldMatrix} />
+          {/* Native paths show points in Select too. Custom stroke editing
+              is explicit, with no competing contour during path selection. */}
+          {selectedLayer && selectedWorldMatrix && canEditPathPoints(selectedLayer, toolMode === 'pen') && !hideEditorUI && !motionEditing && !arrayEditing && !placingShape && !pathPickMode && (
+            <PathEditOverlay layer={selectedLayer} selected={toolMode === 'pen' ? pen.selected : undefined} zoom={zoom} worldMatrix={selectedWorldMatrix} />
           )}
 
           {geometrySessionActive && selectedFrameLayer && selectedWorldMatrix && <GeometryEditGhost
@@ -2049,10 +2086,15 @@ export default function SceneCanvas({
               style={{ left: bounds.x * zoom, top: bounds.y * zoom, width: bounds.width * zoom, height: bounds.height * zoom }} />
           })}
 
-          {!hideEditorUI && !spatialView && (showMeasurements || viewportHelpers.kind) && <ViewportHelpersOverlay tool={viewportHelpers} zoom={zoom} />}
+          {!hideEditorUI && !spatialView && (viewportHelpers.helpers.length > 0 || viewportHelpers.kind) &&
+            <ViewportHelpersOverlay tool={viewportHelpers} zoom={zoom} interaction={{
+              mode: toolMode ?? 'select', space: transformSpace, pivotMode,
+              snap: (point, excluded, origin) => resolvePointerSnap(point, excluded, origin).point,
+              angle: value => engineRef.current!.snapAngle(value), scale: value => engineRef.current!.snapScale(value),
+            }} />}
           {showMeasurementGuides && showFrame && !spatialView && !isPlaying && !geometrySessionActive &&
             !multiSelectionBounds && !contentInspection && !viewportHelpers.kind && selectedLayer?.spline && selectedWorldBounds &&
-            <SplineDimensionsOverlay bounds={selectedWorldBounds} zoom={zoom} />}
+            <SplineDimensionsOverlay bounds={selectedWorldBounds} zoom={zoom} calibration={viewportHelpers.calibration} />}
           {!geometryEditing && <SelectionMeasurementsOverlay measurements={measurements} zoom={zoom} names={measurementNames} />}
 
           {showFrame && !usesWorldFrame && selectedFrameLayer?.size && selectedWorldMatrix && (
@@ -2062,7 +2104,7 @@ export default function SceneCanvas({
               zoom={zoom}
               worldMatrix={selectedWorldMatrix}
               dashed={!!selectedWorldBounds && isOffArtboardBounds(selectedWorldBounds, { width, height })}
-              onHandlePointerDown={gizmo.resize && (rawSelectedLayer?.size || rawSelectedLayer?.type === 'text') && !multiSelectionBounds ? beginResize : undefined}
+              onHandlePointerDown={gizmo.resize && !isModelBoxLocked(selectedFrameLayer) && (rawSelectedLayer?.size || rawSelectedLayer?.type === 'text') && !multiSelectionBounds ? beginResize : undefined}
               onRotatePointerDown={gizmo.cornerRot && !multiSelectionBounds ? beginRotate : undefined}
             />
           )}
@@ -2143,7 +2185,7 @@ export default function SceneCanvas({
           )}
           {!hideEditorUI && !geometryEditing && !motionEditing && !arrayEditing && !placingShape && !panMode && selectedLayer && !selectedLayer.hidden && (
             <AnchorHandle
-              kind={multiSelectionBounds && !gizmo.anchor ? 'pivot' : 'origin'}
+              kind={multiSelectionBounds && pivotMode !== 'individual' && !gizmo.anchor ? 'pivot' : 'origin'}
               x={selectedWorldPivot.x * zoom}
               y={selectedWorldPivot.y * zoom}
               isDragging={dragRef.current?.kind === 'anchor'}
@@ -2151,6 +2193,11 @@ export default function SceneCanvas({
             />
           )}
 
+          {!hideEditorUI && !isPlaying && !panMode && !placingShape && !multiSelectionBounds &&
+            selectedLayer?.particleEmitter && !selectedLayer.instanceOf && !selectedLayer.hidden && !selectedLayer.locked &&
+            !selectedLayer.frozen && selectedLayer.particleEmitter.mode !== 'simulation' &&
+            selectedWorldMatrix && onEmitterChange && <EmissionHandles key={selectedLayer.id} layer={selectedLayer}
+              matrix={selectedWorldMatrix} zoom={zoom} change={onEmitterChange} />}
           {!hideEditorUI && booleanPreview && <BooleanPreviewOverlay result={booleanPreview} zoom={zoom} width={width} height={height} />}
           {!hideEditorUI && outlinePreview && <SplineOutlineOverlay result={outlinePreview} zoom={zoom} width={width} height={height} />}
           {!hideEditorUI && <SplineTopologyPreview zoom={zoom} preview={splineViewport.topologyPick.preview} weld={splineViewport.topologyPick.weld}
@@ -2225,9 +2272,9 @@ export default function SceneCanvas({
           pan={pan}
           containerEl={containerRef.current}
           showRulers={showRulers} showGuides={showGuides}
-          cursorEnabled={!panMode && !modelCamera.active}
+          cursorEnabled={!panMode}
           pointerEnabled={!contentInspection && !hideEditorUI && !arrayEditing && !editor.isTransactionActive()}
-          resolveSnap={snapEnabled ? resolvePointerSnap : undefined}
+          resolveSnap={snapEnabled ? point => resolvePointerSnap(point, undefined, viewportHelpers.draft[0]) : undefined}
           enabled={!contentInspection && !hideEditorUI && !arrayEditing && !motionEditing && !placingShape}
           onWarning={setTransformWarning}
           selectedRect={
@@ -2238,6 +2285,8 @@ export default function SceneCanvas({
         />
       )}
 
+      {toolMode === 'pen' && !spatialView && !hideEditorUI && !isPlaying && !pathPickMode && selectedLayer && canEditPathPoints(selectedLayer, true) &&
+        <PathPointTools pen={pen} dragging={() => !!dragRef.current} finish={onFinishPath ?? (() => onToolModeChange?.('select'))} />}
       <div data-viewport-cursor-block className="absolute top-8 left-3 z-40 select-none"
         onPointerDown={event => event.stopPropagation()}>
         <ViewMenu compact projection={!hideEditorUI && <Depth25DViewportControls scene={scene} overrides={displayOverrides} timeMs={timeMs} timelineId={selectedTimeline?.id}
@@ -2261,7 +2310,7 @@ export default function SceneCanvas({
       </div>
       <div data-viewport-cursor-block className="absolute top-3 right-3 flex items-center gap-2 select-none z-40">
         <DocumentationHelp topic="editor/canvas" compact className="bg-gray-900/90" />
-        <SnapSettingsMenu snap={snap} onOpenSettings={openSnapSettings} />
+        <SnapSettingsMenu snap={snap} layers={displayScene.layers} onOpenSettings={openSnapSettings} />
       </div>
 
       {onQuickAppearanceChange && <QuickAppearanceWindow title={quickEffect || quickModifier ? quickTitle : quickTitle + ' Appearance'}
@@ -2273,11 +2322,15 @@ export default function SceneCanvas({
           timeMs={timeMs} timelineId={selectedTimeline?.id} keyTimeMs={motionTime} seekKeyTime={onSeekKeyframe} poseDraft={meshUVPose}>
           {!meshUVModifierId && (quickEffect || quickModifier) && <button type="button" className="text-left text-sky-300 hover:underline"
             onClick={onClearQuickStackTarget}>‹ Layer appearance</button>}
-          {quickEffect ? <EffectSettings key={quickEffect.id} effect={quickEffect}
+          {quickEffect ? <EffectSettings layers={scene.layers} key={quickEffect.id} effect={quickEffect}
             onChange={params => onEditEffect?.(quickLayer.id, { kind: 'update', id: quickEffect.id, params })} />
             : quickModifier && editor.dispatchCommand ? <QuickGeometrySettings key={quickModifier.id} layer={quickLayer}
               row={quickModifier} getScene={editor.getScene} dispatch={editor.dispatchCommand} isTransactionActive={editor.isTransactionActive} perspective={viewportProjection === 'perspective'} />
               : <>
+                {quickLayer.model3d && modelPreview && <ModelBoxViewControls key={quickLayer.id} compact controls={modelPreview}
+                  layer={quickLayer} assets={scene.assets} onChange={onQuickAppearanceChange} />}
+                {editor.dispatchCommand && <JointLinkControls key={'joint:'+quickLayer.id} layer={quickLayer} scene={editor.getScene()} assets={assets}
+                  timeMs={timeMs} timelineId={selectedTimeline?.id} dispatch={editor.dispatchCommand}/>}
                 <QuickAppearancePanel key={quickLayer.id} layer={quickLayer} assets={scene.assets}
                   onChange={onQuickAppearanceChange} imageActions={imageActions} selectedStop={selectedGradientStop} onSelectStop={selectGradientStop} />
                 {onEditMask && <QuickLayerMasks key={'mask:' + quickLayer.id} layer={quickLayer} layers={scene.layers} onEdit={operation => onEditMask(quickLayer.id, operation)} />}
@@ -2299,7 +2352,6 @@ export default function SceneCanvas({
       <div data-viewport-cursor-block role="toolbar" aria-label="Viewport controls"
         onPointerDown={event => event.stopPropagation()}
         className={`absolute bottom-3 right-3 ${fitMenuOpen ? 'z-50' : 'z-30'} max-w-[calc(100%-24px)] flex flex-wrap items-center justify-end gap-2 select-none`}>
-        {!hideEditorUI && <ModelCameraToolbar camera={modelCamera} />}
         {/* Zoom + pan pill */}
         <div className="flex items-center gap-1 bg-gray-900 border border-gray-700
                         rounded px-2 py-1 text-xs font-mono text-gray-300">
@@ -2388,7 +2440,8 @@ export default function SceneCanvas({
               modifierId: meshEditModifierId, topologyHash: target.mesh2d?.geometry.topology.topologyHash,
             }, editor.getScene, editor.dispatchCommand, setTransformWarning, meshContextSplitT.current, {
               values: meshEditTools,
-              armTargetWeld: onMeshEditToolsChange ? () => onMeshEditToolsChange({ targetWeld: !meshEditTools.targetWeld }) : undefined,
+              armAddVertex: onMeshEditToolsChange ? () => onMeshEditToolsChange({ addVertex: !meshEditTools.addVertex, targetWeld: false }) : undefined,
+              armTargetWeld: onMeshEditToolsChange ? () => onMeshEditToolsChange({ targetWeld: !meshEditTools.targetWeld, addVertex: false }) : undefined,
             }).map(action => ({ ...action, icon: <GeometryEditGlyph name={action.tool} /> })),
             { kind: 'action', label: 'Select all components', shortcut: '⌘A', onSelect: meshComponents.selectAll },
             { kind: 'action', label: 'Clear component selection', onSelect: meshComponents.clear },

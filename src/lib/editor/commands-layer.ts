@@ -1,11 +1,14 @@
 // ── Layer Commands ────────────────────────────────────────────────────────────
 
+import { deletedGradientStops } from '../paint/gradientChannels'
+import { assertFollowPathOffset } from '../path/followPathOffsets'
 import type { ChronoScene, Layer } from '../types'
 import type { EditorCommand } from './commands-keyframe'
 import { makeAddAudioClipCmd } from './commands-audio'
 import { pruneDeletedLinks } from '../rig2d/types'
 import { nextKfId } from '../defaults'
 import { assertModelContentPatch } from '../model3d/animation/modelClipOwnership'
+import { reconcileModelBoxSize } from '../model3d/source/modelBoxSizing'
 import { LayerIndex } from '../scene/LayerIndex'
 import { reconcileModifierLayerPatch } from '../modifiers/authoring'
 import { syncTextLayerSize, textLayoutChanged } from '../text/measureText'
@@ -62,6 +65,8 @@ export function makeDeleteLayerCmd(layer: Layer): EditorCommand {
  * detail host for forward changes; ordinary outer edits remain unchanged.
  * contentOwnerId is ephemeral internal authority and never enters scene JSON.
  * Text metrics edits update the intrinsic logical-pixel box in the same command.
+ * Changed Follow Path axes must be finite composition pixels on a bound layer.
+ * Check only supplied offsets so unrelated edits and unlinking remain safe.
  */
 export function makeUpdateLayerCmd(
   layerId: string,
@@ -70,16 +75,30 @@ export function makeUpdateLayerCmd(
   options: { contentOwnerId?: string } = {},
 ): EditorCommand {
   const next: Layer = reconcileModifierLayerPatch(prevLayer, patch)
+  if (next.followPath && next.followPath !== prevLayer.followPath) {
+    for (const axis of ['offsetX', 'offsetY'] as const) {
+      const value = next.followPath[axis]
+      if (value !== undefined && (value !== prevLayer.followPath?.[axis] || next.followPath.pathLayerId !== prevLayer.followPath?.pathLayerId))
+        assertFollowPathOffset(next, 'followPath.' + axis, value)
+    }
+  }
+  const deleted = deletedGradientStops(prevLayer, next)
+  let originalTimelines: ChronoScene['timelines'] | undefined
   const measureText = next.type === 'text' && textLayoutChanged(prevLayer.text, next.text)
   return {
     label: 'Update Layer', analyticsCommand: 'update_layer',
     execute: (scene) => {
       assertModelContentPatch(prevLayer, next, options.contentOwnerId)
-      const updated = measureText ? syncTextLayerSize(next, scene.assets) : next
-      return { ...scene, layers: scene.layers.map(layer => layer.id === layerId ? updated : layer) }
+      const updated = measureText ? syncTextLayerSize(next, scene.assets)
+        : prevLayer.type === 'model3d' ? reconcileModelBoxSize(prevLayer, next) : next
+      originalTimelines = deleted.length ? scene.timelines : undefined
+      const timelines = originalTimelines?.map(t => ({ ...t, tracks: t.tracks.filter(track =>
+        !deleted.some(prefix => track.target.startsWith(prefix))) })) ?? scene.timelines
+      return { ...scene, timelines, layers: scene.layers.map(layer => layer.id === layerId ? updated : layer) }
     },
     undo: (scene) => ({
       ...scene,
+      timelines: originalTimelines ?? scene.timelines,
       layers: scene.layers.map((l) => l.id === layerId ? prevLayer : l),
     }),
   }
@@ -119,45 +138,35 @@ export function makeMoveLayerCmd(
 // index). The caller is responsible for computing where the layer should land —
 // LayerPanel does this off its tree-walked render order.
 
+/** Legacy entry for callers without a scene at construction time. Resolve the
+ * absolute insertion slot against the scene at execution. Each dispatch owns
+ * one command instance. Its inverse belongs to the latest successful move
+ * and is cleared before every retry, including missing layers and rejected
+ * camera parents. Neither execution nor undo mutates its input scene. */
 export function makeMoveLayerToCmd(
-  layerId:     string,
+  layerId: string,
   newParentId: string | undefined,
-  toIndex:     number,
+  toIndex: number,
 ): EditorCommand {
+  let move: EditorCommand | null = null
   return {
     label: 'Move Layer', analyticsCommand: 'move_layer',
-    execute(scene: ChronoScene): ChronoScene {
-      const fromIdx = scene.layers.findIndex(l => l.id === layerId)
-      if (fromIdx < 0) return scene
-      const layer = scene.layers[fromIdx]
-      const without = [...scene.layers.slice(0, fromIdx), ...scene.layers.slice(fromIdx + 1)]
-      // Clamp the destination to the new array length (removing the element
-      // shrinks it; if toIndex was past `fromIdx`, shift down by 1).
-      const adjusted = toIndex > fromIdx ? toIndex - 1 : toIndex
-      const clamped  = Math.max(0, Math.min(without.length, adjusted))
-      const reparented: Layer = { ...layer, parentId: newParentId }
-      const next = [...without.slice(0, clamped), reparented, ...without.slice(clamped)]
-      return { ...scene, layers: next }
+    execute(scene) {
+      move = null
+      const command = makeMoveLayerToCmdWithSnapshot(scene, layerId, newParentId, toIndex)
+      if (!command) return scene
+      const next = command.execute(scene)
+      move = command
+      return next
     },
-    undo(scene: ChronoScene): ChronoScene {
-      // We can't reconstruct the exact prior state from just the params here,
-      // so capture the layer's prior shape at execute-time would be cleaner.
-      // For the common drag-drop case the user can simply Cmd+Z and drag it
-      // back; for stricter undo we'd need a snapshot ref. Keep this minimal.
-      // → Provide a best-effort: remove from current position and restore via
-      //   re-finding the layer by id, then reverting parentId.
-      // (A more rigorous implementation would close over prevLayer + fromIdx
-      //  captured outside execute. We do that below in the factory variant.)
-      return scene
-    },
+    undo: scene => move?.undo(scene) ?? scene,
   }
 }
 
-/**
- * Snapshot-aware variant — captures previous parentId AND array index at
- * call time so undo restores the exact prior state. Prefer this over the
- * stateless `makeMoveLayerToCmd` for production drag-drop interactions.
- */
+/** Capture the source parent and absolute slot before a drag. Return null for
+ * a missing layer and reject parenting a 2.5D camera in either direction.
+ * The insertion index refers to the array before removal. Undo restores the
+ * captured layer and placement without rewriting the surrounding layers. */
 export function makeMoveLayerToCmdWithSnapshot(
   scene:       ChronoScene,
   layerId:     string,

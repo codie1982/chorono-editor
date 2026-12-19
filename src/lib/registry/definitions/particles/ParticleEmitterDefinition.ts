@@ -54,7 +54,7 @@ export const particleEmitterDefinition: LayerDefinition = {
           },
           {
             id: 'pe.shape', path: 'particleEmitter.emitter.shape',
-            group: 'Emitter', label: 'Emit Shape',
+            group: 'Emitter', label: 'Emission Area',
             valueType: 'select', animatable: false, defaultValue: 'point',
             fullWidth: true,
             options: [
@@ -88,7 +88,7 @@ export const particleEmitterDefinition: LayerDefinition = {
           // Burst-mode only
           {
             id: 'pe.burstCount', path: 'particleEmitter.emitter.burstCount',
-            group: 'Emitter', label: 'Burst Count',
+            group: 'Emitter', label: 'Burst Count', integer: true,
             valueType: 'number', animatable: true, defaultValue: 60, min: 1, max: 500,
             showWhen: isBurst,
           },
@@ -101,7 +101,7 @@ export const particleEmitterDefinition: LayerDefinition = {
           },
           {
             id: 'pe.maxParticles', path: 'particleEmitter.emitter.maxParticles',
-            group: 'Emitter', label: 'Max Particles',
+            group: 'Emitter', label: 'Max Particles', integer: true,
             valueType: 'number', animatable: false, defaultValue: 120, min: 1, max: 500,
           },
           {
@@ -150,12 +150,12 @@ export const particleEmitterDefinition: LayerDefinition = {
           },
           {
             id: 'pe.sizeMin', path: 'particleEmitter.particle.size.min',
-            group: 'Particle', label: 'Size Min',
+            group: 'Particle', label: 'Particle Size Min',
             valueType: 'number', animatable: true, defaultValue: 4, min: 0.5, max: 100,
           },
           {
             id: 'pe.sizeMax', path: 'particleEmitter.particle.size.max',
-            group: 'Particle', label: 'Size Max',
+            group: 'Particle', label: 'Particle Size Max',
             valueType: 'number', animatable: true, defaultValue: 12, min: 0.5, max: 100,
           },
         ],

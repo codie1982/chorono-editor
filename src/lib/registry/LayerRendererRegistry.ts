@@ -33,6 +33,10 @@ export interface LayerPaintCapability {
  * A missing flag means the corresponding diagnostic overlay is disabled.
  */
 export interface EditorOverlayPreferences {
+  /** Read-only 3D inspection for the selected 2D layer. */
+  readonly modelPreview?: import('../model3d/inspection/modelBoxPreview').ModelBoxPreview
+  /** Suppress only the guide's ordinary drawing while showing its follower's trail. */
+  readonly previewedSourceId?: string | null
   /** Draw fixed-topology triangle edges for selected mesh layers. */
   readonly meshTriangles?: boolean
   /** Render one selected mesh's temporary UV checker. */
@@ -66,7 +70,7 @@ export interface LayerRendererPlugin<T extends Layer = Layer> {
    * layer's transform applied (translate + rotate + scale around anchor) —
    * the plugin draws in LAYER-LOCAL coordinates.
    */
-  render(ctx: RenderContext, layer: T): void
+  render(ctx: RenderContext, layer: T, editorView?: EditorOverlayPreferences): void
 
   /**
    * Optional selected-layer editor chrome drawn after content/effects.

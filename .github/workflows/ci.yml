@@ -2,20 +2,48 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
   push:
-    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
   workflow_dispatch:
+    inputs:
+      verify_live_update:
+        type: boolean
+        default: false
+      live_platform:
+        description: Platform to exercise against the real beta feed
+        type: choice
+        options: [windows-x64, linux-x64]
+        default: windows-x64
+      windows_bootstrap_run:
+        description: Signed Windows beta.3 packaging run ID
+        type: string
+      release_commit:
+        description: Verified main commit for packages attached to the draft
+        type: string
+      release_artifact_run:
+        description: Successful stable packaging run ID
+        type: string
+      release_artifact_target:
+        description: Target of the stable package to attach to the draft
+        type: string
+      test_062:
+        description: Run the 0.6.2 package checks instead of the default CI or beta checks
+        default: none
+        type: choice
+        options: [none, launch, upgrade, attach]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Manual native checks can run concurrently without cancelling another platform.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   validate:
+    if: github.event_name != 'workflow_dispatch' || (inputs.test_062 == 'none' && !inputs.verify_live_update && !inputs.release_artifact_run)
     name: Tests and builds
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -26,6 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -40,8 +69,18 @@ jobs:
       - name: Build bundled CLI skills
         run: npm run cli:build
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit tests and measure critical editor modules
+        run: time npm run test:coverage
+
+      - name: Check branch coverage against the measured baseline
+        env:
+          COVERAGE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --test scripts/qa/editor-coverage.test.mjs
+          npm run coverage:check
+
+      - name: Test desktop services and project storage
+        run: npm run desktop:test
 
       - name: Test development branch guard
         run: npm run branch:test
@@ -54,11 +93,17 @@ jobs:
 
       - name: Build MCP server
         run: npm run mcp:build
+      - name: Verify the MCP contract and packaged scenario inventory
+        run: |
+          node scripts/mcp-catalog-check.mjs . artifacts/validation/mcp
+          node scripts/qa/v063-regression.mjs --list
+          node --test scripts/qa/v063-production-summary.test.mjs scripts/qa/ink-crossings.test.mjs
 
       - name: Build editor
-        run: npm run build
+        run: time npm run build
 
   native-updates:
+    if: github.event_name != 'workflow_dispatch' || (inputs.test_062 == 'none' && !inputs.verify_live_update && !inputs.release_artifact_run)
     name: Desktop updater (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -89,3 +134,177 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl sudo libstdc++6 >/dev/null
               node packages/desktop/updates/acceptUbuntuUpdate.mjs
             '
+
+  desktop-062:
+    name: Desktop 0.6.2 ${{ inputs.test_062 }} (${{ matrix.target }})
+    if: inputs.test_062 == 'launch' || inputs.test_062 == 'upgrade'
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x64, runner: windows-2025, suffix: windows-x64.zip, run: '49084826031', sha: 'c5c8388035c9ae384a575d8f891664a6b35cebbc67880871d5a6e522c04e5328'}
+          - {target: linux-x64, runner: ubuntu-24.04, suffix: ubuntu-x64.deb, run: '49084828987', sha: 'd41f919cac4ab1362460c740ea4825602a98c194952701032cbd3ec0ce415bca'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 38
+    env:
+      TEST_MODE: ${{ inputs.test_062 }}
+      TARGET: ${{ matrix.target }}
+      EXT: ${{ matrix.suffix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ matrix.run }}
+          PRIOR_DIGEST: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          mkdir live-bootstrap
+          if [[ "$TEST_MODE" == "upgrade" ]]; then
+            name="Chorono-Editor-0.6.1-$EXT"
+            gh release download v0.6.1 --pattern "$name" --dir live-bootstrap
+            echo "$PRIOR_DIGEST  live-bootstrap/$name" | sha256sum -c -
+          else
+            gh run view "$RUN" --json headSha,conclusion | jq -e '.headSha=="d5234ca32aca5c7421c9c30d7b83fb404780d065" and .conclusion=="success"'
+            gh run download "$RUN" --name "chorono-editor-0.6.2-$TARGET-signed" --dir live-bootstrap
+            node .github/scripts/verify-archive.mjs "$TARGET" live-bootstrap
+          fi
+      - name: Launch on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path live-editor | Out-Null
+          $package = Get-ChildItem live-bootstrap/*.zip | Select-Object -First 1
+          & "$env:SystemRoot\System32\tar.exe" -xf $package.FullName -C live-editor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:TEST_MODE -eq "upgrade") {
+            node .github/scripts/check-live-desktop-update.mjs "live-editor/Chorono Editor.exe" stable
+          } else {
+            node .github/scripts/open-release.mjs "live-editor/Chorono Editor.exe"
+          }
+      - name: Launch on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          if [[ "$TEST_MODE" == "upgrade" ]]; then
+            sudo bash .github/scripts/check-live-ubuntu-update.sh "$GITHUB_WORKSPACE" "$node_binary" stable
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends dbus pkexec polkitd xvfb xauth python3 openssl libgbm1 ./live-bootstrap/Chorono-Editor-0.6.2-ubuntu-x64.deb
+            test "$(dpkg-query -W -f='${Version}' chorono-editor)" = '0.6.2'
+            dbus-run-session -- xvfb-run -a "$node_binary" .github/scripts/open-release.mjs '/opt/Chorono Editor/chorono-editor'
+          fi
+
+  attach-062:
+    if: inputs.test_062 == 'attach' && github.ref == 'refs/heads/codex/check-editor-062-release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach only the two verified binaries to the 0.6.2 draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: d5234ca32aca5c7421c9c30d7b83fb404780d065
+        run: |
+          set -euo pipefail
+          gh run view 49085661101 -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion | grep -Fx success
+          for target in windows-x64 linux-x64; do
+            case "$target" in
+              windows-x64) run=49084826031; ext=windows-x64.zip; digest=ed91853c2f3a30c5e84fbfa69220f02e99513090fa4967ddab5a7c1eeeb0d2d1 ;;
+              linux-x64) run=49084828987; ext=ubuntu-x64.deb; digest=6bbb147b15ced5af4f9d2faf045d3941c95582a4e99fc8d75ccde35bf9c69ebb ;;
+            esac
+            gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha,conclusion | jq -e --arg sha "$SHA" '.headSha==$sha and .conclusion=="success"'
+            file="Chorono-Editor-0.6.2-$ext"
+            gh run download "$run" -R "$GITHUB_REPOSITORY" --name "chorono-editor-0.6.2-$target-signed" --dir delivery
+            echo "$digest  delivery/$file" | sha256sum -c -
+            manifest_digest="sha256:$(sha256sum "delivery/$file.manifest.json" | cut -d' ' -f1)"
+            release=$(gh release view v0.6.2 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets)
+            jq -e --arg sha "$SHA" --arg file "$file.manifest.json" --arg digest "$manifest_digest" '.isDraft and .targetCommitish==$sha and any(.assets[];.name==$file and .digest==$digest)' <<<"$release"
+            if ! jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[];.name==$file and .digest==$digest)' <<<"$release"; then
+              gh release upload v0.6.2 "delivery/$file" -R "$GITHUB_REPOSITORY"
+            fi
+          done
+
+  live-update:
+    name: Live update (${{ inputs.live_platform }})
+    if: inputs.test_062 == 'none' && inputs.verify_live_update
+    runs-on: ${{ fromJSON('{"windows-x64":"windows-2025","linux-x64":"ubuntu-24.04"}')[inputs.live_platform] }}
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Retrieve the signed bootstrap distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BOOTSTRAP_RUN: ${{ inputs.live_platform == 'windows-x64' && inputs.windows_bootstrap_run || '48628141849' }}
+          RELEASE_BOOTSTRAP_VERSION: ${{ inputs.live_platform == 'windows-x64' && '0.6.1-beta.3' || '0.6.1-beta.1' }}
+          RELEASE_PLATFORM: ${{ inputs.live_platform }}
+        run: gh run download "$env:RELEASE_BOOTSTRAP_RUN" --name "chorono-editor-$env:RELEASE_BOOTSTRAP_VERSION-$env:RELEASE_PLATFORM-signed" --dir live-bootstrap
+        shell: pwsh
+      - name: Exercise the official Windows beta feed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path live-editor | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf live-bootstrap/Chorono-Editor-0.6.1-beta.3-windows-x64.zip -C live-editor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node .github/scripts/check-live-desktop-update.mjs "live-editor/Chorono Editor.exe" beta
+      - name: Exercise the official Ubuntu beta feed
+        if: runner.os == 'Linux'
+        run: |
+          node_binary=$(readlink -f "$(command -v node)")
+          sudo bash .github/scripts/check-live-ubuntu-update.sh "$GITHUB_WORKSPACE" "$node_binary" beta
+
+  attach-release-artifact:
+    name: Attach a verified package to the v0.6.1 draft
+    if: inputs.test_062 == 'none' && inputs.release_artifact_run && !inputs.verify_live_update && github.ref == 'refs/heads/codex/v0.6.1/live-update-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach only the requested artifact to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_artifact_run }}
+          RELEASE_TARGET: ${{ inputs.release_artifact_target }}
+          RELEASE_SHA: ${{ inputs.release_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ && "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          case "$RELEASE_TARGET" in
+            windows-x64) suffix=windows-x64.zip ;;
+            linux-x64) suffix=ubuntu-x64.deb ;;
+            *) exit 2 ;;
+          esac
+          gh run view "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha |
+            jq -e --arg sha "$RELEASE_SHA" '.conclusion == "success" and .headSha == $sha' >/dev/null
+          gh release view v0.6.1 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$RELEASE_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name "chorono-editor-0.6.1-$RELEASE_TARGET-signed" --dir delivery
+          file="delivery/Chorono-Editor-0.6.1-$suffix"
+          test -s "$file" && test -s "$file.manifest.json"
+          ascii_hash=$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)
+          jq -e --arg hash "$ascii_hash" --arg target "$RELEASE_TARGET" '.payload|fromjson|.version == "0.6.1" and .channel == "stable" and .target == $target and .artifact.sha512 == $hash' "$file.manifest.json" >/dev/null
+          gh release upload v0.6.1 "$file" "$file.manifest.json" --repo "$GITHUB_REPOSITORY"

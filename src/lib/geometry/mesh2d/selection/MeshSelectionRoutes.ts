@@ -38,6 +38,21 @@ export class MeshSelectionRoutes {
     })
   }
 
+  /** Find all opposite edges reachable across quads from one picked edge.
+   * Connect validates that this set is one continuous open strip. */
+  quadRing(id: string) {
+    const edge = this.edgesById.get(id)
+    if (!edge) throw new Error('Select one current logical edge.')
+    const ring = new Set([edge])
+    ring.forEach(item => {
+      for (const { face, side } of this.sidesFor(item)) {
+        if (face.kind === 'quad') ring.add(this.edgeAt(face,side+2)!)
+      }
+    })
+    if (ring.size < 2) throw new Error('Loop Cut needs a continuous quad strip. Use Split Edge on triangles.')
+    return Array.from(ring, item => item.id)
+  }
+
   /** Return a shortest unambiguous chain including both ends. A quad Ring
    * crosses opposite sides; a Loop follows opposite edges at regular interior
    * vertices and perimeter continuation at boundaries. Auto chooses the uniquely

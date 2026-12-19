@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveSequenceFramePlan, sequenceFrameTimeMs } from './SequenceFramePlan'
+import { resolveSequenceFramePlan, sequenceFrameTimeMs, videoDurationWarning } from './SequenceFramePlan'
 
 describe('sequence frame planning', () => {
   it('preserves full-composition sampling from zero', () => {
@@ -19,6 +19,13 @@ describe('sequence frame planning', () => {
     expect(plan.frameCount).toBe(fps)
     expect(sequenceFrameTimeMs(plan,fps-1)).toBeLessThan(endTimeMs)
     expect(resolveSequenceFramePlan(2000,fps,{startTimeMs,endTimeMs:endTimeMs+1}).frameCount).toBe(fps+1)
+  })
+
+  it('reports partial frame duration without accumulating rounding drift',()=>{
+    expect(videoDurationWarning(3000,90,30000/1001)).toContain('3 ms')
+    expect(videoDurationWarning(3003,90,30000/1001)).toBeUndefined()
+    expect(videoDurationWarning(8000,192,24)).toBeUndefined()
+    expect(videoDurationWarning(1249,30,24)).toContain('1 ms')
   })
 
   it('rejects invalid ranges before allocating output resources', () => {

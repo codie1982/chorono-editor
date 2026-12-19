@@ -21,6 +21,37 @@ import { ItemDetailSession } from './ItemDetailSession'
 import { modelClipCommand } from './ModelClipDraft'
 
 describe('standalone project 3D scenes', () => {
+  it.each([true, false])('saves an isolated copy of a draft, standalone = %s', standalone => {
+    const original = { id: 'mesh', type: 'model3d' as const, name: 'Mesh', url: 'data:model/gltf+json,{}' }
+    const owner = newModelLayer('owner', original.id, 'Ada')
+    const source = standalone ? makeImportProjectModelCmd(owner, [original]).execute(emptyScene())
+      : { ...emptyScene(), assets: [original], layers: [owner] }
+    const session = new ItemDetailSession(source, 2, new AbortController().signal, owner.id)
+    const { initial, layer } = session.animation!
+    const model3d = { ...layer.model3d!, camera: { ...layer.model3d!.camera, yaw: 46 } }
+    const draft = { ...initial, layers: [{ ...layer, model3d }] }
+    const save = (name: string) => session.prepareModelCopy(draft, source, 2, session.document, name)
+    expect(() => save(' ')).toThrow(/name/)
+    if (standalone) expect(() => save('Ada')).toThrow(/already uses/)
+    const command = save('Ada Copy')
+    const next = command.execute(source)
+    const copy = next.projectModelScenes!.at(-1)!
+    expect(copy.name).toBe('Ada Copy')
+    expect(copy.model3d.camera.yaw).toBe(46)
+    expect(copy.id).not.toBe(owner.id)
+    expect(copy.model3d.assetId).not.toBe(original.id)
+    expect(next.assets.find(asset => asset.id === copy.model3d.assetId)?.url).toBe(original.url)
+    expect(next.assets[0]).toBe(original)
+    expect(next.layers).toBe(source.layers)
+    if (standalone) expect(next.projectModelScenes![0]).toBe(source.projectModelScenes![0])
+    expect(parseSceneJson(JSON.stringify(next), true).projectModelScenes!.at(-1)!.name).toBe(copy.name)
+    expect(command.undo(next)).toEqual(source)
+    expect(() => command.execute({ ...source })).toThrow(/stale/)
+    expect(() => session.prepareModelCopy(draft, source, 3, session.document, 'New')).toThrow(/changed/)
+    session.close()
+    expect(() => command.execute(source)).toThrow()
+  })
+
   it('writes a validated creation frame in the same undoable import as the model', () => {
     const scene = emptyScene()
     const source = { id: 'model', name: 'Empty.gltf', url: 'data:model/gltf+json,{}', type: 'model3d' as const }

@@ -11,7 +11,7 @@
 import type { ChronoScene, Layer } from '@/lib/types'
 import { getLayerValue, type OverrideMap } from '@/lib/evaluator'
 import { evaluateMotionPath } from '@/lib/motionPath'
-import { layerRegistry } from '@/lib/registry'
+import { followPathGeometry } from '@/lib/path/followPathSource'
 import { defaultPathMotionResolver } from '@/lib/path/PathMotionResolver'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { materializeLayerOverrides } from './materializeOverrides'
@@ -40,7 +40,11 @@ export interface DisplayTransform {
  *   3. layer.motionPath (SVG-string)
  *   4. layer.followPath (binds to another path layer; progress comes from the
  *      `followPath.progress` keyframe track — seeded 0 → 1 by
- *      `assignMotionPathToLayer` on assign, fully editable on the timeline)
+ *      `assignMotionPathToLayer` on assign, fully editable on the timeline).
+ * New bindings align the animated pivot. Older bindings retain their transform
+ * origin until explicitly aligned. X/Y translate the follower in scene pixels,
+ * never the guide. A singular parent has no well-defined inverse and falls
+ * back to the unconstrained transform.
  */
 export function resolvePlanarDisplayTransform(
   layer:    Layer,
@@ -76,9 +80,8 @@ export function resolvePlanarDisplayTransform(
     const source = lookup ? lookup.get(fp.pathLayerId) : scene.layers.find(l => l.id === fp.pathLayerId)
     const resolved = source && resolveInstanceLayer(source, scene.layers, 0, lookup)
     const pathLayer = resolved && materializeLayerOverrides(resolved, overrides)
-    if (pathLayer && (pathLayer.type === 'path' || pathLayer.type === 'spline')) {
-      const def = layerRegistry.findForLayer(pathLayer)
-      const pathDef = def?.toPath?.(pathLayer)
+    if (pathLayer) {
+      const pathDef = followPathGeometry(pathLayer)
       if (pathDef && pathDef.commands.length > 0) {
         // Progress comes from the timeline track `followPath.progress` (the
         // overrides map). `assignMotionPathToLayer` seeds 0 → 1 keyframes on
@@ -98,16 +101,30 @@ export function resolvePlanarDisplayTransform(
         const parent = layer.parentId ? (lookup ? lookup.get(layer.parentId) : scene.layers.find(item => item.id === layer.parentId)) : undefined
         const parentMatrix = parent ? pathWorldMatrix(parent, scene, timeMs, overrides, visiting, lookup) : Matrix2D.identity()
         if (Math.abs(parentMatrix.determinant()) >= 1e-9) {
-          const matrix = parentMatrix.invert().multiply(pathWorldMatrix(pathLayer, scene, timeMs, overrides, visiting, lookup))
-          const position = matrix.applyToPoint(result)
+          const inverse = parentMatrix.invert()
+          const sourceMatrix = pathWorldMatrix(pathLayer, scene, timeMs, overrides, visiting, lookup)
+          const position = sourceMatrix.applyToPoint(result)
+          const local = inverse.applyToPoint({
+            x: position.x + getLayerValue(overrides, layer.id, 'followPath.offsetX', fp.offsetX ?? 0),
+            y: position.y + getLayerValue(overrides, layer.id, 'followPath.offsetY', fp.offsetY ?? 0),
+          })
           const radians = result.rotation * Math.PI / 180
-          const tangent = matrix.applyToVector({ x: Math.cos(radians), y: Math.sin(radians) })
+          const direction = sourceMatrix.applyToVector({ x: Math.cos(radians), y: Math.sin(radians) })
+          const tangent = inverse.applyToVector(direction)
           const length = Math.hypot(tangent.x, tangent.y)
+          // Preserve the pre-existing parent-local perpendicular offset channel.
           const perpendicular = getLayerValue(overrides, layer.id, 'followPath.perpendicularOffset', fp.perpendicularOffset ?? 0)
-          x = position.x + (length > 0 ? tangent.y / length * perpendicular : 0)
-          y = position.y - (length > 0 ? tangent.x / length * perpendicular : 0)
-          if (fp.orientToPath && length > 0) rot = Math.atan2(tangent.y, tangent.x) * 180 / Math.PI
-            + getLayerValue(overrides, layer.id, 'followPath.rotationOffset', fp.rotationOffset ?? 0)
+          const pivot = fp.attachment === 'pivot'
+          x = local.x + (length > 0 ? tangent.y / length * perpendicular : 0)
+            - (pivot ? getLayerValue(overrides, layer.id, 'transform.anchorX', layer.transform.anchorX) : 0)
+          y = local.y - (length > 0 ? tangent.x / length * perpendicular : 0)
+            - (pivot ? getLayerValue(overrides, layer.id, 'transform.anchorY', layer.transform.anchorY) : 0)
+          if (fp.orientToPath && length > 0) {
+            // Rotate in scene space first, even under nonuniform/reflected parents.
+            const facing = fp.orientToNormal ? inverse.applyToVector({ x: direction.y, y: -direction.x }) : tangent
+            rot = Math.atan2(facing.y, facing.x) * 180 / Math.PI
+              + getLayerValue(overrides, layer.id, 'followPath.rotationOffset', fp.rotationOffset ?? 0)
+          }
         }
       }
     }

@@ -11,12 +11,21 @@ if (overridePort && /^[1-9][0-9]{0,4}$/.test(overridePort) && Number(overridePor
 const origin = local.origin
 const header = 'x-chorono-desktop-session'
 
+/** Keep the local Render service used by disposable Desktop tests inside
+ * their profile. Never let a test discover a user's running renderer, and
+ * never forward an arbitrary service file from the shell to a regular app.
+ * The test owns startup and cleanup of the optional service record. */
+function smokeRenderEnvironment(profile, port) {
+  if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535 || port === '47640') return {}
+  return { CHORONO_RENDER_SERVICE_FILE: join(profile, 'render-test', 'editor-service.json') }
+}
+
 /** Owns the packaged Next process and its per-launch session credential. The
  * fixed origin keeps IndexedDB and dock preferences stable between launches.
  * MCP uses private state and a portable-project directory in the app profile.
  * Readiness rejects collisions and has a bounded timeout. Stop is idempotent.
  */
-function startEditorHost(resources, profile, onExit) {
+function startEditorHost(resources, profile, onExit, modelMemory = '0,standard') {
   const token = randomBytes(32).toString('hex')
   const proof = createHash('sha256').update(token).digest('hex')
   const lifetime = new AbortController()
@@ -24,10 +33,12 @@ function startEditorHost(resources, profile, onExit) {
     env: {
       ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP } : {}),
       NODE_ENV: 'production', HOSTNAME: local.hostname, PORT: local.port,
+      CHORONO_MODEL_MEMORY: modelMemory,
       CHORONO_DESKTOP_SESSION: token, CHORONO_DESKTOP_HOST: local.host,
       CHORONO_MCP_ENABLED: '1',
       CHORONO_MCP_STATE_DIR: join(profile, 'mcp'),
       CHORONO_MCP_PROJECT_DIR: join(profile, 'mcp', 'projects'),
+      ...smokeRenderEnvironment(profile, local.port),
       CHORONO_INTEGRATED_RENDER: join(resources, 'chorono-render'),
       NEXT_TELEMETRY_DISABLED: '1',
     },
@@ -73,4 +84,4 @@ function startEditorHost(resources, profile, onExit) {
   }
 }
 
-module.exports = { startEditorHost }
+module.exports = { startEditorHost, smokeRenderEnvironment }

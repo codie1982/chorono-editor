@@ -1,6 +1,7 @@
 import Ajv from 'ajv'
 import { describe, expect, it } from 'vitest'
 import type { ToolDefinition } from '../../protocol'
+import { getToolCatalog } from '../../catalog'
 import { bootstrapMCPActions } from '../../actions'
 import { actionRegistry } from '../../../ai/ActionRegistry'
 import { decorateToolDefinition } from './index'
@@ -113,7 +114,7 @@ describe('MCP tool definition presentation', () => {
     }
   })
 
-  it('documents native authoring schema fields without changing their validation keywords', async () => {
+  it('documents native and advertised tool schema fields without changing validation keywords', async () => {
     await bootstrapMCPActions()
     const missing: string[] = []
     /** Collect concrete named input fields; arbitrary dynamic map keys have no
@@ -131,6 +132,8 @@ describe('MCP tool definition presentation', () => {
       const decorated = decorateToolDefinition(native, native.name)
       collect(decorated.inputSchema, native.name)
     }
+    // Host-side operations (e.g. Texture Set jobs) do not live in the action registry.
+    for (const tool of await getToolCatalog()) collect(tool.inputSchema, tool.name)
     expect(missing).toEqual([])
   })
 })

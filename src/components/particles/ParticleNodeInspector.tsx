@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import ScrubInput from '@/components/inputs/ScrubInput'
 import type { ChronoScene, Layer } from '@/lib/types'
 import { PARTICLE_NODE_TYPE_KEYS } from '@/lib/particles/graph/ParticleNodeCatalog'
 import type { ParticleGraphNode, ParticleNodeKind, ParticleNodeTypeOptions } from '@/lib/particles/graph'
@@ -32,23 +32,8 @@ const distanceLabels: Record<string, string> = {
 
 /** Numeric drafts remain local until blur/Enter; invalid or nonfinite input never reaches document history. */
 export function ParticleNumberField({ value, onChange, schema = {}, label }: { value: number; onChange: (value: number) => void; schema?: FieldSchema; label: string }) {
-  const [draft, setDraft] = useState(String(value)), [error, setError] = useState('')
-  const cancelled = useRef(false)
-  const commit = () => {
-    if (cancelled.current) { cancelled.current = false; return }
-    const number = Number(draft)
-    if (!draft.trim() || !Number.isFinite(number) || schema.type === 'integer' && !Number.isInteger(number)
-      || schema.minimum !== undefined && number < schema.minimum || schema.maximum !== undefined && number > schema.maximum
-      || schema.exclusiveMinimum !== undefined && number <= schema.exclusiveMinimum) { setError('Enter a number in the allowed range'); return }
-    setError(''); if (number !== value) onChange(number)
-  }
-  return <div><input aria-label={label} aria-invalid={!!error} className={control} inputMode="decimal" value={draft}
-    onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => {
-      if (event.key === 'Enter') event.currentTarget.blur()
-      if (event.key === 'Escape') {
-        event.stopPropagation(); cancelled.current = true; setDraft(String(value)); setError(''); event.currentTarget.blur()
-      }
-    }} />{error && <p role="alert" className="text-xs text-red-300">{error}</p>}</div>
+  return <ScrubInput value={value} fieldLabel={label} min={schema.minimum ?? (schema.exclusiveMinimum === 0 ? Number.MIN_VALUE : undefined)}
+    max={schema.maximum} step={schema.type === 'integer' ? 1 : .01} integer={schema.type === 'integer'} onChange={onChange} />
 }
 
 /** Edit the catalogue's actual parameters and type signatures through one atomic graph command per committed field. */

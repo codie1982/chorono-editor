@@ -34,6 +34,7 @@ import { ModelViewportQuickMenu } from './ModelViewportQuickMenu'
 import type { ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
 import type { ViewportMenuPoint } from './viewportQuickMenuLayout'
 import type { ModelViewportLayoutControls } from './ModelViewportLayout'
+import { readViewportGraphics } from './modelViewportGraphics'
 import { MODEL_VIEWPORT_CLIP, resolveModelViewportDefaults, type ModelViewportProfile, type ModelViewportPanePreferences } from './modelViewportPreferences'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
@@ -290,6 +291,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   // A shared clustered surface warms one camera configuration at a time.
   // Other panes draw synchronously so mixed projections cannot restart it.
   const allowClustered = (workspace === 'render' || cleanPreview) && controls.active && controls.visible
+  // Context attributes are fixed at creation. A settings edit must never
+  // reset GPU resources while another pane is drawing.
+  const [graphics] = useState(() => desktop ? readViewportGraphics() : undefined)
+  const viewportGraphics = workspace === 'simulation' || workspace === 'export' ? undefined : graphics
   const vertexGizmo = useMemo(() => {
     if (!editSelection || editSelection.mode === 'object' || !editSelection.ids.length) return undefined
     const object = sourceData.modeling?.objects.find(value => value.id === editSelection.objectId)
@@ -425,10 +430,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         outer.width = Math.ceil(width * scale); outer.height = Math.ceil(height * scale)
         outerContext.setTransform(scale, 0, 0, scale, 0, 0)
         resource.draw(outerContext, data, width, height, lookup,
-          { ...view, camera: viewportOverscanCamera(viewedCamera, size.height, height), display, uvTexturePreview: uvChecker }, allowClustered)
+          { ...view, camera: viewportOverscanCamera(viewedCamera, size.height, height), display, uvTexturePreview: uvChecker, viewportGraphics }, allowClustered)
         ctx.drawImage(outer, (width - size.width) / 2 * scale, (height - size.height) / 2 * scale,
           size.width * scale, size.height * scale, 0, 0, size.width, size.height)
-      } else resource.draw(ctx, data, size.width, size.height, lookup, { ...view, display, uvTexturePreview: uvChecker }, allowClustered)
+      } else resource.draw(ctx, data, size.width, size.height, lookup, { ...view, display, uvTexturePreview: uvChecker, viewportGraphics }, allowClustered)
       setEmitterProjection(emitterSources?.length ? resource.inspector?.projectEmitters?.(data, emitterSources, size.width, size.height, view, lookup) ?? [] : [])
       setGizmo(inspectionTask || editSelection && editSelection.mode !== 'object' && !vertexGizmoIds ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height,
@@ -445,7 +450,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setEmitterProjection([]); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]); setSkinPoints([]) }
-  }, [resource, data, size.width, size.height, overscan, areaSize, viewedCamera, selection, selections, isolated, lookup, transformSpace, displayedGrid, gridStep, clipNear, clipFar, outputAspect, previewSource?.id,
+  }, [resource, data, size.width, size.height, overscan, areaSize, viewedCamera, selection, selections, isolated, lookup, transformSpace, displayedGrid, gridStep, clipNear, clipFar, outputAspect, previewSource?.id, viewportGraphics,
     inspectionTask, emitterSources, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, editSelection?.ignoreBackfacing, vertexGizmoIds, uvSelection, uvChecker, renderRevision, controls.visible, allowClustered, display])
   /** Fit the scene or captured selection in this pane without changing source. */
   const frame = (targets = selections) => {

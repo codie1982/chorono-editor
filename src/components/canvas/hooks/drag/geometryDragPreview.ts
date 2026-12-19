@@ -3,7 +3,9 @@ import { modifierEditsInputSpline } from '@/lib/modifiers'
 import { reconcileModifierLayerPatch } from '@/lib/modifiers/authoring'
 import type { ActiveDrag } from '../../types/canvasDragTypes'
 import type { CanvasDragPreview, CanvasPointerSample } from './dragTypes'
-import { moveAnchor, moveInHandle, moveOutHandle } from '@/lib/path/pathOps'
+import { snapToGrid } from '@/lib/canvas/math/coordinateMath'
+import { setAnchor, moveAnchor, moveInHandle, moveOutHandle } from '@/lib/path/pathOps'
+import { getEditablePath, withEditedPath } from '@/lib/path/editablePath'
 import { moveSplinePoint, moveSplineHandle } from '@/lib/spline'
 import { splineSelectionMatrix, transformSplineSelection } from '@/lib/spline/selection'
 import { angleDegFromPivot, wrapAngle180 } from '@/lib/canvas/math/rotateMath'
@@ -12,6 +14,7 @@ import { calculateAnchorMove } from '@/lib/canvas/math/anchorMath'
 import { calculateResize } from '@/lib/canvas/math/resizeMath'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { MAX_MODEL_BOX_SIDE } from '@/lib/model3d/source/modelDefaults'
+import { isModelBoxLocked } from '@/lib/model3d/source/modelBoxSizing'
 import { resizeHandlePoint, snapResizeHandle, reachedResizeGuides } from '@/lib/canvas/math/resizeSnapping'
 import type { SnapResult, Vec2 } from '@/lib/snap/SnapCandidate'
 import { makeTransformMeshGeometryCmd } from '@/lib/editor/modifiers/commands'
@@ -58,15 +61,24 @@ export function previewGeometryDrag({ base, drag, event, delta, snap, resolveSna
     if (target) delta = { x: target.x - start.x, y: target.y - start.y }
   }
   if (drag.kind === 'pathPoint') {
-    const anchor = original.path?.anchors[drag.anchorIndex]
-    if (!anchor || !original.path) return previewLayer(base, original, original, [])
+    const previous = getEditablePath(original)
+    const anchor = previous?.anchors[drag.anchorIndex]
+    if (!anchor || !previous) return previewLayer(base, original, original, [])
+    const step = snap.grid && snap.size > 0 ? snap.size : snap.pixel ? 1 : 0
+    if (drag.part === 'anchor' && step && (delta.x || delta.y)) {
+      const start = drag.worldToLocal.invert().applyToPoint(anchor)
+      delta = { x: snapToGrid(start.x + delta.x, step) - start.x, y: snapToGrid(start.y + delta.y, step) - start.y }
+    }
     const local = drag.worldToLocal.applyToVector(delta)
+    const source = event.altKey && drag.part !== 'anchor' ? setAnchor(previous, drag.anchorIndex, { pointType: 'corner' }) : previous
+    const incoming = drag.part === 'inHandle'
+    const position = { x: (incoming ? anchor.inX : anchor.outX) ?? anchor.x, y: (incoming ? anchor.inY : anchor.outY) ?? anchor.y }
+    const offset = constrainPenAngle(position.x + local.x - anchor.x, position.y + local.y - anchor.y, event.shiftKey)
     const path = drag.part === 'anchor'
-      ? moveAnchor(original.path, drag.anchorIndex, local.x, local.y)
-      : drag.part === 'inHandle'
-        ? moveInHandle(original.path, drag.anchorIndex, (anchor.inX ?? anchor.x) + local.x, (anchor.inY ?? anchor.y) + local.y)
-        : moveOutHandle(original.path, drag.anchorIndex, (anchor.outX ?? anchor.x) + local.x, (anchor.outY ?? anchor.y) + local.y)
-    return previewLayer(base, original, { ...original, path }, changedRecord(original.path, path) ? ['path'] : [])
+      ? (drag.anchorIndices ?? [drag.anchorIndex]).reduce((current, index) => moveAnchor(current, index, local.x, local.y), previous)
+      : (incoming ? moveInHandle : moveOutHandle)(source, drag.anchorIndex, anchor.x + offset.x, anchor.y + offset.y)
+    if (!changedRecord(previous, path)) return previewLayer(base, original, original, [])
+    return previewLayer(base, original, withEditedPath(original, path), [original.type === 'pathStroke' ? 'pathStroke.path.customPath' : 'path'])
   }
   if (drag.kind === 'splineGeometry' || drag.kind === 'meshGeometry') {
     const constrained = drag.operation === 'move' ? constrainAxisDelta(delta, drag.axisLock, event.shiftKey, drag.axisFrame) : { dx: delta.x, dy: delta.y }
@@ -112,17 +124,20 @@ export function previewGeometryDrag({ base, drag, event, delta, snap, resolveSna
   }
   if (drag.kind === 'newAnchorDraw') {
     const provisional = base.layers.find(layer => layer.id === drag.layerId)
-    if (!provisional?.path) return previewLayer(base, original, original, [])
-    const local = drag.worldToLocal?.applyToVector(delta) ?? delta
+    const provisionalPath = provisional && getEditablePath(provisional)
+    if (!provisionalPath?.anchors[drag.anchorIndex]) return previewLayer(base, original, original, [])
+    const direction = drag.worldToLocal?.applyToVector(delta) ?? delta
+    const local = constrainPenAngle(direction.x, direction.y, event.shiftKey)
     const smooth = Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) > 5
-    const point = { ...provisional.path.anchors[drag.anchorIndex], x: drag.anchorX, y: drag.anchorY,
+    const point = { ...provisionalPath.anchors[drag.anchorIndex], x: drag.anchorX, y: drag.anchorY,
       ...(smooth ? { outX: drag.anchorX + local.x, outY: drag.anchorY + local.y,
         inX: drag.anchorX - local.x, inY: drag.anchorY - local.y, pointType: 'smooth' as const }
         : { pointType: 'corner' as const }) }
-    const path = { ...provisional.path, anchors: provisional.path.anchors.map((anchor, index) => index === drag.anchorIndex ? point : anchor) }
+    const path = { ...provisionalPath, anchors: provisionalPath.anchors.map((anchor, index) => index === drag.anchorIndex ? point : anchor) }
     // Preserve the custom pivot. Geometry insertion must not implicitly move
     // the anchor on rotated/scaled or animated layers.
-    return previewLayer(base, original, { ...original, path }, ['path'], smooth ? `Smooth · ${Math.round(Math.hypot(local.x, local.y))}px` : 'Corner')
+    return previewLayer(base, original, withEditedPath(original, path), [original.type === 'pathStroke' ? 'pathStroke.path.customPath' : 'path'],
+      smooth ? `Smooth · ${Math.round(Math.hypot(local.x, local.y))}px` : 'Corner')
   }
   if (drag.kind === 'anchor') {
     const result = calculateAnchorMove({ ...drag.displayTransform, dx: delta.x, dy: delta.y,
@@ -132,7 +147,7 @@ export function previewGeometryDrag({ base, drag, event, delta, snap, resolveSna
   }
 
   const startSize = drag.textSize ?? original.size
-  if (!startSize) return previewLayer(base, original, original, [])
+  if (!startSize || isModelBoxLocked(original)) return previewLayer(base, original, original, [])
   const text = original.type === 'text' ? original.text : undefined
   const displayed = drag.displayTransform ?? original.transform
   const local = drag.worldToLocal?.applyToVector(delta) ?? delta
@@ -244,4 +259,11 @@ function splinePosePreview(base: ChronoScene, layer: Layer, family: 'points' | '
     changed ||= Math.abs(next.x - point.x) > 1e-9 || Math.abs(next.y - point.y) > 1e-9
   })
   return { scene: base, changes: changed ? [{ prev: layer, next: layer }] : [], overrides, guides: [], splinePointPositions: positions }
+}
+
+/** Constrain a pen handle in local coordinates without altering its length. */
+function constrainPenAngle(x: number, y: number, shift: boolean) {
+  if (!shift) return { x, y }
+  const angle = snapToGrid(Math.atan2(y, x), Math.PI / 12), length = Math.hypot(x, y)
+  return { x: Math.cos(angle) * length, y: Math.sin(angle) * length }
 }

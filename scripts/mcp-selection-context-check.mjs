@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from './mcp/isolated-desktop.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -6,12 +7,12 @@ import { parseArgs } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
-// Real STDIO -> HTTP -> browser acceptance; all editor operations are read-only.
+// Real STDIO -> HTTP -> Electron acceptance; all editor operations are read-only.
 // Pair an isolated test editor through its Agent menu first. Change selection
 // through the UI between invocations; --previous proves source/revision stayed
 // unchanged. Never record the one-use readToken or connection credentials.
 const { values } = parseArgs({ options: {
-  origin: { type: 'string', default: 'http://127.0.0.1:2004' },
+  origin: { type: 'string', default: isolatedDesktopOrigin() },
   session: { type: 'string' },
   expected: { type: 'string' },
   previous: { type: 'string' },
@@ -38,7 +39,7 @@ try {
   assert(values.session || sessions.length === 1, 'Pair exactly one isolated editor or pass --session')
   const sessionId = values.session ?? sessions[0].id
   const read = await call('get_scene', { sessionId }), selected = read.selected
-  assert(selected, 'Browser must expose the selected context')
+  assert(selected, 'Desktop must expose the selected context')
   assert(selected.primaryLayerId === null ? selected.layerIds.length === 0 : selected.layerIds.includes(selected.primaryLayerId))
   assert.equal(new Set(selected.layerIds).size, selected.layerIds.length)
   assert.deepEqual(selected.layers.map(layer => layer.id), selected.layerIds)

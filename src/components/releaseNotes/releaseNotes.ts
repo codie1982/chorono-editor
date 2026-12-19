@@ -1,12 +1,14 @@
 import { documentationUrl } from '@/components/help/documentation'
 
-/** The announcement is deliberately version-pinned. Updating the app without
- * new notes cannot silently replay old release content. */
+/** Keep the announcement pinned to the matching app version. Verify the
+ * release and Turkish notes links before distributing the production build. */
+const releaseVersion = '0.6.3'
 export const featuredReleaseNotes = {
-  version: '0.6.2',
-  title: 'Start with an example and keep project assets in sync with Chorono Hub',
-  url: documentationUrl(new URL('https://www.chorono.com/blog/chorono-editor-0-6-2-release-notes')),
-  turkishUrl: documentationUrl(new URL('https://github.com/codie1982/chorono-editor/blob/v0.6.2/docs/tr/releases/v0.6.2.md')),
+  version: releaseVersion,
+  published: true,
+  title: 'Work across 2D, 3D and Texture in one folder project',
+  url: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/releases/tag/v${releaseVersion}`)),
+  turkishUrl: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/blob/v${releaseVersion}/docs/tr/releases/v${releaseVersion}.md`)),
 } as const
 
 export const RELEASE_NOTES_SEEN_KEY = 'chorono.releaseNotes.lastShownVersion'
@@ -21,8 +23,9 @@ export function claimReleaseNotesDisplay(
   storage: Pick<Storage, 'getItem' | 'setItem'>,
   appVersion: string,
   notesVersion: string,
+  published = true,
 ): boolean {
-  if (appVersion !== notesVersion) return false
+  if (!published || appVersion !== notesVersion) return false
   try {
     if (storage.getItem(RELEASE_NOTES_SEEN_KEY) === notesVersion) return false
     storage.setItem(RELEASE_NOTES_SEEN_KEY, notesVersion)

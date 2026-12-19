@@ -1,3 +1,4 @@
+import { recordPreference } from '../recordPreference'
 import { ANALYTICS_CONSENT_KEY } from './policy'
 import { analyticsCommands, analyticsLocation, analyticsMilestones, analyticsWorkspaces, commandMilestone,
   interactionSources, projectFailureReasons, selectionKinds, type AnalyticsCommand, type AnalyticsMilestone,
@@ -6,7 +7,7 @@ import { analyticsCommands, analyticsLocation, analyticsMilestones, analyticsWor
 export type AnalyticsChoice = 'unknown' | 'allowed' | 'denied' | 'dismissed'
 const outputFormats = ['editor-json', 'runtime-json', 'legacy-runtime-json', 'web-player-json', 'html', 'clipboard',
   'png', 'jpeg', 'webp', 'svg', 'sequence', 'lottie-json', 'dotlottie', 'after-effects', 'video', 'audio',
-  'glb', 'model-file', 'game-web', 'mp4'] as const
+  'glb', 'model-file', 'game-web', 'mp4', 'mov', 'webm'] as const
 export type OutputFormat = typeof outputFormats[number]
 export interface OutputDelivery {
   readonly format: OutputFormat
@@ -72,6 +73,7 @@ export class EditorAnalytics {
       this.storage.setItem(ANALYTICS_CONSENT_KEY, choice)
       if (this.storage.getItem(ANALYTICS_CONSENT_KEY) !== choice) throw new Error('Preference was not saved.')
       this.synchronize()
+      if (this.snapshot.storageAvailable && this.snapshot.choice === choice) recordPreference('editor-analytics', choice)
     } catch { this.disableStorage() }
   }
 

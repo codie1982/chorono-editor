@@ -102,7 +102,7 @@ describe('A4 imported face controls', () => {
     eyes: { leftId: 'n2', rightId: 'n3', horizontal: { axis: 'y', degrees: 40 }, vertical: { axis: 'x', degrees: 20 } },
     morphs: { 'eyeBlink.L': { nodeId: 'n0', index: 0 }, 'eyeBlink.R': { nodeId: 'n0', index: 1 },
       'mouthSmile.L': { nodeId: 'n0', index: 2 }, 'mouthSmile.R': { nodeId: 'n0', index: 3 } },
-    values: { jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
+    values: { ...neutralFaceValues(), jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
   }
   /** Decode the same embedded skin and morph fixture used by the numerical and persistence checks. */
   async function prepare() {
@@ -607,4 +607,20 @@ describe('3D5–3D6 assemblies and typed controls', () => {
     for(let i=0;i<12;i++){const pose=new ModelPose(source);pose.sample(data().content!.instances.primary);pose.dispose();pose.dispose()}
     expect(editorResourceBudget.getSnapshot().chargedBytes).toBe(before)
   })
+})
+
+it('retains higher-tier content without preparing excess poses on Standard', () => {
+  const d = data(), content = d.content!
+  const world = new ModelComposition(source, () => undefined)
+  try {
+    for (let count = 2; count <= 49; count++) {
+      content.instances['item' + count] = structuredClone(content.instances.primary)
+      if (![8,9,24,25,48,49].includes(count)) continue
+      const copy = JSON.parse(JSON.stringify(content))
+      if (count > 48) expect(() => assertModelContent(copy)).toThrow(/48/)
+      else expect(() => assertModelContent(copy)).not.toThrow()
+      if (count > 8) expect(() => world.configure(d, 100, 100)).toThrow(/profile supports 8/)
+      expect(content).toEqual(copy)
+    }
+  } finally { world.dispose() }
 })

@@ -1,3 +1,4 @@
+import { modelAssetService } from '@/lib/model3d/resources/ModelAssetService'
 import type { ChronoScene } from '@/lib/types'
 import type { AudioResourceSnapshot } from '@/lib/audioEngine'
 import { getAudioAssetService } from '@/lib/audio/AudioAssetService'
@@ -28,7 +29,7 @@ export interface ProjectMonitorInputs {
 }
 const defaults = { pool: renderSurfacePool, canvases: canvasMemoryTracker,
   browser: browserMemoryReader, work: renderWorkMonitor, paint: paintWorkMonitor, lod: staticGroupLodCache, gpu: gpuWorkRegistry,
-  budget: editorResourceBudget, sources: assetSourcePool, visual: visualAssetService, fonts: fontAssetService,
+  models: modelAssetService, budget: editorResourceBudget, sources: assetSourcePool, visual: visualAssetService, fonts: fontAssetService,
   mediaPreparation: editorMediaPreparation, importPreparation: editorImportPreparation,
   probes:editorMediaProbes,outlines:editorOutlineFonts,outputs:editorOutputResources }
 interface Dependencies {
@@ -41,6 +42,7 @@ interface Dependencies {
   gpu: Pick<typeof gpuWorkRegistry, 'getSnapshot' | 'observe'> & Partial<Pick<typeof gpuWorkRegistry, 'clearIdle'>>
   budget: Pick<typeof editorResourceBudget, 'getSnapshot' | 'reclaimIdle'>
   sources: Pick<typeof assetSourcePool, 'getSnapshot'>
+  models: Pick<typeof modelAssetService, 'getSnapshot' | 'clearIdle'>
   visual: Pick<typeof visualAssetService, 'getSnapshot'> & Partial<Pick<typeof visualAssetService,'clearIdle'>>
   fonts: Pick<typeof fontAssetService, 'getSnapshot' | 'clearIdle'>
   probes:Pick<typeof editorMediaProbes,'getSnapshot'|'clearIdle'>
@@ -97,6 +99,7 @@ export class ProjectResourceMonitor {
    * leases, original source assets and undo. Does not cancel native work. */
   clearIdle(): void {
     this.deps.budget.reclaimIdle(); this.deps.gpu.clearIdle?.(); this.deps.fonts.clearIdle()
+    this.deps.models.clearIdle()
     this.deps.visual.clearIdle?.();this.deps.outputs.clearIdle()
     this.deps.probes.clearIdle();this.deps.outlines.clearIdle();this.deps.pool.clearIdle();this.deps.lod.clear()
   }
@@ -128,6 +131,7 @@ export class ProjectResourceMonitor {
     return { sampledAt: Date.now(), project: this.project!, isPlaying, media: resources,
       audio: { bytes: audio.bytes, bufferCount: audio.bufferCount, pendingCount: audio.pendingCount,
         preparation: audio.preparation, residency: audio.residency },
+      models: this.deps.models.getSnapshot(),
       visual, fonts: this.deps.fonts.getSnapshot(),probes:this.deps.probes.getSnapshot(),outlines:this.deps.outlines.getSnapshot(),outputs:this.deps.outputs.getSnapshot(),
       mediaPreparation: this.deps.mediaPreparation.getSnapshot(), importPreparation: this.deps.importPreparation.getSnapshot(),
       canvases, gpu, gpuBufferBytes, stagingBytes, gpuTextureBytes, knownBytes, lod: this.deps.lod.getSnapshot(),

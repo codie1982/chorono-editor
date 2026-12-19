@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { DockEdge } from '@/components/dock/types'
@@ -8,7 +8,11 @@ import type { MenuActionItem } from '@/components/ui/ContextMenu'
 /** A toolbar action can indicate the current choice and distinguish identically named assets. */
 export interface ToolbarMenuItem extends MenuActionItem {
   id?: string
+  /** Non-interactive category heading immediately preceding this action. */
+  heading?: string
   current?: boolean
+  /** Present for persistent visibility toggles. Both states keep the menu open. */
+  checked?: boolean
 }
 export interface ToolbarMenuSection { label: string; items: readonly ToolbarMenuItem[]; collapsible?: boolean }
 
@@ -38,12 +42,14 @@ interface PrimaryAction {
  * Shift+F10 provide the same menu without a pointer. The portal flips above
  * low triggers and escapes dock clipping. Listeners exist only while needed.
  */
-export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled, triggerContent, toolDockEdge }: {
+export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled, triggerContent, toolDockEdge, commandIcon }: {
   /** Accessible name for compact symbolic triggers; visible label stays short. */
   ariaLabel?: string
   label: string; sections: readonly ToolbarMenuSection[]; status?: string; primaryAction?: PrimaryAction
   toolDockEdge?: Exclude<DockEdge, 'center'>
   appearance?: 'desktop-menu' | 'desktop-tool'; disabled?: boolean; triggerContent?: ReactNode
+  /** Resolve icons only for open menus. No item means a collapsible summary. */
+  commandIcon?(section: string, item?: ToolbarMenuItem): ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const doc = usePanelOwnerDocument()
@@ -147,16 +153,26 @@ export default function DropdownButton({ label, sections, status, primaryAction,
       }}>
       {sections.filter(section => section.items.length).map((section, index) => {
         const className = index ? 'border-t border-gray-700 mt-1 pt-1' : ''
-        const items = section.items.map(item => <button key={item.id ?? item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
+        const items = section.items.map(item => <Fragment key={item.id ?? item.label}>
+          {item.heading && <div className="toolbar-menu-section px-3 py-1 text-xs text-gray-400">{item.heading}</div>}
+          <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} tabIndex={-1} disabled={item.disabled}
            aria-current={item.current || undefined} title={item.disabledReason}
           className="toolbar-menu-item flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-xs text-gray-100 hover:bg-blue-700 focus:bg-blue-700 focus:outline-none disabled:text-gray-500 disabled:hover:bg-transparent"
-          onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}>
-          {item.icon && <span aria-hidden="true" className="toolbar-menu-icon">{item.icon}</span>}
+          onClick={event => {
+            if (item.checked === undefined) { setOpen(false); trigger.current?.focus() }
+            else event.currentTarget.focus()
+            item.onSelect()
+          }}>
+          {(commandIcon || item.icon) && <span aria-hidden="true" className="toolbar-menu-icon">{commandIcon ? commandIcon(section.label, item) : item.icon}</span>}
           <span className="min-w-0 flex-1 break-words">{item.label}</span>
+           {item.checked !== undefined && <span aria-hidden="true" className="w-4 text-center font-bold text-sky-200">{item.checked ? '✓' : ''}</span>}
            {(item.current || item.shortcut) && <span aria-hidden="true" className="shrink-0">{[item.current ? '✓' : undefined, item.shortcut].filter(Boolean).join('  ')}</span>}
-        </button>)
+        </button></Fragment>)
         return section.collapsible ? <details key={section.label} name={id} className={className}>
-          <summary role="menuitem" tabIndex={-1} className="toolbar-menu-summary">{section.label}</summary>
+          <summary role="menuitem" tabIndex={-1} className="toolbar-menu-summary">
+            {commandIcon && <span aria-hidden="true" className="toolbar-menu-icon mr-2">{commandIcon(section.label)}</span>}
+            <span className="min-w-0 flex-1 break-words">{section.label}</span>
+          </summary>
           <div role="group" aria-label={section.label}>{items}</div>
         </details> : <div key={section.label} role="group" aria-label={section.label} className={className}>
           <div className="toolbar-menu-section px-3 py-1 text-[10px] uppercase tracking-wider text-gray-400">{section.label}</div>

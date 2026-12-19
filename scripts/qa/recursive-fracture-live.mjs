@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from '../mcp/isolated-desktop.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -8,14 +9,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { compareRgbaPngs } from './png-rgba.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const editorUrl = process.env.CHORONO_EDITOR_URL ?? 'http://127.0.0.1:2010'
+const editorUrl = isolatedDesktopOrigin()
 const outputDir = path.join(root, '.chorono/acceptance/recursive-fracture-2026-11-22')
 const projectName = 'recursive-fracture-acceptance-2026-11-22'
 const timelineId = 'fracture3-recursive'
-
-if (!/^http:\/\/(127\.0\.0\.1|localhost):2010\/?$/.test(editorUrl)) {
-  throw new Error('This acceptance harness is intentionally pinned to the isolated editor on port 2010.')
-}
 
 await mkdir(outputDir, { recursive: true })
 const client = new Client({ name: 'recursive-fracture-live-acceptance', version: '2.1.0' })
@@ -123,7 +120,7 @@ try {
   assert(scripting.contents.some(item => item.text?.includes('SceneAPI 2.1.0')))
 
   const sessions = (await jsonCall('list_sessions')).sessions
-  assert.equal(sessions.length, 1, 'Connect exactly one clean editor on port 2010.')
+  assert.equal(sessions.length, 1, 'Connect exactly one clean editor in the isolated desktop profile.')
   sessionId = sessions[0].id
 
   await call('clear_scene')

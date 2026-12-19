@@ -27,6 +27,7 @@ import type { EditorOverlayPreferences } from '@/lib/registry/LayerRendererRegis
 import type { RenderContext, ParamValueMap, RenderMode } from './RenderContext'
 import { LayerSurfacePipeline } from './resources/LayerSurfacePipeline'
 import { planLayerSurfaceRegion } from './resources/planLayerSurfaceRegion'
+import { resolveFilmLights } from '@/lib/effects/film/lightPosition'
 import { effectRegistry } from '@/lib/effects'
 import { renderSurfacePool, type CanvasSurfaceProvider } from './resources/CanvasSurfacePool'
 import { resolveDisplayTransform } from './resolveDisplayTransform'
@@ -38,6 +39,8 @@ import { GroupLodFrame, type GroupLodOptions } from './lod/GroupLodFrame'
 import { StaticGroupLodCache, staticGroupLodCache } from './lod/StaticGroupLodCache'
 import { resolveLayerWorldBounds, createLayerWorldBoundsResolver, type LayerWorldBoundsResolver } from '@/lib/geometry/resolveLayerWorldBounds'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
+import { projectJointLinks } from '../model3d/animation/jointLink'
+import { modelResourceLookup } from '../model3d/inspection/modelResourceLookup'
 import { prepareRenderFrame } from './prepareRenderFrame'
 import { projectFrameFonts, projectFrameFontOverrides } from './media/projectFrameFonts'
 import { LayerDrawVisibility, layerDrawActive } from './visibility/LayerDrawVisibility'
@@ -142,8 +145,9 @@ export class CanvasRenderer {
     this._renderedLayerCount = 0
     const prepared = prepareRenderFrame(scene, timeMs, options.overrides, options.paramValues)
     const { sourceScene } = prepared
-    const overrides = projectFrameFontOverrides(prepared.scene, prepared.overrides, assets.fonts)
-    scene = projectFrameFonts(prepared.scene,assets.fonts)
+    const projected=projectJointLinks(prepared.scene,prepared.timeMs,prepared.overrides,modelResourceLookup(assets),!!assets.finalOutput)
+    const overrides = projectFrameFontOverrides(projected.scene, projected.overrides, assets.fonts)
+    scene = projectFrameFonts(projected.scene,assets.fonts)
     const layerIndex=scene===prepared.scene?prepared.index:new LayerIndex(scene.layers)
     const { composition, layers } = scene
     const paramValues = options.paramValues ?? new Map()
@@ -151,6 +155,7 @@ export class CanvasRenderer {
     // (selection outlines, grid) so the rendered frame is pure content.
     const renderMode   = options.renderMode ?? 'editor'
     const editorChrome = renderMode === 'editor'
+    const previewedSourceId = editorChrome && !options.output ? options.editorOverlays?.previewedSourceId : undefined
     const boundsForFrame = editorChrome && options.selectionOutline !== false
       && (selectedLayerId || options.selectedLayerIds?.size)
       ? createLayerWorldBoundsResolver(scene, timeMs, overrides, {
@@ -169,14 +174,14 @@ export class CanvasRenderer {
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
     const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.surfaceMask2d?.enabled||hasDynamicMeshPlayback(l)||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
-      new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
+      new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : []), ...(previewedSourceId ? [previewedSourceId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
     try {
     drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true, options.backing)
     if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size, options.grid.color)
 
-    const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
+    const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex, previewedSourceId)
     assets.media?.request({ frame: prepared, context: ctx, area: options.visibleArea,
       includeBackground: (options.background ?? 'scene') === 'scene' && !(options.output && composition.backgroundInExport === false),
       padding: options.mediaPadding, prefetchMs: options.mediaPrefetchMs,
@@ -327,6 +332,7 @@ export class CanvasRenderer {
         },
       })
       const renderContext = renderContextFor(ctx)
+      const editorView = isSelected && renderMode === 'editor' && !output ? editorOverlays : undefined
 
       if (plugin) {
         const hasEffectsChain = (layer.effectsChain?.filter(e => e.enabled).length ?? 0) > 0
@@ -356,11 +362,12 @@ export class CanvasRenderer {
             } finally { offCtx.restore() }
           }
 
+          const rows=resolveFilmLights(layer.effectsChain??[],scene,timeMs,overrides,layerIndex)
           this.surfacePipeline.render({
             width: compW, height: compH, layer,
             region: !backing && this.optimizeSurfaceRegions ? planLayerSurfaceRegion({ layer, scene, index: layerIndex, overrides, timeMs,
               context: ctx, find: item => rendererRegistry.find(item), effects: effectRegistry }) ?? undefined : undefined,
-            effects: backing ? (layer.effectsChain ?? []).map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : layer.effectsChain ?? [],
+            effects: backing ? rows.map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : rows,
             masks: backing ? (layer.masks ?? []).map(mask => ({ ...mask, feather: (mask.feather ?? 0) * pixelScale })) : layer.masks ?? [],
             drawContent: cctx => {
               cctx.globalAlpha = Math.max(0, Math.min(1, opacity))*frozenMultiplier
@@ -368,7 +375,7 @@ export class CanvasRenderer {
               cctx.filter = buildEffectsFilter(layer.effects, pixelScale)
               if (backing) cctx.scale(backing.scaleX, backing.scaleY)
               resolveLayerWorldMatrix(layer, scene, timeMs, overrides, layerIndex).applyToCanvas(cctx)
-              plugin.render(renderContextFor(cctx, false), layer)
+              plugin.render(renderContextFor(cctx, false), layer, editorView)
               compositeSurfaceInk(cctx,scene,layer,timeMs,this.surfaces)
             },
             drawMask: renderLayerToCanvas, getLayer: id => layerIndex.get(id),
@@ -401,7 +408,7 @@ export class CanvasRenderer {
         }
 
         if (!lod?.draw(layer, ctx, target => plugin.render(renderContextFor(target, false, false), layer), 100000 - this._renderedLayerCount)) {
-          plugin.render(renderContext, layer)
+          plugin.render(renderContext, layer, editorView)
         }
         if ((isSelected || editorOverlays.meshUVCheckerLayerId === layer.id) && renderMode === 'editor') plugin.renderEditorOverlay?.(renderContext, layer, editorOverlays)
       }
@@ -459,8 +466,9 @@ export class CanvasRenderer {
     if (this._mbRenderingSet.size === 0) this._renderedLayerCount = 0
     const prepared = prepareRenderFrame(scene, options.timeMs, options.overrides, options.paramValues)
     const { sourceScene } = prepared
-    const overrides = projectFrameFontOverrides(prepared.scene, prepared.overrides, assets.fonts)
-    scene = projectFrameFonts(prepared.scene,assets.fonts)
+    const projected=projectJointLinks(prepared.scene,prepared.timeMs,prepared.overrides,modelResourceLookup(assets),!!assets.finalOutput)
+    const overrides = projectFrameFontOverrides(projected.scene, projected.overrides, assets.fonts)
+    scene = projectFrameFonts(projected.scene,assets.fonts)
     // Temporal renders always restart from the authored layer, not the
     // previously materialized current frame supplied by a motion-blur caller.
     // Lexical ownership keeps recursive temporal calls from replacing the

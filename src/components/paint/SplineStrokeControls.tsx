@@ -21,7 +21,7 @@ export function SplineStrokeControls({ value, assets, onChange, closed = true, s
     </select></label>
     {type !== 'none' && <>
       {type === 'solid' && <ColorInput propertyPath={sharedPropertyPaths ? 'style.stroke.color' : undefined} fieldLabel="Spline stroke color" value={stroke.color} onChange={color => update({ color })} />}
-      {type === 'gradient' && <GradientInput value={stroke.gradient} onChange={gradient => update({ gradient })} />}
+      {type === 'gradient' && <GradientInput path="style.stroke.gradient" value={stroke.gradient} onChange={gradient => update({ gradient })} />}
       {type === 'pattern' && stroke.image && <ImagePaintControls value={stroke.image} assets={assets} onChange={image => update({ image: { ...image, repeat: true } })} />}
       <div className="grid grid-cols-2 gap-2">
         <PaintNumber propertyPath={sharedPropertyPaths ? 'style.stroke.width' : undefined} label="Spline stroke width" unit="px" min={0} value={stroke.width} onChange={width => update({ width })} />

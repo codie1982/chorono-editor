@@ -10,7 +10,6 @@ import { defaultMeshSoftSelection, type MeshSoftSelection } from '@/lib/geometry
 export const MESH_EDIT_LEVELS = [
   { mode: 'point', label: 'Vertex', key: '1' },
   { mode: 'edge', label: 'Edge', key: '2' },
-  { mode: 'border', label: 'Border', key: '4' },
   { mode: 'face', label: 'Face', key: '3' },
   { mode: 'border', label: 'Border', key: '4' },
   { mode: 'object', label: 'Object', key: '5' },
@@ -22,12 +21,17 @@ export interface MeshEditTools {
   readonly splitPercent: number
   readonly soft: MeshSoftSelection
   readonly targetWeld: boolean
+  readonly addVertex: boolean
+  readonly segments: number
+  readonly pinch: number
+  readonly slide: number
+  readonly edgeSlide: number
   readonly weldTolerance: number
   readonly extrudeDistance: number
   readonly chamferDistance: number
 }
 export const defaultMeshEditTools: MeshEditTools = {
-  pathMode: 'auto', splitPercent: 50, soft: defaultMeshSoftSelection, targetWeld: false,
+  pathMode: 'auto', splitPercent: 50, segments: 1, pinch: 0, slide: 0, edgeSlide: 10, addVertex: false, soft: defaultMeshSoftSelection, targetWeld: false,
   weldTolerance: 2, extrudeDistance: 8, chamferDistance: 8,
 }
 
@@ -37,6 +41,8 @@ export interface MeshSelectionSummary {
   readonly mode: MeshComponentMode
   readonly ids?: readonly string[]
   readonly edgeIds?: readonly string[]
+  /** Queue the new internal edges for selection when the matching topology arrives. */
+  readonly onConnected?: (hash: string, ids: readonly string[]) => void
   readonly targetWeldSource?: string
   readonly selectedVertexIsBoundary?: boolean
   readonly topologyHash?: string

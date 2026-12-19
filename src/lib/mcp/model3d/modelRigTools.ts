@@ -12,7 +12,7 @@ const offset = { type: 'object', additionalProperties: false, required: ['x', 'y
   properties: { x: coordinate, y: coordinate, z: coordinate } }
 
 export const MODEL_IK_TOOLS = [
-  extra(INSPECT_MODEL_IK, 'Read eligible imported IK chains, saved IK and the authored poseDriver record (or null). Source fields are returned without sampling a frame. Pose Driver setup is edited in native IK / Rig → Pose / Face. Choose an eligible tip by id and copy assetRevision before editing IK.', owner,
+  extra(INSPECT_MODEL_IK, 'Read eligible imported IK chains, saved IK and the authored poseDriver record (or null). Source fields are returned without sampling a frame. Teach a driver with edit_model3d_character or in IK / Rig → Pose / Face. Choose an eligible tip by id and copy assetRevision before editing IK.', owner,
     ['ownerId', 'instanceId'], true),
   extra(SET_MODEL_IK, 'Replace or remove the saved two-bone IK on one imported instance. Use inspect_model3d_ik for its exact asset revision and eligible tip IDs, then fetch get_scene for write authority. This is a static control edit with one Undo.', {
     ...owner,
@@ -20,6 +20,15 @@ export const MODEL_IK_TOOLS = [
     ik: { description: 'Complete replacement settings. Pass null to remove the saved control.', anyOf: [
       { type: 'null' },
       { type: 'object', additionalProperties: false, required: ['tipId', 'targetOffset', 'poleOffset', 'influence'], properties: {
+        contacts:{type:'array',maxItems:128,description:'Sorted half-open foot intervals in content ms. Empty clears contact mode.',items:{
+          type:'object',additionalProperties:false,required:['id','mode','startMs','endMs','releaseMs','weight','sole','anchor'],properties:{
+            id:{type:'string',maxLength:128,minLength:1,description:'Stable cue ID.'},mode:{enum:['free','plant','slide'],description:'FK, fixed anchor or linear sliding.'},
+            startMs:{type:'number',minimum:0,description:'First active local millisecond.'},endMs:{type:'number',minimum:0,description:'Exclusive local end.'},
+            releaseMs:{type:'number',minimum:0,description:'Tail fade to FK, milliseconds.'},weight:{type:'number',minimum:0,maximum:1,description:'Multiplier for IK influence.'},
+            sole:{type:'number',minimum:0,maximum:10,description:'Sole height along target Y in metres.'},
+            propId:{type:'string',description:'Optional native platform ID, omit for ground.'},
+            anchor:{...offset,description:'Ground or platform-local XYZ in metres.'},destination:{...offset,description:'Required end point for sliding.'}
+          }}},
         tipId: { type: 'string', pattern: '^n[0-9]+$', description: 'Eligible imported tip node id.' },
         targetOffset: { ...offset, description: 'Offset from the sampled FK tip in normalized instance XYZ units.' },
         poleOffset: { ...offset, description: 'Offset from the chain root in normalized instance XYZ units.' },

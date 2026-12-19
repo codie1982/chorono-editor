@@ -1,0 +1,79 @@
+name: Packaged editor regression
+
+on:
+  pull_request:
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
+  push:
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  packaged-editor:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
+      CHORONO_DESKTOP_OUTPUT_ROOT: ${{ github.workspace }}/build/qa-editor
+      CHORONO_REVIEW_RENDER_RUNTIME: ${{ github.workspace }}/packages/desktop/regression/without-render
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check out the pinned Render source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: codie1982/chorono-render
+          ref: 6dcd5fa5579ccb29efc67fc2a479bc55b7e9c440
+          ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
+          path: regression-render
+          persist-credentials: false
+      - name: Build the native renderer and recover verified converters
+        run: |
+          mv regression-render "$RUNNER_TEMP/regression-render"
+          export CHORONO_RENDER_CHECKOUT="$RUNNER_TEMP/regression-render"
+          echo "CHORONO_RENDER_CHECKOUT=$CHORONO_RENDER_CHECKOUT" >> "$GITHUB_ENV"
+          npm ci --prefix "$CHORONO_RENDER_CHECKOUT"
+          npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
+          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$CHORONO_RENDER_CHECKOUT/build" --parallel 3
+          ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" --output-on-failure
+          cmake --install "$CHORONO_RENDER_CHECKOUT/build" --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
+          node packages/desktop/updates/restoreReleaseTools.mjs mac-arm64 review
+      - name: Package the editor with the pinned renderer
+        run: time npm run desktop:build -- --preserve-other-builds
+      - name: Check legacy curves, startup, playback and session recovery
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npm run desktop:regression -- 01 02 30 31 32
+      - name: Run full editor regression on schedule or manual dispatch
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          npm run mcp:build
+          node scripts/qa/editor-sensitivity.mjs
+          npm test -- src/lib/editor/__tests__/regression src/lib/resources/budget/mediaOwnership.test.ts
+          npm run desktop:regression
+          export CHORONO_TEST_VIDEO="$PWD/build/integrated-render"
+          CHORONO_VERIFY_QUICK_RENDER=1 npm test -- --maxWorkers=1 src/lib/model3d/render/analyticInk.native.test.ts src/components/canvas/model3d/quickModelRender.native.test.ts src/lib/export/choronoRender/videoDelivery.test.ts
+          CHORONO_TEST_LONG_MOVIE=1 npm run desktop:test
+          node scripts/qa/v063-regression.mjs
+      - name: Report each attempted workflow
+        if: always()
+        run: |
+          if test -f build/regression/results.json; then
+            echo '### Packaged editor results' >> "$GITHUB_STEP_SUMMARY"
+            node -e 'for (const r of require("./build/regression/results.json")) console.log("-", r.id, r.name, r.passed ? "passed" : "failed", r.elapsedMs, "ms")' >> "$GITHUB_STEP_SUMMARY"
+          fi

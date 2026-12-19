@@ -1,3 +1,4 @@
+import { matchingKey, setLaunchSharing } from './launchMatching'
 import { EditorAnalytics } from './EditorAnalytics'
 import { GoogleAnalyticsTransport } from './GoogleAnalyticsTransport'
 import { ANALYTICS_CONSENT_KEY, analyticsEligible } from './policy'
@@ -17,12 +18,16 @@ function eligible(): boolean {
 const transport = {
   instance: undefined as GoogleAnalyticsTransport | undefined,
   start(ready: () => void, failed: () => void) {
+    setLaunchSharing(true)
     this.instance ??= new GoogleAnalyticsTransport(window, document, applicationBuildInfo.appVersion,
       (window as Window & { choronoDesktop?: boolean }).choronoDesktop ? 'desktop' : 'web')
     this.instance.start(ready, failed)
   },
   send(name: string, parameters: Readonly<Record<string, string | number>>) { this.instance?.send(name, parameters) },
-  stop(clearCookies = false) { this.instance?.stop(clearCookies) },
+  stop(clearCookies = false) {
+    setLaunchSharing(false)
+    this.instance?.stop(clearCookies)
+  },
 }
 
 export const editorAnalytics = new EditorAnalytics({
@@ -33,6 +38,7 @@ export const editorAnalytics = new EditorAnalytics({
 let owners = 0
 /** Stable listener identity survives release of a different acquiring component. */
 function changed(event: StorageEvent): void {
+  if (event.key === matchingKey && editorAnalytics.getSnapshot().choice === 'allowed') setLaunchSharing(true)
   if (event.key === null || event.key === ANALYTICS_CONSENT_KEY) editorAnalytics.synchronize()
 }
 /** Ref-counted editor lifetime, independent of dock mounts. Cross-tab changes and

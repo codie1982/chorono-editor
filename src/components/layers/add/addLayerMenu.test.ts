@@ -15,7 +15,7 @@ describe('one Add definition and activation policy across menus', () => {
     if (group?.kind !== 'submenu') throw new Error('Expected Helpers submenu')
     for (const item of group.items) if (item.kind === 'action') item.onSelect()
     expect(route.mock.calls.map(([item]) => helperKindForAddItem(item))).toEqual([
-      'point', 'box', 'circle', 'distance', 'radius', 'diameter', 'angle', 'guideLine', 'tangent',
+      'point', 'guideLine', 'box', 'circle', 'ellipse', 'triangle', 'polygon', 'distance', 'angle',
       'ground', 'collider', 'gravity', 'wind',
     ])
     expect(helperKindForAddItem('circle')).toBeUndefined()
@@ -36,7 +36,7 @@ describe('one Add definition and activation policy across menus', () => {
     expect(menu.items.map(item => item.kind === 'submenu' && [item.label, item.items.map(child => child.kind === 'action' && child.label)]))
       .toEqual(ADD_LAYER_GROUPS.filter(group => group.items.some(item => item.available)).map(group => [group.title, group.items.filter(item => item.available).map(item => item.label)]))
     expect(activate).not.toHaveBeenCalled()
-    const group = menu.items.find(item => item.kind === 'submenu' && item.label === '3D Objects')!
+    const group = menu.items.find(item => item.kind === 'submenu' && item.label === '3D Viewport')!
     if (group.kind !== 'submenu') throw new Error('Missing 3D group')
     const empty = group.items.find(item => item.kind === 'action' && item.label === 'Empty 3D Scene')!
     if (empty.kind === 'action') empty.onSelect()

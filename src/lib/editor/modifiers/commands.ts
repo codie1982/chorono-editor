@@ -1,3 +1,5 @@
+import { LATTICE_TYPE, readLattice, resetLattice } from '../../modifiers/mesh/LatticeModifier'
+import { componentLabels } from '../../geometry/mesh2d/edit/componentTools'
 import { planarMeshEditEnd,withPlanarMeshEdit } from './meshEditStageId'
 import type { AnimatableValue, ChronoScene, Layer } from '../../types'
 import type { EditorCommand } from '../commands-keyframe'
@@ -16,6 +18,8 @@ import { accumulateMeshTransform, readMeshTransformSettings } from '../../modifi
 import { meshTopologyChanges } from '../../geometry/mesh2d/edit/topologyChanges'
 import type { MeshTopologyEdit } from '../../geometry/mesh2d/edit/topologyEdit'
 import { accumulateMeshVertexEdits, readMeshVertexEdits } from '../../modifiers/mesh/meshVertexEdits'
+export { editable as editableGeometryLayer }
+
 /** Static geometry authority. Transform/paint playback remains supported;
  * source/topology drivers cannot be silently captured at one evaluated pose. */
 function editable(scene: ChronoScene, id: string): Layer {
@@ -58,7 +62,8 @@ export function prepareAddModifier(scene: ChronoScene, layerId: string, type: st
   do { id = uid('modifier') } while (stack.modifiers.some(item => item.id === id))
   if (definition.sourceEditing && stack.modifiers.some(item => geometryModifierRegistry.get(item.type).descriptor.sourceEditing)) throw new Error('This stack already has a live source owner. Edit its Outline settings instead.')
   let record = geometryModifierRegistry.newRecord(type, id, input)
-  if (initialSettings) record = geometryModifierRegistry.create({ ...record, settings: { ...record.settings, ...initialSettings } }).toRecord()
+  if (initialSettings) record = geometryModifierRegistry.create({ ...record, settings:
+    type === LATTICE_TYPE ? stageSettings(scene,layerId,record,input,initialSettings) : { ...record.settings, ...initialSettings } }).toRecord()
   if (selection && 'kind' in selection) {
     if (input.kind !== 'mesh2d' || !definition.meshVertexScope)
       throw new Error(`${definition.label} is only available on the whole mesh.`)
@@ -122,16 +127,29 @@ export function makeExecuteModifierStackCmd(scene: ChronoScene, layerId: string,
     const before = modifiers[index], patch = patches[before.id]
     if (!patch) continue
     const input = modifierStackService.evaluator.execute({ ...stack, modifiers }, { layerId }, index)
-    modifiers[index] = { ...before, settings: stageSettings(scene, before, input, patch) }
+    modifiers[index] = { ...before, settings: stageSettings(scene, layerId, before, input, patch) }
   }
   return replace(scene, layer, { ...stack, modifiers }, 'Execute modifier stack')
 }
 
 /** Instance-owned schema validation happens in its class. This integration
  * adapter admits scene asset references and captures explicit topology targets. */
-function stageSettings(scene: ChronoScene, before: ModifierRecord, input: ModifierGeometry,
+function stageSettings(scene: ChronoScene, layerId:string, before: ModifierRecord, input: ModifierGeometry,
   patch: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const definition = geometryModifierRegistry.get(before.type).descriptor
+  if (before.type === LATTICE_TYPE) {
+    const current = readLattice(before.settings)
+    const columns = patch.columns === undefined ? current.columns : patch.columns
+    const rows = patch.rows === undefined ? current.rows : patch.rows
+    if (columns !== current.columns || rows !== current.rows) {
+      if (latticeHasDrivers(scene,layerId,before.id))
+        throw new Error('Keep the current resolution or add a separate FFD. This lattice has animation or wires.')
+      if (current.offsets.some(p=>p.x || p.y)) throw new Error('Reset and apply this lattice before changing resolution, or add another FFD.')
+      if (typeof columns !== 'number' || typeof rows !== 'number') throw new Error('Invalid lattice dimensions.')
+      return { topologyHash:before.settings.topologyHash, ...(before.settings.vertexScope ? {vertexScope:before.settings.vertexScope} : {}),
+        ...resetLattice(columns,rows), ...patch }
+    }
+  }
   const merged = { ...before.settings, ...structuredClone(patch) }
   const settings: Record<string, unknown> = input.kind === 'spline'
     ? { ...applySplineModifierTargets(input.spline, definition, merged, patch, before.settings.selectionTopology !== undefined) }
@@ -142,6 +160,27 @@ function stageSettings(scene: ChronoScene, before: ModifierRecord, input: Modifi
     if (input.kind === 'mesh2d') { settings.topologyHash = input.mesh.geometry.topology.topologyHash; settings.restIdentity = meshModifierRestIdentity(input.mesh.geometry) }
   }
   return settings
+}
+
+/** Structural edits must preserve Timeline and Wire addresses across every
+ * scene timeline, even while the target modifier is disabled. */
+export function latticeHasDrivers(scene:ChronoScene,layerId:string,id:string) {
+  const prefix = 'modifierStack.'+id+'.settings.'
+  return scene.timelines.some(t=>t.tracks.some(track=>track.target.startsWith('layers.'+layerId+'.'+prefix))) ||
+    !!scene.parameterWires?.some(wire=>[wire.source,wire.target].some(ref=>ref.layerId===layerId && ref.propertyPath.startsWith(prefix)))
+}
+
+/** Duplicate only this modifier's authored settings, with a fresh ID. Existing
+ * tracks and wires remain on the original. Reject invalid ordering atomically. */
+export function prepareDuplicateModifier(scene:ChronoScene,layerId:string,id:string) {
+  const layer=editable(scene,layerId), stack=modifierStackService.stackFor(layer)
+  const index=stack.modifiers.findIndex(row=>row.id===id), original=stack.modifiers[index]
+  if (!original || !geometryModifierRegistry.get(original.type).descriptor.addable)
+    throw new Error('This source step cannot be duplicated.')
+  const copy={...structuredClone(original),id:uid('modifier')}
+  const modifiers=[...stack.modifiers]
+  modifiers.splice(index+1,0,copy)
+  return {modifierId:copy.id,command:replace(scene,layer,{...stack,modifiers},'Duplicate modifier')}
 }
 
 /** Toggle by stable instance ID. Incompatible conversion/deformation order
@@ -300,7 +339,9 @@ export function makeMeshTopologyCmd(scene: ChronoScene, layerId: string, modifie
     scene,
     layer,
     { ...stack, modifiers },
-    { splitEdge: 'Split Edge', fill: 'Fill', flipEdge: 'Flip Edge', deleteFace: 'Delete Face',
+    { ...componentLabels, connectEdges: 'Connect Edges', addVertex: 'Add Vertex', connectVertices: 'Connect Vertices',
+      breakVertices: 'Break Vertices', deleteVertex: 'Delete Vertex', collapseVertices: 'Collapse Vertices',
+      splitEdge: 'Split Edge', fill: 'Fill', flipEdge: 'Flip Edge', deleteFace: 'Delete Face',
       weldVertices: 'Weld Vertices', targetWeld: 'Target Weld', extrudeVertex: 'Extrude Vertex', chamferVertex: 'Chamfer Vertex' }[edit.kind],
   )
   return {

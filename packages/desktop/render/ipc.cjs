@@ -1,39 +1,20 @@
-const { ipcMain, dialog, nativeImage, shell } = require('electron')
+const { app, ipcMain, dialog, nativeImage, shell } = require('electron')
 const { existsSync } = require('node:fs')
 const { mkdir, realpath } = require('node:fs/promises')
 const { createHash, randomUUID } = require('node:crypto')
 const { basename, join } = require('node:path')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
+const { isDataPass } = require('./passes.cjs')
 const { RenderJobs } = require('./jobs.cjs')
 const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
+const { beginMovieFile } = require('./movieFile.cjs')
+const { recoveryInfo, recoveryRoot } = require('./movieRecovery.cjs')
+const { beginFrameStream } = require('./frameStream.cjs')
 
 const COMPOSITION_LIMIT = 256 * 1024
 
-/** A composition references local job IDs and frame indices only. Validate the
- * stored data before it reaches a timeline or crosses the project boundary. */
-function validateComposition(value) {
-  const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
-  const text = (s, limit) => typeof s === 'string' && s.length > 0 && s.length <= limit
-  if (!value || value.version !== 1 || !integer(value.fps, 1, 120) || !Array.isArray(value.layers) || value.layers.length > 16)
-    throw new Error('Invalid render composition.')
-  const ids = new Set()
-  for (const layer of value.layers) {
-    if (!layer || !text(layer.id, 100) || ids.has(layer.id) || !text(layer.name, 100) ||
-      typeof layer.visible !== 'boolean' || !Array.isArray(layer.clips) || layer.clips.length > 128) throw new Error('Invalid composition layer.')
-    ids.add(layer.id)
-    for (const clip of layer.clips) {
-      if (!clip || !text(clip.id, 100) || ids.has(clip.id) ||
-        typeof clip.jobId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(clip.jobId) ||
-        !integer(clip.start, 0, 1799) || !integer(clip.inFrame, 0, 1799) || !integer(clip.outFrame, clip.inFrame + 1, 1800) ||
-        !integer(clip.hold, 1, 1800)) throw new Error('Invalid composition clip.')
-      ids.add(clip.id)
-    }
-  }
-  return { version: 1, fps: value.fps, layers: value.layers.map(({ id, name, visible, clips }) =>
-    ({ id, name, visible, clips: clips.map(({ id, jobId, start, inFrame, outFrame, hold }) =>
-      ({ id, jobId, start, inFrame, outFrame, hold })) })) }
-}
+const { validateComposition, verifyCompositionInputs } = require('./compositionStorage.cjs')
 
 /** Bridge the editor sandbox to the bundled renderer. Project roots, HDR
  * assets, converter paths and delivery destinations are owned by main. */
@@ -62,10 +43,36 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     return projectPath(root, key)
   }
 
+  /** Share one cancellable delivery across 2D movies and 3D compositions.
+   * The chosen IPC command determines whether the session can open a file picker. */
+  async function beginDelivery(request, stream) {
+    if (delivery) throw new Error('A delivery is already in progress.')
+    const current = { controller: new AbortController(), token: randomUUID(), stream }
+    delivery = current
+    try {
+      current.session = stream === 'file'
+      ? await beginMovieFile({ vendor, runtime, profile, memory: () => app.getAppMetrics().reduce((sum,p)=>sum+p.memory.workingSetSize*1024,0), pick: async (defaultPath, format) => {
+        const result = await dialog.showSaveDialog(window, { defaultPath, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
+        return result.canceled ? null : result.filePath
+      } }, request, current.controller.signal)
+      : stream
+      ? await beginFrameStream(vendor, runtime, request, current.controller.signal)
+      : await beginCompositeDelivery(window, vendor, runtime, request, current.controller.signal)
+      current.controller.signal.throwIfAborted()
+      if (current.session) return stream === 'file' ? {token:current.token,...current.session.info} : current.token
+      delivery = undefined
+      return null
+    } catch (error) {
+      try { await current.session?.dispose() }
+      finally { delivery = undefined }
+      throw error
+    }
+  }
+
   /** Serialize uploads and discard stale tokens from cancelled deliveries. */
-  async function compositeOperation(token, callback, finish = false) {
+  async function compositeOperation(token, callback, finish = false, stream = false) {
     const current = delivery
-    if (!current?.session || current.token !== token || current.pending) throw new Error('This composition export is unavailable.')
+    if (!current?.session || current.token !== token || current.pending || (finish && current.stream !== stream)) throw new Error('This composition export is unavailable.')
     current.pending = callback(current.session)
     try { return await current.pending }
     finally {
@@ -135,6 +142,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
   }
 
   const handlers = {
+    videoProfiles: () => require('./videoEncoder.cjs').videoCapabilities(runtime),
     formats: () => transfer.formats(),
     importScene: () => transfer.open(),
     exportScene: (_project, _scene, bytes, format, name) => transfer.save(bytes, format, name),
@@ -149,6 +157,8 @@ function registerRender({ window, origin, runtime, profile, projects }) {
       await projects.renderEnvironments.add(bytes, hash)
       return { hash, name: basename(filename).slice(0, 200) }
     },
+    // A read-only preflight must never create a scene directory.
+    capacity: project => jobs.capacity(project ? projects.renderRoot(project) : profile, !!project),
     begin: async (project, scene, request) => {
       const root = await scope(project, scene)
       const hash = request?.environment?.hdrHash
@@ -184,11 +194,23 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     },
 
     live: async (project, scene, id, after) => jobs.live(await scope(project, scene), id, after),
+    sample: async (project, scene, id, index, pass, x, y) =>
+      jobs.sample(await scope(project, scene), id, index, pass, x, y),
     frame: async (project, scene, id, index, variant) => {
-      if (variant !== undefined && variant !== 'thumbnail') throw new Error('Choose a valid preview size.')
-      const bytes = await readBounded(await jobs.preview(await scope(project, scene), id, index), 32 * 1024 ** 2)
-      if (!variant) return new Uint8Array(bytes)
-      const image = nativeImage.createFromBuffer(bytes)
+      const thumb = variant?.thumbnail
+      let image
+      if (variant?.ink || variant?.focus || isDataPass(variant) || variant === 'maskCoverage' || isDataPass(thumb)) {
+        const coverage = variant === 'maskCoverage'
+        const { bitmap, width, height } = await jobs.planeBitmap(await scope(project, scene), id, index,
+          coverage ? 'visibleMask' : thumb ?? variant, coverage)
+        image = nativeImage.createFromBitmap(bitmap, { width, height })
+        if (!thumb) return new Uint8Array(image.toPNG())
+      } else {
+        if (variant !== undefined && variant !== 'thumbnail') throw new Error('Choose a valid preview size.')
+        const bytes = await readBounded(await jobs.preview(await scope(project, scene), id, index), 32 * 1024 ** 2)
+        if (!variant) return new Uint8Array(bytes)
+        image = nativeImage.createFromBuffer(bytes)
+      }
       if (image.isEmpty()) throw new Error('The rendered preview could not be decoded.')
       const { width, height } = image.getSize()
       const scale = Math.min(1, 112 / width, 64 / height)
@@ -196,43 +218,48 @@ function registerRender({ window, origin, runtime, profile, projects }) {
         width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)),
       }).toPNG())
     },
-    exportOutput: async (project, scene, id, format, index) => {
+    channelArchive: async (project, scene, id, request) => {
+      const job = await jobs.completed(await scope(project, scene), id)
+      return require('./channelDelivery.cjs').channelArchive(jobs,job,request,AbortSignal.timeout(90000),require('./transfer.cjs').gpuAlpha)
+    },
+    exportOutput: async (project, scene, id, format, index, options) => {
       if (delivery) throw new Error('A delivery is already in progress.')
       const controller = new AbortController()
       delivery = { controller }
       try {
         const job = await jobs.completed(await scope(project, scene), id)
-        return await exportOutput(window, vendor, runtime, jobs, job, format, index, controller.signal)
+        return await exportOutput(window, vendor, runtime, jobs, job, format, index, controller.signal, options)
       } finally { delivery = undefined }
     },
-    beginComposite: async request => {
-      if (delivery) throw new Error('A delivery is already in progress.')
-      const current = { controller: new AbortController(), token: randomUUID() }
-      delivery = current
-      try {
-        current.session = await beginCompositeDelivery(window, vendor, runtime, request, current.controller.signal)
-        current.controller.signal.throwIfAborted()
-        if (current.session) return current.token
-        delivery = undefined
-        return null
-      } catch (error) {
-        try { await current.session?.dispose() }
-        finally { delivery = undefined }
-        throw error
+    beginComposite: request => beginDelivery(request, false),
+    beginMovieFile: request => beginDelivery(request, 'file'),
+    movieRecovery: async (key, action, index) => {
+      if (action === 'clear' && delivery) throw Error('Wait for delivery before clearing frames.')
+      if (action === 'preview') {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= 72000) throw Error('Invalid frame number.')
+        const bytes = await readBounded(join(await recoveryRoot(profile,key),vendor.frameName(index)),72*1024**2)
+        const image = nativeImage.createFromBuffer(bytes)
+        if (image.isEmpty()) throw Error('Unreadable frame.')
+        return image.resize({width:240}).toDataURL()
       }
+      return recoveryInfo(profile,key,action === 'clear')
     },
-    putComposite: (token, index, bytes) => compositeOperation(token, session => session.put(index, bytes)),
+    putMovieAudio: (token, offset, bytes) => compositeOperation(token, session => session.audio(offset, bytes)),
+    finishMovieFile: token => compositeOperation(token, session => session.finish(), true, 'file'),
+    beginFrameStream: request => beginDelivery(request, true),
+    putComposite: (token, index, bytes, timeMs) => compositeOperation(token, session => session.put(index, bytes, timeMs)),
     finishComposite: token => compositeOperation(token, session => session.finish(), true),
+    finishFrameStream: token => compositeOperation(token, session => session.finish(), true, true),
     getComposition: async (project, scene) => readComposition(await scope(project, scene)),
-    setComposition: (project, scene, value) => updateComposition(async () => {
+    setComposition: (project, scene, value, expected) => updateComposition(async () => {
       const next = validateComposition(value)
       const json = JSON.stringify(next)
       if (Buffer.byteLength(json) > COMPOSITION_LIMIT) throw new Error('The composition is too large to save.')
       const root = await scope(project, scene)
       const previous = await readComposition(root)
-      const existing = new Set(previous?.layers.flatMap(layer => layer.clips.map(clip => clip.jobId)))
-      const added = new Set(next.layers.flatMap(layer => layer.clips.map(clip => clip.jobId)).filter(id => !existing.has(id)))
-      for (const id of added) await jobs.completed(root, id)
+      if (expected !== undefined && JSON.stringify(previous) !== JSON.stringify(expected === null ? null : validateComposition(expected)))
+        throw new Error('The Export composition changed. Reopen it before editing.')
+      await verifyCompositionInputs(jobs,root,next,previous)
       await writeAtomic(projectPath(root, 'composition.json', true), json)
     }),
     cancelExport: cancelDelivery,

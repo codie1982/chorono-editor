@@ -1,7 +1,7 @@
 'use client'
 import ContextMenu from './ui/ContextMenu'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -41,6 +41,9 @@ export interface MotionPathOverlayProps {
   mode?: MotionEditorMode
   /** Draw only the moving trajectory when no motion-key tool is active. */
   showPassivePath?: boolean
+  /** A moving follower temporarily replaces its source in this editor viewport.
+   * Clear the suppression when the line disappears or this overlay unmounts. */
+  onFollowPathPreviewChange?: (sourceId: string | null) => void
   onModeChange?: (mode: MotionEditorMode) => void
   onEditingChange?: (editing: boolean) => void
   onEditPathSource?: (sourceId: string) => void
@@ -55,7 +58,9 @@ export interface MotionPathOverlayProps {
  * numeric actions are keyboard/single-pointer alternatives to spatial dragging.
  * Read-only drivers still show diagnostics/preview without writing output back
  * into their inputs. Draft routes and shared pointer sessions never serialize UI
- * state; editor commands own atomic source/key history and stable identities. */
+ * state; editor commands own atomic source/key history and stable identities.
+ * Only a visible sampled follower line replaces the source guide in the editor.
+ * A static pivot or absent timing leaves the original curve visible. */
 export default function MotionPathOverlay(props: MotionPathOverlayProps) {
   const { scene, layer, editor, zoom, currentTimeMs, timelineId = '', canvasRef } = props
   const [internalMode, setInternalMode] = useState<MotionEditorMode>('off')
@@ -156,8 +161,15 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
   const canPickNodes = (mode === 'select' || passiveNodes) && !props.interactionDisabled
   const diagnostics = model.capability.diagnostics.map(item => item.message)
   const lines = preview?.segments ?? model.segments
-  const movingLines = !active && props.showPassivePath ? lines.filter(samples => samples.some(sample =>
+  const movingLines = active || props.showPassivePath ? lines.filter(samples => samples.some(sample =>
     Math.abs(sample.world.x - samples[0].world.x) > .01 || Math.abs(sample.world.y - samples[0].world.y) > .01)) : []
+  const previewedSourceId = movingLines.length ? layer.followPath?.pathLayerId : undefined
+  const { onFollowPathPreviewChange } = props
+  useLayoutEffect(() => {
+    if (!previewedSourceId || !onFollowPathPreviewChange) return
+    onFollowPathPreviewChange(previewedSourceId)
+    return () => onFollowPathPreviewChange(null)
+  }, [previewedSourceId, onFollowPathPreviewChange])
   const docked = props.controlsHost !== undefined
   const targetHost = docked ? props.controlsHost : controlsHost
   const controls = <div className={docked ? 'p-3 text-white pointer-events-auto' : 'absolute left-2 top-2 z-[65] overflow-y-auto rounded-md border border-slate-600 bg-slate-900/95 p-2 text-white shadow-xl pointer-events-auto'}
@@ -199,7 +211,7 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     {!active && curves.menu && <ContextMenu x={curves.menu.x} y={curves.menu.y} items={curves.items}
       onClose={curves.closeMenu} label="Motion path" />}
     {!active && warning && <div role="status" className="pointer-events-none absolute left-2 top-2 z-40 rounded bg-slate-900 px-2 py-1 text-xs text-amber-300">{warning}</div>}
-    {!!movingLines.length && <svg aria-hidden="true" data-testid="motion-path-preview"
+    {!active && !!movingLines.length && <svg aria-hidden="true" data-testid="motion-path-preview"
       className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
       {movingLines.map((samples, index) => <polyline key={index} points={samples.map(({ world }) => `${world.x * zoom},${world.y * zoom}`).join(' ')}
         fill="none" stroke="#2681f4" strokeWidth={2} strokeLinejoin="round" />)}

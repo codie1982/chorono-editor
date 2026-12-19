@@ -8,6 +8,7 @@ import { upsertKeyframe } from '../timeline/keyframeOps'
 import { nextKfId } from '../defaults'
 import { assertTimelineEditTarget, isLayerTimelineProperty } from '../timeline/authoring/timelinePropertyScope'
 import type { TimelineAuthoringContext } from '../timeline/authoring/TimelineAuthoringContext'
+import { assertFollowPathOffset } from '../path/followPathOffsets'
 
 interface Params {
   scene: ChronoScene
@@ -82,6 +83,7 @@ export function updateLayerProperty(
     ...scene,
     layers: scene.layers.map((l) => {
       if (l.id !== layerId) return l
+      assertFollowPathOffset(l, propertyPath, value)
       return applyPath(l, propertyPath.split('.'), value)
     }),
   }

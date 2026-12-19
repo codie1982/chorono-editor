@@ -42,6 +42,15 @@ export function assertImageDocument(value:unknown):asserts value is LayeredImage
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
   const version=value.schemaVersion, modern=version===5
   if(modern?!blendSpaces.has(value.blendSpace):value.blendSpace!==undefined)fail()
+  if(value.frameHolds!==undefined){
+    if(!record(value.frameHolds))fail()
+    let total=value.frames.length
+    for(const [frame,ticks] of Object.entries(value.frameHolds)){
+      if(!value.frames.includes(frame)||!finite(ticks,1,60)||!Number.isInteger(ticks))fail()
+      total+=ticks-1
+    }
+    if(total>256)throw Error('Sprite playback supports at most 256 ticks.')
+  }
   if(value.frames.length>1 && ((value.width as number)>IMAGE_DOCUMENT_LIMITS.animatedDimension || (value.height as number)>IMAGE_DOCUMENT_LIMITS.animatedDimension)) {
     throw new Error('Sprite frames support at most 2048 × 2048 pixels.')
   }

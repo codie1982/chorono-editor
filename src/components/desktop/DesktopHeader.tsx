@@ -8,7 +8,9 @@ import { DesktopModeSelector, type DesktopWorkspaceEntry } from './DesktopModeSe
 
 /** Single desktop header for application commands, workspace routing and the
  * active document. Caller-owned project status stays connected to recovery. */
-export function DesktopHeader({ menu, active, name, status, onChange, project, projectDirty, onShowProject, onShowViewports }: {
+export function DesktopHeader({ imageNavigation, menu, active, name, status, onChange, onCloseProject, closeDisabled, project, projectDirty, onShowProject, onShowViewports }: {
+  imageNavigation?: boolean
+  onCloseProject(): void; closeDisabled: boolean
   menu: ComponentProps<typeof DesktopMenuBar>; active: DesktopWorkspaceEntry; name: string
   project?: string; projectDirty: boolean; onShowProject(): void; onShowViewports?(): void; status?: ReactNode; onChange(entry: DesktopWorkspaceEntry): void
 }) {
@@ -18,7 +20,7 @@ export function DesktopHeader({ menu, active, name, status, onChange, project, p
       <span>Chorono</span><span className="desktop-header-version">v{applicationBuildInfo.appVersion}</span>
     </div>
     <DesktopMenuBar {...menu} textureDetail={active === 'texture' && menu.detailOpen} />
-    <DesktopModeSelector active={active} detailOpen={menu.detailOpen} onChange={onChange} />
+    <DesktopModeSelector active={active} detailOpen={menu.detailOpen && !imageNavigation} onChange={onChange} />
     <div className="desktop-header-context">
       {onShowViewports && <button type="button" className="desktop-menu-trigger desktop-header-viewports" aria-label="Viewports" title="Viewports"
         onClick={onShowViewports}><WelcomeIcon name="viewport" size={15} /><span>Viewports</span></button>}
@@ -26,6 +28,11 @@ export function DesktopHeader({ menu, active, name, status, onChange, project, p
         title={(project ?? 'Project') + (project && projectDirty ? ' · Unsaved project changes' : '')}
         onClick={onShowProject} className="desktop-menu-trigger desktop-project-header-button truncate">
         {project ?? 'Project'}{project && projectDirty ? ' ●' : ''}
+      </button>}
+      {project && active !== 'home' && <button type="button" className="desktop-menu-trigger desktop-close-trigger"
+        onClick={onCloseProject} disabled={closeDisabled} aria-label="Close Project"
+        title={menu.detailOpen && !imageNavigation ? 'Apply or cancel your edit before closing the project' : 'Close Project · ' + project}>
+        <WelcomeIcon name="close" size={15} />
       </button>}
       {name !== project && <span className="desktop-header-document" aria-label="Active document" title={name}>{name}</span>}
       {status}

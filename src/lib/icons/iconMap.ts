@@ -10,7 +10,7 @@
  * CSS usage:  background-position: -Xpx -Ypx
  */
 
-import { helperLabels, type HelperKind } from '@/lib/geometry/guides/ViewportMeasurement'
+import { helperCategories, helperToolLabels, type HelperKind } from '@/lib/geometry/guides/ViewportMeasurement'
 
 export const CELL_SIZE = 30
 
@@ -164,6 +164,7 @@ export const LAYER_TYPE_ICON: Record<string, string> = {
  */
 export interface AddLayerItem {
   label: string
+  heading?: string
   type: string   // matches ShapeKind / LayerType used in addLayer()
   icon: string   // key in ICON_MAP
   available: boolean  // false = coming soon (grayed out)
@@ -177,6 +178,7 @@ export interface AddLayerGroup {
 const helperIcons: Record<HelperKind, string> = {
   point: 'pointControl', box: 'rectangle', circle: 'circle', distance: 'line', radius: 'arc', diameter: 'ring',
   angle: 'triangle', guideLine: 'line', tangent: 'bezierPath',
+  triangle: 'triangle', polygon: 'polygon', ellipse: 'ellipse',
   ground: 'rectangle', collider: 'box3d', gravity: 'arrow', wind: 'motionPath',
 }
 
@@ -203,24 +205,19 @@ export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
     ],
   },
   {
-    title: '3D Objects',
+    title: '3D Viewport',
     items: [
       { label: 'Empty 3D Scene', type: 'empty3dScene', icon: 'group', available: true },
       { label: 'Import GLB / glTF', type: 'model3d', icon: 'group', available: true },
     ],
   },
-  {
-    title: 'Rigging',
-    items: [{ label: 'Bone', type: 'bone2d', icon: 'line', available: true }],
-  },
+
   {
     title: 'Path & Vector',
     items: [
-      { label: 'Path Stroke',  type: 'pathStroke',   icon: 'motionPath',   available: true  },
-      { label: 'Bezier Path',  type: 'bezierPath',   icon: 'bezierPath',   available: true  },
+      { label: 'Path',         type: 'bezierPath',   icon: 'bezierPath',   available: true  },
       { label: 'Freehand',     type: 'freehandPath', icon: 'freehandPath', available: false },
       { label: 'SVG Import',   type: 'svgImport',    icon: 'svgImport',    available: true  },
-      { label: 'Motion Path',  type: 'motionPath',   icon: 'motionPath',   available: true  },
     ],
   },
   {
@@ -264,6 +261,10 @@ export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
     ],
   },
   {
+    title: 'Rigging',
+    items: [{ label: 'Bone', type: 'bone2d', icon: 'line', available: true }],
+  },
+  {
     title: 'Particles',
     items: [
       { label: 'Particle Emitter', type: 'particleEmitter', icon: 'noise', available: true },
@@ -271,9 +272,10 @@ export const ADD_LAYER_GROUPS: AddLayerGroup[] = [
   },
   {
     title: 'Helpers',
-    items: (Object.keys(helperIcons) as HelperKind[]).map(kind => ({
-      label: kind === 'distance' ? 'Distance / Ruler' : helperLabels[kind], type: 'helper:' + kind, icon: helperIcons[kind], available: true,
-    })),
+    items: helperCategories.flatMap(group => group.kinds.map((kind, index) => ({
+      heading: index === 0 ? group.title : undefined,
+      label: helperToolLabels[kind], type: 'helper:' + kind, icon: helperIcons[kind], available: true,
+    }))),
   },
   // Effects / Groups / Masks / Interaction were removed from the Layer Add menu
   // because they aren't created here in practice:

@@ -4,8 +4,7 @@ import { useEffect, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import type FileMenu from '@/components/TopToolbar/FileMenu'
 import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
-import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import ChoronoIcon from '@/components/ui/ChoronoIcon'
+import { menuCommandIcon, useMenuIconRegistration } from './menus/DesktopMenuIcons'
 import { compositionAddGroups } from '@/components/layers/add/buildAddLayerMenu'
 import { projectPersistenceMenu, type ProjectMenuProps } from '@/components/TopToolbar/ProjectMenu'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
@@ -18,29 +17,28 @@ export function editorMenuAction(label: string, onSelect: () => void, disabled =
   return { kind: 'action', label, onSelect, disabled }
 }
 
+/** Keep compact top-level text and supply all menu slots with the same
+ * command IDs, local icon choices and native dropdown behavior. */
+export function DesktopCommandMenu({ label, sections, disabled, status }: {
+  label: string; sections: readonly ToolbarMenuSection[]; disabled?: boolean; status?: string
+}) {
+  useMenuIconRegistration(label, sections)
+  return <DropdownButton label={label} sections={sections} appearance="desktop-menu" disabled={disabled} status={status}
+    commandIcon={(section, item) => menuCommandIcon(label, section, item)} />
+}
+
 /** The draft or viewport that owns a command supplies its menu in place. */
-export function DesktopMenuSlot({ name, sections }: { name: ScopedMenu; sections: readonly ToolbarMenuSection[] }) {
+export function DesktopMenuSlot({ name, sections, slot = name }: { slot?: ScopedMenu | 'ImageFile'; name: ScopedMenu; sections: readonly ToolbarMenuSection[] }) {
   const [host, setHost] = useState<HTMLElement | null>(null)
-  useEffect(() => { setHost(document.getElementById(`desktop-menu-${name}`)) }, [name])
+  useEffect(() => { setHost(document.getElementById(`desktop-menu-${slot}`)) }, [slot])
   const openSettings = useOpenDesktopSettings()
   const items = name === 'Window' && openSettings
     ? [{ label: 'Workspace', items: [editorMenuAction('Settings…', () => openSettings())] }, ...sections]
     : sections
-  return host && createPortal(<DropdownButton label={name} sections={items} appearance="desktop-menu" />, host)
+  return host && createPortal(<DesktopCommandMenu label={name} sections={items} />, host)
 }
 
-type CommandIcon = ComponentProps<typeof WelcomeIcon>['name']
-const fileIcons: Readonly<Record<string, CommandIcon>> = {
-  'New Project…': 'plus', 'Open Project Folder…': 'folder', 'Save Project': 'save',
-  'Save as Folder Project…': 'copy', 'Save Project Version': 'history',
-  'New 2D Viewport…': 'viewport', Viewports: 'grid', 'New 3D Viewport…': 'box', 'Open GLB / glTF': 'box',
-  'Open Scene JSON…': 'file', 'Save Scene JSON': 'save', 'Copy Scene JSON': 'copy', 'Inspect Scene JSON…': 'code',
-  'Choose Save Folder…': 'folder', 'Change Save Folder…': 'folder', 'Save Session Version': 'history', 'Export…': 'file',
-  'From File…': 'folder', 'From URL…': 'link', 'Paste from Clipboard': 'copy', 'Sprite Sheet…': 'grid',
-}
-
-/** Create and the Add palette use the same supported scene commands and
- * sprite atlas. The callback retains native picker activation. */
+/** Create and Add share layer kind IDs. The callback retains native picker activation. */
 export function desktopCreateSections(add: (type: string) => void): ToolbarMenuSection[] {
   return compositionAddGroups().map(group => ({
     label: group.title,
@@ -48,7 +46,8 @@ export function desktopCreateSections(add: (type: string) => void): ToolbarMenuS
     items: group.items.filter(item => item.available).map(item => ({
       ...editorMenuAction(group.title === 'Spline Objects' && !['Bézier Pen', 'Freehand'].includes(item.label) ? 'Spline ' + item.label : item.label,
         () => add(item.type)),
-      icon: <ChoronoIcon name={item.icon} size={17} />,
+      id: item.type,
+      heading: item.heading,
     })),
   }))
 }
@@ -70,7 +69,7 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
   const scoped = (name: ScopedMenu, sections: readonly ToolbarMenuSection[]) => detailOpen
     ? <div className="flex"><div id={`desktop-menu-${name}`} className="desktop-menu-slot" />
       <button type="button" className="desktop-menu-trigger" disabled>{name}</button></div>
-    : <DropdownButton label={name} sections={sections} appearance="desktop-menu" disabled={!sections.some(section => section.items.length)} />
+    : <DesktopCommandMenu label={name} sections={sections} disabled={!sections.some(section => section.items.length)} />
   const menu = (name: ScopedMenu, items: readonly MenuActionItem[]) => scoped(name, [{ label: name, items }])
 
   const persistence = compositionOpen ? projectPersistenceMenu({ ...projectFile, sessionInfo: undefined }, 'Save Session Version') : null
@@ -84,21 +83,19 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
     { label: 'Export', items: compositionOpen ? [action('Export…', onOpenExport)] : [] },
   ]
   return <nav aria-label="Application menu" className="desktop-menu-bar">
+    {/* Mount before TextureWorkspace reports its editing state to the header. */}
+    <div id="desktop-menu-ImageFile" hidden={!textureDetail} className="desktop-menu-slot" />
     {!textureDetail && <>
-      {modelDetail ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} status={persistence?.status} sections={fileSections.map(section => ({
-        ...section, items: section.items.map(item => ({
-          ...item, icon: <WelcomeIcon name={fileIcons[item.label] ?? 'file'} size={16} />,
-        })),
-      }))} />}
+      {modelDetail ? scoped('File', []) : <DesktopCommandMenu label="File" disabled={detailOpen} status={persistence?.status} sections={fileSections} />}
       {menu('Edit', edit)}
       {scoped('Create', create)}
-      {game && <DropdownButton label="Game" sections={game} appearance="desktop-menu" />}
+      {game && <DesktopCommandMenu label="Game" sections={game} />}
       {menu('Tools', tools)}
       {modelDetail && (['Views', 'Modifiers', 'Animation', 'Graph Editors', 'Rendering'] as const).map(name =>
         <div key={name} className="flex">{scoped(name, [])}</div>)}
     </>}
-    {modelDetail ? scoped('Window', windows) : <DropdownButton label="Window" sections={windows} appearance="desktop-menu" />}
-    <DropdownButton label="Help" appearance="desktop-menu" sections={[{ label: 'Help', items: [
+    {modelDetail ? scoped('Window', windows) : <DesktopCommandMenu label="Window" sections={windows} />}
+    <DesktopCommandMenu label="Help" sections={[{ label: 'Help', items: [
       action('Helper Docs', onShowDocs),
       action('Keyboard Shortcuts…', file.onShowShortcuts),
       ...available('Project Center', detailOpen ? undefined : file.onShowWelcome),

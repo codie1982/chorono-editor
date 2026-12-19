@@ -7,6 +7,7 @@ import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import SceneCanvas from '@/components/SceneCanvas'
+import { ModelPreviewPanel, useModelPreview } from '@/components/canvas/model3d/ModelPreviewPanel'
 import PropertiesPanel from '@/components/PropertiesPanel'
 import LayerPanel from '@/components/LayerPanel'
 import TimelinePanel from '@/components/TimelinePanel'
@@ -48,6 +49,9 @@ function Host() {
   const [selected, select] = useState<string | null>('test-model'), ids = useMemo(() => new Set(selected ? [selected] : []), [selected])
   const [timelineSettings, setTimelineSettings] = useState(DEFAULT_TIMELINE_SETTINGS), [keySelection, setKeySelection] = useState(new Set<string>()), [time, setTime] = useState(0)
   const noop = () => {}
+  const controls = { ...useModelPreview(state.getDocumentSignal(), selected), open: noop }
+  const layer = state.scene.layers.find(item => item.id === selected) ?? null
+  const update = (layer: typeof model) => state.dispatchCommand({ label: 'Properties', execute: scene => ({ ...scene, layers: scene.layers.map(item => item.id === layer.id ? layer : item) }), undo: () => state.scene })
   useLayoutEffect(() => { editor = state; (window as any).modelTest = { editor: state, assets, selected } })
   const importModel = async (file: File) => {
     const result = await new ModelHandler().handle(file)
@@ -60,7 +64,7 @@ function Host() {
       onImportModel={file => void importModel(file).catch(error => { status.textContent = String(error) })}
       onDelete={() => {}} onReorder={() => {}} onToggleFlag={() => {}} onRename={() => {}} /></div>
     <div className="flex flex-col flex-1 min-w-0 min-h-0"><div className="flex flex-1 min-h-0"><SceneCanvas scene={state.scene} editor={state} assets={assets} snap={snap}
-      selectedLayerId={selected} selectedLayerIds={ids} onSelectLayer={select} timeMs={time} toolMode="select" isPlaying={false} /></div><div className="shrink-0 overflow-auto" style={{ maxHeight: 120 }}>
+      modelPreview={controls} selectedLayerId={selected} selectedLayerIds={ids} onSelectLayer={select} timeMs={time} toolMode="select" isPlaying={false} /></div><div className="shrink-0 overflow-auto" style={{ maxHeight: 120 }}>
       <output id="source-state" className="block text-xs break-all">{JSON.stringify({ layers: state.scene.layers.length, model: state.scene.layers.find(layer => layer.id === selected), tracks: state.scene.timelines[0].tracks, revision: state.getRevision() })}</output>
       <pre id="trace" className="hidden">{JSON.stringify(trace.records.slice(-8))}</pre>
       <button id="run" onClick={() => (window as any).runModelChecks().catch((error: Error) => { status.textContent = `FAILED: ${error.message}` })}>Run acceptance checks</button>
@@ -69,8 +73,10 @@ function Host() {
       <button id="robot-demo" onClick={() => void fetch('chorono-robot.glb').then(response => { if (!response.ok) throw new Error('Demo model could not be loaded.'); return response.blob() }).then(blob => importModel(new File([blob], 'Chorono robot.glb', { type: 'model/gltf-binary' }))).catch(error => { status.textContent = String(error) })}>Load robot demo</button>
       <button id="undo" onClick={state.undo}>Undo</button><button id="redo" onClick={state.redo}>Redo</button></div>
     </div>
-    <div className="w-80 overflow-y-auto"><PropertiesPanel layer={state.scene.layers.find(layer => layer.id === selected) ?? null} scene={state.scene}
-      composition={state.scene.composition} onLayerChange={layer => state.dispatchCommand({ label: 'Properties', execute: scene => ({ ...scene, layers: scene.layers.map(item => item.id === layer.id ? layer : item) }), undo: () => state.scene })}
+    <div className="w-80 overflow-y-auto">
+      <ModelPreviewPanel layer={layer} assets={state.scene.assets} controls={controls} onChange={update} />
+      <PropertiesPanel layer={layer} scene={state.scene}
+      composition={state.scene.composition} onLayerChange={update}
       onCompositionChange={() => {}} /></div>
   </div><section className="bg-gray-900 text-gray-100" style={{ minWidth: 1200, height: 550 }} aria-label="Model 2D Timeline">
     <TimelinePanel scene={state.scene} editor={state} settings={timelineSettings} onSettingsChange={setTimelineSettings}
@@ -177,7 +183,7 @@ createRoot(document.getElementById('app')!).render(<Host />)
   const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   const source = () => editor.getScene().layers.find(layer => layer.id === 'test-model')!
   const canvas = document.querySelector<HTMLCanvasElement>('#app canvas')!
-  const toggle = () => document.querySelector<HTMLButtonElement>('[aria-label="3D camera controls"] button')!
+  assert(!document.querySelector('[aria-label="3D camera controls"]'), 'Canvas never enters internal camera edit mode')
   const drag = async (dx: number, dy: number) => {
     const r = canvas.getBoundingClientRect(), x = r.left + r.width * .45, y = r.top + r.height * .45
     const event = (type: string, px: number, py: number, buttons: number) => new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0, buttons, clientX: px, clientY: py, bubbles: true })
@@ -186,22 +192,16 @@ createRoot(document.getElementById('app')!).render(<Host />)
     flushSync(() => window.dispatchEvent(event('pointerup', x + dx, y + dy, 0)))
     await frame()
   }
-  if (toggle().getAttribute('aria-pressed') !== 'true') flushSync(() => toggle().click())
-  await frame()
-  for (const mode of ['orbit', 'pan', 'dolly']) {
-    const select = document.querySelector<HTMLSelectElement>('[aria-label="3D camera movement"]')!
-    flushSync(() => { select.value = mode; select.dispatchEvent(new Event('change', { bubbles: true })) }); await frame()
-    const before = structuredClone(source())
-    await drag(40, 20)
-    assert(JSON.stringify(source().transform) === JSON.stringify(before.transform), `${mode} preserves 2D placement`)
-    assert(JSON.stringify(source().model3d!.camera) !== JSON.stringify(before.model3d!.camera), `${mode} commits on the first pointer-up`)
-    flushSync(() => editor.undo()); await frame()
-    assert(JSON.stringify(source().model3d) === JSON.stringify(before.model3d), `${mode} is exactly one Undo`)
+  const original = JSON.stringify(source())
+  for (const mode of ['front', 'bottom', 'perspective']) {
+    const select = document.querySelector<HTMLSelectElement>('[aria-label="3D Preview settings"] [aria-label="3D box picture source"]')!
+    const value = 'view:' + mode
+    flushSync(() => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })) }); await frame()
+    assert(select.value === value && JSON.stringify(source()) === original, `${mode} is a read-only viewport`)
   }
-  flushSync(() => toggle().click()); await frame()
   const before = structuredClone(source()); await drag(25, 15)
-  assert(JSON.stringify(source().model3d) === JSON.stringify(before.model3d), 'Camera-off 2D dragging preserves all internal 3D settings')
-  assert(source().transform.x !== before.transform.x || source().transform.y !== before.transform.y, 'Camera-off first drag moves the 2D layer')
+  assert(JSON.stringify(source().model3d) === JSON.stringify(before.model3d), '2D dragging preserves all internal 3D settings')
+  assert(source().transform.x !== before.transform.x || source().transform.y !== before.transform.y, 'First drag moves the 2D layer')
   flushSync(() => editor.undo()); await frame()
   status.textContent = checks.join('\n'); return checks
 }
@@ -211,12 +211,10 @@ createRoot(document.getElementById('app')!).render(<Host />)
 ;(window as any).runBoxChecks = async () => {
   const checks: string[] = [], assert = (ok: unknown, label: string) => { if (!ok) throw new Error(label); checks.push(label) }
   const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  const toggle = document.querySelector<HTMLButtonElement>('[aria-label="3D camera controls"] button')
-  if (toggle?.getAttribute('aria-pressed') === 'true') { flushSync(() => toggle.click()); await frame() }
   const before = structuredClone(editor.getScene()), id = (window as any).modelTest.selected as string
   const original = before.layers.find(layer => layer.id === id)!
   const handle = document.querySelector<HTMLElement>('[data-testid="selection-frame"] [data-handle="se"]')
-  assert(!!handle, 'Selected model has a visible resize handle with camera mode off')
+  assert(!!handle, 'Selected model has a visible resize handle in a free view')
   const rect = handle!.getBoundingClientRect(), x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
   const event = (type: string, dx: number, dy: number, buttons: number) => new PointerEvent(type, { pointerId: 9, pointerType: 'mouse', isPrimary: true, button: 0, buttons, clientX: x + dx, clientY: y + dy, bubbles: true })
   flushSync(() => handle!.dispatchEvent(event('pointerdown', 0, 0, 1)))

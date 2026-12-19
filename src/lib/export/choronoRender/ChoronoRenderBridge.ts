@@ -1,3 +1,5 @@
+import type { ProfileSupport,VideoDelivery } from './videoDelivery'
+
 export type ChoronoRenderIntent = 'still' | 'mp4'
 
 export interface ChoronoRenderStatus {
@@ -6,6 +8,7 @@ export interface ChoronoRenderStatus {
   integrated?: boolean
   version?: string
   encoder?: string
+  profiles?: ProfileSupport[]
 }
 
 export interface ChoronoRenderTransferResult {
@@ -26,11 +29,11 @@ export interface ChoronoRenderTransferResult {
 export async function probeChoronoRender(signal?: AbortSignal): Promise<ChoronoRenderStatus> {
   try {
     const response = await fetch('/api/render/2d-sequence', { cache: 'no-store', signal })
-    const body = await response.json() as { available?: boolean; error?: string; integrated?: boolean; version?: string; encoder?: string }
+    const body = await response.json() as ChoronoRenderStatus & {error?:string}
     if (!response.ok || !body.available) {
       return { available: false, message: body.error ?? 'Start Chorono Render and try again.', ...(body.integrated ? { integrated: true } : {}) }
     }
-    if (body.integrated) return { available: true, integrated: true, version: body.version, encoder: body.encoder,
+    if (body.integrated) return { available: true, integrated: true, version: body.version, encoder: body.encoder, profiles:body.profiles,
       message: 'Integrated Chorono Render is ready.' }
     return { available: true, message: 'Chorono Render is connected.' }
   } catch (error) {
@@ -56,16 +59,18 @@ export async function transferToChoronoRender(
 }
 
 /** Same-origin transport for the bundled encoder and legacy companion adapter. */
-export function postSequence(archive: Blob, options: { title: string; fps: number; intent: ChoronoRenderIntent }, signal?: AbortSignal): Promise<Response> {
+export function postSequence(archive: Blob, options: { title: string; fps: number; intent: ChoronoRenderIntent }, signal?: AbortSignal,
+  delivery?:VideoDelivery, wav?:Uint8Array<ArrayBuffer>): Promise<Response> {
   return fetch('/api/render/2d-sequence', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/zip',
+      'Content-Type': delivery?'application/octet-stream':'application/zip',
+      ...(delivery?{'X-Chorono-Delivery':JSON.stringify({...delivery,version:1})}:{}),
       'X-Chorono-Fps': String(options.fps),
-      'X-Chorono-Intent': options.intent,
+      'X-Chorono-Intent': delivery?'video':options.intent,
       'X-Chorono-Title': encodeURIComponent(options.title.slice(0, 160)),
     },
-    body: archive,
+    body: wav?new Blob([archive,wav],{type:"application/octet-stream"}):archive,
     signal,
   })
 }

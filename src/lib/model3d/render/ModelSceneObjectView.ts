@@ -58,9 +58,13 @@ export class ModelSceneObjectView {
   }
 
   /** Copy authored light records into a detached export group. */
-  exportLights(): Group {
+  exportLights(forRender = false): Group {
     const group = new Group()
-    for (const source of this.authored) group.add(createLight(source))
+    for (const source of this.authored) {
+      const light = createLight(source)
+      if (forRender) light.userData.choronoLight = { version: 1, castShadow: light.castShadow, id: source.id }
+      group.add(light)
+    }
     return group
   }
 

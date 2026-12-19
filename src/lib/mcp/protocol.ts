@@ -10,6 +10,7 @@ import { CLONE_WORKLOAD_LIMITS } from '../clone/CloneWorkload'
 import { assertSceneGuides } from '../geometry/guides/sceneGuideData'
 import { assertAuthoringData } from '../editor/authoring/AuthoringValidation'
 import type { SourceAuthorization } from './source/EditorSourceIdentity'
+import type { SourceDocument } from './source/SourceDocument'
 import { assertScenePropertyExpressions } from '../expression/properties/PropertyExpression'
 import { assertNumericInputExpressions } from '../editor/inputExpressions/NumericInputExpression'
 import type { SceneSelection } from './selection/SceneSelection'
@@ -25,7 +26,7 @@ export type JsonObject = Record<string, any>
 export interface BridgeJob { id: string; method: string; args: JsonObject; sourceAuthorization?: SourceAuthorization }
 /** Source and read-time editor context. Older browser bridges may omit selected;
  * null means selection is unavailable, while empty arrays mean no selection. */
-export interface Snapshot { scene: ChronoScene; revision: number; documentEpoch: string; transactionActive: boolean; selectedTimelineId?: string; currentTimeMs?: number; selected?: SceneSelection | null }
+export interface Snapshot { modelCapacity?: typeof import('../resources/modelLimits').modelCapacity; scene: ChronoScene; revision: number; documentEpoch: string; sourceDocument?: SourceDocument; transactionActive: boolean; selectedTimelineId?: string; currentTimeMs?: number; selected?: SceneSelection | null }
 export interface ToolDefinition { name: string; description: string; inputSchema: JsonObject; annotations?: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean } }
 
 /** Allow the validated particle appearance DTO only while reading a complete

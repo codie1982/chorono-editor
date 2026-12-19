@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from './mcp/isolated-desktop.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -41,14 +42,14 @@ async function call(name, args = {}, sessionId) {
 try {
   await client.connect(new StdioClientTransport({ command: process.execPath,
     args: [path.join(root, 'dist/mcp/server.cjs')], cwd: root, stderr: 'pipe', env: {
-      ...process.env, CHORONO_PROJECT_ROOT: root, CHORONO_EDITOR_URL: 'http://127.0.0.1:2002',
-      CHORONO_MCP_TOOL_PROFILE: 'standard', CHORONO_MCP_PROJECT_DIR: '/private/tmp/chorono-q-native-acceptance/projects',
+      ...process.env, CHORONO_PROJECT_ROOT: root, CHORONO_EDITOR_URL: isolatedDesktopOrigin(),
+      CHORONO_MCP_TOOL_PROFILE: 'standard',
     } }))
   const sessions = (await call('list_sessions')).sessions
-  assert.equal(sessions.length, 1, 'Connect exactly one isolated port-2002 editor')
+  assert.equal(sessions.length, 1, 'Connect exactly one isolated desktop editor')
   const id = sessions[0].id, original = await call('get_scene', {}, id)
   const summary = await call('get_capabilities', { summary: true })
-  assert.equal(summary.catalog.advertisedToolNames.length, 40)
+  assert.deepEqual(summary.catalog.advertisedToolNames, (await client.listTools()).tools.map(tool => tool.name))
   assert((await client.readResource({ uri: 'chorono://scripting' })).contents[0].text.includes('scene.add'))
   const backup = await call('save_project', { name: `q-original-${stamp}` }, id)
   report.backup = backup.path

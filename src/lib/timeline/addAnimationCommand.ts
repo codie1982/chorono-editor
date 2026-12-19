@@ -4,6 +4,7 @@ import { particleParameterChannel } from '../particles/simulation/ParticleParame
 import { assertParticleParameterKey } from './authoring/particleKeys'
 import { modifierParameterChannel } from '../modifiers/parameterAnimation'
 import { readPropertyPath } from '../scene/properties/readPropertyPath'
+import { assertFollowPathOffset } from '../path/followPathOffsets'
 import { assertTrackValues } from '../animation/typedValues'
 import { nextKfId } from '@/lib/defaults'
 import { assertTimelineEditTarget } from './authoring/timelinePropertyScope'
@@ -32,6 +33,7 @@ export function makeAddAnimationCmd(
       if (timeline.tracks.some(t => t.target === target)) return scene
       const particle = particleParameterChannel(layer, propertyPath)
       const value = modifierParameterChannel(layer, propertyPath)?.value ?? particle?.value ?? readPropertyPath(layer, propertyPath)
+      assertFollowPathOffset(layer, propertyPath, value)
       if (particle) assertParticleParameterKey(scene, target, particle.value)
       if (keyId && value === undefined) throw new Error('Set this property on the layer before adding its first key; missing payloads are not created.')
       const keyframes: Keyframe[] = keyId ? [{

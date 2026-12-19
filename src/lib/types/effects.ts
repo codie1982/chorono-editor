@@ -58,20 +58,29 @@ export interface MotionPath {
 }
 
 /**
- * Follow Path binding — drives a target layer's position from a Bezier path
- * layer's geometry. Distinct from MotionPath (which uses an inline SVG path
+ * Follow Path binding — drives a target layer from an existing Path,
+ * Spline or Path Stroke. Distinct from MotionPath (which uses an inline SVG path
  * string): FollowPath REFERENCES an existing path layer in the scene, so
  * editing the path updates every follower.
  */
 export interface FollowPath {
   /** Id of a path-type layer in the scene. */
   pathLayerId: string
+  /** New bindings put the follower pivot on the curve. Omitted on older
+   * projects, where the unpivoted transform origin followed the curve. */
+  attachment?: 'pivot'
+  /** Additional displacement in unprojected composition pixels (right/down).
+   * Independent of tangent, parent scaling and viewport tool axes. */
+  offsetX?: number
+  offsetY?: number
   /** 0–1 arc-length progress along the path. Animatable via the
    *  `followPath.progress` track on the timeline. `assignMotionPathToLayer`
    *  seeds 0 → 1 keyframes on assign so the motion is editable visually. */
   progress?: number
   /** Rotate the layer to face along the path tangent. */
   orientToPath?: boolean
+  /** Face the screen-space right normal (ty, -tx) instead of the tangent. */
+  orientToNormal?: boolean
   /** Extra rotation added on top of tangent (degrees). */
   rotationOffset?: number
   /** Perpendicular offset from the path (px). */

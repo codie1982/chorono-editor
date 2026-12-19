@@ -68,7 +68,7 @@ function Subject({ initial }: { initial: ChronoScene }) {
   const add = (nextKind: string, origin?: Point) => {
     const definition = layerRegistry.get(nextKind); if (!definition) return
     const layer = definition.createDefault()
-    if (creation.choose(nextKind, layer, () => definition.createDefault(), origin)) return true
+    if (creation.choose(nextKind, layer, () => definition.createDefault())) return true
     creation.close(); editor.dispatchCommand(makeAddLayerCmd(layer)); setSelected(layer.id)
   }
   return <><nav style={{ display: 'flex', gap: 8, padding: 8 }}>
@@ -86,7 +86,6 @@ function Subject({ initial }: { initial: ChronoScene }) {
     <SceneCanvas scene={editor.scene} editor={editor} assets={assets} snap={snap} selectedLayerId={selected} selectedLayerIds={ids}
       timeMs={0} isPlaying={false} previewMode={preview} toolMode={mode} onToolModeChange={setMode} onSelectLayer={setSelected}
       shapePlacementLayer={template} onShapePlacementComplete={creation.complete}
-      shapePlacementHint={creation.hint}
       selectedTimeline={editor.scene.timelines[0]} menuHandlers={{ addLayer: add, fitParent: () => {
         const cmd = buildFitParentCommand(editor.getScene(), ids, { timelineId: 'main', timeMs: 0, autoKeyframe: false })
         if (cmd) editor.dispatchCommand(cmd)
@@ -169,7 +168,8 @@ async function creationChecks(mount: () => Promise<void>) {
   record('Add palette remains visible and active through selection, drag preview and release', { kind: live().kind })
   equal(after.layers.filter(item => item.id !== template.id), before.layers, 'Placement changed existing objects')
   const rgba = Array.from(canvas().getContext('2d')!.getImageData(180, 120, 1, 1).data)
-  equal(rgba, [59, 130, 246, 255], 'New rectangle did not render at placed coordinates')
+  const expectedColor = template.style!.fill!.color!.slice(1).match(/../g)!.map(byte => parseInt(byte, 16))
+  equal(rgba, [...expectedColor, 255], 'New rectangle did not render at placed coordinates')
   await undoOnce(before, after)
   record('Final pointer-up resamples coordinates, renders shape and commits one undo/redo', { x: 90, y: 70, width: 200, height: 120, rgba })
   const resources = new OutputResources(), lease = await acquirePortableScene(after, { resources })
@@ -180,6 +180,7 @@ async function creationChecks(mount: () => Promise<void>) {
   const second = placed(nextTemplate.id); assert(second.id !== template.id && live().template!.id !== second.id, 'Repeat placement reused a committed ID')
   flushSync(() => live().editor.undo()); await frames(); equal(live().editor.getScene(), after, 'Repeat shape did not have its own undo step')
   flushSync(() => live().editor.undo()); await frames(); equal(live().editor.getScene(), before, 'First repeated shape undo failed'); assert(!live().editor.canUndo, 'Repeat shapes added extra history')
+  assert(second.style?.fill?.color !== template.style?.fill?.color, 'Adjacent automatic fills repeated')
   record('Persistent drawing creates unique objects without reopening Add and gives each one undo', { first: template.id, second: second.id })
 }
 
@@ -380,16 +381,14 @@ async function contextMenuChecks(mount: () => Promise<void>) {
   assert(live().template && !live().editor.canUndo, 'Context Add did not arm without a source command')
   equal(live().editor.getScene(), source, 'Context Add created default geometry before drawing')
   const hint = host.querySelector<HTMLElement>('[data-testid="placement-start-reference"]')
-  assert(hint, 'Original right-click position was not marked')
-  close(Number(hint.dataset.x), 200, 'Original right-click X')
-  close(Number(hint.dataset.y), 350, 'Original right-click Y')
+  assert(!hint, 'Context menu position should not mark the canvas')
   const template = live().template!
-  await draw({ x: 200, y: 350 }, { x: 300, y: 410 })
+  await draw({ x: 400, y: 300 }, { x: 520, y: 380 })
   const contextShape = placed(template.id)
-  close(contextShape.transform.x, 200, 'Context drawing X'); close(contextShape.transform.y, 350, 'Context drawing Y')
-  close(contextShape.size!.width, 100, 'Context drawing width'); close(contextShape.size!.height, 60, 'Context drawing height')
+  close(contextShape.transform.x, 400, 'Context drawing X'); close(contextShape.transform.y, 300, 'Context drawing Y')
+  close(contextShape.size!.width, 120, 'Context drawing width'); close(contextShape.size!.height, 80, 'Context drawing height')
   live().editor.undo(); await frames(); equal(live().editor.getScene(), source, 'Context creation Undo changed source')
-  record('Context Add marks its original point, creates nothing before dragging, then draws with one Undo', { x: 200, y: 350, width: 100, height: 60 })
+  record('Context Add draws from pointer-down with one Undo', { x: 400, y: 300, width: 120, height: 80 })
   await mount(); const before = structuredClone(live().editor.getScene())
   await rightClick({ x: 480, y: 310 }); await menuClick('Align'); await menuClick('Fit Parent')
   const next = live().editor.getScene(), layer = next.layers.find(item => item.id === 'existing')!
@@ -400,7 +399,7 @@ async function contextMenuChecks(mount: () => Promise<void>) {
   record('Single-object Align → Fit Parent fills composition and undoes in one step', { bounds: box })
   const row = host.querySelector<HTMLElement>('[data-virtual-row="existing"]')!
   flushSync(() => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 200 }))); await frames(3)
-  await menuClick('Add'); await menuClick('3D Objects')
+  await menuClick('Add'); await menuClick('3D Viewport')
   menuItem('Empty 3D Scene'); menuItem('Import GLB / glTF')
   equal(live().editor.getScene(), before, 'Opening Add menu changed source')
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()

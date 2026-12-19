@@ -80,7 +80,7 @@ describe('Particle Graph 2D controls', () => {
     edit.mockClear()
     const input = (label: string) => inspector.root.findAllByType('input').find(field => field.props['aria-label'] === label)!
     for (const [label, value] of [['Distance range (m)', '0'], ['Minimum visual scale', '1.1'], ['Maximum visual scale', '.1']]) {
-      act(() => input(label).props.onChange({ target: { value } }))
+      act(() => input(label).props.onChange({ currentTarget: { value }, target: { value } }))
       act(() => input(label).props.onBlur())
       expect(input(label).props['aria-invalid']).toBe(true)
     }

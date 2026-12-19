@@ -3,10 +3,13 @@ import { GRID_SPACING_MIN, GRID_SPACING_MAX } from '@/lib/snap/gridSettings'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { useEffect, useRef, useState } from 'react'
 import { SnapTransformSettings } from './SnapTransformSettings'
+import { listenToViewMenu } from './viewMenuEvents'
 
 // ── Snap menu (top-right dropdown — SVGator-style) ───────────────────────────
 
 interface SnapMenuProps {
+  precision?: React.ReactNode
+  onSelectAll?(): void
   onOpenSettings?(): void
   enabled: boolean;     onToggleEnabled: () => void
   toObjects: boolean;   onToggleObjects: () => void
@@ -35,11 +38,7 @@ export function SnapMenu(p: SnapMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [maxHeight, setMaxHeight] = useState<number>()
   useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.closest('dialog[open]')) return
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
+    if (!open || !ref.current) return
     // A resized dock must keep every option reachable below its trigger.
     // Observe only while open; scrolling belongs to this temporary palette.
     const viewport = ref.current?.closest('[data-testid="canvas-viewport"]')
@@ -51,8 +50,12 @@ export function SnapMenu(p: SnapMenuProps) {
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(resize)
     if (viewport) observer?.observe(viewport)
     window.addEventListener('resize', resize)
-    document.addEventListener('mousedown', close)
-    return () => { observer?.disconnect(); window.removeEventListener('resize', resize); document.removeEventListener('mousedown', close) }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.target instanceof Element && e.target.closest('dialog[open]')) return
+      e.preventDefault(); e.stopPropagation(); setOpen(false); ref.current?.querySelector('button')?.focus()
+    }
+    const release = listenToViewMenu(ref.current, () => setOpen(false), escape)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', resize); release() }
   }, [open])
 
   const items: Array<{ label: string; value: boolean; onToggle: () => void; disabled?: boolean; hint?: string }> = [
@@ -103,7 +106,8 @@ export function SnapMenu(p: SnapMenuProps) {
               <input type="checkbox" aria-label={it.label} data-snap-target={it.label} checked={it.value} disabled={it.disabled} onChange={it.onToggle} className="accent-blue-500" />
               <span className="flex-1 text-left">{it.label.replace('Snap to ', '')}</span>
             </label>
-          ))}</div></div>}
+          ))}</div>
+          {p.precision && <div className="px-3 pb-2">{p.precision}</div>}</div>}
           {tab === 'rotation' && <SnapTransformSettings kind="rotation" enabled={!!p.angleEnabled} step={p.angleStep ?? 15} onEnabled={p.onAngleEnabled} onStep={p.onAngleStep} />}
           {tab === 'scale' && <SnapTransformSettings kind="scale" enabled={!!p.scaleEnabled} step={p.scaleStep ?? 10} onEnabled={p.onScaleEnabled} onStep={p.onScaleStep} />}
           {/* Same composition-pixel spacing as View → viewport settings. */}
@@ -138,8 +142,9 @@ export function SnapMenu(p: SnapMenuProps) {
               <input type="checkbox" checked={p.enabled} onChange={p.onToggleEnabled} className="accent-blue-500" />
               Enable Snapping
             </span>
-            <span className="text-[10px] font-mono text-gray-500">Alt + S</span>
+            <span className="text-[10px] font-mono text-gray-400">F8</span>
           </label>
+          {p.onSelectAll && <button type="button" className="shrink-0 rounded border border-gray-600 px-2 py-1 text-[11px] text-gray-200" onClick={p.onSelectAll}>All</button>}
           <button onClick={p.onClearTargets} className="shrink-0 rounded border border-gray-600 bg-gray-800 px-2 py-1 text-[11px] text-gray-200 hover:bg-gray-700 focus-visible:outline focus-visible:outline-blue-400">Clear all</button></div></>}
         </div>
       )}

@@ -4,6 +4,7 @@ export interface SourceScope {
   readonly clientId: string
   readonly sessionId: string
   readonly documentEpoch: string
+  readonly historyKey?: string
   readonly revision: number
 }
 interface ReadGrant extends SourceScope { expiresAtMs: number; used: boolean; planId?: string }
@@ -42,8 +43,8 @@ export class ReadAccessRegistry {
     if (!grant) throw new SourceAccessError('SOURCE_READ_REQUIRED')
     if (grant.expiresAtMs <= this.clock()) { this.grants.delete(token); throw new SourceAccessError('SOURCE_READ_EXPIRED') }
     if (grant.clientId !== current.clientId || grant.sessionId !== current.sessionId || grant.planId !== planId) throw new SourceAccessError('SOURCE_READ_SCOPE')
-    if (grant.documentEpoch !== current.documentEpoch) throw new SourceAccessError('SOURCE_DOCUMENT_CHANGED')
-    if (grant.revision !== current.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+    if (grant.documentEpoch !== current.documentEpoch || grant.historyKey !== current.historyKey) throw new SourceAccessError('SOURCE_DOCUMENT_CHANGED')
+    if (grant.revision !== current.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT', current.revision)
     if (grant.used) throw new SourceAccessError('SOURCE_READ_USED')
     grant.used = true
   }

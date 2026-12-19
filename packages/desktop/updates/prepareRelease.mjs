@@ -3,6 +3,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto
 import { createReadStream } from 'node:fs'
 import { appendFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { verifyDeveloperId } from './verifyDeveloperId.mjs'
 
 const platforms = {
   'mac-arm64': ['darwin', 'arm64', 'mac-arm64.zip', 'mac-arm64'],
@@ -34,7 +35,7 @@ if (command === 'version') {
   const { size } = await stat(filename)
   if (size <= 0 || size > 4 * 1024 ** 3) throw new Error('Package size exceeds CMS upload policy.')
   if (command === 'manifest') {
-    if (process.env.CHORONO_REVIEW_RENDER_RUNTIME) throw new Error('Review packages cannot be signed for CMS.')
+    if (process.env.CHORONO_REVIEW_RENDER_RUNTIME || process.env.RELEASE_MODE === 'review') throw new Error('Review packages cannot be signed for CMS.')
     if (platform[3]) verifyMacBundle(join(output, platform[3], 'Chorono Editor.app'))
     await writeManifest(filename, size)
   } else if (process.env.GITHUB_OUTPUT) {
@@ -47,8 +48,7 @@ function verifyMacBundle(bundle) {
   const installed = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString',
     join(bundle, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim()
   if (installed !== version) throw new Error('The app bundle version differs from the requested release.')
-  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R',
-    'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier "com.chorono.editor"', bundle])
+  verifyDeveloperId(bundle, 'com.chorono.editor')
   execFileSync('/usr/bin/xcrun', ['stapler', 'validate', bundle])
 }
 

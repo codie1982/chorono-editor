@@ -11,7 +11,7 @@ import { useEditorState } from '@/app/hooks/useEditorState'
 import { useSceneSessionRecovery } from '@/app/hooks/useSceneSessionRecovery'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
 import { useSnapSettings } from '@/app/hooks/useSnapSettings'
-import { emptyScene, newRectLayer, newTextLayer, newSplineLayerFromPrimitive } from '@/lib/defaults'
+import { emptyScene, newParticleEmitterLayer, newRectLayer, newTextLayer, newSplineLayerFromPrimitive } from '@/lib/defaults'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { sceneSourceData } from '@/lib/format/scene/sceneSourceData'
 import { makeSessionProject, readSessionProject } from '@/lib/editor/session/SessionProject'
@@ -57,6 +57,11 @@ function Host({ session }: { session: BrowserRecoverySession }) {
     <h1>Live property expression acceptance</h1><p className="text-xs text-gray-400">F8 edits the source; F9 changes selection, including while a formula dialog is open.</p>
     <output id="counts">{JSON.stringify({ undo: editor.getCommittedHistory().past.length, redo: editor.getCommittedHistory().future.length, recovery: recovery.state, sessionId: identity.id })}</output>
     <nav className="my-3 flex gap-4 text-xs">
+      <button onClick={() => {
+        const source = fixture(), particle = newParticleEmitterLayer()
+        source.layers.push(particle)
+        editor.resetScene(source); select(particle.id); setSchema(true)
+      }}>Test burst</button>
       <button onClick={editor.undo} disabled={!editor.canUndo}>Undo</button><button onClick={editor.redo} disabled={!editor.canRedo}>Redo</button>
       <button onClick={() => setSchema(value => !value)}>{schema ? 'Properties inspector' : 'Schema inspector'}</button>
       <button onClick={() => { const source = editor.getScene(), current = source.layers[0]; editor.dispatchCommand(makeUpdateLayerCmd(current.id, { size: { ...current.size!, width: current.size!.width + 10 } }, current)) }}>External width +10</button>

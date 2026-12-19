@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { projectModifierLayer } from "@/lib/modifiers/scene"
 import { emptyScene } from '@/lib/defaults'
 import { parseSceneJson } from '@/lib/format/scene/SceneJsonConverter'
 import { projectMeshSkins } from '@/lib/mesh2d/skin2d'
@@ -149,5 +150,91 @@ it('creates and auto-binds a native bone chain, reads Skin, and advances the sam
     expect(editor.host.editor.getScene()).toEqual(bound)
     await editor.call('undo')
     expect(editor.host.editor.getScene()).toEqual(scene)
+  } finally { await editor.close() }
+})
+
+it('connects a quad through MCP and SceneAPI, then reopens the authored recipe and undoes it exactly', async () => {
+  const editor = fakeEditor()
+  try {
+    editor.replaceDocument(meshFixture())
+    await editor.call('set_mesh2d_grid', { layerId, grid:{ width:400,height:200,columns:1,rows:1 } })
+    const scene = editor.host.editor.getScene()
+    const source = scene.layers[0].mesh2d!.geometry
+    const ids = [0,1].map(row=>JSON.stringify(['grid:'+row+':0','grid:'+row+':1']))
+    const params = { action:'connectEdges', segments:3, ids, topologyHash:source.topology.topologyHash }
+    await editor.call('edit_mesh2d_topology', {layerId,...params})
+    const result = editor.host.editor.getScene()
+    const actual = result.layers[0].mesh2d!.geometry
+    expect(actual.topology.vertexIds).toHaveLength(10)
+    const scripted = await runSafeScript("scene.get('mesh').geometry2d('edit_mesh2d_topology',"+JSON.stringify(params)+")",scene)
+    expect(scripted.scene.layers[0].mesh2d!.geometry.positions).toEqual(actual.positions)
+    expect(scripted.scene.layers[0].mesh2d!.geometry.uvs).toEqual(actual.uvs)
+    const reopened = parseSceneJson(JSON.stringify(result),true)
+    expect(reopened.layers[0].mesh2d!.geometry).toEqual(actual)
+    await editor.call('undo')
+    expect(editor.host.editor.getScene()).toEqual(scene)
+    await editor.call('redo')
+    expect(editor.host.editor.getScene().layers[0].mesh2d!.geometry).toEqual(actual)
+  } finally { await editor.close() }
+})
+
+it('routes border and face construction through the same native commands, keeping portable ordinary layers', async () => {
+  const editor = fakeEditor()
+  try {
+    editor.replaceDocument(meshFixture())
+    await editor.call('set_mesh2d_grid',{layerId,grid:{width:200,height:100,columns:2,rows:1}})
+    const scene = editor.host.editor.getScene(), original = scene.layers[0]
+    const get = async (mode:string) => readData(await editor.call('get_mesh2d_selection',{layerId,query:{kind:'all',mode}})).ids[0]
+    const face = await get('face'), border = await get('border')
+    const topologyHash = original.mesh2d!.geometry.topology.topologyHash
+    for (const params of [
+      {action:'createBorderShape',ids:[border]},
+      {action:'assignFaceMaterial',ids:[face],color:'#3971aa'},
+      {action:'insetFace',ids:[face],distance:8},
+    ]) {
+      const args = {...params,topologyHash}
+      await editor.call('edit_mesh2d_topology',{...args,layerId})
+      const next = editor.host.editor.getScene()
+      const restored = parseSceneJson(JSON.stringify(next),true)
+      const scripted = await runSafeScript("scene.get('mesh').geometry2d('edit_mesh2d_topology',"+JSON.stringify(args)+")",scene)
+      expect(scripted.scene.layers.map(l=>l.type)).toEqual(next.layers.map(l=>l.type))
+      expect(restored.layers[0].mesh2d!.geometry).toEqual(next.layers[0].mesh2d!.geometry)
+      if (params.action === 'insetFace') expect(restored.layers[0].mesh2d!.geometry.topology.vertexIds).toHaveLength(10)
+      else {
+        expect(restored.layers[1].transform).toEqual(original.transform)
+        if (params.action === 'assignFaceMaterial') {
+          expect(restored.layers[1].style!.fill).toMatchObject({color:'#3971aa'})
+          expect(restored.layers[1].mesh2d!.geometry.topology.vertexIds).toHaveLength(4)
+          expect(restored.layers[0].mesh2d!.geometry.topology.vertexIds).toHaveLength(4)
+        } else expect(restored.layers[1].spline).toBeDefined()
+      }
+      await editor.call('undo')
+      expect(editor.host.editor.getScene()).toEqual(scene)
+    }
+    await expect(editor.call('edit_mesh2d_topology',{layerId,action:'assignFaceMaterial',ids:[face],topologyHash,textureAssetId:'unknown'})).rejects.toThrow()
+  } finally { await editor.close() }
+})
+
+it('routes FFD and modifier copies through MCP and QuickJS with the same UV-preserving result', async () => {
+  const editor = fakeEditor()
+  try {
+    editor.replaceDocument(meshFixture())
+    const call = (operation: Record<string,unknown>) => editor.call('edit_2d_modifier_stack', {layerId,operation})
+    await call({kind:'add',type:'meshFFD'})
+    const base = editor.host.editor.getScene(), modifierId = base.layers[0].modifierStack!.modifiers[0].id
+    const operation = {kind:'settings',modifierId,values:{columns:6,rows:6,p0_0X:12}}
+    await call(operation)
+    const changed = editor.host.editor.getScene()
+    const scripted = await runSafeScript("scene.get('mesh').geometry2d('edit_2d_modifier_stack',"+JSON.stringify({operation})+")",base)
+    const actual = projectModifierLayer(changed.layers[0],true,false).mesh2d!.geometry
+    expect(projectModifierLayer(scripted.scene.layers[0],true,false).mesh2d!.geometry).toEqual(actual)
+    expect(actual.positions[0]).toBe(base.layers[0].mesh2d!.geometry.positions[0]+12)
+    expect(actual.uvs).toEqual(base.layers[0].mesh2d!.geometry.uvs)
+    await expect(call({kind:'settings',modifierId,values:{p7_7X:1}})).rejects.toThrow(/outside/)
+    await call({kind:'duplicate',modifierId})
+    const instances = editor.host.editor.getScene().layers[0].modifierStack!.modifiers
+    expect(instances).toHaveLength(2)
+    expect(instances[0].settings).toEqual(instances[1].settings)
+    expect(instances[0].id).not.toBe(instances[1].id)
   } finally { await editor.close() }
 })

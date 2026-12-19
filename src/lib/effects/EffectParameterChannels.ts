@@ -1,9 +1,10 @@
+import { filmLimits } from './film/fields'
 import { animatableColorToCss, parseAnimatableColor } from '../color/ColorValue'
 import type { Layer } from '../types'
 import { defaultEffectFor, PLUGIN_EFFECT_TYPES, type PluginEffectType } from './defaultPluginEffect'
 
 export const effectParameterLimits: Readonly<Record<string, readonly [number, number]>> = {
-  radius: [0, 50], blur: [0, 50], offsetX: [-50, 50], offsetY: [-50, 50],
+  ...filmLimits, radius: [0, 50], blur: [0, 50], offsetX: [-50, 50], offsetY: [-50, 50],
   opacity: [0, 1], intensity: [0, 1], strength: [0, 1], innerStop: [0, 1],
 }
 

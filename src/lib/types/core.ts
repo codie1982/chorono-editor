@@ -300,6 +300,8 @@ export interface Layer {
   /** Generated spline child. Point topology is evaluated, never directly keyed. */
   booleanResultFor?: string
   /** Versioned source for the boxed 3D adapter; independent of the 2D transform. */
+  /** Live projection of an imported bone onto a 2D layer anchor. */
+  modelJoint?: import('../model3d/animation/jointLink').JointLink
   model3d?: Model3DData
   /** Thin 3D instance exposed-input overrides; shared node/clip definitions remain inherited. */
   model3dInputValues?: Record<string, number | boolean>
@@ -326,7 +328,7 @@ export interface Layer {
    * edits. Runtime projection materializes it onto ordinary Object paint. */
   splinePaintOverrides?: { version: 1; objects: Record<string, ShapeStyle | null> }
   /**
-   * Visual vs motion guide path. Defaults to 'visual' when type === 'path'.
+   * Path and Path Stroke default to 'visual' unless marked as a motion guide.
    * Motion paths are not rendered as visible strokes during playback — they
    * exist purely to drive `followPath` on other layers.
    */
@@ -357,6 +359,9 @@ export interface Layer {
   effectsChain?: PluginEffect[]
   /** Temporal trail effect driven by layer velocity. See renderMotionBlurTrails. */
   motionBlur?: MotionBlurConfig
+  /** Editor-only receipt on a generated group. Old groups without a receipt
+   * still play, but automatic removal cannot safely infer their children. */
+  motionBlurBake?: { sourceId: string; trailIds: string[] }
   /** Authoring segment measured from the anchor of an independent Group. */
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
@@ -769,6 +774,8 @@ export interface Composition {
 // ── Root Scene ────────────────────────────────────────────────────────────────
 
 export interface ChronoScene {
+  /** Only the compatibility canvas of a new image/model project may be hidden. */
+  implicitCanvas?: true
   formatVersion: '1.0.0'
   /** Mode discriminant. Identifies this as a 2D animation scene.
    *  Optional for backward compat — existing JSON without this field is

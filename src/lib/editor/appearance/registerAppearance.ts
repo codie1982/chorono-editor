@@ -1,3 +1,4 @@
+import { filmChoices, filmLimits } from '../../effects/film/fields'
 import type { AIToolProperty } from '../../ai/types'
 import type { ActionRegistry } from '../../ai/ActionRegistry'
 import { PLUGIN_EFFECT_TYPES } from '../defaultPluginEffect'
@@ -21,7 +22,28 @@ function operation(kind: string, properties: Record<string, AIToolProperty> = {}
 const orderEdits = [operation('remove'), operation('move', {
   index: { type: 'integer', minimum: 0, description: 'Zero-based final position in the stack.' },
 }, ['index'])]
-const effectSettings = { params: { type: 'object', description: 'Only supplied parameters of the installed effect are updated.' },
+// Keep the generic object open for legacy plug-ins. effectPatch validates
+// that supplied fields also belong to the addressed row, including updates.
+const filmDescriptions: Record<string,string> = {
+  widthPx:'Alpha contour width in composition pixels.', lineWidth:'Detail line width in composition pixels.',
+  edgeThreshold:'Sobel magnitude for the center of the transition.', edgeSoftness:'Half-width of the edge transition.',
+  ev:'Linear exposure in stops.', warmth:'Red and blue gain in opposite stops.', saturation:'Chroma multiplier.',
+  hue:'Chroma rotation in degrees.', gamma:'Signed power curve denominator.',
+  centerX:'Horizontal point as a fraction of width.', centerY:'Vertical point as a fraction of height.',
+  spanX:'Horizontal radius as a fraction of width.', spanY:'Vertical radius as a fraction of height.',
+  groundY:'Contact plane as a fraction from the top.', falloff:'Exponential attenuation with squared distance.',
+  sigma:'Gaussian standard deviation in composition pixels.', gain:'Light or contact intensity multiplier.',
+  placement:'Position relative to the alpha edge.', channel:'Gradient source for detail detection.',
+  lineMode:'Show isolated ink or combine with the input.', lightMode:'Emit surface light or shade the ground.',
+}
+const filmParameters: Record<string, AIToolProperty> = {
+  ...Object.fromEntries(Object.entries(filmLimits).map(([key,[minimum,maximum]])=>
+    [key,{type:'number',minimum,maximum,description:filmDescriptions[key] ??
+      (key.startsWith('gain')?'Linear channel gain for ':'Linear channel offset for ')+key.slice(-1)}])),
+  ...Object.fromEntries(Object.entries(filmChoices).map(([key,options])=>[key,{type:'string',enum:[...options],description:filmDescriptions[key]}])),
+  sourceId:{type:'string',description:'Flat visual layer anchor. Empty uses the normalized point.'},
+}
+const effectSettings = { params: { type: 'object', properties:filmParameters, description: 'Only supplied fields change. filmOutline: widthPx, placement outer/inner/center, opacity, color. filmLines: channel luma/alpha/both, lineMode overlay/lines, lineWidth, edgeThreshold, edgeSoftness, color, opacity. filmGrade: ev, warmth, saturation, hue, gamma, gainR/G/B, liftR/G/B, strength. filmLight: sourceId or normalized centerX/Y, spanX/Y, lightMode glow/contact, groundY, offsetX/Y, gain, falloff, sigma, color. filmVignette: centerX/Y, spanX/Y, innerStop, strength, color.' },
   enabled: { type: 'boolean', description: 'Whether the effect contributes to the rendered stack.' } }
 
 /** Expose the same commands to the MCP registry and the QuickJS allowlist. */

@@ -219,8 +219,9 @@ IK, hold and baked-frame parity in
 Character Package isolation keeps same-character Wire links. Disconnect
 enabled incoming scene wires from outside the character before packaging.
 MCP's `inspect_model3d_ik` returns the saved `poseDriver` source or null.
-Authoring and
-sample capture are native editor operations. General post-IK Wire output,
+Use `get_model3d_character` with `driverAngle` in degrees to sample the response.
+`edit_model3d_character` accepts the same tagged XYZW unit quaternions and
+measurement as the Pose Driver editor. General post-IK Wire output,
 portable rig parts, vehicle controls and live Web Player/runtime support
 remain separate deliverables.
 
@@ -254,3 +255,83 @@ and mesh-local morph weights. A frame replaces authored node evaluations
 before skinning. Live native clips, quaternion offsets, facial bindings
 IK and pose drivers are bypassed. Placement belongs to the caller. Package buffers and
 transport state stay outside editable source and Undo.
+
+### Character performance and live 2D attachments
+
+The Animation Mixer in the private clip editor stores a temporary ordered
+list in the panel. `animation/modelMixer.ts` resolves absolute millisecond
+seeks. The last active strip wins within its mask. A fade blends the lower
+result into that strip, starting at its output start. In/out trim the
+source, speed is a ratio and repeats count whole traversals. Exact repeat
+boundaries start the next traversal except the final endpoint. Root
+ownership by the scene omits model and instance translations. Use the clip
+option when that motion belongs to the character. A mixdown creates an
+independent active clip with ordinary linear keys, including the endpoint,
+up to 6000 keys. Unkeyed channels remain unowned. Sampling may smooth a
+discontinuity between consecutive keys. Use the same imported hierarchy
+and explicitly rebind incompatible controls before mixing.
+
+For example, inspect a named private clip in QuickJS, replacing the IDs
+with ones returned by the connected Desktop. Send one host request per
+script. Use a fresh source read for every edit.
+
+```js
+scene.model.animation({
+  ownerId: "box",
+  timeMs: 500,
+  mix: { root: "clip", strips: [
+    { clipId: "walk", startMs: 0, inMs: 0, outMs: 1000, speed: 1, repeats: 2, fadeMs: 0, curve: "linear" }
+  ] }
+})
+```
+
+Use `scene.model.editAnimation` with `edit.operation = "mixdown"`, a fresh
+clipId, name, fps and the same mix. `dope_time` uses a selected list of
+exact property paths. `note` and `remove_note` address clip markers by ID.
+For native skin, `editRig` with `set_weights` applies one bone weight to
+stable vertexIds atomically. `rig` with testBend previews positions without
+saving the pose. Both use the ordinary skin evaluation and influence limits.
+
+In IK / Rig, save one two-bone IK chain, then use **Foot contacts**.
+`rig/footContacts.ts` samples non-overlapping [startMs,endMs) on the
+content clock. The ground anchor is in model space. A prop anchor uses
+the evaluated native prop transform. Coordinates and sole offset are in
+local metres, before placement scale. Slide interpolates to destination,
+releaseMs fades in the tail, and free or uncovered intervals use FK.
+Without a contact list the existing offset IK remains active. Plant IDs
+are cues at startMs. Consumers can enumerate (previous,current] without
+duplicating a paused contact. No sound asset or particle event is created.
+
+In 2D, select an independent layer and choose **Follow 3D joint** in
+Quick Appearance. A link stores an exact asset revision, instance, bone,
+bone-local offset and original XY. Canvas projection uses the evaluated
+model pose, active camera, box bounds and inverse parent transform.
+**Pin to joint** (the default, `xyMode: "pin"`) suspends prior XY curves
+without deleting keys. **Add XY as offset** (`xyMode: "offset"`) adds the
+change from the original base in parent-local pixels. Other animation stays
+independent. With timeMs, get_model3d_character returns the follower's
+sampled parent-local translation and visibility. Add the anchor to recover
+the socket point when pinned. Off-frustum samples are hidden. A stale target requires
+rebinding and stops strict delivery. Restore removes the link. Keep pose
+and Bake XY reject conflicting XY keys and clipped samples. Bake emits
+at most 1800 intervals and the endpoint on the chosen timeline. Bake
+before replacing a live box with pre-rendered imagery. In Render, use
+**Use cuts in 2D box** for a continuous sequence beginning at frame zero.
+Shared cut frames belong to the incoming shot. The clock stays relative
+to the layer start. Cuts never seek the character back to its first key.
+
+Face bindings include optional viseme.AA, viseme.O and viseme.MBP morphs.
+Old profiles can omit unmapped visemes. Capture a partial pose using a
+mask of bound face roles. Neutral resets the static controls. Private keys
+still override the base at playback. Bindings, links, contact ranges,
+driver samples and mixer setup are authoring data, not numeric FX, Wire
+or state-machine inputs. Existing keyed numeric controls, driver hold
+and baked XY use the standard channel contracts. No new Web Player or
+runtime support is declared. Live links and cuts require editor rendering.
+A Character Package contains isolated editable source and sampled poses,
+excluding the surrounding scene. Disconnect external wires and replace
+moving prop contacts with ground anchors before packaging. Ground contacts
+require identity instance placement because isolation resets placement. Use
+`export_model3d_character` with write omitted for a bake and reopen check,
+then write a new file explicitly. The broker transport limits bytes to
+32 MiB. The native package workflow remains available for larger files.

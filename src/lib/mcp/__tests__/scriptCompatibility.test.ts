@@ -19,7 +19,7 @@ function hostAPI() {
     get scene() { return scene }, get writes() { return writes } }
 }
 const publicNames = (prototype: object, privateNames: string[] = []) => Object.getOwnPropertyNames(prototype).filter(name => !['constructor', ...privateNames].includes(name)).sort()
-const brokerMethods = ['prepareDynamicMeshBake', 'preparePhysicsWorldBake', 'preparePhysicsSimulationBake', 'prepareParticleBake',
+const brokerMethods = ['texture','material','uv','image','model','render', 'prepareDynamicMeshBake', 'preparePhysicsWorldBake', 'preparePhysicsSimulationBake', 'prepareParticleBake',
   'inspectParticleSimulation', 'measureParticleGeometry', 'controlParticleCapture', 'prepareFractureGeometry', 'prepareAppliedFractureBake']
 
 describe('Script Console / QuickJS feature compatibility', () => {
@@ -94,4 +94,9 @@ describe('Script Console / QuickJS feature compatibility', () => {
     expect(() => s.setHandle(point, 'out', { x: 20, y: 30 })).toThrow(/keyed|timeline|driven/)
     expect(host.scene).toEqual(before); expect(host.writes).toBe(writes)
   })
+})
+
+it('reads the capacity of the paired editor without changing the scene', async () => {
+  const result = await runSafeScript('scene.log(JSON.stringify(scene.model.limits()))', emptyScene())
+  expect(JSON.parse(result.logs[0])).toEqual({ storedInstances: 48, activeInstances: 8, profile: 'standard' })
 })

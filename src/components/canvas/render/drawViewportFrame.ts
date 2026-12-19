@@ -53,7 +53,7 @@ export function drawViewportFrame(canvas: HTMLCanvasElement, opts: CanvasRendere
       mediaPrefetchMs: 500,
       lod: viewportScale !== undefined && !ghostSettings?.enabled ? { zoom: viewportScale } : undefined,
       selectedLayerIds,
-      editorOverlays: { meshTriangles: !!meshTrianglesVisible, meshUVCheckerLayerId },
+      editorOverlays: { meshTriangles: !!meshTrianglesVisible, meshUVCheckerLayerId, previewedSourceId: opts.previewedSourceId, modelPreview: opts.modelPreview },
       // SceneCanvas draws the single editable DOM frame for every selection.
       selectionOutline: false,
       // BL-66 — playback / preview → 'preview' (clean frame); else 'editor'.
@@ -85,6 +85,7 @@ export function drawViewportFrame(canvas: HTMLCanvasElement, opts: CanvasRendere
 
     const opacityFactor = ghostSettings.opacity / 100
     for (const gf of ghostFrames) {
+      if (!hideEditorUI && gf.layerId === opts.previewedSourceId) continue
       const layer = scene.layers.find((l) => l.id === gf.layerId)
       if (!layer) continue
 

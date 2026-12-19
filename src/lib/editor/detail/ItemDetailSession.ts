@@ -4,7 +4,9 @@ import { makeUpdateLayerCmd } from '../commands-layer'
 import { itemDetailRegistry, detailUnavailableReason, detailDrivenReason } from './detailAdapters'
 import type { ItemDetailAdapter, ItemDetailRegistry } from './ItemDetailRegistry'
 import { assertModelSourceDrivers } from './ModelSourceDrivers'
-import { projectModelDraftOwner, type ProjectModelScene } from '../../model3d/source/projectModelScenes'
+import { modelAssetIds } from '../../model3d/content/modelContent'
+import { modelParticlePlaybackAssetIds } from '../../model3d/simulation/modelSimulation'
+import { assertProjectModelScenes, validateProjectModelName, projectModelDraftOwner, type ProjectModelScene } from '../../model3d/source/projectModelScenes'
 import { ModelClipDraft } from './ModelClipDraft'
 
 /** One ephemeral draft authorization. Borrows immutable source references;
@@ -85,20 +87,57 @@ export class ItemDetailSession {
       }, undo: native.undo }
   }
 
+  /** Save the same validated draft as an independent project model. Fork
+   * model IDs, sharing immutable source URLs until a later reimport. Texture
+   * library links stay shared. Playback tied to the old owner must be applied
+   * in place. Never restore an old scene over a newer document or gesture. */
+  prepareModelCopy(draft: ChronoScene, current: ChronoScene, revision: number, document: AbortSignal, title: string): EditorCommand {
+    this.assertCurrent(revision, document)
+    const name = validateProjectModelName(current, title)
+    if ((current.projectModelScenes?.length ?? 0) >= 1000) throw new Error('A folder project supports up to 1000 3D scenes.')
+    const model3d = structuredClone(this.validatedModel(draft, current))
+    if (modelParticlePlaybackAssetIds(model3d).length) throw new Error('This bake belongs to the original scene. Apply it there or clear the bake before copying.')
+    const remap = new Map(modelAssetIds(model3d).map(id => [id, crypto.randomUUID()]))
+    const copies = current.assets.flatMap(asset => {
+      const id = remap.get(asset.id)
+      return id ? [{ ...asset, id }] : []
+    })
+    model3d.assetId = remap.get(model3d.assetId)!
+    for (const instance of Object.values(model3d.content?.instances ?? {})) instance.assetId = remap.get(instance.assetId)!
+    const assetGroups = structuredClone(this.projectModel?.assetGroups)
+    if (assetGroups?.models) assetGroups.models = assetGroups.models.map(id => remap.get(id) ?? id)
+    const record = { id: crypto.randomUUID(), name, model3d, ...(assetGroups ? { assetGroups } : {}) }
+    const next = { ...current, assets: [...draft.assets, ...copies], projectModelScenes: [...(current.projectModelScenes ?? []), record] }
+    assertProjectModelScenes(next)
+    return { label: 'Save 3D draft as new scene', execute: scene => {
+      if (scene !== current || this.closed || this.document.aborted) throw new Error('The 3D scene is stale.')
+      return next
+    }, undo: () => current }
+  }
+
+  /** Require the original owner, prepared inventories, valid generated assets
+   * and editable fields for both ways of publishing a model draft. */
+  private validatedModel(draft: ChronoScene, current: ChronoScene) {
+    if (!this.animation) throw new Error('This item does not support private model clips.')
+    const original = this.projectModel
+    const sameOwner = original ? current.projectModelScenes?.includes(original) : current.layers.find(layer => layer.id === this.layer.id) === this.layer
+    if (!sameOwner) throw new Error('The detail source changed or was removed.')
+    const model = this.animation.model(draft)
+    this.animation.assertPrepared(model)
+    this.validate({ ...this.layer, model3d: model })
+    return model
+  }
+
   /** Publish only a validated model payload from the private clip draft. Static
    * source validation, stale source identity and the final synchronous CAS stay
    * authoritative; local draft attribution never replaces the main ledger.
    */
   prepareClipApply(draft: ChronoScene, current: ChronoScene, revision: number, document: AbortSignal): EditorCommand | null {
     this.assertCurrent(revision, document)
-    if (!this.animation) throw new Error('This item does not support private model clips.')
     const original = this.projectModel
-    const sameOwner = original ? current.projectModelScenes?.includes(original) : current.layers.find(layer => layer.id === this.layer.id) === this.layer
-    if (!sameOwner) throw new Error('The detail source changed or was removed.')
-    const model = this.animation!.model(draft)
-    this.animation!.assertPrepared(model)
-    const next = { ...this.layer, model3d: model }, patch = this.validate(next)
-    if (!Object.keys(patch).length) return null
+    const model = this.validatedModel(draft, current)
+    if (JSON.stringify(model) === JSON.stringify(this.layer.model3d)) return null
+    const patch = { model3d: model }
     const hasGeneratedAssets = draft.assets.length > this.source.assets.length
     const updatedAssets = hasGeneratedAssets ? draft.assets : current.assets
     if (original) {

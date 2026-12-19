@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from '../mcp/isolated-desktop.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -12,12 +13,9 @@ const mode = process.argv[2] ?? 'setup'
 const sourceProjectName = 'image-fracture-uv-source-acceptance-2026-11-21'
 const acceptedProjectName = 'image-fracture-uv-acceptance-2026-11-21'
 const outputDir = path.join(root, '.chorono/acceptance/image-fracture-uv-2026-11-21')
-const editorUrl = process.env.CHORONO_EDITOR_URL ?? 'http://127.0.0.1:2010'
+const editorUrl = isolatedDesktopOrigin()
 
 if (!['setup', 'inspect'].includes(mode)) throw new Error('Use setup or inspect.')
-if (!/^http:\/\/(127\.0\.0\.1|localhost):2010\/?$/.test(editorUrl)) {
-  throw new Error('This acceptance harness is intentionally pinned to the isolated editor on port 2010.')
-}
 
 await mkdir(outputDir, { recursive: true })
 const client = new Client({ name: 'image-fracture-uv-live-acceptance', version: '1.0.0' })
@@ -108,7 +106,7 @@ try {
   assert(resource.contents.some(item => item.text?.includes('SceneAPI')))
 
   const sessions = (await rawCall('list_sessions')).sessions
-  assert.equal(sessions.length, 1, 'Connect exactly one editor on port 2010.')
+  assert.equal(sessions.length, 1, 'Connect exactly one editor in the isolated desktop profile.')
   sessionId = sessions[0].id
 
   if (mode === 'setup') {

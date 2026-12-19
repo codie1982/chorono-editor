@@ -56,6 +56,13 @@ export function callValueExpressionFunction(name: string, args: ExpressionValue[
     if (channels.slice(0, 3).some(channel => channel < 0 || channel > 255) || channels[3] !== undefined && (channels[3] < 0 || channels[3] > 1)) throw new Error('RGB channels must be 0..255 and alpha 0..1')
     return { r: channels[0], g: channels[1], b: channels[2], a: (channels[3] ?? 1) * 255 }
   }
+  if (name === 'mixColor') {
+    arity(args, 3, name)
+    const a = color(args[0]), b = color(args[1]), t = number(args[2])
+    if (t < 0 || t > 1) throw new Error('Color mix must be between 0 and 1.')
+    const mix = (key: keyof ColorValue) => a[key] + (b[key] - a[key]) * t
+    return { r: mix('r'), g: mix('g'), b: mix('b'), a: mix('a') }
+  }
   if (name === 'color') { arity(args, 1, name); return color(args[0]) }
   if (['red', 'green', 'blue', 'alpha'].includes(name)) {
     arity(args, 1, name); const value = color(args[0])

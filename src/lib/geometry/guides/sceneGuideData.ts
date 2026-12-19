@@ -1,5 +1,6 @@
-import { helperPointCount } from './ViewportMeasurement'
+import { circleLabels, helperPointCount, isViewportCalibration, linePurposes } from './ViewportMeasurement'
 import { assertPhysicsHelper } from './physicsHelper'
+import { validateHelperLinks } from './helperLinks'
 import { parseAnimatableColor } from '../../color/ColorValue'
 import type { SceneGuide, SceneGuideData } from './SceneGuide'
 
@@ -23,14 +24,20 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
     ids.add(guide.id)
   }
   const calibration = data.calibration
-  if (calibration !== undefined && (!calibration || !['px', 'cm', 'in'].includes(calibration.unit) ||
-      !Number.isFinite(calibration.pixelsPerInch) || calibration.pixelsPerInch < 1 || calibration.pixelsPerInch > 100000))
+  if (calibration !== undefined && !isViewportCalibration(calibration))
     throw new Error('Invalid viewport measurement calibration.')
   if (data.helpers !== undefined && (!Array.isArray(data.helpers) || data.helpers.length > 256))
     throw new Error('Invalid or oversized viewport helpers payload.')
   for (const helper of data.helpers ?? []) {
     if (!helper || typeof helper.id !== 'string' || !/^[\w-]{1,128}$/.test(helper.id) || ids.has(helper.id) ||
       !Object.hasOwn(helperPointCount, helper.kind) || !Array.isArray(helper.points) || helper.points.length !== helperPointCount[helper.kind] ||
+      (helper.name !== undefined && (typeof helper.name !== 'string' || !helper.name.trim() || helper.name.length > 128)) ||
+      (helper.sides !== undefined && (helper.kind !== 'polygon' || !Number.isInteger(helper.sides) || helper.sides < 3 || helper.sides > 64)) ||
+      (helper.lengthLocked !== undefined && (!['guideLine', 'distance', 'tangent'].includes(helper.kind) || typeof helper.lengthLocked !== 'boolean')) ||
+      (helper.linePurpose !== undefined && (!['guideLine', 'distance'].includes(helper.kind) || !linePurposes.includes(helper.linePurpose))) ||
+      (helper.circleLabels !== undefined && (!['circle', 'diameter', 'radius'].includes(helper.kind) || !helper.circleLabels ||
+        typeof helper.circleLabels !== 'object' || Array.isArray(helper.circleLabels) ||
+        Object.entries(helper.circleLabels).some(([key, flag]) => !circleLabels.some(label => key === label) || typeof flag !== 'boolean'))) ||
       helper.points.some(point => !point || ![point.x, point.y].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_GUIDE_POSITION)) ||
       (helper.color !== undefined && (typeof helper.color !== 'string' || helper.color.length > 512 || !parseAnimatableColor(helper.color))) ||
       (helper.locked !== undefined && typeof helper.locked !== 'boolean') || (helper.hidden !== undefined && typeof helper.hidden !== 'boolean'))
@@ -38,6 +45,7 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
     ids.add(helper.id)
     assertPhysicsHelper(helper, MAX_GUIDE_POSITION)
   }
+  validateHelperLinks(data.helpers ?? [])
 }
 
 /** Read without throwing from rendering/snap adapters that may receive an

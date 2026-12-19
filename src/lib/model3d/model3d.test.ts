@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { modelDefaults, newModelLayer, validateModel } from './source/modelDefaults'
-import { cameraGesture } from './source/cameraGesture'
+import { cameraForGesture, cameraGesture } from './source/cameraGesture'
 import { readModelDocument } from './source/readModelDocument'
 import { modelBytes, triangleDocument, glbBytes } from './__tests__/fixtures'
 import { emptyScene } from '../defaults'
@@ -85,6 +85,9 @@ describe('native 3D integration', () => {
 describe('camera/2D separation and existing editing contracts', () => {
   it('orbits, pans in camera coordinates and dollies without changing source/model pose', () => {
     const data = modelDefaults('asset'), before = structuredClone(data)
+    for (const mode of ['orbit', 'pan', 'dolly', 'tilt', 'roll'] as const) {
+      expect(cameraGesture(data, 25, -18, mode).camera).toEqual(cameraForGesture(data.camera, 25, -18, mode))
+    }
     expect(cameraGesture(data, 100, 1000, 'orbit').camera.pitch).toBe(90)
     expect(cameraGesture(data, 0, 100000, 'dolly').camera.distance).toBe(1000)
     const pan = cameraGesture(data, 100, 0, 'pan')

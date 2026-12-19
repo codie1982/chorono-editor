@@ -1,4 +1,23 @@
+import { hash1, signedNoise1D } from '../../animation/noise/noise'
+
+/** Positive modular time for both forward playback and negative seeks. */
+function loop(time: number, period: number) {
+  if (!(period > 0)) throw new Error('Period must be positive.')
+  return ((time % period) + period) % period
+}
+
 const SAFE_FUNCTIONS = {
+  atan2: Math.atan2,
+  rad: (degrees: number) => degrees * (Math.PI / 180),
+  deg: (radians: number) => radians * (180 / Math.PI),
+  distance: (x1: number, y1: number, x2: number, y2: number) => Math.hypot(x2 - x1, y2 - y1),
+  loop,
+  pingpong: (time: number, period: number) => period - Math.abs(loop(time, period * 2) - period),
+  easeIn: (t: number) => t * t,
+  easeOut: (t: number) => t * (2 - t),
+  random: (seed: number, sample: number) => hash1(sample, seed),
+  noise: (seed: number, time: number) => signedNoise1D(time, seed),
+  wiggle: (seed: number, seconds: number, hz: number, amplitude: number) => signedNoise1D(seconds * hz, seed) * amplitude,
   // Remapping: map(source, inMin, inMax, outMin, outMax)
   map: (s: number, inMin: number, inMax: number, outMin: number, outMax: number): number => {
     const inRange = inMax - inMin
@@ -60,5 +79,6 @@ export function callExpressionFunction(name: string, args: number[]): number {
   const key = name as SafeFunctionName, func = SAFE_FUNCTIONS[key] as SafeFunctionValue
   const variadic = key === 'min' || key === 'max'
   if (variadic ? args.length < 1 : args.length !== func.length) throw new Error(`${name} expects ${variadic ? 'at least 1' : func.length} arguments`)
+  if (key === 'sqrt' && args[0] < 0) throw new Error('Square root requires a non-negative number.')
   return (func as (...values: number[]) => number)(...args)
 }

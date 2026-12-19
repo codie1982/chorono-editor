@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { useGraphNavigation, type GraphCamera } from '@/components/graph/useGraphNavigation'
 import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph/ParticleNodeCatalog'
@@ -15,10 +15,11 @@ interface Props {
   selected: readonly string[]; select: (ids: readonly string[]) => void
   /** Use all space offered by a dock rather than a fixed-height embedded canvas. */
   fill?: boolean
+  library?: boolean
 }
 
 /** Typed graph view. View camera/drag drafts are transient; each completed move, replacement connection or copy commits once. */
-export function ParticleGraphEditor({ source, edit, selected, select, fill = false }: Props) {
+export function ParticleGraphEditor({ source, edit, selected, select, fill = false, library = false }: Props) {
   const clipboard = useRef<{ fragment: ParticleSimulationSource; ids: readonly string[] } | null>(null)
   const [canPaste, setCanPaste] = useState(false)
   const memory = useRef(new Map<string, GraphCamera>()).current
@@ -37,6 +38,19 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
   })
   const position = (id: string) => draft[id] ?? source.asset.positions[id] ?? { x: Math.max(0, source.asset.topology.nodes.findIndex(node => node.id === id)) * 300, y: 40 }
   const cards = nodes.map(node => ({ id: node.id, ...position(node.id), width: 260, height: 52 + Math.max(particleNodeDefinition(node)?.inputs.length ?? 0, particleNodeDefinition(node)?.outputs.length ?? 0) * 44 }))
+  // Fit once after the native panel's own styles and dimensions are ready.
+  // Later node edits and resizes must leave a user-controlled camera alone.
+  useEffect(() => {
+    const host = navigation.viewport.current
+    if (!library || !host || memory.has(source.asset.id) || !cards.length) return
+    const observer = new ResizeObserver(() => {
+      if (!host.clientWidth || !host.clientHeight) return
+      observer.disconnect()
+      if (!memory.has(source.asset.id)) navigation.fit(cards)
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [cards, library, memory, navigation, source.asset.id])
   /** Persist the complete arrangement as one editor undo step. */
   const autoLayout = () => {
     const definitions = new Map(nodes.map(node => [node.id, particleNodeDefinition(node)]))
@@ -63,13 +77,22 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
     const p = position(endpoint.node)
     return { x: p.x + (output ? 260 : 0), y: p.y + 74 + Math.max(0, index) * 44 }
   }
+  const groups = ['Sources', 'Initialize', 'Forces', 'Collision', 'Events', 'Output', 'Data']
+  const family = (type: string) => type.startsWith('source.') ? 'Sources' : type.startsWith('state.') ? 'Initialize'
+    : type.startsWith('field.') || type === 'solve.integrate' ? 'Forces' : type.startsWith('solve.') ? 'Collision'
+      : type.startsWith('event.') ? 'Events' : type.startsWith('output.') ? 'Output' : 'Data'
+  const create = (type: ParticleNodeKind) => {
+    const id = crypto.randomUUID()
+    edit({ kind: 'add', node: { id, kind: type }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } })
+    select([id])
+  }
   return <section aria-label="Particle node graph" className={fill ? 'flex min-h-0 min-w-0 flex-col bg-[var(--desktop-panel)]' : 'border-y border-gray-700'}>
     <div className={fill ? 'flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--desktop-line)] p-2' : 'flex flex-wrap gap-1 p-2'}>
       <input aria-label="Search nodes" className={`${action} ${fill ? 'min-w-0 flex-1 basis-36' : ''}`} placeholder={fill ? 'Filter node types' : 'Search node or socket type'} value={search} onChange={event => setSearch(event.target.value)} />
       <select aria-label="Node to add" className={action} value={addKind} onChange={event => setKind(event.target.value as ParticleNodeKind)}>
         {matchingKinds.map(kind => <option key={kind} value={kind}>{particleNodeLabel(kind)}</option>)}
       </select>
-      <button className={action} onClick={() => { const id = crypto.randomUUID(); edit({ kind: 'add', node: { id, kind: addKind }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } }); select([id]) }}>Add node</button>
+      <button className={action} onClick={() => create(addKind)}>Add node</button>
       <button className={action} onClick={() => navigation.fit(cards)}>Fit</button>
       <button className={action} disabled={!nodes.length} onClick={autoLayout}>Auto Layout</button>
       <button className={action} disabled={!selected.length} onClick={copy}>Copy</button>
@@ -87,6 +110,13 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
       {wire ? `Connect ${wire.port}: choose an input. Escape cancels. Shift adds a force to an explicit combination.`
         : fill ? 'Select an output, then an input. Drag to pan, scroll to zoom.' : 'Select an output, then an input. Delete on a focused input disconnects it. Copy/paste preserves scene bindings. Shift selects several nodes. Arrow keys move selected nodes.'}
     </p>
+    <div className={library ? 'flex min-h-0 flex-1' : 'contents'}>
+    {library && <aside aria-label="Node library" className="w-40 shrink-0 overflow-auto border-r border-gray-700 bg-[#111C2C] p-2">
+      {groups.map(group => <div key={group}><h3 className="mb-1 mt-3 text-xs font-semibold text-sky-300">{group}</h3>
+        {matchingKinds.filter(type => family(type) === group).map(type =>
+          <button key={type} type="button" className="block min-h-8 w-full rounded px-1 text-left text-xs hover:bg-slate-700"
+            onClick={() => create(type)}>{particleNodeLabel(type)}</button>)}</div>)}
+    </aside>}
     <div ref={navigation.viewport} tabIndex={0} aria-label="Node canvas"
       className={`relative overflow-hidden bg-gray-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${fill ? 'min-h-0 flex-1 focus-visible:-outline-offset-2' : 'h-96'}`}
       onPointerDown={navigation.startPan} onFocusCapture={event => navigation.reveal(event.target as HTMLElement)}
@@ -132,6 +162,7 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
           </article>
         })}
       </div>
+    </div>
     </div>
   </section>
 }

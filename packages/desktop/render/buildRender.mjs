@@ -4,12 +4,13 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
+import { bundleCapture } from './transparentToon.mjs'
 import { buildMediaTool } from './buildMediaTool.mjs'
 import toolPaths from './toolPaths.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const run = promisify(execFile)
-const renderRevision = 'a0730fd'
+import { renderRevision } from './revision.mjs'
 
 /** Bundle pinned Render workers, native executables and the local encoder.
  * Builds consume dependencies compiled on the same OS and CPU as Electron. */
@@ -20,7 +21,7 @@ export async function buildIntegratedRender(editorRoot) {
   const { version } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
   const { stdout: revision } = await run('git', ['rev-parse', 'HEAD'], { cwd: source })
   const { stdout: changes } = await run('git', ['status', '--porcelain'], { cwd: source })
-  if (changes.trim() || !revision.startsWith(renderRevision)) throw new Error(`Use the clean Chorono Render checkout at ${renderRevision}.`)
+  if (changes.trim() || revision.trim() !== renderRevision) throw new Error(`Use the clean Chorono Render checkout at ${renderRevision}.`)
   await rm(output, { recursive: true, force: true })
   await mkdir(output, { recursive: true })
   await build({
@@ -47,14 +48,15 @@ async function bundle3D(source, output) {
   await Promise.all([
     ...['blend-worker', 'scene-import-worker', 'render-prepare-worker'].map(name => buildNode(join(companion, `${name}.ts`), `${name}.cjs`)),
     buildNode(join(here, 'renderVendor.mjs'), 'renderVendor.cjs'),
-    build({ entryPoints: [join(here, 'capture.mjs')], outfile: join(output, 'gpu-renderer.js'), bundle: true,
-      alias: { 'chorono-render-source': source }, platform: 'browser', format: 'esm', target: 'chrome140' }),
+    bundleCapture(source, output),
     ...['gpu.html', 'gpu-preload.cjs'].map(name => copyFile(join(source, 'cli', name), join(output, name))),
     cp(join(source, 'node_modules/@3mfconsortium/lib3mf'), join(output, 'node_modules/@3mfconsortium/lib3mf'), { recursive: true }),
   ])
   const install = join(source, 'build', 'install')
   const renderer = toolPaths.nativeTool(output, 'chorono-render')
   const installedRenderer = join(install, 'bin', basename(renderer))
+  const { stdout } = await run(installedRenderer, ['data-pass-version'])
+  if (stdout.trim() !== '1') throw Error('Rebuild and install the pinned CPU renderer for data planes v1.')
   await copyFile(installedRenderer, renderer)
   const linked = join(install, process.platform === 'win32' ? 'bin' : 'lib')
   for (const filename of await readdir(linked)) if (/\.dylib$|\.so(?:\.|$)|\.dll$/i.test(filename))

@@ -1,4 +1,4 @@
 interface:
   display_name: "Chorono"
-  short_description: "Build editable scenes and animations with Chorono MCP"
-  default_prompt: "Use $chorono to create, preview and save an editable animation in the connected editor."
+  short_description: "Review and edit live Chorono scenes with MCP"
+  default_prompt: "Use $chorono to read the current scene and suggest improvements that preserve my edits and visual style."

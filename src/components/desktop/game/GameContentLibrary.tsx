@@ -21,7 +21,7 @@ import type { DesktopProjectController } from '../useDesktopProjects'
 import { GAME_COMPOSITION_DRAG_TYPE, GAME_SPRITE_DRAG_TYPE, validGameName, type GameCompositionOption, type GameSourceEdit } from './gameAuthoring'
 import { canPlaceGameSprite } from '@/lib/game/sprite/gameSpriteSource'
 import { putGameTileAtlas, reimportGameTileAtlas } from '@/lib/game/tilemap/authoring'
-import { acquireGameTextureAtlas, canUseTextureAtlas } from '@/lib/game/tilemap/textureAtlas'
+import { acquireGameTextureAtlas, textureAtlasIssue } from '@/lib/game/tilemap/textureAtlas'
 import type { GameTileAtlasKind, GameTileAtlasV1 } from '@/lib/game/tilemap/types'
 import type { OpenGameBehaviorDocument } from './GameBehaviorDocument'
 import { GameRelinkSourceDialog } from './GameRelinkSourceDialog'
@@ -190,7 +190,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   const selectedAtlas = selected?.kind === 'sprite-sheet' || selected?.kind === 'tileset'
     ? source?.tileAtlases?.find(atlas => atlas.id === selected.sourceId) : undefined
   const atlasTexture = selectedAtlas?.texture && scene.assets.find(asset => asset.id === selectedAtlas.texture?.assetId)
-  const selectedTextureAtlas = canUseTextureAtlas(selected?.asset) ? selected.asset : undefined
+  const atlasIssue = textureAtlasIssue(selected?.asset)
+  const selectedTextureAtlas = atlasIssue ? undefined : selected?.asset
   const selectedModelScene = selected?.model && scene.projectModelScenes?.find(model => model.id === selected.model?.sceneId)
   const modelPart = selected?.model?.part
   const fileAsset = selectedModelScene && (modelPart
@@ -619,6 +620,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
         <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
           onClick={() => { void useTextureAtlas(atlasTexture, selectedAtlas.kind, selectedAtlas) }}>Refresh from Texture</button>}
       {selectedAtlas?.texture && !atlasTexture && <span role="status">Texture source unavailable. Using the saved atlas revision.</span>}
+      {atlasIssue && selected?.asset?.type === 'spriteSheet' && selected.asset.editableImage && source && onEdit &&
+        <p role="status" className="text-xs text-amber-200">{atlasIssue}</p>}
       {selectedTextureAtlas && source && onEdit && <>
         <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
           onClick={() => { void useTextureAtlas(selectedTextureAtlas, 'sprite-sheet') }}>Use as Sprite Sheet</button>

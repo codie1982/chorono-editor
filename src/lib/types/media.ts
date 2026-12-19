@@ -79,6 +79,7 @@ export interface FrameSequenceData {
  */
 export type AssetType =
   | 'model3d'
+  | 'modelRenderSequence' // Indexed, portable PNG frames of one 3D job
   | 'image'
   | 'video'
   | 'audio'
@@ -114,6 +115,10 @@ export interface AssetStorage {
 // ── Metadata (BL-04) ─────────────────────────────────────────────────────────
 
 export interface AssetMetadata {
+  modelSequence?: import('../model3d/render/boxSequence/manifest').SequenceManifest
+  /** Stable identity of a PNG copied from the 3D render queue. The image
+   * remains a normal project asset even if the originating job is removed. */
+  modelRender?: import('../model3d/render/modelBoxOutput').ModelBoxOutput
   /** File size in bytes at time of import */
   filesize?: number
   /** Unix timestamp of when asset was created/imported */

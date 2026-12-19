@@ -16,7 +16,7 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
     className="fixed inset-0 m-auto max-h-[min(90dvh,48rem)] w-[min(42rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
     <div className="flex max-h-[min(90dvh,48rem)] flex-col">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-gray-700 px-5 py-4 sm:px-7">
-        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Chorono · v{featuredReleaseNotes.version} Early Access</span>
+        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Chorono · v{featuredReleaseNotes.version} {featuredReleaseNotes.published ? 'Early Access' : 'Preview'}</span>
         <button type="button" aria-label="Close release notes" onClick={onClose}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-xl text-gray-300 hover:bg-gray-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">×</button>
       </header>
@@ -25,26 +25,26 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
         <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}.</p>
         <ul className="mt-6 space-y-3">
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Make an example your own</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Browse collections on Home. Choose Add to my library on an editable example, then open your private copy from My library.</p>
+            <h3 className="font-semibold text-white">Keep project media together</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Use Save as Folder Project to copy models and render sequences with your scene. Reopen a recent project from Home.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Sign in through your browser</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Sign in on the Chorono website and return to the Editor automatically. Find your local work in Recent projects.</p>
+            <h3 className="font-semibold text-white">Animate a character in 3D</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Use Rig → Pose to duplicate or export a character. In Render, choose a camera and select the layers you want before starting the job.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Move assets between the Editor and Hub</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Add files to a linked project from either device. Use Refresh Hub to check for updates. Keep saving your scene locally.</p>
+            <h3 className="font-semibold text-white">Choose a delivery format</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">In Desktop, select a render sequence and its layers. Save PNG frames or encode a movie with audio. Keep frames for recovery or stream directly to video.</p>
           </li>
         </ul>
       </main>
       <footer className="flex shrink-0 flex-col gap-3 border-t border-gray-700 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+        {featuredReleaseNotes.published ? <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <a href={featuredReleaseNotes.url} target="_blank" rel="noopener noreferrer"
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Read the release notes</a>
           <a href={featuredReleaseNotes.turkishUrl} target="_blank" rel="noopener noreferrer"
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Türkçe</a>
-        </div>
+        </div> : <span className="text-sm text-gray-300">Preview of the upcoming release</span>}
         <button type="button" onClick={onClose}
           className="min-h-11 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Open editor</button>
       </footer>

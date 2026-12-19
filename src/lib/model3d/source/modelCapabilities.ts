@@ -22,6 +22,10 @@ export function assertModelPlaybackExport(scene: Pick<ChronoScene, 'layers'>): v
 /** Released Web Players predate 3D Wire, pose drivers, saved IK, face controls and authored Skin. Refuse a playback artifact that
  * would reopen as an unposed model. Portable editor source remains valid. */
 export function assertModelWebPlaybackExport(scene: Pick<ChronoScene, 'layers'>): void {
+  if(scene.layers.some(layer=>layer.model3d?.boxShots || layer.modelJoint))
+    throw Error('Web Player Scene cannot follow live camera cuts or 3D joints. Use raster output or bake and remove the bindings.')
+  if (scene.layers.some(layer => layer.model3d?.boxView?.kind === 'sequence'))
+    throw new Error('Web Player Scene does not support boxed render sequences. Save a portable editor project or export raster output.')
   if (scene.layers.some(layer => layer.model3d?.wires?.connections.some(wire => wire.enabled)))
     throw new Error('Web Player Scene does not support 3D Wire Parameters. Save a portable editor project or export raster output.')
   if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.poseDriver)))

@@ -8,12 +8,15 @@ import { useEffect } from 'react'
 import type { GradientFill, GradientStop } from '@/lib/types'
 import ColorInput from './ColorInput'
 import ScrubInput from './ScrubInput'
-import { NumericPropertyProvider } from './expressions/NumericPropertyContext'
+import { identifiedGradient } from '@/lib/paint/gradientChannels'
+import { TimelinePropertyKey } from './TimelinePropertyKey'
+import { NumericPropertyScope } from './expressions/NumericPropertyContext'
 import { GradientRamp } from '@/components/paint/GradientRamp'
 import { addGradientStop, gradientInsertionOffset, MAX_GRADIENT_STOPS } from '@/lib/paint/gradientStops'
 import { TextInput } from './TextInput'
 
 interface Props {
+  path?: string
   value:    GradientFill | undefined
   onChange: (g: GradientFill) => void
 }
@@ -34,8 +37,12 @@ function coerce(value: GradientFill | undefined): GradientFill {
   return value
 }
 
-export default function GradientInput({ value, onChange }: Props) {
-  const g = coerce(value)
+/** Bind individual ramp leaves only for layer-backed paints. Preserve source
+ * order on crossings. Editing a legacy ramp persists its inferred identities. */
+export default function GradientInput({ value, onChange: change, path }: Props) {
+  const g = identifiedGradient(coerce(value))
+  const onChange = (next: GradientFill) => change(identifiedGradient(next))
+  const end = Math.max(...g.stops.map(s => s.offset))
 
   // Seed a real gradient the first time the editor appears with none stored, so
   // the canvas shows a gradient immediately on switching the fill to 'gradient'.
@@ -65,7 +72,7 @@ export default function GradientInput({ value, onChange }: Props) {
     "focus:outline-none focus:border-blue-500"
 
   return (
-    <NumericPropertyProvider><div className="flex flex-col gap-2">
+    <NumericPropertyScope path="" label="Gradient"><div className="flex flex-col gap-2">
       {/* Preview bar */}
       <GradientRamp gradient={g} onChange={onChange} />
 
@@ -79,7 +86,8 @@ export default function GradientInput({ value, onChange }: Props) {
         {g.type !== 'radial' && (
           <label className="flex flex-col gap-0.5">
             <span className="text-[10px] text-gray-500 uppercase tracking-wide">Angle °</span>
-            <ScrubInput
+            {path && <TimelinePropertyKey path={path + '.angle'} label="Gradient angle" value={g.angle ?? 0} />}
+            <ScrubInput propertyPath={path && path + '.angle'}
               fieldLabel="Gradient angle" value={g.angle ?? 0}
               min={0}
               max={360}
@@ -93,34 +101,35 @@ export default function GradientInput({ value, onChange }: Props) {
       {/* Stops */}
       <div className="flex flex-col gap-1">
         <span className="text-[10px] text-gray-500 uppercase tracking-wide">Stops</span>
-        {g.stops.map((s, i) => (
-          <div key={i} className="flex items-center gap-1">
-            <div className="flex-1 min-w-0">
-              <ColorInput fieldLabel={`Gradient stop ${i+1} color`} value={s.color} onChange={(c) => updateStop(i, { color: c })} />
+        {g.stops.map((s, i) => {
+          const prefix = path && path + '.stops.' + s.id + '.'
+          const label = 'Gradient stop ' + (i + 1)
+          return <div key={s.id} className="flex min-w-0 flex-col gap-1 border-t border-slate-700 py-1">
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1"><ColorInput propertyPath={prefix && prefix + 'color'}
+                fieldLabel={label + ' color'} value={s.color} onChange={color => updateStop(i, { color })} /></div>
+              {prefix && <TimelinePropertyKey path={prefix + 'color'} label={label + ' color'} value={s.color} />}
+              <button type="button" title="Remove stop" aria-label={'Remove ' + label} disabled={g.stops.length <= 2}
+                className="h-6 w-6 text-xs hover:bg-red-950 disabled:opacity-30" onClick={() => removeStop(i)}>×</button>
             </div>
-            <div className="w-16 shrink-0">
-              <ScrubInput
-                fieldLabel={`Gradient stop ${i+1} position`} value={Math.round(s.offset * 100)}
-                min={0}
-                max={100}
-                step={1}
-                onChange={(v) => updateStop(i, { offset: Math.max(0, Math.min(1, v / 100)) })}
-              />
-            </div>
-            <div className="w-16 shrink-0"><ScrubInput fieldLabel={`Gradient stop ${i+1} alpha`} value={s.opacity ?? 100}
-              min={0} max={100} step={1} onChange={opacity => updateStop(i, { opacity })} /></div>
-            <button
-              type="button"
-              onClick={() => removeStop(i)}
-              disabled={g.stops.length <= 2}
-              className="shrink-0 w-6 h-6 rounded text-xs text-gray-400 hover:text-red-400
-                         hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
-              title="Remove stop"
-            >
-              ✕
-            </button>
+            {(['offset','opacity','midpoint'] as const).map(key => {
+              if (key === 'midpoint' && s.offset >= end) return null
+              const factor = key === 'opacity' ? 1 : 100
+              const name = key === 'offset' ? 'position' : key === 'opacity' ? 'alpha' : 'midpoint'
+              const title = label + ' ' + name
+              const source = s[key] ?? (key === 'opacity' ? 100 : .5)
+              return <div className="flex flex-wrap items-center gap-1" key={key}>
+                <span className="w-16 text-[11px] capitalize text-slate-300">{name} %</span>
+                <div className="min-w-24 flex-1"><ScrubInput fieldLabel={title} value={source * factor}
+                  propertyPath={factor === 1 && prefix ? prefix + key : undefined}
+                  min={key === 'midpoint' ? .1 : 0} max={key === 'midpoint' ? 99.9 : 100} step={1}
+                  resetValue={key === 'midpoint' ? 50 : key === 'opacity' ? 100 : 100 * i / (g.stops.length - 1)}
+                  onChange={v => updateStop(i, { [key]: v / factor })} /></div>
+                {prefix && <TimelinePropertyKey path={prefix + key} label={title} value={source} />}
+              </div>
+            })}
           </div>
-        ))}
+        })}
         <button
           type="button"
           onClick={addStop} disabled={g.stops.length >= MAX_GRADIENT_STOPS}
@@ -129,6 +138,6 @@ export default function GradientInput({ value, onChange }: Props) {
           + Add stop
         </button>
       </div>
-    </div></NumericPropertyProvider>
+    </div></NumericPropertyScope>
   )
 }

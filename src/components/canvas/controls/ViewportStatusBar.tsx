@@ -4,8 +4,8 @@ export interface ViewportStatusBarProps {
   selectedName?: string
   count: number
   toolMode?: string
-  pivotMode: 'selectionCenter' | 'active'
-  onPivotModeChange: (mode: 'selectionCenter' | 'active') => void
+  pivotMode: 'selectionCenter' | 'active' | 'individual'
+  onPivotModeChange: (mode: 'selectionCenter' | 'active' | 'individual') => void
   mode: 'editing' | 'playback' | 'preview'
   placementName?: string
   placementSize?: { width: number; height: number }
@@ -39,8 +39,9 @@ export function ViewportStatusBar({ selectedName, count, toolMode, pivotMode,
       {editingTools}
       {count > 1 && <label className="ml-auto flex shrink-0 items-center gap-2">Pivot
         <select aria-label="Selection pivot" value={pivotMode}
-          onChange={event => onPivotModeChange(event.target.value as 'selectionCenter' | 'active')}
+          onChange={event => onPivotModeChange(event.target.value as 'selectionCenter' | 'active' | 'individual')}
           className="rounded border border-slate-600 bg-slate-800 px-1 py-0.5 text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300">
+          <option value="individual">Individual origins</option>
           <option value="selectionCenter">Selection center</option>
           <option value="active">Active object</option>
         </select>

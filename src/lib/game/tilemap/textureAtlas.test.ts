@@ -10,7 +10,7 @@ import type { GameProjectSourceV1 } from '../types'
 import { assertGameProject } from '../validation'
 import { newGameTileMap, paintGameTileCells, putGameTileAtlas, putGameTileMap, reimportGameTileAtlas } from './authoring'
 import { gameTileCollisionRects } from './geometry'
-import { acquireGameTextureAtlas, canUseTextureAtlas } from './textureAtlas'
+import { acquireGameTextureAtlas, canUseTextureAtlas, textureAtlasIssue } from './textureAtlas'
 
 const original = 'data:image/png;base64,AQID'
 const refreshed = 'data:image/png;base64,AgME'
@@ -69,4 +69,13 @@ it('refreshes from the pinned Texture revision without moving tiles or their col
   expect(history.gameWorkspace!.present).toBe(committed)
   await expect(acquireGameTextureAtlas({ ...asset, editableImage: { ...asset.editableImage!,
     frames: [...asset.editableImage!.frames].reverse() } }, 'tileset', atlas)).rejects.toThrow(/frame order or layout changed/)
+})
+
+it('reports the same reason for a held sprite in the picker and importer', async () => {
+  const asset = texture(), doc = asset.editableImage!
+  const held = { ...asset, editableImage: { ...doc, frameHolds: { [doc.frames[1]]: 2 } } }
+  expect(canUseTextureAtlas(held)).toBe(false)
+  expect(textureAtlasIssue(held)).toMatch(/one tick/)
+  await expect(acquireGameTextureAtlas(held, 'tileset')).rejects.toThrow(textureAtlasIssue(held))
+  expect(canUseTextureAtlas({ ...asset, width: 1 })).toBe(false)
 })

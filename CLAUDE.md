@@ -1,6 +1,6 @@
 # Chorono NextJS — Claude Code Guidelines
 
-Before any implementation, follow [AGENTS.md — Mandatory branch and worktree preflight](AGENTS.md#mandatory-branch-and-worktree-preflight). The active version comes from `.development-branch`; use its existing worktree and run `npm run branch:check`. Ordinary development inherits this choice without asking the user again.
+Before any implementation, follow [AGENTS.md — Mandatory branch and worktree preflight](AGENTS.md#mandatory-branch-and-worktree-preflight). Read the active branch from `.development-branch` and run `npm run branch:check` in the selected checkout. For v0.6.3 use the primary directory and follow the in-place branch switch instructions in AGENTS.md. Do not create a linked worktree for this version.
 
 For local `main` integration, linked branches and post-merge archiving, follow [AGENTS.md — Primary checkout and worktree lifecycle](AGENTS.md#primary-checkout-and-worktree-lifecycle).
 
@@ -81,6 +81,7 @@ When delegating planning/exploration tasks, see **[[agent_prompt_quality]]** in 
 
 ## 🔗 Key References
 
+- From v0.6.3 connect only through **MCP → Connect this editor** in Chorono Desktop. Confirm the session with `list_sessions`. Read `get_scene` for every scene question, recommendation and follow-up. Compare stable IDs within the same document and preserve manual edits. Keep suggestions read-only. See the [authoring skill](skills/chorono/SKILL.md).
 - Source mutations require a fresh `get_scene` read in this MCP connection/editor, `expectedRevision` and its one-use `readToken`; dry-run commit uses the plan's returned token/revision. On conflict read again and preserve the current manual edits. See [the MCP guide](docs/en/mcp.md#mandatory-source-read-and-revision).
 - [MCP animation authoring](AGENTS.md) — connected editor workflow for Claude and Codex
 - [Engineering standards](AGENTS.md#software-engineering-standards) — canonical coding and maintainer handoff rules

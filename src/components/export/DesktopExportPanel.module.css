@@ -1,0 +1,59 @@
+.panel {
+  container: output / inline-size;
+  height: 100%;
+  min-width: 0;
+  color: #e2e8f0;
+  background: #101929;
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.source { flex: none; padding: 8px 12px 0; font-size: 12px; color: #cbd5e1; }
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid #334155;
+}
+
+.navigation {
+  display: none;
+  width: 196px;
+  flex-shrink: 0;
+  border-right: 1px solid #334155;
+  background: #0b1220;
+  padding: 12px 8px;
+  overflow-y: auto;
+}
+
+.navigation > div + div { margin-top: 14px; }
+.layout :is(select, input, fieldset) { min-width: 0; max-width: 100%; }
+.layout > section { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.layout > section > :nth-child(2) {
+  min-height: 80px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-inline-end: 4px;
+}
+.layout > section > :last-child { flex-shrink: 0; border-top: 1px solid #334155; }
+
+@container output (min-width: 660px) {
+  .layout { flex-direction: row; }
+  .picker, .source { display: none; }
+  .navigation { display: block; }
+}
+
+@container output (max-width: 440px) {
+  .layout > section { padding: 12px; }
+  .layout :is(:global(.grid-cols-2), :global(.grid-cols-3)) { grid-template-columns: minmax(0, 1fr); }
+  .layout :is(button, label, div) { min-width: 0; }
+}

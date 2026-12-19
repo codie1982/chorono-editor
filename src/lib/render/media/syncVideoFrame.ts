@@ -3,7 +3,7 @@ import type { OverrideMap } from '../../evaluator'
 import { getLayerValue, getLayerPropertyValue } from '../../evaluator'
 import type { AssetElementMap } from '../../asset/visual/AssetElementMap'
 import { videoForLayer } from '../../asset/visual/AssetElementMap'
-import { videoFrameTime } from '../../asset/visual/videoFrameTime'
+import { sameVideoTime, videoFrameTime } from '../../asset/visual/videoFrameTime'
 import { materializeRenderScene } from '../materializeOverrides'
 import { renderSchemas } from '../prepareRenderFrame'
 import { modelBoxVideoLayer } from '../../model3d/source/modelBoxView'
@@ -31,7 +31,7 @@ export function syncVideoFrame(scene: ChronoScene, assets: AssetElementMap, time
     element.playbackRate = speed; element.loop = !!layer.video.loop
     if (!inWindow) { if (!element.paused) element.pause(); continue }
     const seconds = videoFrameTime(layer, timeMs, element.duration)
-    if (Math.abs(element.currentTime - seconds) > (options.playing ? 0.05 : 1e-6)) element.currentTime = seconds
+    if (options.playing ? Math.abs(element.currentTime - seconds) > 0.05 : !sameVideoTime(element.currentTime, seconds)) element.currentTime = seconds
     if (options.playing) { if (element.paused) void element.play().catch(() => {}) }
     else if (!element.paused) element.pause()
   }

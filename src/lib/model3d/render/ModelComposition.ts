@@ -21,6 +21,7 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
+import { requireModelCapacity } from '@/lib/resources/modelLimits'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { bakeNativeRestUvwTexture, type NativeRestUvwBakePlan } from './nativeRestUvwBake'
 import { NATIVE_REST_UVW_ATTRIBUTE } from './nativeRestUvwMaterial'
@@ -101,6 +102,7 @@ export class ModelComposition {
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
+    requireModelCapacity(data.content ? Object.keys(data.content.instances).length : 1)
     this.particles.configure(lookup?.simulationFrames)
     const editView = inspection?.display === 'realtime' ? undefined : inspection
     const isolation = inspection?.isolated
@@ -120,7 +122,7 @@ export class ModelComposition {
         working.rigGuides = undefined
       } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
         editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
-        editView?.uvTexturePreview)
+        editView?.uvTexturePreview,data)
       const isolatedNodes = isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId))
       working.pose.setInspectionIsolation(isolatedNodes?.has(MODEL_INSTANCE_NODE_ID) ? undefined : isolatedNodes)
       working.pose.setShadows(shadows)
@@ -208,6 +210,27 @@ export class ModelComposition {
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
   }
+  /** Resolve a socket in the configured pose, before camera projection. The
+   * detached world position includes scene placement, instance and bone scale.
+   * Stale bindings fail even if a replacement happens to reuse the node ID. */
+  jointWorld(link:import('../animation/jointLink').JointLink){
+    const entry=this.poses.get(link.instanceId)
+    const node=entry?.pose.getNode(link.jointId)
+    if(!entry||entry.source.inventory.revision!==link.assetRevision||node?.type!=='Bone')
+      throw Error('Rebind the missing or changed 3D joint.')
+    const {x,y,z}=link.socket
+    const point=node.localToWorld(new Vector3(x,y,z))
+    return { position: { x:point.x, y:point.y, z:point.z }, visible:visibleInHierarchy(node) }
+  }
+  /** Project the same socket as a 3D attachment into y-down box pixels.
+   * Camera clipping affects the projected artwork only. */
+  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
+    const socket=this.jointWorld(link)
+    const point=new Vector3().copy(socket.position).project(this.camera)
+    const visible=socket.visible&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
+    return {x:(point.x+1)*width/2,y:(1-point.y)*height/2,visible}
+  }
+
   /** Acquire a prepared occurrence pose from the existing composition cache. */
   private poseEntry(id: string, instance?: ModelContentInstance, lookup?: ModelResourceLookup) {
     const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
@@ -339,9 +362,19 @@ export class ModelComposition {
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>(), textures = new Set<Texture>()
     let particleGeometry: ReturnType<typeof createModelParticleRenderGeometry> | undefined
     try {
+      // Tag the cloned instance boundary, never the live pose or user GLB.
+      // A source node ID can recur in multiple instances of the same asset.
+      if (renderParticleFrames) for (const [id, { pose }] of Array.from(this.poses)) {
+        const copy = placement.children[this.placement.children.indexOf(pose.getMeasureRoot())]
+        if (copy) copy.userData.choronoRenderInstance = id
+      }
       if (renderParticleFrames) placement.remove(placement.children[this.placement.children.indexOf(this.particles.root)])
       placement.traverse(node => {
         if (!(node instanceof Mesh) && !(node instanceof Line)) return
+        // GLTFExporter emits one primitive per draw group, which can reuse
+        // the same material index. Persist slot order on this capture only.
+        if (renderParticleFrames) node.userData.choronoRenderSlots = Array.isArray(node.material)
+          ? node.geometry.groups.map((group: Mesh['geometry']['groups'][number]) => group.materialIndex ?? 0) : [0]
         const uvw = uvwBakePlans.get(node.geometry)
         node.geometry = node.geometry.clone(); geometries.add(node.geometry)
         const cloned = Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone()
@@ -369,8 +402,12 @@ export class ModelComposition {
       // Both desktop render backends use the first camera in a captured GLB.
       if (renderParticleFrames) exportScene.add(camera, placement)
       else exportScene.add(placement, camera)
-      if (this.key.intensity > 0) exportScene.add(light)
-      exportScene.add(this.sceneObjects.exportLights())
+      if (this.key.intensity > 0) {
+        if (renderParticleFrames) light.userData.choronoLight = { version: 1, castShadow: light.castShadow }
+        exportScene.add(light)
+      }
+      const authored = this.sceneObjects.exportLights(!!renderParticleFrames)
+      exportScene.add(authored)
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
       const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true, animations: [], includeCustomExtensions: false })
       if (!(result instanceof ArrayBuffer)) throw new Error('3D output exporter did not return a binary GLB.')

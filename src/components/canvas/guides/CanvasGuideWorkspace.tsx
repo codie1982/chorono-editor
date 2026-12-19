@@ -7,6 +7,7 @@ import { useViewportCursor } from './useViewportCursor'
 import { useCanvasViewportMetrics } from './useCanvasViewportMetrics'
 import { CanvasGuideLines } from './CanvasGuideLines'
 import { GuideInspector } from './GuideInspector'
+import { PrecisionMarker } from '../overlays/PrecisionMarker'
 import type { SnapResult, Vec2 } from '@/lib/snap/SnapCandidate'
 
 export interface CanvasGuideWorkspaceProps {
@@ -52,11 +53,14 @@ export function CanvasGuideWorkspace(props: CanvasGuideWorkspaceProps) {
       data-snap-targets={snap?.guides.map(guide => guide.source).join(',') ?? ''} className="absolute top-[18px] left-[18px] right-0 bottom-0 overflow-hidden pointer-events-none z-10">
       {showRulers && <><div className="absolute top-0 bottom-0 border-l border-cyan-300/35" style={{ left: sx - 18 }} />
       <div className="absolute left-0 right-0 border-t border-cyan-300/35" style={{ top: sy - 18 }} /></>}
+      {snap?.candidate && (snap.candidate.type === 'geometry' || snap.candidate.type === 'pathTangent') ?
+        <PrecisionMarker candidate={snap.candidate} x={sx - 18} y={sy - 18} width={containerEl.clientWidth - 18}
+          height={containerEl.clientHeight - 18} /> :
       <svg data-testid="canvas-cursor-point" aria-hidden="true" width={12} height={12} viewBox="0 0 12 12"
         className="absolute pointer-events-none" style={{ left: sx - 18, top: sy - 18, transform: 'translate(-50%, -50%)' }}>
         <circle cx={6} cy={6} r={4.25} fill="#0f172a" stroke={snap?.snapped ? '#fbbf24' : '#67e8f9'} strokeWidth={snap?.snapped ? 2 : 1.25} />
         <circle cx={6} cy={6} r={1.5} fill="#ecfeff" />
-      </svg>
+      </svg>}
     </div>}
     {showGuides && enabled && <CanvasGuideLines frame={frame} guides={editing.guides}
       editing={editing} selectedId={editing.selectedId} />}

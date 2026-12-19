@@ -1,3 +1,5 @@
+import { makeMeshLayerAction, type MeshLayerAction } from '../modifiers/meshLayerActions'
+import { componentKinds, usesCutSettings, usesDistance } from '../../geometry/mesh2d/edit/componentTools'
 import { makeCollapseBooleanPathsCmd } from '../boolean/materializeSplineBoolean'
 import { makeSeparateBooleanInputsCmd } from '../boolean/operationCommands'
 import { registerGeometryStackAction } from './GeometryStackAction'
@@ -58,32 +60,51 @@ export function registerMesh2DModelingActions(registry: ActionRegistry): void {
     id: 'geometry.editMeshTopology', toolName: 'edit_mesh2d_topology',
     description: 'Edit the tail Edit Mesh stage with logical edge/face IDs or stable vertex IDs. Weld and Target Weld obey the native UV seam rules. Fill accepts one complete hole boundary, Border ID or the selected faces around a hole. For directed split use split_mesh2d_edge.',
     parameters: { type: 'object', properties: { layerId,
-      action: { type: 'string', enum: ['flipEdge', 'deleteFace', 'fill', 'weldVertices', 'targetWeld', 'extrudeVertex', 'chamferVertex'], description: 'Mesh topology operation on the explicit component selection.' },
+      action: { type: 'string', enum: ['createBorderShape','assignFaceMaterial',...componentKinds,'connectEdges', 'connectVertices', 'breakVertices', 'deleteVertex', 'collapseVertices', 'addVertex', 'flipEdge', 'deleteFace', 'fill', 'weldVertices', 'targetWeld', 'extrudeVertex', 'chamferVertex'], description: 'Mesh topology operation on the explicit component selection.' },
       topologyHash: { type: 'string', description: 'Current mesh2d.geometry.topology.topologyHash.' },
       ids: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string' }, description: 'Stable component IDs from get_mesh2d_selection. Target Weld expects source vertex then surviving target vertex.' },
+      color: { type: 'string',description: 'Solid fill for assignFaceMaterial. A multi-face mesh moves the selected face to a static sibling.' },
+      textureAssetId: { type: 'string', description: 'Existing image or sprite sheet for assignFaceMaterial instead of color.' },
+      segments: { type: 'integer', minimum: 1, maximum: 32, description: 'Cuts per quad for Connect Edges or Loop Cut. Divide inserts this many points on one edge.' },
+      pinch: { type: 'number', minimum: -99, maximum: 99, description: 'Connect Edges spacing compression (%).' },
+      slide: { type: 'number', minimum: -99, maximum: 99, description: 'Cut shift (% of remaining margin) or Edge Slide (% of the rail length).' },
+      x: { type: 'number', description: 'Add Vertex: local x in pixels inside one selected face.' },
+      y: { type: 'number', description: 'Add Vertex: local y in pixels inside one selected face.' },
       fillFrom: { enum: ['edge', 'border', 'face'], description: 'Component type for Fill. Defaults to edge.' },
       tolerance: { type: 'number', minimum: 0, maximum: 1000000, description: 'Weld tolerance in mesh-local pixels. Defaults to 2.' },
-      distance: { type: 'number', exclusiveMinimum: 0, maximum: 1000000, description: 'Extrude or Chamfer distance in mesh-local pixels. Defaults to 8.' },
+      distance: { type: 'number', exclusiveMinimum: 0, maximum: 1000000, description: 'Extrude, Inset or Chamfer distance in mesh-local pixels. Defaults to 8.' },
     }, required: ['layerId', 'action', 'ids', 'topologyHash'] },
-    toCommand: (p: { layerId: string; action: Exclude<MeshToolKind, 'splitEdge'>; topologyHash: string; ids: string[];
+    toCommand: (p: { layerId: string; action: Exclude<MeshToolKind, 'splitEdge'> | MeshLayerAction['action']; textureAssetId?:string; color?:string; topologyHash: string; ids: string[];
+      segments?: number; pinch?: number; slide?: number; x?: number; y?: number
       fillFrom?: 'edge' | 'border' | 'face'; tolerance?: number; distance?: number }, scene) => {
       const layer = scene.layers.find(item => item.id === p.layerId)
       if (layer?.type !== 'mesh2d' || !layer.mesh2d) throw new Error('Select a Mesh2D layer.')
       const { geometry } = layer.mesh2d
       if (geometry.topology.topologyHash !== p.topologyHash) throw new Error('Mesh topology changed. Select again.')
-      const corner = p.action === 'extrudeVertex' || p.action === 'chamferVertex'
-      if ((p.fillFrom !== undefined && p.action !== 'fill') || (p.tolerance !== undefined && p.action !== 'weldVertices') ||
-        (p.distance !== undefined && !corner))
+      const corner = usesDistance(p.action)
+      if ((p.action !== 'assignFaceMaterial' && (p.color !== undefined || p.textureAssetId !== undefined)) ||
+        (p.fillFrom !== undefined && p.action !== 'fill') || (p.tolerance !== undefined && p.action !== 'weldVertices') ||
+        (p.distance !== undefined && !corner) ||
+        (!usesCutSettings(p.action) && [p.pinch,p.segments].some(v => v !== undefined)) ||
+        (!usesCutSettings(p.action) && p.action !== 'slideEdge' && p.slide !== undefined) ||
+        (p.action !== 'addVertex' && (p.x !== undefined || p.y !== undefined)))
         throw new Error('Use settings that belong to the requested topology operation.')
       let ids: readonly string[] = p.ids
       if (p.fillFrom === 'face') ids = meshFaceFillEdges(geometry, ids, meshFaceSourceHint(layer))
-      if (p.fillFrom === 'border') {
+      if (p.action === 'createBorderShape' || p.fillFrom === 'border' || p.action === 'bridgeBorders' || p.action === 'extrudeBorder') {
         const model = localMeshSelection(layer)
-        if (ids.length !== 1 || !model.allIds('border').includes(ids[0])) throw new Error('Choose one current Border ID.')
+        if (ids.length !== (p.action === 'bridgeBorders' ? 2 : 1) || ids.some(id => !model.allIds('border').includes(id))) throw new Error('Choose current Border IDs.')
         ids = model.selectedEdges('border', ids)
+      }
+      if (p.action === 'createBorderShape' || p.action === 'assignFaceMaterial') {
+        return makeMeshLayerAction(scene,layer.id,{...p,action:p.action,ids})
       }
       return makeMeshTopologyCmd(scene, layer.id, meshEditStageId(layer), {
         kind: p.action, topologyHash: p.topologyHash, ids,
+        ...(p.action === 'slideEdge' && { slide: p.slide ?? 10 }),
+        ...(usesCutSettings(p.action) && { segments: p.segments ?? 1, pinch: p.pinch ?? 0, slide: p.slide ?? 0, vertexId: uid('mesh-vertex') }),
+        ...(p.action === 'addVertex' && { x: p.x, y: p.y, vertexId: uid('mesh-vertex') }),
+        ...(['breakVertices','subdivideFace','detachFace','mapFaceUV'].includes(p.action) && { vertexId: uid('mesh-vertex') }),
         ...(p.action === 'weldVertices' && { tolerance: p.tolerance ?? 2 }),
         ...(corner && { distance: p.distance ?? 8, vertexId: uid('mesh-vertex') }),
       })

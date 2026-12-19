@@ -19,6 +19,7 @@ import { makeAssignMotionPathCmd, type AssignMotionPathOptions } from '../../edi
 import { makeUpdateLayerCmd } from '../../editor/commands-layer'
 import { upsertKeyframe, ensureLayerInTimeline } from '../../timeline/keyframeOps'
 import { nextKfId } from '../../defaults'
+import { assertGradientKey } from '../../paint/gradientChannels'
 import { copyScriptData, mergeScriptData, readScriptPath, type DeepPartial } from './scriptData'
 import { assertTimelineEditTarget } from '../../timeline/authoring/timelinePropertyScope'
 import type { TimelineAuthoringContext } from '../../timeline/authoring/TimelineAuthoringContext'
@@ -326,8 +327,13 @@ export class LayerHandle {
 
   // ── Motion path ───────────────────────────────────────────────────────────────
 
-  /** Bind a Path by ID. Omitted settings stay intact. seedIfEmpty uses the
-   * explicit or script-selected Timeline and leaves existing keys unchanged. */
+  /** Bind a Path, Spline or Path Stroke by ID. New or changed bindings follow
+   * at the pivot. Reusing an old guide preserves legacy origin placement.
+   * Finite offsetX/Y displace only this follower in composition pixels
+   * (+right, +down). orientToNormal enables normal alignment, and disabling
+   * orientToPath clears both flags. Omitted settings stay intact.
+   * seedIfEmpty uses the explicit or script-selected Timeline and
+   * leaves existing keys unchanged. Invalid assignments throw before dispatch. */
   followPath(pathLayerId: string, opts: AssignMotionPathOptions = {}): this {
     const timelineId = opts.timelineId ?? this.ctx.resolveTimelineId()
     this.ctx.host.applyCommand(makeAssignMotionPathCmd(this.ctx.host.getScene(), this.id, pathLayerId, { ...opts, timelineId }))
@@ -358,6 +364,7 @@ export class LayerHandle {
    * including any timeline creation, membership and duration extension.
    */
   key(prop: string, timeMs: number, value: AnimatableValue, easing?: EasingType | EasingDefinition): this {
+    if (prop.includes('.gradient.')) assertGradientKey(this._layer(), prop, value)
     if (!Number.isFinite(timeMs) || timeMs < 0) throw new Error('Keyframe time must be a non-negative finite number')
     const easingDef: EasingDefinition = typeof easing === 'object' ? structuredClone(easing) : { type: easing && VALID_EASINGS.has(easing) ? easing : 'linear' }
     // Fall back to a deterministic 'main' timeline so key() works even when no

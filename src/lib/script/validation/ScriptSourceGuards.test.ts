@@ -26,6 +26,19 @@ function harness(initial = fixture()) {
 }
 
 describe('script set/patch source preservation', () => {
+  it('keys a stable gradient stop and rejects missing or out-of-range targets before dispatch', () => {
+    const scene = fixture()
+    scene.layers[0].style = { fill: { type: 'gradient', gradient: { type: 'linear',
+      stops: [{ color: '#ff0000', offset: 0 }, { color: '#0000ff', offset: 1 }] } } }
+    const h = harness(scene), layer = h.api.get('hero')!
+    const path = 'style.fill.gradient.stops.g0.color'
+    expect(layer.get(path)).toBe('#ff0000')
+    layer.key(path, 100, '#00ff00')
+    expect(h.source().timelines.flatMap(t => t.tracks).some(t => t.target === 'layers.hero.' + path)).toBe(true)
+    expect(() => layer.key('style.fill.gradient.stops.g8.opacity', 100, 2)).toThrow(/gradient/)
+    expect(() => layer.key('style.fill.gradient.stops.g0.offset', 100, 2)).toThrow(/gradient/)
+    expect(h.commands).toHaveLength(1)
+  })
   it.each(['set','patch'] as const)('%s refuses animated leaf writes and container removals without changing any source', method => {
     const h = harness(), original = h.source(), hero = h.api.get('hero')!
     for (const patch of [{ transform: { ...original.layers[0].transform, x: 123 } }, { transform: undefined }]) {

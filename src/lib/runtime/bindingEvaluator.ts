@@ -9,6 +9,7 @@
 import type { Binding, Layer, ChronoScene } from '../types'
 import type { OverrideMap } from '../evaluator'
 import type { ParamValueMap } from './paramResolver'
+import { readPropertyPath } from '../scene/properties/readPropertyPath'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Linear remap
@@ -65,20 +66,15 @@ function readSource(
       // Fall back to the layer's static value when no keyframe override exists.
       const layer = layers.find((l) => l.id === src.layerId)
       if (!layer) return null
-      const literal = getLayerLiteral(layer, src.property)
-      return typeof literal === 'number' ? literal : null
+      try {
+        const literal = readPropertyPath(layer, src.property)
+        return typeof literal === 'number' && Number.isFinite(literal) ? literal : null
+      } catch {
+        // Invalid legacy references cannot interrupt evaluation of other bindings.
+        return null
+      }
     }
   }
-}
-
-function getLayerLiteral(layer: Layer, property: string): unknown {
-  // Cheap dot-path getter — only traverses plain objects.
-  let v: unknown = layer
-  for (const seg of property.split('.')) {
-    if (v == null || typeof v !== 'object') return undefined
-    v = (v as Record<string, unknown>)[seg]
-  }
-  return v
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

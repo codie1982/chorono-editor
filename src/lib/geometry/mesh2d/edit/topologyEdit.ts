@@ -1,3 +1,7 @@
+import { constructBorder, constructEdge, constructFace } from './componentConstruction'
+import { componentTools, usesCutSettings, type ComponentTool } from './componentTools'
+import { connectEdges } from './connectEdges'
+import { editVertexConnections, insertFaceVertex } from './vertexConnections'
 import cdt2d from 'cdt2d'
 import { assertEditedVertexBoundary, editMeshVertices } from './vertexTopology'
 import { meshTopologyChanges } from './topologyChanges'
@@ -8,12 +12,18 @@ import { Mesh2DBoundaryRingExtractor } from '../Mesh2DBoundaryRingExtractor'
 import { MeshModelingTopology } from '../modeling/MeshModelingTopology'
 import { computeMesh2DLocalBounds } from '../Mesh2DGeometryQueries'
 
-export type MeshToolKind = 'deleteFace' | 'splitEdge' | 'flipEdge' | 'fill' | 'weldVertices' | 'targetWeld' | 'extrudeVertex' | 'chamferVertex'
+export type MeshToolKind = ComponentTool | 'connectEdges' | 'addVertex' | 'connectVertices' | 'breakVertices' | 'deleteVertex' | 'collapseVertices'
+  | 'deleteFace' | 'splitEdge' | 'flipEdge' | 'fill' | 'weldVertices' | 'targetWeld' | 'extrudeVertex' | 'chamferVertex'
 export interface MeshTopologyEdit {
   kind: MeshToolKind
   ids: readonly string[]
   topologyHash: string
   t?: number
+  segments?: number
+  pinch?: number
+  slide?: number
+  x?: number
+  y?: number
   vertexId?: string
   tolerance?: number
   distance?: number
@@ -118,7 +128,8 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
   if (edit.topologyHash !== input.topology.topologyHash)
     throw new Error('Mesh topology changed. Select the components again.')
   const topology = new MeshModelingTopology()
-  const faces = new MeshFaceTopology(input, edit.legacyGrid).faces
+  const logical = new MeshFaceTopology(input, edit.legacyGrid)
+  const { faces } = logical
   const selection = new Set(edit.ids),
     removed = new Set<string>(),
     added: number[][] = []
@@ -126,7 +137,12 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
     positions = [...input.positions],
     uvs = [...input.uvs]
   if (!selection.size) throw new Error('Select mesh components first.')
-  if (edit.kind === 'deleteFace') {
+  const buffers = { ids, positions, uvs, removed, added }
+  if (usesCutSettings(edit.kind)) connectEdges(input, logical, edit, buffers)
+  else if (edit.kind === 'addVertex') insertFaceVertex(input, faces, edit, buffers)
+  else if (edit.kind === 'connectVertices' || edit.kind === 'breakVertices' || edit.kind === 'deleteVertex')
+    editVertexConnections(input, faces, edit, buffers)
+  else if (edit.kind === 'deleteFace') {
     for (const f of faces) if (selection.has(f.id)) removed.add(f.id)
     if (removed.size !== selection.size) throw new Error('A selected face no longer exists.')
     if (removed.size === faces.length) throw new Error('Use Layer mode to delete the whole mesh.')
@@ -164,8 +180,17 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
         throw new Error('The new diagonal must be inside a convex pair and unused.')
       added.push([r, p, s], [r, s, q])
     }
-  } else if (edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex') {
-    editMeshVertices(input, faces, edit, { ids, positions, uvs, removed, added })
+  } else if (edit.kind === 'collapseVertices' || edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex') {
+    editMeshVertices(input, faces, edit, buffers)
+  } else if (edit.kind === 'collapseEdge') {
+    const [a,b] = edgeVertices(ids,edit.ids)
+    if (!faces.some(face => incident(face,a,b))) throw new Error('Choose one visible edge to collapse.')
+    editMeshVertices(input,faces,{...edit,kind:'collapseVertices',ids:[ids[a],ids[b]]},buffers)
+  } else if (Object.hasOwn(componentTools,edit.kind)) {
+    const mode = componentTools[edit.kind as ComponentTool][1]
+    if (mode === 'edge') constructEdge(input,faces,edit,buffers)
+    if (mode === 'face') constructFace(input,faces,edit,buffers)
+    if (mode === 'border') constructBorder(input,edit,buffers)
   } else throw new Error('Unknown mesh topology operation.')
   const cells = [...faces.filter((f) => !removed.has(f.id)).map((f) => f.vertices), ...added]
   if (!cells.length) throw new Error('This edit would remove all mesh faces.')
@@ -211,7 +236,8 @@ export function editMeshTopology(input: Mesh2DGeometry, edit: MeshTopologyEdit) 
     topology: { ...next, topologyHash: new Mesh2DTopologyHasher().hash(next) },
   }
   topology.prepare(geometry)
-  if (edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex')
+  if (['collapseEdge','extrudeEdge','chamferEdge','bridgeEdges','slideEdge','extrudeFace','extrudeBorder','bridgeBorders'].includes(edit.kind) ||
+    edit.kind === 'collapseVertices' || edit.kind === 'weldVertices' || edit.kind === 'targetWeld' || edit.kind === 'extrudeVertex' || edit.kind === 'chamferVertex')
     assertEditedVertexBoundary(geometry)
   return {
     geometry,

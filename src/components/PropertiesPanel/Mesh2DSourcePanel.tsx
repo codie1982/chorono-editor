@@ -98,6 +98,9 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
   const deformationMissing = !!deformationAssetId && !deformationAsset
   const pinsCurrent = isMesh2DPinSelectionCurrent(layer)
   const pinCount = mesh.pins?.vertexIds.length ?? 0
+  const pinned = new Set(pinsCurrent ? mesh.pins?.vertexIds : [])
+  const picked = new Set(selectedVertexIds)
+  const hasPin = selectedVertexIds?.some(id => pinned.has(id))
   const regenerateLabel = current ? 'Mesh2D is up to date' : 'Regenerate Mesh2D'
 
   const chooseDeformation = (assetId: string) => {
@@ -258,8 +261,13 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
         <div className={editIcons ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-2 gap-1.5'} aria-label="Pin selection presets">
           {selectedVertexIds && <EditIconButton label="Pin selected vertices" icon={<GeometryEditGlyph name="pins" />}
             disabled={!selectedVertexIds.length} onClick={() => {
-              try { onLayerChange(setMesh2DPins(layer, selectedVertexIds)); setError(null) }
+              try { onLayerChange(setMesh2DPins(layer, [...Array.from(pinned), ...selectedVertexIds])); setError(null) }
               catch (cause) { setError(cause instanceof Error ? cause.message : 'Pin selection could not be updated') }
+            }} />}
+          {selectedVertexIds && <EditIconButton label="Unpin selected vertices" icon={<GeometryEditGlyph name="unpin" />}
+            disabled={!hasPin} onClick={() => {
+              onLayerChange(setMesh2DPins(layer, Array.from(pinned).filter(id => !picked.has(id))))
+              setError(null)
             }} />}
           {pinPresets.map(({ id, label, glyph }) => editIcons
             ? <EditIconButton key={id} label={`Pin ${label.toLowerCase()}`} icon={<GeometryEditGlyph name={glyph} />} onClick={() => choosePins(id)} />

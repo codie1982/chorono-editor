@@ -12,13 +12,13 @@ import path from 'node:path'
 export async function prepareNativeCheck({ entry, output, name, title, metadata = {}, plugins = [], defines = {}, format = 'iife', development = false, sourceRoot = process.cwd() }) {
   await mkdir(output, { recursive: true })
   const result = await build({ absWorkingDir: sourceRoot, entryPoints: [entry], bundle: true, platform: 'browser', target: 'es2022',
-    minify: true, jsx: 'automatic', tsconfig: path.join(sourceRoot, 'tsconfig.json'), metafile: true, plugins, format,
-    define: { 'process.env.NODE_ENV': JSON.stringify(development ? 'development' : 'production'),
+    external: ['/desktop/*'], minify: true, jsx: 'automatic', tsconfig: path.join(sourceRoot, 'tsconfig.json'), metafile: true, plugins, format,
+    define: { 'process.env': '{}', 'process.env.NODE_ENV': JSON.stringify(development ? 'development' : 'production'),
       ...Object.fromEntries(['CHORONO_OFFICIAL_BUILD_ID','CHORONO_OFFICIAL_BUILD_CHANNEL','CHORONO_DIAGNOSTICS_ENDPOINT','CHORONO_DIAGNOSTICS_OPERATOR','CHORONO_DESKTOP_VERSION'].map(key=>['process.env.NEXT_PUBLIC_'+key,'undefined'])),
       'process.env.NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED': JSON.stringify('0'),
       ...defines }, outfile: path.join(output, `${name}.js`) })
   const digest = bytes => createHash('sha256').update(bytes).digest('hex'), sources = []
-  for (const file of Object.keys(result.metafile.inputs).sort()) sources.push({ path: file, sha256: digest(await readFile(path.resolve(sourceRoot, file))) })
+  for (const file of Object.keys(result.metafile.inputs).filter(name => !name.startsWith('(disabled):') && !name.startsWith('<define:')).sort()) sources.push({ path: file, sha256: digest(await readFile(path.resolve(sourceRoot, file))) })
   const css = await readFile(path.join(output, `${name}.css`)).catch(error => { if (error.code === 'ENOENT') return null; throw error })
   await writeFile(path.join(output, `${name}.html`), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${css ? `<link rel="stylesheet" href="${name}.css">` : ''}</head><body><div id="app"></div><script${format === 'esm' ? ' type="module"' : ''} src="${name}.js"></script></body></html>`)
   return { preparedAt: new Date().toISOString(), ...metadata, reactMode: development ? 'development' : 'production', sources,
@@ -104,6 +104,8 @@ export async function prepareFullEditorCheck({
           .replace("new URL('./fillet.worker.ts', import.meta.url)", "new URL('./fillet-worker.js', import.meta.url)")
           .replace("new URL('./imageFloat.worker.ts', import.meta.url)", "new URL('./image-float-worker.js', import.meta.url)") }))
     } }] })
+  await mkdir(path.join(output, 'desktop'), { recursive: true })
+  await copyFile('public/desktop/home-release-orbit.jpg', path.join(output, 'desktop/home-release-orbit.jpg'))
   await copyFile('public/fonts/GeistVF.woff', path.join(output, 'GeistVF.woff'))
   execFileSync('node_modules/.bin/tailwindcss', ['-i', 'src/app/globals.css', '-o', path.join(output, 'editor-base.css'), '--minify'], { stdio: 'pipe' })
   const html = path.join(output, `${name}.html`)

@@ -574,15 +574,23 @@ export function emptyScene(): ChronoScene {
 
 // ── Interactive Runtime Factories ─────────────────────────────────────────────
 
+/** Shared reset values for a Path Stroke layer. Copy these into each new layer. */
+export const DEFAULT_PATH_STROKE = { color: '#FFFFFF', width: 3, cap: 'round' } as const
+
+/** A new 200px preset in layer-local space. Custom starts with no anchors. */
+export function newPathStrokeData(shapeType: PathStrokeData['path']['shapeType'] = 'circle') {
+  return {
+    path: { shapeType, width: 200, height: 200 },
+    stroke: { ...DEFAULT_PATH_STROKE } as PathStrokeData['stroke'],
+    trim: { mode: 'static', segmentLength: 0.2, offset: 0 },
+  } satisfies PathStrokeData
+}
+
 /** PathStroke layer — defaults to a 200px circle with a thin white ring. */
 export function newPathStrokeLayer(): Layer {
   layerCounter++
-  const w = 200, h = 200
-  const data: PathStrokeData = {
-    path:   { shapeType: 'circle', width: w, height: h },
-    stroke: { color: '#FFFFFF', width: 3, cap: 'round' },
-    trim:   { mode: 'static', segmentLength: 0.2, offset: 0 },
-  }
+  const data = newPathStrokeData()
+  const { width: w, height: h } = data.path
   return {
     id:   `pathStroke_${layerCounter}`,
     name: `Path ${layerCounter}`,

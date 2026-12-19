@@ -1,4 +1,5 @@
 import { assertParticleParameterKey } from './particleKeys'
+import { assertFollowPathOffsetKey } from './followPathKeys'
 import { assertModifierParameterKey } from '../../modifiers/parameterAnimation'
 import type { ChronoScene, Keyframe, Track } from '../../types'
 import type { EditorCommand } from '../../editor/commands-keyframe'
@@ -38,6 +39,7 @@ export function applyKeyframeBatch(scene: ChronoScene, batch: KeyframeBatch, opt
     else {
       assertModifierParameterKey(scene, item.target, item.kf.value)
       assertParticleParameterKey(scene, item.target, item.kf.value)
+      assertFollowPathOffsetKey(scene, item.target, item.kf.value, layers)
       group.inserts.push(item)
     }
   }

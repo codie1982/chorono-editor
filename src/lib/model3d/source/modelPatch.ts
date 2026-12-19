@@ -1,6 +1,7 @@
 import type { Layer } from '../../types'
 import type { Model3DData } from '../types'
 import { MAX_MODEL_BOX_SIDE, validateModel } from './modelDefaults'
+import { isModelBoxLocked } from './modelBoxSizing'
 
 /** Editable presentation fields of a boxed model. Asset identity and source
  * version are intentionally excluded: replacing a model is an import operation. */
@@ -30,6 +31,7 @@ export function patchModelPresentation(layer: Layer, patch: ModelPresentationPat
     ...(patch.lighting ? { lighting: { ...layer.model3d.lighting, ...patch.lighting } } : {}),
   }
   validateModel(model3d)
+  if (box && isModelBoxLocked(layer)) throw new Error('3D box size is locked. Switch to a free view to resize it.')
   if (box && !layer.size) throw new Error('3D layer has no outer box dimensions.')
   const size = box && layer.size ? { ...layer.size, ...box } : layer.size
   if (box && (!size || !Number.isFinite(size.width) || !Number.isFinite(size.height)

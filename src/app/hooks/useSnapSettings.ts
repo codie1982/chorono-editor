@@ -3,6 +3,8 @@ import { useState, useMemo, useEffect } from 'react'
 import { validGridColor, validGridSpacing } from '@/lib/snap/gridSettings'
 import { DEFAULT_VIEWPORT_GRID, readViewportGrid, writeViewportGrid, VIEWPORT_GRID_STORAGE_KEY, type ViewportGridPreferences } from '@/lib/snap/ViewportGridPreferences'
 import { DEFAULT_SNAP_PREFERENCES, SNAP_LIMITS, readSnapPreferences, validSnapValue, writeSnapPreferences, type SnapPreferences } from '@/lib/snap/SnapPreferences'
+import { basicPrecision, geometryKinds, snapProfile, type SnapProfile, type SnapPrecision } from '@/lib/snap/SnapPreferences'
+import type { GeometryKind } from '@/lib/snap/geometryTargets'
 
 /**
  * Shared precision settings for an editor viewport and its quick controls
@@ -27,6 +29,13 @@ const DEFAULTS: SnapSettings = {
 
 export interface SnapSettingsHook {
   settings: SnapSettings
+  setProfile(profile: SnapProfile): void
+  setPrecision(patch: Partial<SnapPrecision>): void
+  selectAll(): void
+  single?: GeometryKind
+  setSingle(value?: GeometryKind): void
+  scopeLayerId?: string
+  setScopeLayerId(value?: string): void
   setEnabled:        (v: boolean) => void
   setRadiusPx:       (v: number)  => void
   setTarget:         <K extends keyof SnapSettings['targets']>(key: K, v: boolean) => void
@@ -51,6 +60,8 @@ export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STO
   persist?: boolean; storageKey?: string; legacyGridKey?: string; persistEnabled?: boolean; persistSnap?: boolean
 } = {}): SnapSettingsHook {
   const [settings, setSettings] = useState<SnapSettings>(DEFAULTS)
+  const [single, setSingle] = useState<GeometryKind>()
+  const [scopeLayerId, setScopeLayerId] = useState<string>()
   const owner = persist ? JSON.stringify([storageKey, legacyGridKey, persistSnap, persistEnabled]) : undefined
   const [hydrated, setHydrated] = useState<string>()
   useEffect(() => {
@@ -73,23 +84,32 @@ export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STO
       writeViewportGrid(window.localStorage, settings.grid, storageKey)
     } catch { /* Keep session preferences in memory. */ }
   }, [owner, storageKey, hydrated, settings.grid])
-  const { enabled, radiusPx, targets, angle, scale } = settings
+  const { enabled, radiusPx, targets, angle, scale, precision } = settings
   useEffect(() => {
     if (!owner || hydrated !== owner) return
     try {
       const storage = window.localStorage
-      if (persistSnap) writeSnapPreferences(storage, storageKey, { enabled, radiusPx, targets, angle, scale })
+      if (persistSnap) writeSnapPreferences(storage, storageKey, { enabled, radiusPx, targets, angle, scale, precision })
       if (persistEnabled) storage.setItem(storageKey + ':enabled', String(enabled))
     } catch { /* Keep session preferences in memory. */ }
-  }, [owner, storageKey, hydrated, persistSnap, persistEnabled, enabled, radiusPx, targets, angle, scale])
+  }, [owner, storageKey, hydrated, persistSnap, persistEnabled, enabled, radiusPx, targets, angle, scale, precision])
 
   // One settings contract serves the viewport, quick menu and docked panel.
   return useMemo<SnapSettingsHook>(() => ({
     settings,
+    single, setSingle, scopeLayerId, setScopeLayerId,
+    setProfile: profile => { setSingle(undefined); setSettings(s => ({ ...s, ...snapProfile(profile, s) })) },
+    setPrecision: patch => setSettings(s => ({ ...s, precision: { ...(s.precision ?? basicPrecision), ...patch, profile: 'Custom' } })),
+    selectAll: () => { setSingle(undefined); setSettings(s => ({ ...s, enabled: true,
+      targets: { grid: s.grid.visible, objects: true, parent: true, points: true, guides: true, pixel: true, vertex: true, segment: true },
+      precision: { ...(s.precision ?? basicPrecision), profile: 'Custom', geometry: geometryKinds, spacing: true } })) },
     setEnabled:      (v) => setSettings((s) => ({ ...s, enabled: v })),
     setRadiusPx:     (v) => { if (validSnapValue(v, SNAP_LIMITS.radiusPx)) setSettings((s) => ({ ...s, radiusPx: v })) },
-    setTarget:       (k, v) => setSettings((s) => ({ ...s, targets: { ...s.targets, [k]: v } })),
-    clearTargets:    () => setSettings(s => ({ ...s, targets: { grid: false, objects: false, parent: false, points: false, guides: false, pixel: false, vertex: false, segment: false } })),
+    setTarget:       (k, v) => setSettings((s) => ({ ...s, targets: { ...s.targets, [k]: v },
+      precision: { ...(s.precision ?? basicPrecision), profile: 'Custom' } })),
+    clearTargets:    () => { setSingle(undefined); setSettings(s => ({ ...s,
+      precision: { ...(s.precision ?? basicPrecision), profile: 'Custom', geometry: [], spacing: false },
+      targets: { grid: false, objects: false, parent: false, points: false, guides: false, pixel: false, vertex: false, segment: false } })) },
     setGridSize:     (v) => { if (validGridSpacing(v)) setSettings((s) => ({ ...s, grid: { ...s.grid, sizePx: v } })) },
     setGridVisible:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, visible: v } })),
     setGridInFront:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, inFront: v } })),
@@ -99,8 +119,8 @@ export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STO
     setAngleStep:    (v) => { if (validSnapValue(v, SNAP_LIMITS.stepDeg)) setSettings((s) => ({ ...s, angle: { ...s.angle, stepDeg: v } })) },
     setScaleEnabled: (v) => setSettings((s) => ({ ...s, scale: { ...s.scale, enabled: v } })),
     setScaleStep:    (v) => { if (validSnapValue(v, SNAP_LIMITS.stepPercent)) setSettings((s) => ({ ...s, scale: { ...s.scale, stepPercent: v } })) },
-    resetSnap:       () => setSettings(s => ({ ...s, ...DEFAULT_SNAP_PREFERENCES })),
+    resetSnap:       () => { setSingle(undefined); setScopeLayerId(undefined); setSettings(s => ({ ...s, ...DEFAULT_SNAP_PREFERENCES })) },
     resetGrid:       () => setSettings(s => ({ ...s, grid: DEFAULTS.grid })),
-    resetDefaults:   () => setSettings(DEFAULTS),
-  }), [settings])
+    resetDefaults:   () => { setSingle(undefined); setScopeLayerId(undefined); setSettings(DEFAULTS) },
+  }), [settings, single, scopeLayerId])
 }

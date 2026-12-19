@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { documentationPages, documentationUrl, type DocumentationTopic } from '@/components/help/documentation'
 import { release060PlanHelp } from '@/components/help/release060PlanHelp'
+import { docsQueryLimit, isDocumentationPath } from '@/lib/editor/docs/search'
+import { usePublishedGuides } from './usePublishedGuides'
 import { makeRegistry } from '@/components/dock/registry'
 import { DockPanelWindowPortals, useDockPanelWindows } from './DockPanelWindows'
 
@@ -20,7 +22,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/desktop': 'Open Home for recent projects. Use File to open a folder, save the project or record a version. Open independent 3D scenes from the Project panel.',
   'editor/desktop#render-a-2d-composition': 'In 2D Graphics, open File → Export… and select Render to choose an image or video. Use the PNG sequence fallback if integrated MP4 encoding is unavailable.',
   'editor/3d': 'Open 3D Modeling & Animation and choose File → New 3D Viewport…, or open a GLB or embedded glTF. Apply edits and save the project from File.',
-  'editor/3d#use-3d-inside-a-2d-composition': 'Import new 3D content in 3D Modeling. To edit an existing boxed 3D layer, double-click it in 2D Graphics. Use Properties → 3D box picture to select a camera, image or video.',
+  'editor/3d#use-3d-inside-a-2d-composition': 'Select a 3D layer in 2D Graphics and open Window → 3D Preview. Choose a camera, image or video to lock the box to its source resolution. Choose Perspective or a face view to restore the free size. Double-click the box to edit the 3D scene.',
   'editor/3d/modeling': 'Add a primitive, then select it in Scene Explorer or the viewport. Use Inspector for exact transforms and Viewport settings to split the view.',
   'editor/3d/modeling#select-mesh-components': 'In Edit Mesh, use Grow Selection, Shrink Selection or Invert Selection. In Vertex mode, select edges or faces by vertex with Any or All matching. In Face mode, select faces by angle. Toggle Ignore Backfacing independently of X-Ray selection.',
   'editor/3d/modeling#set-up-cameras-and-lights': 'Add a Camera or Light from the viewport. Use Viewport settings → Use view for output to frame the shot, or choose a camera in Render.',
@@ -49,7 +51,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/3d/simulation#place-an-emitter-in-the-viewport': 'In Node Settings, choose Point, Object, Surface or Volume. Pick in the viewport, then select the emitter marker to move it.',
   'editor/3d/simulation#inspect-a-particle-and-its-contacts': 'Pause, open Inspect Particles and enter the exact decimal ID. Record a tick range to read a particle’s hit history.',
   'editor/3d/simulation#record-a-tick-range-and-export-data': 'In Record & Export, start recording and play or step through the desired tick range. Stop, then view recorded ticks or export JSON or CSV.',
-  'editor/layers/particles/graph': 'Select a Particle Emitter and choose Use Particle Graph. Connect emission, motion and output, then preview and apply the bake for Timeline playback.',
+  'editor/layers/particles/graph': 'Select a Particle Emitter and choose Open Particle Graph. Create and activate a graph or activate a saved graph. Connect emission, motion and output, then preview and apply the bake for Timeline playback.',
   'editor/layers/particles/graph#build-a-grid-that-responds-to-a-target': 'Use Grid on a 2D Emit Burst node. Add Distance to Point before Particle Output, then bind a Point Helper or 2D Target and set the visual scale range.',
   'editor/layers/particles/nodes': 'Find emission, state, forces, selection, collision, event, data and output nodes. Use Inputs and Outputs to check a port’s type, unit and space.',
   'editor/canvas/viewport-helpers': 'Open Tools → Viewport Helpers…. Pick Point, Distance, Ground, Wind or another tool, follow the viewport prompts, and adjust saved helpers in the dock.',
@@ -85,47 +87,69 @@ const catalog = [
   })),
 ]
 
-/** Search a bundled title/path index. Expanded topics show an offline quick
- * start when available and link to their canonical Chorono web guide. */
+/** Search the published handbook alongside immediate local matches. A
+ * manual selection wins over late results, even in a detached panel. */
 export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose(): void }) {
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('editor/projects')
-  const topic = catalog.find(item => item.id === selectedId) ?? catalog[0]
   const field = useRef<HTMLInputElement>(null)
   const windows = useDockPanelWindows('help', open)
   const detached = windows.openWindows.length > 0
+  const search = usePublishedGuides(open, query)
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
     return () => { if (previous?.isConnected) previous.focus() }
   }, [open])
-  useEffect(() => { if (open && !detached) field.current?.focus() }, [open, detached])
+  useEffect(() => { if (open) field.current?.focus() }, [open, detached])
   const keywords = query.trim().toLowerCase().split(/\s+/)
   const matches = catalog.filter(({ id, title, guide, quickStart }) => {
     const searchable = `${title} ${id} ${guide} ${quickStart ?? ''}`.toLowerCase()
     return keywords.every(term => searchable.includes(term))
   })
-  const content = <div className="desktop-helper-content">
+  const published = search.guides.filter(item => isDocumentationPath(item.href))
+  const remote = published.find(item => item.href === selectedId)
+  const local = matches.find(item => item.id === selectedId)
+  const guide = remote ?? (local ? undefined : published[0])
+  const topic = local ?? matches[0]
+  const selected = guide?.href ?? topic?.id
+  const status = search.loading ? 'Searching published guides…' : search.unavailable ? 'Online search unavailable. Showing local topics.'
+    : published.length ? 'Published guides · ' + published.length : ''
+  /** Keep Escape available to attached and detached panels. */
+  const escape = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+  }
+  const content = <div className="desktop-helper-content" onKeyDown={detached ? escape : undefined}>
     <label className="sr-only" htmlFor="helper-docs-search">Search Helper Docs</label>
-    <input ref={field} id="helper-docs-search" type="search" value={query} onChange={event => setQuery(event.target.value)}
+    <input ref={field} id="helper-docs-search" type="search" value={query} maxLength={docsQueryLimit}
+      onChange={event => { setQuery(event.target.value); setSelectedId('') }}
       placeholder="Search Helper Docs" className="desktop-helper-search" />
-    <div className="desktop-helper-article">
-      <h3>{topic.title}</h3>
-      {topic.quickStart && <p>{topic.quickStart}</p>}
-      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(topic.guide)}>Read full guide on chorono.com ↗</a>
-    </div>
-    {matches.length ? <ul aria-label="Help topics">
-      {matches.map(({ id, title }) => <li key={id}>
-        <button type="button" aria-pressed={selectedId === id} onClick={() => setSelectedId(id)}>{title}</button>
+    {(guide || topic) && <div className="desktop-helper-article" key={selected}>
+      {guide && <span className="desktop-helper-category">{guide.group}{guide.section && ' · ' + guide.title}</span>}
+      <h3>{guide ? guide.section || guide.title : topic.title}</h3>
+      {guide ? guide.text && <p>{guide.text}</p> : topic.quickStart && <p>{topic.quickStart}</p>}
+      <a target="_blank" rel="noopener noreferrer" href={documentationUrl(guide?.href ?? topic.guide)}>Read full guide on chorono.com ↗</a>
+    </div>}
+    {(status || published.length || matches.length) ? <ul aria-label="Help topics">
+      {status && <li className="desktop-helper-category" role="status">{status}</li>}
+      {published.map(item => <li key={item.href}>
+        <button type="button" aria-pressed={selected === item.href} onClick={() => setSelectedId(item.href)}>
+          <span>{item.section || item.title}</span>
+          <small>{item.section ? item.title : item.group}</small>
+        </button>
       </li>)}
+      {matches.length > 0 && query.trim() && <li className="desktop-helper-category">Local topics · {matches.length}</li>}
+      {matches.map(({ id, title }) => <li key={id}>
+        <button type="button" aria-pressed={selected === id} onClick={() => setSelectedId(id)}>{title}</button>
+      </li>)}
+      {!published.length && !matches.length && !search.loading && <li className="desktop-muted text-sm">No matching local topics.</li>}
     </ul> : <p role="status" className="desktop-muted text-sm">No matching guides.</p>}
   </div>
   const panel = { id: 'documentation', title: 'Helper Docs', render: () => content }
 
   if (!open) return null
   return <>
-    {!detached && <aside className="desktop-helper-panel desktop-surface" aria-label="Helper Docs"
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }}>
+    {!detached && <aside className="desktop-helper-panel desktop-surface" aria-label="Helper Docs" onKeyDown={escape}>
       <header className="flex items-center justify-between gap-2 border-b border-[var(--desktop-line)] px-3 py-1">
         <h2 className="text-sm font-semibold">Helper Docs</h2>
         <div className="flex items-center">

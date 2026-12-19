@@ -15,6 +15,7 @@ import {
 } from '@/lib/mesh2d'
 import type { Asset, Layer } from '@/lib/types'
 import type { Mesh2DTextureFit, Mesh2DTextureTransform } from '@/lib/types/mesh2d'
+import { linkedTextureScale } from '@/lib/mesh2d/Mesh2DTextureMapping'
 import { MESH_UV_MAP_TYPE } from '@/lib/modifiers/mesh/MeshUVMapModifier'
 import { EditIconButton } from '../editorGeometry/EditIconButton'
 import { WelcomeIcon } from '../welcome/WelcomeIcon'
@@ -80,10 +81,7 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
 
   const applyScale = (axis: 'scaleX' | 'scaleY', value: number) => {
     if (!linkScale) { apply({ [axis]: value }); return }
-    const other = axis === 'scaleX' ? 'scaleY' : 'scaleX'
-    const baseline = resolved.value[axis]
-    const factor = baseline > 0 ? value / baseline : 1
-    apply({ [axis]: value, [other]: resolved.value[other] * factor })
+    apply(linkedTextureScale(resolved.value, axis, value))
   }
 
   const reset = () => {

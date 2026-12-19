@@ -38,6 +38,7 @@ interface ImageLayerPanelProps {
 
 const transformFields = { x: 'X', y: 'Y', scaleX: 'Scale X', scaleY: 'Scale Y', rotationDeg: 'Angle' } as const
 const stackIcons = {
+  duplicate: 'M6 6h9v9H6z M3 11H2V2h9v1',
   add: 'M8 3v10M3 8h10', mask: 'M2 4h12v8H2zM10 8a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z',
   effects: 'm8 2 1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5Z', group: 'M2 5h5l2 2h5v6H2z',
   front: 'M8 3v10m-4-4 4 4 4-4', back: 'M8 3v10m-4-6 4-4 4 4', remove: 'M3 4h10M6 4V2h4v2m2 0-1 10H5L4 4m3 3v4m2-4v4',
@@ -140,6 +141,13 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
         onSelect: () => { if (item) run({ kind: 'moveLayer', id: item.id, direction: 1 }) } },
       back: { label: 'Send backward', disabled: blocked || !canMoveLayer(document, item, -1),
         onSelect: () => { if (item) run({ kind: 'moveLayer', id: item.id, direction: -1 }) } },
+      duplicate: { label: 'Duplicate layer', disabled: blocked, onSelect: () => {
+        if (!item) return
+        const next = run({ kind: 'duplicateLayer', id: item.id })
+        const copy = next?.layers.find(candidate => candidate.parentId === item.parentId &&
+          !document.layers.some(old => old.id === candidate.id))
+        if (copy) onSelect(copy.id, 'paint')
+      } },
       remove: { label: 'Delete layer', disabled: blocked, onSelect: () => { if (item) removeLayer(item.id) } },
     }
   }
@@ -148,7 +156,7 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
     { icon: 'add', label: 'New layer', title: 'Add layer', onSelect: () => onAddLayer(false) },
     { icon: 'group', label: 'New group', title: 'Add group', onSelect: () => onAddLayer(true) },
     ...Object.entries(layerCommands(layer)).map(([icon, action]) => ({ ...action, icon: icon as keyof typeof stackIcons,
-      title: { mask: 'Mask', effects: 'Effects', front: 'Bring forward', back: 'Send backward', remove: 'Delete' }[icon] })),
+      title: { mask: 'Mask', effects: 'Effects', front: 'Bring forward', back: 'Send backward', duplicate: 'Duplicate', remove: 'Delete' }[icon] })),
   ] as const
 
   const menuItems: MenuItem[] = menuLayer ? [

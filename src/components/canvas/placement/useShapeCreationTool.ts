@@ -4,7 +4,9 @@ import type { ChronoScene, Layer } from '@/lib/types'
 import type { ToolMode } from '@/components/TopToolbar/ToolGroup'
 import { availableShapeTemplate, canPlaceLayer } from '@/lib/editor/placement'
 
-interface CreationState { kind: string; template: Layer; createNext: () => Layer; hint?: { x: number; y: number } }
+import { automaticFill } from '@/lib/editor/placement/automaticFill'
+
+interface CreationState { kind: string; template: Layer; createNext: () => Layer }
 interface Options {
   toolMode: ToolMode
   setToolMode: Dispatch<SetStateAction<ToolMode>>
@@ -30,6 +32,7 @@ interface Options {
  */
 export function useShapeCreationTool(options: Options) {
   const [state, setState] = useState<CreationState | null>(null)
+  const lastFill = useRef<string>()
   const latest = useRef({ options, state })
   latest.current = { options, state }
 
@@ -42,13 +45,13 @@ export function useShapeCreationTool(options: Options) {
   /** Arm a supported registry default or toggle the already-active kind off.
    * Returns false for layers with separate creation workflows; callers retain their own workflow.
    * The factory must return a fresh stable ID and equivalent default geometry. */
-  const choose = useCallback((kind: string, template: Layer, createNext: () => Layer, hint?: { x: number; y: number }): boolean => {
+  const choose = useCallback((kind: string, template: Layer, createNext: () => Layer): boolean => {
     if (!canPlaceLayer(template)) return false
     const current = latest.current
     if (current.state?.kind === kind && current.options.toolMode === 'shape-draw') close()
     else {
       const available = availableShapeTemplate(template, createNext, current.options.getScene().layers)
-      setState({ kind, template: available, createNext, hint }); current.options.setToolMode('shape-draw')
+      setState({ kind, template: automaticFill(available, lastFill.current), createNext }); current.options.setToolMode('shape-draw')
     }
     return true
   }, [close])
@@ -60,16 +63,19 @@ export function useShapeCreationTool(options: Options) {
     const current = latest.current
     current.options.onSelect(id)
     if (current.state && current.options.toolMode === 'shape-draw') {
+      const committed = current.state.template.style?.fill
+      if (committed?.type === 'solid') lastFill.current = committed.color
       const next = availableShapeTemplate(current.state.createNext(), current.state.createNext, current.options.getScene().layers)
-      setState({ ...current.state, template: next, hint: undefined })
+      setState({ ...current.state, template: automaticFill(next, lastFill.current) })
     }
   }, [close])
 
   useEffect(() => { if (options.toolMode !== 'shape-draw') setState(null) }, [options.toolMode])
   useEffect(() => {
-    options.documentSignal.addEventListener('abort', close, { once: true })
-    return () => options.documentSignal.removeEventListener('abort', close)
+    const reset = () => { lastFill.current = undefined; close() }
+    options.documentSignal.addEventListener('abort', reset, { once: true })
+    return () => options.documentSignal.removeEventListener('abort', reset)
   }, [options.documentSignal, close])
 
-  return { kind: state?.kind ?? null, template: state?.template ?? null, hint: state?.hint, choose, complete, close }
+  return { kind: state?.kind ?? null, template: state?.template ?? null, choose, complete, close }
 }

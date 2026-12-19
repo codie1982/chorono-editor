@@ -1,3 +1,4 @@
+import { modelCapacity } from '@/lib/resources/modelLimits'
 import { assertImportedSkinSource } from '../modeling/organic/importedSkinSource'
 import { assertModelCharacterSource } from '../animation/modelCharacterPose'
 import { assertModelFaceSource } from '../face/modelFaceSource'
@@ -17,7 +18,7 @@ const vector = (v: any, scale = false): boolean => !!v && ['x', 'y', 'z'].every(
 const color = (v: unknown): boolean => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 /** Create an owned baseline from immutable import inventory. Stable IDs are glTF
  * indices, scoped to the SHA-256 of the exact imported bytes, never node names. */
-export function contentInstance(assetId: string, inventory: ModelInventory, name = 'Model'): ModelContentInstance {
+export function contentInstance(assetId: string, inventory: Pick<ModelInventory, 'revision' | 'nodes' | 'materials'>, name = 'Model'): ModelContentInstance {
   return { assetId, revision: inventory.revision, name, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1,
     nodes: Object.fromEntries(inventory.nodes.map(n => [n.id, { position: { ...n.position }, rotation: { ...n.rotation }, scale: { ...n.scale }, visible: n.visible }])),
     materials: structuredClone(inventory.materials) }
@@ -38,7 +39,7 @@ export function modelAssetIds(data?: Model3DData): string[] {
 export function assertModelContent(c: ModelContent): void {
   measureJson(c, { maxBytes: 4 * 1024 ** 2, maxChars: 4 * 1024 ** 2, maxNodes: 150000 })
   const entries = Object.entries(c?.instances ?? {})
-  if (c?.version !== 1 || !entries.length || entries.length > 8 || !c.instances.primary) throw new Error('3D content requires 1..8 instances including primary.')
+  if (c?.version !== 1 || !entries.length || entries.length > modelCapacity.storedInstances || !c.instances.primary) throw new Error(`3D content requires 1..${modelCapacity.storedInstances} instances including primary.`)
   for (const [id, i] of entries) {
     if (!safe.test(id) || !i || typeof i.assetId !== 'string' || !i.assetId || !/^[a-f0-9]{64}$/.test(i.revision) || typeof i.name !== 'string' || i.name.length > 120
       || i.visible !== undefined && typeof i.visible !== 'boolean'

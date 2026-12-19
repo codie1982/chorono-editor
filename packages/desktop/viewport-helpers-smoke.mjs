@@ -12,7 +12,10 @@ export async function exerciseViewportHelpers(application, page, profile, output
   await panel.waitFor()
   assert.equal(await tab.getAttribute('aria-selected'), 'true')
   assert.equal(await page.locator('[data-workbench-window="viewport-helpers"]').count(), 0)
-  assert.equal(await panel.getByRole('group', { name: 'Helper tools', exact: true }).getByRole('button', { pressed: false }).count(), 9)
+  assert.equal(await panel.getByText('Measurement settings', { exact: true }).count(), 0)
+  for (const [name, size] of [['Reference', 2], ['Geometry', 5], ['Measurement', 2], ['Collision', 2], ['Force Fields', 2]]) {
+    assert.equal(await panel.getByRole('group', { name, exact: true }).getByRole('button', { pressed: false }).count(), size)
+  }
 
   for (const [width, height] of [[1440, 900], [1280, 800], [820, 560]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
@@ -45,8 +48,9 @@ export async function exerciseViewportHelpers(application, page, profile, output
   await page.mouse.click(x + 50, y)
   await panel.getByRole('group', { name: 'Distance 1', exact: true }).waitFor()
   await chooseCommand(page, 'Edit', 'Undo')
-  await panel.getByText('No helpers yet.', { exact: false }).waitFor()
+  await panel.getByRole('group', { name: 'Distance 1', exact: true }).waitFor({ state: 'hidden' })
   await chooseCommand(page, 'Edit', 'Redo')
+  await page.locator('[data-explorer-helper]').getByRole('button', { name: 'Distance 1', exact: true }).click()
   await panel.getByRole('group', { name: 'Distance 1', exact: true }).waitFor()
   await panel.getByRole('textbox', { name: 'Helper 1 X', exact: true }).fill('123')
   await panel.getByRole('textbox', { name: 'Helper 1 X', exact: true }).press('Enter')
@@ -76,8 +80,11 @@ export async function exerciseViewportHelpers(application, page, profile, output
   if (screenshot) await page.screenshot({ path: join(output, 'viewport-helpers-measurement.png') })
 
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  page.once('dialog', dialog => dialog.type() === 'confirm' && dialog.message().startsWith('Replace the current workspace?')
+    ? dialog.accept() : dialog.dismiss())
   await picker.setFiles(join(profile, 'viewport-helpers.chorono.json'))
   await page.getByText('Loaded scene from viewport-helpers.chorono.json', { exact: true }).waitFor()
+  await page.locator('[data-explorer-helper]').getByRole('button', { name: 'Distance 1', exact: true }).click()
   await panel.getByRole('textbox', { name: 'Helper 1 X', exact: true }).waitFor()
   assert.equal(await panel.getByRole('textbox', { name: 'Helper 1 X', exact: true }).inputValue(), '123')
   await exerciseTextSelection(page, panel)
@@ -111,10 +118,10 @@ async function exerciseAddHelpers(application, page, profile, panel) {
   const color = circle.getByRole('textbox', { name: 'Helper 3 color' })
   await color.fill('#00AAFF')
   await color.press('Enter')
-  await circle.getByRole('checkbox', { name: 'Lock', exact: true }).check()
+  await page.getByRole('checkbox', { name: 'Locked · Circle 3', exact: true }).check()
   assert.equal(await circle.getByRole('textbox', { name: 'Helper 3 radius' }).isDisabled(), true)
-  await circle.getByRole('checkbox', { name: 'Hide', exact: true }).check()
-  await chooseCommand(page, 'Create', 'Guide Line')
+  await page.getByRole('checkbox', { name: 'Visible · Circle 3', exact: true }).uncheck()
+  await panel.getByRole('button', { name: 'Line', exact: true }).click()
   await panel.getByRole('status').filter({ hasText: 'Drag the line or click both endpoints.' }).waitFor()
   await page.mouse.click(x - 40, y + 40)
   await page.mouse.click(x + 40, y + 80)
@@ -129,11 +136,67 @@ async function exerciseAddHelpers(application, page, profile, panel) {
     assert.equal(b.x - a.x, dx)
     assert.equal(b.y - a.y, dy)
   }
+  await exerciseHelperEditing(application, page, profile, panel, viewport, x, y)
+}
+
+/** E4/E5 native gestures use a fresh area of the same isolated scene. The
+ * keyboard shortcut is exercised only with focus in the canvas. */
+async function exerciseHelperEditing(application, page, profile, panel, viewport, x, y) {
+  const place = async (name, left, top, width, height) => {
+    await panel.getByRole('button', { name, exact: true }).click()
+    await page.mouse.move(left, top)
+    await page.mouse.down()
+    await page.mouse.move(left + width, top + height, { steps: 5 })
+    await page.mouse.up()
+  }
+  await place('Ground', x - 130, y + 60, 60, 20)
+  await panel.getByRole('group', { name: 'Ground 5', exact: true }).waitFor()
+  await place('Wind', x + 70, y - 75, 60, 20)
+  await panel.getByRole('group', { name: 'Wind 6', exact: true }).waitFor()
+  await page.getByRole('checkbox', { name: 'Visible · Wind 6', exact: true }).uncheck()
+  await place('Box', x - 130, y - 100, 60, 60)
+  const box = panel.getByRole('group', { name: 'Box 7', exact: true })
+  await box.waitFor()
+  const handle = viewport.locator('[data-helper-handle="box22"]')
+  await handle.waitFor()
+  const corner = await handle.boundingBox()
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(corner.x + corner.width / 2 + 20, corner.y + corner.height / 2 + 20, { steps: 4 })
+  await page.mouse.up()
+  assert.equal(await box.getByRole('textbox', { name: 'Helper box width' }).inputValue(), '80')
+  await page.keyboard.press('d')
+  const copy = panel.getByRole('group', { name: 'Box 7 Copy', exact: true })
+  await copy.waitFor()
+  await page.keyboard.press('Delete')
+  await copy.waitFor({ state: 'hidden' })
+  await page.locator('[data-explorer-helper]').getByRole('button', { name: 'Box 7 Copy', exact: true }).waitFor({ state: 'detached' })
+  await chooseCommand(page, 'Edit', 'Undo')
+  await page.locator('[data-explorer-helper]').getByRole('button', { name: 'Box 7 Copy', exact: true }).click()
+  await copy.waitFor()
+  const center = await viewport.locator('[data-helper-handle="box11"]').boundingBox()
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await page.keyboard.down(mod)
+  try {
+    await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(center.x + center.width / 2 + 100, center.y + center.height / 2, { steps: 6 })
+    await page.mouse.up()
+  } finally { await page.keyboard.up(mod) }
+  await panel.getByRole('group', { name: 'Box 7 Copy Copy', exact: true }).waitFor()
+  const result = await saveProject(application, page, join(profile, 'viewport-helpers-edits.chorono.json'))
+  const rows = result.editorGuides.helpers
+  assert.equal(rows.length, 9)
+  assert.equal(rows[5].hidden, true)
+  assert.equal(rows[8].points[0].x - rows[7].points[0].x, 100)
+  assert.equal(rows[6].points[1].y - rows[6].points[0].y, 80)
 }
 
 /** Exercise actual pointer selection on desktop chrome and copyable output. */
 async function exerciseTextSelection(page, panel) {
-  const measure = await panel.getByText('Measurement settings', { exact: true }).boundingBox()
+  const heading = panel.getByText('Place a helper', { exact: true })
+  await heading.scrollIntoViewIfNeeded()
+  const measure = await heading.boundingBox()
   assert.ok(measure)
   await page.mouse.move(measure.x + 1, measure.y + measure.height / 2)
   await page.mouse.down()

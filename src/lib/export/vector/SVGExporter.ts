@@ -25,6 +25,7 @@ import { ShapeToPathConverter, pathToSvgString, type Size } from '@/lib/geometry
 import { bezierPathToPathDefinition } from '@/lib/path/bezierToPathDefinition'
 import { evaluateTimelines, getLayerValue } from '@/lib/evaluator'
 import { materializeRenderScene } from '@/lib/render/materializeOverrides'
+import { resolvePlanarDisplayTransform } from '@/lib/render/resolveDisplayTransform'
 import {
   GradientRegistry,
   buildStyleAttrs,
@@ -75,6 +76,8 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * Invalid/oversized geometry, cycles and unsupported precision reject before
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
+  if (opts.animated && scene.layers.some(layer => layer.followPath))
+    throw new Error('Animated SVG cannot evaluate Follow Path. Export a static SVG at the selected frame or render an image sequence.')
   if (opts.animated && hasModifierParameterAnimation(scene)) throw new Error('Animated SVG cannot evaluate modifier geometry. Export a static SVG at the selected frame or render an image sequence.')
   assertNoParticleSimulation(scene, 'SVG')
   if (scene.layers.some(layer => layer.surfaceMask2d?.enabled || hasDynamicMeshPlayback(layer))) throw new Error('SVG does not support baked Mesh2D surface masks. Use raster output.')
@@ -105,7 +108,7 @@ export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGE
   const anySolo = scene.layers.some((l) => l.type !== 'audio' && l.solo)
   const isVisible = (l: Layer): boolean => {
     if (anySolo && !l.solo) return false
-    if (l.hidden) return false
+    if (l.hidden || l.pathRole === 'motion') return false
     if (timeMs < (l.startMs ?? 0)) return false
     if (l.endMs !== undefined && timeMs > l.endMs) return false
     return true
@@ -212,7 +215,10 @@ function writeChildren(layers:readonly Layer[],ctx:BuildCtx,writer:BoundedTextBu
     const anims=ctx.animated?collectLayerAnimations(layer,ctx.scene.timelines,ctx.durationMs):null
     if(!anims&&((layer.type==='path'&&!layer.path?.anchors.length)||(layer.type==='text'&&!layer.text)))continue
     if(written)writer.append('\n');written=true
-    let xform=transformAttr(resolveTransform(layer,ctx.overrides),ctx.precision),opacity=opacityAttr(layer,ctx.overrides,ctx.precision)
+    const placement = layer.followPath ? { ...layer.transform,
+      ...resolvePlanarDisplayTransform(layer, ctx.scene, ctx.timeMs, ctx.overrides, undefined, ctx.index) }
+      : resolveTransform(layer, ctx.overrides)
+    let xform=transformAttr(placement,ctx.precision),opacity=opacityAttr(layer,ctx.overrides,ctx.precision)
     if(anims){
       writer.append(`<g>\n${anims.transformAnims}${anims.opacityAnim?`\n${anims.opacityAnim}`:''}\n`)
       const {anchorX:ax,anchorY:ay}=layer.transform

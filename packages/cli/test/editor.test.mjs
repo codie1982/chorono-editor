@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'
 import net from 'node:net'
-import http from 'node:http'
-import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, realpath } from 'node:fs/promises'
 import { configureClients } from '../lib/config.mjs'
-import { setupEditor, doctorEditor, startEditor, stopEditor, probeEditor, runProcess } from '../lib/editor.mjs'
+import { setupEditor, doctorEditor, startEditor, stopEditor, runProcess } from '../lib/editor.mjs'
 import { run } from '../lib/cli.mjs'
 
 async function write(file, content = '') { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, content) }
@@ -34,7 +34,7 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }))
   const editor = path.join(root, 'editor checkout'), project = path.join(root, 'video project'), home = path.join(root, 'home')
   for (const p of [editor, project, home]) await mkdir(p)
-  await write(path.join(editor, 'package.json'), JSON.stringify({ name: 'chorono-editor', scripts: { 'mcp:build': 'node build.mjs' } }))
+  await write(path.join(editor, 'package.json'), JSON.stringify({ name: 'chorono-editor', choronoMcpHost: 'desktop', scripts: { 'mcp:build': 'node build.mjs' } }))
   await write(path.join(editor, 'src/app/api/mcp/route.ts'), '// fixture')
   const calls = []
   const config = { home, codexHome: path.join(home, '.codex'), platform: 'darwin' }
@@ -53,14 +53,16 @@ async function fixture(t) {
 
 test('setup installs/builds in order, configures exact paths, then reuses existing work without fetching or rebuilding', async t => {
   const f = await fixture(t)
-  const options = { project: f.project, editor: f.editor, port: await freePort() }
+  const options = { project: f.project, editor: f.editor }
   const result = await setupEditor(options, f.context)
   assert(result.ok)
-  assert.deepEqual(f.calls, ['ci', 'mcp:build', 'build'])
+  assert.deepEqual(f.calls, ['ci', 'mcp:build'])
   const code = JSON.parse(await readFile(path.join(f.project, '.mcp.json'), 'utf8'))
-  assert.equal(code.mcpServers.chorono.env.CHORONO_EDITOR_URL, result.url)
-  assert.equal(code.mcpServers.chorono.env.CHORONO_MCP_PROJECT_DIR, path.join(f.project, 'projects'))
-  assert.equal(code.mcpServers.chorono.args[0], path.join(f.editor, 'dist/mcp/server.cjs'))
+  assert.equal(code.mcpServers['chorono-desktop'].env.CHORONO_EDITOR_URL, 'http://127.0.0.1:47640')
+  assert.equal(code.mcpServers['chorono-desktop'].env.CHORONO_MCP_STATE_DIR, path.join(f.home, 'Library/Application Support/@chorono/desktop/mcp'))
+  assert.equal(code.mcpServers['chorono-desktop'].args[0], path.join(f.editor, 'dist/mcp/server.cjs'))
+  await assert.rejects(readFile(path.join(f.editor, '.chorono/mcp-token')), { code: 'ENOENT' })
+  await assert.rejects(readFile(path.join(f.editor, '.next/BUILD_ID')), { code: 'ENOENT' })
   assert.equal(result.skills.entries.length, 4)
   f.calls.length = 0
   assert((await setupEditor({ project: f.project }, f.context)).ok)
@@ -72,75 +74,85 @@ test('fresh setup clones a local Git source and refuses an older checkout withou
   await runProcess('git', ['init', '-b', 'main'], { cwd: f.editor })
   await runProcess('git', ['add', '.'], { cwd: f.editor })
   await runProcess('git', ['-c', 'user.name=Chorono Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture'], { cwd: f.editor })
-  const result = await setupEditor({ project: f.project, repo: f.editor, ref: 'main', port: await freePort() }, f.context)
+  const result = await setupEditor({ project: f.project, repo: f.editor, ref: 'main' }, f.context)
   assert(result.cloned)
   assert.equal(result.editorRoot, path.join(f.project, '.chorono/editor'))
-  assert.deepEqual(f.calls, ['ci', 'mcp:build', 'build'])
+  assert.deepEqual(f.calls, ['ci', 'mcp:build'])
   const old = path.join(f.root, 'old-editor'); await mkdir(old)
   await write(path.join(old, 'package.json'), JSON.stringify({ name: 'chorono-editor' }))
   await assert.rejects(setupEditor({ project: f.project, editor: old }, f.context), /MCP-capable/)
 })
 
-test('doctor is read-only and distinguishes a working server from a connected editor', async t => {
-  const f = await fixture(t), port = await freePort()
+const ready = async () => new Response('a'.repeat(64))
+const offline = async () => { throw new Error('offline') }
+
+test('doctor checks desktop readiness and actual sessions independently, without creating credentials', async t => {
+  const f = await fixture(t)
   const before = await readdir(f.project)
-  const missing = await doctorEditor({ project: f.project, editor: f.editor, port }, f.context)
+  const missing = await doctorEditor({ project: f.project, editor: f.editor }, f.context)
   assert.equal(missing.ready, false)
   assert.deepEqual(await readdir(f.project), before)
-  await setupEditor({ project: f.project, editor: f.editor, port }, f.context)
-  const id = createHash('sha256').update(f.editor).digest('hex').slice(0,16)
-  const projectId = createHash('sha256').update(path.join(f.project, 'projects')).digest('hex').slice(0,16)
-  const fetcher = connected => async (url, options) => ({ ok: true, json: async () => options?.method === 'POST' ? { result: { sessions: Array.from({ length: connected }, () => ({ id: 'tab' })) } } : { enabled: true, editorId: id, projectId, pid: 1234, version: '1.0.0' } })
-  const waiting = await doctorEditor({ project: f.project }, { ...f.context, fetch: fetcher(0) })
+  await setupEditor({ project: f.project, editor: f.editor }, f.context)
+  const check = overrides => doctorEditor({ project: f.project }, { ...f.context, fetch: ready, ...overrides })
+  const waiting = await check({ sessions: async () => 0 })
   assert.equal(waiting.ready, false)
   assert(waiting.nextSteps.some(s => s.includes('Connect this editor')))
-  const ready = await doctorEditor({ project: f.project }, { ...f.context, fetch: fetcher(1) })
-  assert.equal(ready.ready, true)
-  const mismatch = await probeEditor({ editorRoot: f.editor, port }, { fetch: async () => ({ ok: true, json: async () => ({ enabled: true, editorId: 'another-editor' }) }) })
-  assert.equal(mismatch.state, 'different-editor')
-  const otherProject = await probeEditor({ editorRoot: f.editor, projectRoot: f.home, port }, { fetch: fetcher(1) })
-  assert.equal(otherProject.state, 'different-project')
+  assert.equal((await check({ sessions: async () => 1 })).ready, true)
+  assert.equal((await check({ fetch: offline, findDesktop: async () => null })).checks.server.state, 'app-missing')
+  assert.equal((await check({ fetch: offline, findDesktop: async () => 'app' })).checks.server.state, 'offline')
+  for (const [message, state] of [['not paired', 'profile-missing'], ['wrong protocol', 'protocol-mismatch'], ['not authorized', 'profile-mismatch']]) {
+    const result = await check({ sessions: async () => { throw new Error(message) } })
+    assert.equal(result.checks.server.state, state)
+    assert.equal(result.ready, false)
+  }
+  await assert.rejects(readFile(path.join(f.editor, '.chorono/mcp-token')), { code: 'ENOENT' })
 })
 
-test('managed background start is reusable and stop refuses a forged process record', async t => {
+test('start reuses a live app, refuses another service and stop never kills the native app', async t => {
+  const f = await fixture(t)
+  const options = { project: f.project, editor: f.editor }
+  await setupEditor(options, f.context)
+  const context = { ...f.context, fetch: ready, sessions: async () => 0,
+    launchDesktop: async () => assert.fail('existing service was replaced') }
+  const started = await startEditor(options, context)
+  assert.equal(started.reused, true)
+  assert.equal(started.server.state, 'waiting-for-pairing')
+  assert.equal((await stopEditor(options, context)).stopped, false)
+  await assert.rejects(startEditor(options, { ...context, fetch: async () => new Response('{}') }), /occupied/)
+  await assert.rejects(startEditor({ ...options, port: 2000 }, context), /47640/)
+})
+
+test('legacy stop preserves mismatched processes and stops only the recorded older server', async t => {
   const f = await fixture(t), port = await freePort()
-  await setupEditor({ project: f.project, editor: f.editor, port }, f.context)
-  let pid
-  t.after(() => { if (pid) try { process.kill(pid) } catch {} })
-  const started = await startEditor({ project: f.project, background: true }, f.context)
-  pid = started.server.pid
-  assert(started.ok)
-  assert.equal(started.server.connectedEditors, 0)
-  const reused = await startEditor({ project: f.project, background: true }, f.context)
-  assert.equal(reused.reused, true)
-  assert.equal(reused.server.pid, pid)
-  await assert.rejects(startEditor({ project: f.project, port: await freePort(), background: true }, f.context), /already has a managed server/)
-  await assert.rejects(setupEditor({ project: f.project, rebuild: true }, f.context), /Stop the running editor/)
+  const options = { project: f.project, editor: f.editor }
+  await setupEditor(options, f.context)
   const file = path.join(f.editor, '.chorono/server.json')
-  const record = JSON.parse(await readFile(file, 'utf8'))
+  const token = path.join(f.editor, '.chorono/mcp-token')
+  await writeFile(token, 'f'.repeat(64), { mode: 0o600 })
+  const legacy = spawn(process.execPath, [path.join(f.editor, 'node_modules/next/dist/bin/next'), '-p', String(port)], {
+    cwd: f.editor, env: { ...process.env, CHORONO_MCP_ENABLED: '1', CHORONO_MCP_PROJECT_DIR: path.join(f.project, 'projects') } })
+  t.after(() => { if (legacy.exitCode === null && !legacy.signalCode) legacy.kill() })
+  const end = once(legacy, 'exit')
+  const url = 'http://127.0.0.1:' + port
+  for (let i = 0; i < 60; i++) {
+    if (await fetch(url).then(response => response.ok, () => false)) break
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  const record = { editorRoot: f.editor, port, pid: legacy.pid }
   await writeFile(file, JSON.stringify({ ...record, pid: process.pid }))
-  await assert.rejects(stopEditor({ project: f.project }, f.context), /identity/)
+  await assert.rejects(stopEditor(options, f.context), /identity/)
+  await assert.rejects(setupEditor({ ...options, rebuild: true }, f.context), /Stop the running editor/)
   await writeFile(file, JSON.stringify(record))
-  assert.equal((await stopEditor({ project: f.project }, f.context)).stopped, true)
-  pid = null
-})
-
-test('start preserves an unrelated service on the selected port', async t => {
-  const f = await fixture(t), port = await freePort()
-  await setupEditor({ project: f.project, editor: f.editor, port }, f.context)
-  const other = http.createServer((request, response) => { request.resume(); response.setHeader('Content-Type','application/json'); response.end('{}') })
-  await new Promise(resolve => other.listen(port, '127.0.0.1', resolve))
-  t.after(() => { other.closeAllConnections(); return new Promise(resolve => other.close(resolve)) })
-  await assert.rejects(startEditor({ project: f.project, background: true }, f.context), /occupied/)
-  assert(other.listening)
+  assert.equal((await stopEditor(options, f.context)).stopped, true)
+  await end
 })
 
 test('client configuration preserves unrelated entries and backs up files, including unusual TOML entries', async t => {
   const f = await fixture(t)
   const codex = path.join(f.home, '.codex/config.toml')
-  const previous = 'model = "test"\n[mcp_servers.other]\ncommand = "other-server"\n'
+  const previous = 'model = "test"\n[projects."/work/chorono-editor"]\ntrust_level = "trusted"\n[mcp_servers.other]\ncommand = "other-server"\n'
   await write(codex, previous)
-  const opts = { ...f.context.config, editorRoot: f.editor, projectRoot: f.project, port: 2345, install: true }
+  const opts = { ...f.context.config, editorRoot: f.editor, projectRoot: f.project, install: true }
   const configured = await configureClients(opts)
   assert(configured.clients.every(c => c.status === 'installed'))
   assert((await readFile(codex, 'utf8')).startsWith(previous))
@@ -163,4 +175,54 @@ test('editor CLI rejects unsupported flags and ambiguous JSON foreground output 
   assert.deepEqual(await readdir(f.project), [])
   await write(path.join(f.project, '.chorono/installation.json'), JSON.stringify({editorRoot:f.editor,port:'2000@external.invalid'}))
   await assert.rejects(doctorEditor({project:f.project}, f.context), /Saved or requested port/)
+})
+
+test('setup preserves desktop aliases, legacy entries, duplicates and custom profiles', async t => {
+  const f = await fixture(t)
+  const opts = { ...f.context.config, editorRoot: f.editor, projectRoot: f.project, install: true }
+  const { clients } = await configureClients(opts)
+  for (const client of clients) {
+    const original = await readFile(client.path, 'utf8')
+    const status = async text => {
+      await writeFile(client.path, text)
+      const result = await configureClients({ ...opts, agents: [client.agent] })
+      assert.equal(await readFile(client.path, 'utf8'), text)
+      return result.clients[0].status
+    }
+    for (const alias of ['chorono', 'art-studio']) {
+      assert.equal(await status(original.replaceAll('chorono-desktop', alias)), 'current')
+    }
+    const legacy = original.replaceAll('chorono-desktop', 'chorono').replace('47640', '2006')
+    assert.equal(await status(legacy), 'stale')
+    const duplicate = client.agent === 'codex' ? original + '\n' + legacy
+      : JSON.stringify({ mcpServers: { ...JSON.parse(original).mcpServers, ...JSON.parse(legacy).mcpServers } })
+    assert.equal(await status(duplicate), 'duplicate')
+    assert.equal(await status(original.replace('@chorono/desktop/mcp', 'other/mcp')), 'stale')
+  }
+})
+
+test('a busy config lock or unexpected JSON shape preserves existing settings', async t => {
+  const f = await fixture(t)
+  const options = { ...f.context.config, editorRoot: f.editor, projectRoot: f.project, install: true, agents: ['claude-code'] }
+  const file = path.join(f.project, '.mcp.json')
+  for (const original of ['[]', '{"mcpServers":false}', '{"mcpServers":[]}']) {
+    await write(file, original)
+    const result = await configureClients(options)
+    assert.equal(result.clients[0].status, 'unverified')
+    assert.equal(await readFile(file, 'utf8'), original)
+  }
+  await write(file, '{}')
+  await write(file + '.chorono-lock', 'another setup')
+  await assert.rejects(configureClients(options), { code: 'EEXIST' })
+  assert.equal(await readFile(file, 'utf8'), '{}')
+  assert.equal(await readFile(file + '.chorono-lock', 'utf8'), 'another setup')
+})
+
+test('a failed adapter build cannot install unusable client entries', async t => {
+  const f = await fixture(t)
+  const run = f.context.runProcess
+  f.context.runProcess = (command, args, options) => args.includes('mcp:build') ? undefined : run(command, args, options)
+  await assert.rejects(setupEditor({ project: f.project, editor: f.editor }, f.context), /Missing desktop adapter/)
+  await assert.rejects(readFile(path.join(f.project, '.mcp.json')), { code: 'ENOENT' })
+  await assert.rejects(readFile(path.join(f.home, '.codex/config.toml')), { code: 'ENOENT' })
 })

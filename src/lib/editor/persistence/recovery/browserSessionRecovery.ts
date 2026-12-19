@@ -14,6 +14,9 @@ export interface BrowserRecoverySession {
   scene?: ChronoScene
   history?: HistoryState
   restored: boolean
+  folderBase?: SessionCheckpoint['folderBase']
+  /** A previous window has a recovery pointer. Its source has not been read or adopted. */
+  canResume?: boolean
   sequence: number
   warning?: string
   release(): void
@@ -38,13 +41,16 @@ async function reserveSlot(proposed: string): Promise<{ id: string; release(): v
   return available ? { id: proposed, release } : { id: crypto.randomUUID(), release() {} }
 }
 
-/** Startup barrier before editor/MCP authoring mounts. The same tab reads its
- * own checkpoint; a new tab borrows the last workspace into an independent slot.
+/** Startup barrier before editor/MCP authoring mounts. A reload reads its own
+ * checkpoint. A new browser tab can borrow the last workspace in a private slot.
+ * Desktop cold starts use offer-latest to leave that workspace on disk until
+ * the user resumes it. No media, scene, history or folder association is adopted
+ * in that case and the new slot publishes nothing until the first real edit.
  * The synchronous journal wins over older IDB source. Corruption/blocked storage
  * is reported, retained and never overwritten by a default scene on startup.
  * Creator leases must be released after editor adoption or cancelled startup.
  */
-export async function openBrowserRecovery(databaseName?: string): Promise<BrowserRecoverySession> {
+export async function openBrowserRecovery(databaseName?: string, mode: 'automatic' | 'offer-latest' = 'automatic'): Promise<BrowserRecoverySession> {
   let storage: Storage | null = null, tab: Storage | null = null
   try { storage = window.localStorage } catch { /* IDB may still be usable. */ }
   try { tab = window.sessionStorage } catch { /* Reopen uses the latest persisted source. */ }
@@ -61,6 +67,10 @@ export async function openBrowserRecovery(databaseName?: string): Promise<Browse
     dispose() { result.release(); reservation.release(); store.close() } }
   let latest: string | null = null
   try { latest = await store.latest() } catch (error) { result.warning = (error as Error).message }
+  if (mode === 'offer-latest' && !own) {
+    result.canResume = Boolean(localLatest || validId(latest))
+    return result
+  }
   const candidates = new Set<string>(own ? [own] : [localLatest, latest].filter((value): value is string => !!value))
   const records: SessionCheckpoint[] = []
   const readCandidate = async (key: string) => {
@@ -85,13 +95,14 @@ export async function openBrowserRecovery(databaseName?: string): Promise<Browse
     result.scene = restored.scene; result.history = restored.history; result.release = restored.release; result.restored = true
     result.warning = restored.warning ?? result.warning
     result.id = validSessionId(record.sessionId) ? record.sessionId : record.id
+    result.folderBase = record.folderBase
     result.recordId = sessionRecordKey(result.id, slotId)
     result.sequence = result.recordId === record.id ? record.sequence : 0
     if (result.recordId !== record.id || record.version === 1) {
       // A fork needs its own baseline before editing. Following the origin's
       // latest pointer on every reload would make an untouched tab drift when
       // another tab edits. Reuse the same media/budgeted save contract.
-      const metadata = { version: 2 as const, id: result.recordId, sessionId: result.id, slotId, sequence: 1, savedAt: record.savedAt }
+      const metadata = { version: 2 as const, id: result.recordId, sessionId: result.id, slotId, sequence: 1, savedAt: record.savedAt, folderBase: record.folderBase }
       let journalSafe = false
       try { journalSafe = writeSessionJournal(storage, metadata, restored.scene, restored.history) } catch { /* IDB may still succeed. */ }
       try { await saveSessionCheckpoint(restored.scene, metadata, store, undefined, undefined, restored.history) }

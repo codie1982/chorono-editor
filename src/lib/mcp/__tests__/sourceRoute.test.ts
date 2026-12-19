@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/mcp/route'
 import { fakeEditor } from './support/fakeEditor'
@@ -6,9 +6,15 @@ import { MCP_VERSION } from '../protocol'
 import { emptyScene, newRectLayer } from '../../defaults'
 
 vi.mock('../storage', () => ({
-  getLocalToken: async () => 'a'.repeat(64), tokenEquals: (a: string, b: string) => a === b,
+  readLocalToken: async () => 'a'.repeat(64), tokenEquals: (a: string, b: string) => a === b,
   audit: async () => {}, listProjects: async () => [], writeArtifact: vi.fn(), loadProject: vi.fn(),
 }))
+beforeEach(() => {
+  vi.stubEnv('CHORONO_DESKTOP_SESSION', 'd'.repeat(64))
+  vi.stubEnv('CHORONO_DESKTOP_HOST', '127.0.0.1:2000')
+  vi.stubEnv('CHORONO_MCP_STATE_DIR', '/test/mcp')
+  vi.stubEnv('CHORONO_MCP_PROJECT_DIR', '/test/mcp/projects')
+})
 afterEach(() => vi.unstubAllEnvs())
 const post = (body: unknown, connection?: string) => POST(new NextRequest('http://localhost:2000/api/mcp', {
   method: 'POST', headers: { host: '127.0.0.1:2000', 'Content-Type': 'application/json',

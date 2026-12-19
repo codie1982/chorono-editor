@@ -1,6 +1,7 @@
 import { Mesh, Vector3, type BufferGeometry, type Object3D } from 'three'
 import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
 import { indexedMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
+import { MeshConnectivityError } from '../modeling/poly/meshConnectivity'
 import { recoverTriangleQuads } from '../modeling/poly/triangleQuadRecovery'
 
 import { IMPORTED_RIG_VERTEX_LIMIT, IMPORTED_RIG_TRIANGLE_LIMIT } from '../modeling/organic/importedSkinSource'
@@ -25,7 +26,10 @@ export function importedMeshIn(root: Object3D | undefined, nodeId: string, meshI
 
 /** Read a bounded GLB rest topology in decoded mesh-local glTF units. Exact
  * position seams weld for picking/weights only. The original renderer stream,
- * winding, indices, UVs, imported skin and morphs remain untouched. */
+ * winding, indices, UVs, imported skin and morphs remain untouched.
+ * Unsupported connectivity returns undefined for this optional rig mode.
+ * Cache the negative result per geometry and mode just like a size rejection.
+ * Unexpected errors still propagate. */
 export function importedRigTopology(geometry: BufferGeometry, guide = false): ImportedRigTopology | undefined {
   // Previously saved Skin fingerprints use the original reconstruction.
   // Guide recovery can improve without invalidating any stored bind recipe.
@@ -65,5 +69,11 @@ function buildTopology(geometry: BufferGeometry, guide: boolean): ImportedRigTop
       { halfEdgeId: `h${start + c}`, vertexId: `v${id}`, normal: { x: normal.x, y: normal.y, z: normal.z }, uv: [0, 0] as const }
     )) }
   })
-  return faces.length ? { vertexMap, mesh: indexedMeshSnapshot(positions, faces) } : undefined
+  if (!faces.length) return undefined
+  try {
+    return { vertexMap, mesh: indexedMeshSnapshot(positions, faces) }
+  } catch (error) {
+    if (error instanceof MeshConnectivityError) return undefined
+    throw error
+  }
 }

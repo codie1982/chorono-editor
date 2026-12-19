@@ -17,7 +17,7 @@ export function useCanvasRenderer(canvasRef: RefObject<HTMLCanvasElement>, opts:
   const {
     scene, timeMs, selectedLayerId, selectedLayerIds, assets, viewportRef, viewportKey, viewportScale,
     snapEnabled, snapToGridOn, gridSize, gridVisible, gridInFront, gridColor, meshTrianglesVisible, meshUVCheckerLayerId, overrides, paramValues, dragOverrides,
-    ghostSettings, selectedTimeline, hideEditorUI,
+    ghostSettings, selectedTimeline, hideEditorUI, previewedSourceId, modelPreview,
   } = opts
 
   const [layoutRevision, setLayoutRevision] = useState(0)
@@ -48,5 +48,5 @@ export function useCanvasRenderer(canvasRef: RefObject<HTMLCanvasElement>, opts:
     return () => task.cancel()
     // opts is a call-site record; scalar/reference visual inputs are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, timeMs, selectedLayerId, selectedLayerIds, assets, snapEnabled, snapToGridOn, gridSize, gridVisible, gridInFront, gridColor, meshTrianglesVisible, meshUVCheckerLayerId, overrides, paramValues, dragOverrides, ghostSettings, selectedTimeline, hideEditorUI, viewportKey, layoutRevision, viewportRef, viewportScale, canvasRef])
+  }, [scene, timeMs, selectedLayerId, selectedLayerIds, assets, snapEnabled, snapToGridOn, gridSize, gridVisible, gridInFront, gridColor, meshTrianglesVisible, meshUVCheckerLayerId, overrides, paramValues, dragOverrides, ghostSettings, selectedTimeline, hideEditorUI, previewedSourceId, modelPreview, viewportKey, layoutRevision, viewportRef, viewportScale, canvasRef])
 }

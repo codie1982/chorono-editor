@@ -4,6 +4,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from './panelOwnerDocument'
+import { contextCommandIcon } from '../desktop/menus/DesktopMenuIcons'
 import { placeContextMenu } from './ContextMenuPlacement'
 
 // ── Menu item types ─────────────────────────────────────────────────────────
@@ -149,8 +150,6 @@ function MenuLayer({
     reportHover?.(selfHovered || selfFocused || childHovered)
   }, [selfHovered, selfFocused, childHovered, reportHover])
 
-  const cancelClose = useCallback(() => { /* no-op — kept for API */ }, [])
-  const scheduleClose = useCallback(() => { /* no-op — kept for API */ }, [])
 
   // ── Flip if the menu would clip the viewport edge ────────────────────────
   useEffect(() => {
@@ -347,7 +346,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
         }
       }}
     >
-      {'icon' in item && item.icon ? <span className="w-4 text-center">{item.icon}</span> : null}
+      <span aria-hidden="true" className="inline-flex w-4 shrink-0 justify-center">{item.icon ?? contextCommandIcon(item.label)}</span>
       <span className="flex-1 truncate">{item.label}</span>
       {item.kind === 'action' && item.shortcut
         ? <span className={`text-[11px] font-mono tabular-nums

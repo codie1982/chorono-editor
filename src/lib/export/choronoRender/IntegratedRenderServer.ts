@@ -1,6 +1,8 @@
+import { encodeVideo,videoCapabilities } from '../../../../packages/desktop/render/videoEncoder.cjs'
+import { deliveryHeader,validateMix } from './videoDelivery'
 import { execFile } from 'node:child_process'
 import { constants, createReadStream, createWriteStream } from 'node:fs'
-import { access, mkdtemp, open, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
@@ -23,7 +25,7 @@ export async function integratedRenderCapabilities(directory: string) {
   await Promise.all([access(encoderPath(directory), constants.X_OK), access(join(directory, 'importSequence.mjs'))])
   const version = (await readFile(join(directory, 'version.txt'), 'utf8')).trim()
   if (!/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)) throw new Error('Bundled Chorono Render version is invalid.')
-  return { version, encoder: process.platform === 'darwin' ? 'AVFoundation H.264' : 'FFmpeg H.264' }
+  return { version, encoder:'FFmpeg', profiles:await videoCapabilities(directory) }
 }
 
 type Sequence = { width: number; height: number; frameCount: number; directory: string }
@@ -54,8 +56,11 @@ function importSequence(runtime: string, data: object, signal: AbortSignal): Pro
  * it. Streaming owns cleanup until complete or cancelled. Exceptions release
  * storage and the job slot after the worker/native process has settled. */
 export async function finishIntegratedVideo(runtime: string, body: ReadableStream<Uint8Array>, bytes: number,
-  title: string, fps: number, disconnect: AbortSignal): Promise<Response> {
+  title: string, fps: number, disconnect: AbortSignal, header?:string): Promise<Response> {
   if (active) throw new Error('Chorono Render is finishing another video.')
+  const delivery=header===undefined?undefined:deliveryHeader(header,bytes)
+  const archiveSize=bytes-(delivery?.wavBytes??0)
+  const audio=delivery?.wavBytes?Buffer.alloc(delivery.wavBytes):undefined
   active = true
   const signal = AbortSignal.any([disconnect, AbortSignal.timeout(115_000)])
   let folder: string | undefined
@@ -66,18 +71,32 @@ export async function finishIntegratedVideo(runtime: string, body: ReadableStrea
   }
   try {
     folder = await mkdtemp(join(tmpdir(), 'chorono-render-2d-'))
-    const archive = join(folder, 'frames.zip'), video = join(folder, 'video.mp4')
+    const archive = join(folder, 'frames.zip'), video = join(folder, 'video.'+(delivery?.profile.format??'mp4'))
     let received = 0
     const input = Readable.from(body as unknown as AsyncIterable<Uint8Array>)
     await pipeline(input, new Transform({ transform(chunk: Buffer, _encoding, callback) {
+      const start=received
       received += chunk.length
       if (received > bytes) callback(new Error('PNG sequence length exceeds its declaration.'))
-      else callback(null, chunk)
+      else {
+        const length=Math.max(0,Math.min(chunk.length,archiveSize-start))
+        if(audio && length<chunk.length)chunk.copy(audio,Math.max(0,start-archiveSize),length)
+        callback(null,chunk.subarray(0,length))
+      }
     } }), createWriteStream(archive, { mode: 0o600, flags: 'wx' }), { signal })
     if (received !== bytes) throw new Error('Incomplete PNG sequence upload.')
     const asset = await importSequence(runtime, { archive, directory: folder, title, fps }, signal)
-    if (asset.width % 2 || asset.height % 2) throw new Error('MP4 requires even dimensions.')
-    try {
+    if (asset.width % 2 || asset.height % 2) throw new Error('Video requires even dimensions.')
+    if(delivery) {
+      if(asset.frameCount!==Math.max(1,Math.ceil(delivery.durationMs*fps/1000-1e-9)))throw new Error('Video and selected duration differ.')
+      const wav=audio?join(folder,'mix.wav'):undefined
+      if(audio&&wav) {
+        validateMix(audio,delivery.sampleRate!)
+        await writeFile(wav,audio,{signal,mode:0o600,flag:'wx'})
+      }
+      await encodeVideo(runtime,{...asset,imported:true,from:1,rate:String(fps),wav},video,
+        delivery.profile.format,delivery.profile,signal)
+    } else try {
       const args = process.platform === 'darwin' ? [asset.directory, video,
         String(asset.width), String(asset.height), String(fps), String(asset.frameCount)]
         : ['-nostdin', '-loglevel', 'error', '-framerate', String(fps), '-start_number', '1',
@@ -91,17 +110,34 @@ export async function finishIntegratedVideo(runtime: string, body: ReadableStrea
     }
     signal.throwIfAborted()
     const { size } = await stat(video)
-    if (size < 32 || size > maxVideoBytes) throw new Error('MP4 output is empty or exceeds the delivery size limit.')
+    if (size < 32 || size > maxVideoBytes) throw new Error('Video output is empty or exceeds the delivery size limit.')
     const file = await open(video, 'r')
-    const header = Buffer.alloc(12)
-    try { await file.read(header, 0, header.length, 0) } finally { await file.close() }
-    if (header.toString('ascii', 4, 8) !== 'ftyp') throw new Error('Encoder output is not an MP4 container.')
+    const signature = Buffer.alloc(12)
+    try { await file.read(signature, 0, signature.length, 0) } finally { await file.close() }
+    if (delivery?.profile.format==='webm'?signature.readUInt32BE(0)!==0x1a45dfa3:signature.toString('ascii',4,8)!=='ftyp')
+      throw new Error('Unexpected video container.')
     const read = createReadStream(video, { signal })
-    read.once('close', () => { void clean().catch(console.error) })
+    // Delay observable EOF until disposal so an immediate second download
+    // cannot see a busy slot belonging to a fully consumed response.
+    let disposal:Promise<void>|undefined
+    const release=()=>disposal??=clean()
+    const iterator=read[Symbol.asyncIterator]()
+    read.once('close',()=>{void release().catch(console.error)})
+    const stream=new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const item=await iterator.next()
+          if(item.done){await release();controller.close()}
+          else controller.enqueue(item.value)
+        }catch(error){await release();controller.error(error)}
+      },
+      async cancel(){read.destroy();await iterator.return?.();await release()},
+    })
     streamed = true
-    return new Response(Readable.toWeb(read) as unknown as BodyInit, { headers: {
-      'Cache-Control': 'no-store', 'Content-Type': 'video/mp4', 'Content-Length': String(size),
+    return new Response(stream, { headers: {
+      'Cache-Control': 'no-store', 'Content-Type': delivery?.profile.mime??'video/mp4', 'Content-Length': String(size),
       'X-Chorono-Frames': String(asset.frameCount),
+      'X-Chorono-Codec':delivery?.profile.codec??'h264','X-Chorono-Audio':String(delivery?.sampleRate??0),
     } })
   } finally { if (!streamed) await clean() }
 }

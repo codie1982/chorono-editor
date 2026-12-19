@@ -30,6 +30,7 @@ import {
 } from './runtime/paramResolver'
 import { hitTestSegment as hitTestSegmentLocal } from './path/pathOps'
 import { measureTextLayout } from './text/measureText'
+import { layoutTextRuns } from './text/layoutTextRuns'
 import { buildShapePath, computeShapeLength } from './render/shapeRenderer'
 import { buildGradient } from './render/buildGradient'
 import { drawPathFill } from './render/paint/drawPathFill'
@@ -43,14 +44,6 @@ import type { AssetElementMap } from './asset/visual/AssetElementMap'
 
 /** Element cache passed in from React (image / video DOM elements keyed by Asset.id). */
 export type { AssetElementMap } from './asset/visual/AssetElementMap'
-
-// ── Colour helpers ────────────────────────────────────────────────────────────
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '').padEnd(6, '0')
-  const n = parseInt(clean, 16)
-  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff]
-}
 
 // ── Gradient builder ──────────────────────────────────────────────────────────
 
@@ -439,6 +432,9 @@ export function drawVideoLayer(
 
 // ── Text renderer ─────────────────────────────────────────────────────────────
 
+/** Resolve source and timeline values before laying out top-aligned text in
+ * local pixels. The same run layout places editable glyph outlines. Stroke,
+ * fill and underlines share placements, including variable line advances. */
 export function drawText(
   ctx: CanvasRenderingContext2D,
   layer: Layer,
@@ -478,7 +474,6 @@ export function drawText(
       ?? (overrides ? resolveRenderColor(overrides, layer.id, 'text.color', color) : color))
     : overrides ? resolveRenderColor(overrides, layer.id, 'text.color', color) : color
   const font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`
-  const lines = displayText.split('\n')
   const metrics = measureTextLayout({ ...layer.text, value: resolvedValue, fontSize, letterSpacing, lineHeight })
   const blockLeft = direction === 'vertical' ? 0
     : textAlign === 'center' ? -metrics.width / 2
@@ -486,12 +481,8 @@ export function drawText(
   ctx.font = font
   ctx.textBaseline = 'top'
 
-  const lineWidth = (line: string): number => {
-    const chars = Array.from(line)
-    if (!letterSpacing) return ctx.measureText(line).width
-    return chars.reduce((sum, char) => sum + ctx.measureText(char).width, 0)
-      + Math.max(0, chars.length - 1) * letterSpacing
-  }
+  const layout = layoutTextRuns(displayText, { fontSize, letterSpacing, lineHeight, textAlign, direction, underline },
+    text => ctx.measureText(text).width)
 
   // Shadow
   if (shadow) {
@@ -505,29 +496,10 @@ export function drawText(
     target.save()
     target.font = font
     target.textBaseline = 'top'
-    const draw = (text: string, x: number, y: number) => {
+    target.textAlign = layout.align
+    for (const { text, x, y } of layout.runs) {
       if (method === 'fill') target.fillText(text, x, y)
       else target.strokeText(text, x, y)
-    }
-    if (direction === 'vertical') {
-      target.textAlign = 'center'
-      lines.forEach((line, column) => {
-        const x = (lines.length - column - 1) * fontSize * lineHeight + fontSize / 2
-        Array.from(line).forEach((char, row) => draw(char, x, row * (fontSize + letterSpacing)))
-      })
-    } else {
-      target.textAlign = 'left'
-      lines.forEach((line, row) => {
-        const width = lineWidth(line)
-        let x = blockLeft + (textAlign === 'center' ? (metrics.width - width) / 2
-          : textAlign === 'right' ? metrics.width - width : 0)
-        const y = row * fontSize * lineHeight
-        if (!letterSpacing) draw(line, x, y)
-        else Array.from(line).forEach((char) => {
-          draw(char, x, y)
-          x += target.measureText(char).width + letterSpacing
-        })
-      })
     }
     target.restore()
   }
@@ -563,20 +535,7 @@ export function drawText(
   if (shadow) ctx.shadowColor = 'transparent'
 
   // Manual underline (Canvas has no text-decoration API)
-  if (underline) {
-    if (direction === 'vertical') {
-      lines.forEach((line, column) => {
-        const x = (lines.length - column - 1) * fontSize * lineHeight
-        ctx.fillRect(x, 0, Math.max(1, fontSize / 15), Array.from(line).length * (fontSize + letterSpacing))
-      })
-    } else lines.forEach((line, row) => {
-      const width = lineWidth(line)
-      const x = blockLeft + (textAlign === 'center' ? (metrics.width - width) / 2
-        : textAlign === 'right' ? metrics.width - width : 0)
-      ctx.fillRect(x, row * fontSize * lineHeight + fontSize * 1.05,
-        width, Math.max(1, fontSize / 15))
-    })
-  }
+  for (const { x, y, width, height } of layout.underlines) ctx.fillRect(x, y, width, height)
 }
 
 // ── Layer renderer ────────────────────────────────────────────────────────────

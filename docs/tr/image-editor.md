@@ -1,5 +1,27 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
+## v0.6.3 · Klasör projesinde görsel kaydetme
+
+Image Editor'da **Save** veya ⌘S, açık görselin düzenlenebilir kaynağını ve
+önizlemesini aynı varlık kimliğiyle günceller. İlk kayıt bu kimliği oluşturur.
+**Save As…** veya ⇧⌘S yeni bir kimlik verir ve sonraki düzenleme kopyada sürer.
+Bağlı katmanlar özgün görseli kullanmaya devam eder.
+
+**Save options** ile **File** aynı komutları sunar. PNG, WebP ve sprite atlası
+çıktıları ile bağımsız `.choronoimage.json` indirmesi proje kaydından ayrıdır.
+**Exit without saving** sonrasında taslağı silmek için **Discard draft** seçilir.
+
+**Close Project** açık klasör projesini kapatır. Bağımsız görselde bekleyen
+düzenleme varsa **Save and Close** görseli ve projeyi birlikte kaydeder.
+Başarısız bir yazma işleminde taslak açık kalır. **Don’t Save** yalnızca
+kaydedilmemiş çalışmayı bırakır. **Cancel** ve **Esc** düzenlemeye döner.
+Bağlı doku ve maske düzenlemelerinde önce uygulama veya iptal adımını tamamlayın.
+Başka bir moda veya Home'a geçerken değişiklik varsa önce yerel kayıt beklenir.
+Diskteki sürüm değişmişse geçiş durur. Image, Sprite ve Texture geçişleri aynı
+belgenin görünümünü değiştirir.
+
+[Kaynak şeması, sınırlamalar ve kabul kaydı](plans/v0.6.3-editor-home-acceptance.md)
+
 ## v0.6.0 Texture F1 · Float SDR görüntü belgesi
 
 Texture Edit kütüphanesi ortak Görsel, Sprite ve Doku görünümünü açar. Sprite
@@ -40,6 +62,24 @@ seçmek etkin kare ve katmanı değiştirir. Dolu hücre, kaynak cel'inde kayıt
 işlem bulunduğunu gösterir. Kanallar yalnız tuval görünümünü değiştirir.
 Gezgin, 3D ve çıktı hattı temiz RGBA birleşimini kullanır. Prototipteki
 Yollar bölümü F1'de etkin seçime bağlanır.
+
+### Sprite süresi ve hücre işlemleri
+
+Dolu bir hücre seçin. **To** listesinden aynı katmandaki boş bir kareyi seçip
+**Copy cel** veya **Move cel** kullanın. Maske kendi karesinde kalır. **Hold**
+bir karenin kaç FPS aralığı boyunca görüneceğini belirler. 20 FPS'te 3 aralık
+150 ms sürer. Aralık sayısı kare başına 1–60, belge başına en çok 256 olur.
+Eski dosyalarda her kare bir aralık sürer. Katman ve kare kimlikleri sıralamadan
+etkilenmez. Belgedeki tek cel, sabit hızlı sprite atlasına süre kadar yazılır.
+Bu nedenle uzun süreler atlasın piksel sınırına daha erken ulaşabilir. Oyun
+karosu içe aktarma her kaynak kare için tek hücre gerektirir.
+
+MCP ve QuickJS'te aynı taslakta `stroke`, `flood`, `levels`, `gainOffsetGamma`,
+`hsl` ve `exposure` kullanılabilir. Renk düzeltmeleri F1 profili gerektirir.
+`scene.image.edit({draftId,draftRevision,edit:{kind:"setFrameDuration",frameId,ticks:3}})`
+seçili kare süresini değiştirir. Her çağrıda önceki yanıtın taslak revizyonunu
+kullanın. `scene.image.read` ile kareye göre PNG alın. Yalnızca Apply işlemi
+sahneye yazar. Ayrıntılar [araç başvurusunda](../../skills/chorono/references/media-and-output.md#editable-images-and-3d-surfaces).
 
 Katman ve tuval menüleri sağ tık veya Shift+F10 ile açılır. Esc menüyü
 kapatıp odağı çağıran denetime döndürür. Katman listesi kompozit sırasını

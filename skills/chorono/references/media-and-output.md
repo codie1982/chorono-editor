@@ -56,7 +56,7 @@ The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rot
 
 **2D key scope:** animate only the outer layer (2D position/rotation/scale/opacity and supported outer compositing fields). Internal `model3d.*` placement/camera/light fields remain available as static Properties; never key them through `Layer.key`, `Timeline.key` or keyframe tools on the main 2D Timeline. Native authoring rejects those targets. Existing saved internal tracks are preserved for round-trip/evaluation compatibility but excluded from 2D authoring views and bulk clear. The native UI now offers a shared static content detail host for Shape, Bezier Path and model placement: Layers/Explorer/viewport right-click → Edit content; shape/model viewport double-click also opens it. Path double-click keeps the existing Pen behavior. Apply is one source Undo; Cancel preserves source; any intervening source revision blocks stale Apply. This is a native UI workflow, not a new MCP tool. For model content, the native detail UI now has a private **Content Timeline**: create/select/name clips, set duration/loop/default clip, key numeric placement/camera channels, edit Keys/Curve, and Apply/Cancel. Main 2D keys are not copied there. Inspector edits with a clip selected write keys at its local playhead; lighting stays static. The first authored clip upgrades only `model3d.version` to 2; unedited v1 models stay v1. Generic patches cannot replace private clips or write their owned base channels; use Edit content. This manual UI capability is not a new MCP/script method. Never manufacture a public inner-context flag or overwrite clip JSON to bypass it. The native detail editor now supports explicit v3 part editing: SHA-256/index-bound node tree and XYZ translation, separate inspection/output cameras with orthographic presets, per-instance PBR overrides using existing embedded UV/texture slots, native skeleton/morph clip select/play/scrub/in-out/speed/loop, private node/visibility/native-time keys, up to eight shared-depth model slots, exposed typed Wire/expression inputs, turntable and assembly explode. Native-owned channels cannot gain a competing authored writer. Inspection never saves the output camera without Use view for output. Apply/Cancel remains one main Undo; a newer source revision blocks Apply. Thin instances may own only exposed input values (`model3dInputValues`), with source definitions retained. Full rig editing, external HDRI/texture import and UV authoring remain separate. These are native UI capabilities: do not invent MCP node/clip/structural mutation methods or overwrite private content JSON.
 
-The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base drag → release → free mouse height → second click; Sphere/Plane and Rectangle/Circle curves use one drag; Ellipse uses two radii. XY/XZ/YZ planes, scene units, numeric completion and Escape cancellation share one local Undo, then one main Apply. Native parametric meshes use source v4, editable meshes/stacks v5, and scenes carrying independent Shape curves v6 (modeling v1 or v2). Shape source is `model3d.shapes` version1; derived lines/cubic snapshots are not ordinary JSON caches. Curves support selection, Inspector, independent Duplicate and portable/raster output. Their initial GLB profile explicitly requires a generated surface; native curves use Classic WebGL2 and are unsupported in Player/runtime/SDK. The Curve3D profile snapshot preserves local controls and displays any increased sampling tolerance; existing sample/collision budgets still apply. See the [creation contract](../../../src/lib/model3d/modeling/creation/README.md).
+The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base drag → release → free mouse height → second click; Sphere/Plane and Rectangle/Circle curves use one drag; Ellipse uses two radii. XY/XZ/YZ planes, scene units, numeric completion and Escape cancellation share one local Undo, then one main Apply. Native parametric meshes use source v4, editable meshes/stacks v5, and scenes carrying independent Shape curves v6 (modeling v1 or v2). Shape source is `model3d.shapes` version1; derived lines/cubic snapshots are not ordinary JSON caches. Curves support selection, Inspector, independent Duplicate and portable/raster output. Their initial GLB profile explicitly requires a generated surface; native curves use Classic WebGL2 and are unsupported in Player/runtime/SDK. The Curve3D profile snapshot preserves local controls and displays any increased sampling tolerance; existing sample/collision budgets still apply. In a source checkout, see the creation contract in `src/lib/model3d/modeling/creation/README.md`.
 
 For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `transfer_model3d_mesh`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
 
@@ -112,8 +112,8 @@ or SceneAPI mutation for this record.
 Portable source keeps the editable setup. Raster, current-pose GLB and
 Character Package bake share the pose evaluator. Disconnect enabled
 incoming scene wires from outside the selected character before packaging.
-Web Player Scene rejects the live pose driver profile. See the
-[3D rig contract](../../../src/lib/model3d/rig/README.md#pose-driver).
+Web Player Scene rejects the live pose driver profile. In a source checkout, see the
+Pose Driver section of `src/lib/model3d/rig/README.md`.
 
 ### Saved IK on imported skeletons
 
@@ -132,7 +132,60 @@ Each changed edit is one Undo step. The scene source and Animation inspector
 use the same imported-chain validation and 3D pose evaluator. Edit a thin
 layer through its source owner.
 
-For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D frame through its enabled output camera to the local Chorono Render service. Poll `get_model3d_render_job` for the completed image path or failure; `cancel_model3d_render` aborts an active job. This works even when the 2D box is displaying pre-rendered media. These tools do not render the surrounding 2D motion graphics, create a video or add the output as an asset. See `docs/tr/model3d-mcp-render.md` for limits and lifecycle.
+### Desktop render layers
+
+Read the source using `get_scene`. For a 2D box, time is composition milliseconds. A standalone project 3D scene uses its scene ID as `layerId` and model-local milliseconds. For CPU PNG choose an enabled camera without changing the active camera. Supply the complete saved render settings with device `cpu` and format `png`. The Desktop queue uses the panel's environment. Older still requests for other formats or implicit GPU settings use the local Render service.
+
+```js
+const request = { layerId, cameraId, timeMs: 500, settings,
+  background: 'transparent', target: {mode:'only', instanceId},
+  passes: ['beauty','alpha','mask'] }
+```
+
+1. Call `start_model3d_render({...request,checkOnly:true})` to validate and estimate uncompressed bytes. Select an existing instance ID or use `primitiveId` for a native object. Omit target for the entire scene. Mask requires an isolated transparent model. CPU and transparent WebGL2 Toon (material or ramp profile) provide Alpha. Choose GPU with shader toon, PNG and background transparent for that path. Select CPU when WebGL2 alpha is unavailable. Alpha and Mask use coverage from the verified RGBA frame. For sequences supply fps and frameCount, or replace cameraId, timeMs and frameCount with ordered shots. Both shot endpoints are inclusive. At a shared boundary the incoming shot wins.
+2. Submit `start_model3d_render(request)` and poll `get_model3d_render_job({jobId})` from the same connection and editor. Inspect the saved still or use previewIndex with previewPass for a small display thumbnail of a delivered pass. Report missing channels or an interrupted job. Cancel active work with `cancel_model3d_render`. Desktop handles expire after one hour and are limited to 128 per broker.
+3. Read the source again before each `apply_model3d_render` and include expectedRevision and readToken. Use operation `use_render` with a zero-based index to put one frame in the unchanged source box. Use `use_sequence` without an index to bind all 2–1800 frames to the box start. The last frame holds. Optionally select a delivered `maskPass` of alpha or mask. Omit `maskJobId` for the same job. Another owned job needs a matching source, resolution, frame rate and identical camera/time per sample. Re-read before applying. Example QuickJS request `scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})`. Use `live_preview` with the current zero-based index to restore its camera. Standalone scenes have no box. Use portable editor projects or raster outputs for sequences.
+4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` for delivered Beauty, baked DOF or coverage. Coverage clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. Supply maskJobId and maskClipId for an owned mask. A visibleMask clip can mask the same job. Alpha and isolated mask require a different job. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
+5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, list, status, outputs, preview, composition, export, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
+
+### Original layer files
+
+`list_model3d_render_jobs({})` and `scene.render.list({})` return live handles owned by this client and editor for the active document. Check the latest `outputRevision` on the completed job. Each example below is a separate QuickJS host request. Replace identifiers with values from that read.
+
+```js
+scene.render.export({jobId,expectedOutputRevision:outputRevision,
+  passes:['depth','objectId'],from:0,count:1,name:'shot-data'})
+```
+
+The equivalent MCP tool is `export_model3d_layers`. The ZIP contains verified original planes, ID dictionaries where required and `layers.json`. Beauty is optional. Indices start at zero and count defaults to one. Choose a new base name. Above 30 MiB, reduce the range or use **3D Export → Show layers → Separate layer files**. The folder picker accepts an inclusive one-based range. Keep linear channels as little-endian floats and IDs as unsigned 32-bit integers. Image Editor copies are display PNGs.
+
+```js
+scene.render.edit({jobId,expectedOutputRevision:outputRevision,operation:'batch',edits:[
+  {operation:'edit_clip',clipId,focus:{distance:3,radius:8,protectEdges:true}},
+  {operation:'edit_clip',clipId,opacity:0.85}
+]})
+```
+
+Use `apply_model3d_render` for the native equivalent. A batch validates up to 32 add, edit or remove operations against one output and publishes once. A stale revision, an unavailable range or an invalid mask rejects the whole update. Focus requires Beauty and retained Depth. Use `clearFocus:true` to restore the original. A clip edit only changes the Export composition.
+
+### Inspecting CPU data
+
+Use `passes:['beauty','objectId','materialId','visibleMask','depth','normal']` with
+`target:{mode:'visible',instanceId:'primary'}` to keep occluders in a CPU scene.
+A primitive uses `primitiveId` instead of `instanceId`. Omit both the visible
+target and visibleMask when only surface data is needed. Use the same
+connection for `get_model3d_render_job` or the equivalent QuickJS operation.
+
+```js
+scene.render.preview({jobId,previewIndex:0,previewPass:'depth',pixel:{x:48,y:30}})
+```
+
+Pixel coordinates start at the top left of the full image. Read `pixel.value`
+and `pixel.unit` for axial depth in scene units, signed world-space XYZ, or
+coverage. For ID passes, `pixel.identity` gives instance and node, followed by
+slot for materialId. Zero denotes an empty sample. Colors are only previews.
+Depth, Normal and IDs cannot be inserted as color clips. Portable PNG
+sequences retain only their original coverage channels.
 
 ## Save and export
 
@@ -141,11 +194,11 @@ For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D fr
 | Editable portable project | `save_project`; local blob media is embedded and the scene remains editable |
 | Reopen existing work | `list_projects`, then `load_project` by project name |
 | Clean frame for inspection | `render_preview`; returns actual PNG image content |
-| Final 3D scene frame | `start_model3d_render`, then `get_model3d_render_job`; PNG/JPEG/WebP from Chorono Render |
+| 3D frames and layers | `start_model3d_render`, `get_model3d_render_job`, then `apply_model3d_render` |
 | Runtime playback data | `export_runtime`; preserves visual layers/visibility, embedded assets, timelines, parameters, wires, state machines and initial state. Physics ownership/recipes stay source-only because committed bake playback is carried by ordinary tracks. Inspect optimization and validation diagnostics. |
 | Vector still | `export_svg`; report unsupported-feature/export warnings |
 | Frame sequence | `export_sequence`; ZIP of images, bounded workload, no audio |
-| Preferred final 2D output | `render_2d` with `backend:'auto'`; writes PNG or integrated MP4 in the installed editor, with PNG-sequence fallback |
+| Preferred final 2D output | `render_2d` with `backend:'auto'`; legacy auto delivery supports ZIP recovery. See [explicit profiles](#delivery-profiles) |
 | Audio preview | `render_audio_preview`; real stereo PCM WAV plus peak/RMS/clipping, up to 10 seconds |
 | Audio mix | `export_audio`; stereo PCM WAV with gain automation, fades, pan and master gain, up to 120 seconds / 24 MB |
 
@@ -160,13 +213,75 @@ quality. Cancellation may keep a non-abortable encoder, renderer or consumer
 active until it actually settles; the resource panel shows pending/protected and
 failed-cleanup state. Legacy raw output helpers do not manage caller retention.
 
-MCP file output is bounded to 300 frames, 4 MP per delivered frame and 24 MiB. A 10-second sequence at 30 FPS reaches 300 frames. `render_2d` uses the bundled macOS encoder for MP4 when available. A rejected encode produces a PNG-sequence ZIP and a warning. Web editors paired with the older companion can transfer PNG frames there for finishing. Use `backend:'builtin'` to request local PNG or ZIP directly. `profile:'final-high'` draws at twice the output width and height before downsampling. For a fixed output from a state-machine scene, select `timelineIds`. Audio mixdown is a separate WAV operation.
+### Portable 3D sequences
+
+After `use_sequence`, use **File → Save Scene JSON** in Desktop to keep the
+editable model, its motion and the indexed PNG data together. A local editor
+save accepts up to 32 MiB per indexed sequence within a 64 MiB JSON file.
+Base64 and edit history count toward the file size. Other imported Blob
+assets keep their 16 MiB limit. Keep an editable source copy before binding
+a long sequence. A large embedded file can exceed the MCP scene limit
+(32 Mi characters) on `get_scene` or `validate_scene`. Report that limitation.
+Never reuse a previous write token. Read-only `render_preview` and explicit
+`render_2d` video delivery can still run without transferring the scene.
+
+### Delivery profiles
+
+For Desktop 2D video, use the following request to measure the selected
+output path on temporary samples. Remove `measurePerformance` for an
+allocation-free plan. Remove both flags to save a verified movie in exports.
+
+```json
+{"intent":"video","container":"mp4","codec":"h264","encodingMethod":"saved","fps":24,"previewOnly":true,"measurePerformance":true}
+```
+
+`saved` keeps a verified PNG prefix across retries. To repair a visually
+incorrect image pass `repairFromFrame` (one-based) on a saved delivery.
+`direct` streams one RGBA frame at a time without recovery PNGs. An
+interruption requires encoding the range again. File delivery accepts up to
+600 seconds, 120 fps and even dimensions from 32 through 4096. It returns
+file metadata without inline video data. Use a client timeout appropriate for
+the scene. Sample times include encoder startup, overlap in direct mode and
+exclude new 3D source renders. Estimates are approximate. Neither method
+applies to a retained 3D job or PNG ZIP. QuickJS cannot write movies.
+
+Legacy inline MCP output is bounded to 300 frames, 4,194,304 pixels per frame and 24 MiB.
+Large explicit desktop movies send one PNG at a time to the integrated encoder.
+This does not raise the 24 MiB final movie limit. PNG archives and retained
+render inputs keep their existing archive limits. No transport flag is needed.
+Use an unused basename. The return value includes the exported path. Omitting
+all new fields preserves legacy auto delivery with PNG archive recovery.
+
+```json
+{"intent":"video","container":"mov","codec":"hevc","includeAudio":true,"sampleRate":48000,"startTimeMs":2000,"endTimeMs":5000,"fps":24,"name":"shot-02"}
+```
+
+Send this to `render_2d` for an authored two-channel mix and 72 pictures in
+[2000, 5000) ms. For state machines pass explicit `timelineIds`. MP4 and MOV
+accept `h264` or `hevc` and AAC at 44100 or 48000 Hz. WebM uses `vp9` and
+48 kHz Opus. Select `quality` (compact, balanced, high) or `bitrateKbps`
+(100–100000). Explicit profiles fail if unavailable. Choose
+`container:"png-sequence"` without video or audio options for a ZIP.
+Keep embedded video sound muted and author audio layers separately.
+Silence fails an explicit audio request. `export_audio` still delivers WAV.
+The end time is exclusive. For an exact movie end, choose a duration of
+an integer number of frames. Check `warnings` for extra picture time at
+constant FPS. Audio covers only the requested interval.
+
+To use retained 3D frames, send `intent:"video"`, `renderJobIds` (owned
+job handles, including masks), `expectedOutputRevision` from the most
+recent status read, and `renderSource` set to original, layer or composition.
+For layer delivery set `renderClipId` from the first job. The first job sets
+dimensions. The saved composition sets timing except for original delivery.
+Use output-clock milliseconds starting on a frame boundary. Omit 2D controls
+and audio. A box in a 2D scene can instead be included with the scene mix.
+These are MCP file operations. QuickJS edits clips and cannot run an encoder.
 
 ## Editable audio clips
 
 `import_asset` places audio in the requested/current timeline at `startMs` or the current playhead. `add_audio_clip` reuses an existing audio asset. Keep the returned clip id. An audio layer is one non-destructive clip: layer `startMs/endMs` are placement; `audio.startOffsetMs` is source-in. New clips have `audio.timelineId`; legacy clips without ownership are project audio.
 
-Use `move_audio_clip`, `trim_audio_clip`, `split_audio_clip`, `set_audio_gain`, `set_audio_fades` and `patch_audio_clip`. Discover their exact schemas with `get_capabilities({toolName:...})` and use `batch_actions` in the standard catalog, or direct tools when the legacy profile advertises them. These share native editor commands and undo. Never use generic layer stretching for an audio trim. A left trim advances source-in; move preserves source-in; split shares the asset and preserves gain/fade continuity. Explicit timeline clones share existing objects/clips like visual layers; duplicate a clip for independent settings.
+Use `move_audio_clip`, `trim_audio_clip`, `split_audio_clip`, `set_audio_gain`, `set_audio_fades` and `patch_audio_clip`. Discover their exact schemas with `get_capabilities({toolName:...})` and choose direct calls or one atomic `batch_actions` edit in either profile. These share native editor commands and undo. Never use generic layer stretching for an audio trim. A left trim advances source-in; move preserves source-in; split shares the asset and preserves gain/fade continuity. Explicit timeline clones share existing objects/clips like visual layers; duplicate a clip for independent settings.
 
 Inside a procedural script, `scene.audioClip(assetId,{timelineId,startMs,name})` reuses an imported asset. Layer handles expose `audioGain(gainDb,{timeMs,timelineId})`, `audioFades({fadeInMs,fadeOutMs})`, `moveAudio(startMs,options)`, `trimAudio({startMs,endMs},options)` and `splitAudio(timeMs,options)`. The split returns the right-hand handle; all use the same native audio commands. Read signatures before calling and supply a key time for animated gain. File import and WAV rendering remain separate MCP operations.
 
@@ -174,9 +289,8 @@ Gain is linear in project data (`audio.volume`, 0..4); use `set_audio_gain` for 
 
 `get_audio_state` reports actual live sources, decode failures and meters. `render_audio_preview` creates a playable WAV and measured levels; a PNG or `evaluate_frame` cannot verify sound. Specify `timelineIds` for deterministic state-machine previews. After editing, listen to representative WAVs, check clip timing and measured gain, then save the portable project. `normalize_audio_clip` measures the trimmed source peak (default -1 dBFS) and adjusts static gain; remove gain automation first. `set_audio_master` saves master gain/mute. WAV warnings report output clipping or silence. Runtime JSON is not a mixed soundtrack.
 
-Normalization is a standalone editor measurement, not a batchable native
-mutation: `normalize_audio_clip` reports `callableInBatch:false` and is directly
-advertised only in the legacy catalog. Do not place it inside `batch_actions`
+Both catalogs advertise the standalone measurement `normalize_audio_clip`.
+It reports `callableInBatch:false`. Do not place it inside `batch_actions`
 or invent a script peak-measurement method. Other native clip edits still use
 the discovered batchable commands described above.
 
@@ -216,7 +330,7 @@ report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell|uvwMap`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|optimize|shell|uvwMap`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -382,3 +496,270 @@ native posed geometry and reports that it omits native skeleton/weight/target
 assets. No new keyframe engine, DQ, brush, IK or Player/runtime support is claimed.
 
 The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. Use the direct inspect and set MCP tools described above when authoring this binding with MCP.
+
+## Editable images and 3D surfaces
+
+Use one connection for a private draft. `open_image_document({assetId})` reads a scene image or sheet. Omit assetId to create a new document with optional name, width and height. If the editor has a manual draft, leave it untouched. Keep the returned draftId and draftRevision. Opening, editing, discarding and applying each require fresh source authorization. `get_image_document({draftId,preview:true})` reads layer IDs, frames and PNG bytes. Read and edit previews are limited to 4 MiB.
+
+Send `edit_image_document({draftId,draftRevision,edit})` with a kind from its schema. A mask belongs to the layer ID through a reorder. Fill without selection covers the canvas. Use document pixels from the top left for rectangle corners, lasso points or the Magic Wand seed. Tolerance is 0–255 on the active cel. Empty selections fail. Moves and copies clip at the canvas. Preview a proposed operation with previewOnly before committing it. Undo and redo advance draftRevision. A successful `apply_image_document` closes the draft and creates one scene undo. Use mode save to replace the same asset for all consumers, or saveAs to make a separate asset. A changed source blocks Apply. Use `discard_image_document` to drop the private history. Closing the document or 15 minutes of inactivity also releases it.
+
+Use stroke with layerId, frameId, hex color, local size and points such as `[{x:4,y:5,pressure:0.8}]`. Set erase or mask explicitly. Flood takes a document seed and tolerance. Levels and gainOffsetGamma take params and channel (0 RGB, 1 red, 2 green, 3 blue). Exposure and hsl use their own params. Corrections affect the layer across frames in the float profile. Omit effectId to append or pass its ID to update. Use get_capabilities for ranges.
+
+Read frameInfo and layer cels. The cel address is the layer/frame pair. Use copyCel or moveCel with layerId, from and destination frameId. An occupied cell requires replace:true. Masks stay with their frames. Use addFrame, moveFrame, removeFrame, setFps or setFrameDuration. A hold of three ticks at 20 FPS lasts 150 ms. Holds take 1–60 ticks and the document accepts 256 ticks total. A sheet repeats held cells for fixed-rate playback. The 8192 px and 16 megapixel limits still apply. Tile import needs one tick per frame.
+
+Read `get_model3d_uv` with ownerId and native objectId. Inspect page-local face, island, edge and corner IDs. Supply preview for mark, clear, cut, pin, unwrap, relax, tile, policy or pack. Use tile to register a UDIM resolution. Policy replaces the specified faces' locks. Preview pack with faceIds, resolution [width,height], gap and border in pixels. targetTiles must be registered. Fit may reduce density. Inspect fixed islands, transfers, clearances, overlap and density in object-local units. Request qualityResolution for a separate measurement. Packing and quality reports support meshes of up to 512 faces. Repeat the exact operation as edit in `edit_model3d_uv` with channelId and fingerprint. Changes to the evaluated rest mesh or channel invalidate the preview. Select up to 512 faces per solve. Use UV Editor for imported meshes.
+
+Use `get_model3d_material` with ownerId and instanceId (primary or @primitive). Select the exact nodeId and slotId and read again. Check users, texture IDs, typed graph ports, assetRevision, materialId and shaderReport. Send `edit_model3d_material` with that address, revision, materialId and a closed edit. Use unique before changing one shared slot. Re-read IDs after assigning. Cycle and incompatible port errors leave the graph unchanged. Use kind cartoonFilm for a hard two-band Cel surface. Choose CPU, Toon and PNG in Render Settings. Render Settings shows the selected slot family and the effective output. Edit Material Output returns to this slot. The GPU profile selector does not change CPU bands. The experimental GPU import and ordinary GLB viewers cannot reproduce the CPU override. Check an actual rendered frame. Keep a source Unlit surface unchanged unless the user requests lighting.
+
+Read `get_model3d_texture` with ownerId and assignment, for example `{kind:"primitive",objectId:"Low",slotId:"base"}`. Imported slots require the exact instanceId, nodeId, meshId, slotId and revision. Create a set with `edit_model3d_texture` using `edit:{kind:"create",uvChannelId,resolution:[512,512]}`. Add a layer with `{kind:"addLayer",port:"map",name:"Ink"}`. Omit fill for painting. Request inspect:true for evaluated face triangles and source choices at time zero. Preview edits via the read tool with preview and port. Its PNG shows the layer stack without external image inputs or lighting. Read each UDIM tile to check seams.
+
+Use faceMask with exact faceIds before restricted strokes. Faces sharing texels with excluded faces require separate UVs. Alternatively use paintMask with scalar value and edit it with mask:true. Explicitly clearMask to replace a mask. A stroke takes layerId, value, diameter in texels and [u,v,pressure] points local to the tile with V up. Surface takes frame dimensions, an inspection camera and screen [x,y,pressure] in CSS pixels from the top left. It projects onto visible UV patches. Use patchLayer for enabled, opacity or blend.
+
+For normal and AO select a different high mesh by its returned sourceId (sources[].id). Use startBake with mode normal or ao, sourceId, resolution, tile, nonnegative outward and inward cage distances in evaluated scene units and a positive aoRadius for AO only. One job per document expires in ten minutes. The longest requested side is 4096 px, subject to memory and work budgets. Read with jobId and includePreview:true. Inspect preview.map and preview.diagnostics (base64 PNG), counts and state. Use applyBake with jobId when ready. Partial coverage needs allowPartial:true. Use cancelBake for failed, stale or unwanted results. The old image stays bound until successful Apply. These commands use the same ownerId and assignment and a fresh source read for every write.
+
+QuickJS offers scene.image.open/read/edit/apply/discard, scene.uv.read/edit, scene.texture.read/edit and scene.material.read/edit. Use one method per script and omit transport fields. Inspect pendingOperation on a dry run and use the plan token to commit. Returned data is available to the caller after the script finishes.
+
+## Desktop format and range checks
+
+Use `export_2d({format:'dotlottie',timelineId:'intro',workArea:true,previewOnly:true})` to run the desktop converter without writing. Inspect `supported`, `losses`, `requirements`, `warnings` and exact `bytes` on success. Remove `previewOnly` to write a new file under exports, up to 24 MiB. Unsupported conversions fail before publishing. Keep the editable project separately.
+
+- `lottie` writes vector Lottie JSON. `dotlottie` writes a v2 archive. `after-effects` writes JSON for Chorono Bridge. These formats use one timeline and optional work area. Specify the timeline for a state-machine scene.
+- `html` embeds a scene and loads the runtime from a CDN. `web-player-json` includes playback requirements. Both use the whole project. Omit timeline and work-area options. Export mixed audio separately.
+- `export_sequence({startTimeMs:2000,endTimeMs:5000,fps:24,previewOnly:true})` plans 72 samples from 2000 through 4958.333 ms. The end is exclusive. The same options apply to `render_2d` with `intent:'video'`. Check `totalRawBytes` (RGBA8 images plus optional stereo WAV) and set `maxRawBytes` to cap work before sampling. The compressed size is measured during encoding. Local delivery allows 300 frames, 4,194,304 pixels per frame and 24 MiB per file. File writes are MCP operations outside QuickJS.
+
+CPU accepts ao with ao:{radius:1,samples:16}. White means fully open. Lit PBR
+also accepts specular and reflection (direct and uniform environment linear
+RGB already in Beauty). No reflected scene geometry. Add dof with
+focus:{distance:3,radius:6,protectEdges:true} for a separate RGBA color layer.
+Choose depth explicitly to refocus a Beauty clip later via edit_clip and focus
+or clearFocus:true. Distance uses axial scene units and radius is 1–24 px.
+The filter cannot restore hidden surfaces. Use the same fields in scene.render.
+
+### Mesh Optimize and CPU Toon regions
+
+After a fresh scene read, use `scene.model.stack({layerId,objectId,edit:{kind:"add",type:"optimize",id:"lod"}})`
+or `edit_model3d_modifier_stack`. Run one host operation per script. On the next
+authorized edit use `{kind:"update",id:"lod",settings:{mode:"percent",target:60,error:0.04}}`.
+Percent means remaining triangles. Count is an integer in 1…N. Read
+`JSON.parse(result.content).optimizations` from `get_model3d_mesh` or
+`scene.model.mesh({ownerId:layerId,objectId})`. Check actual count and stop
+reason. For selected polygons capture faceIds and inputFingerprint together
+at 100 percent. Keep Optimize before Skin. Apply Through bakes triangles.
+The 8192-triangle editable profile does not accept dense buffers. For a large
+self-contained GLB use the Desktop 3D gallery's Optimize and Import GLB.
+Keep the original for every LOD. Standard MCP import budgets still apply.
+
+Use `scene.material.edit` with the current slot address, materialId and
+assetRevision. A surface patch may supply `toon:{family:"celToon",bands:3,threshold:0.37,stops:[0.72],keyGain:1,fillGain:0.8,castShadow:true,receiveShadow:true,view:"lighting"}`.
+Set bands minus two additional strictly increasing stops. Read back the slot.
+CPU views are base, normal, lighting, contour, mask and composite. Restore
+composite before final output. For a painted region send the complete
+`region:{source:"paint",marks:[{u:0.4,v:0.5,radius:0.05,value:1}],palette:["#e8ae92"],amount:0.3,ink:0.2,threshold:0.37,shadow:"#787083",light:"#ffffff"}`.
+Marks use normalized GLB UV0. Last stamp wins. A value of zero protects eyes
+or brows. Source occlusion needs a bound linear red channel. Null removes
+the region. Use CPU Toon PNG to inspect. Ordinary GLB viewers, GPU preview,
+Timeline, Wire and state actions cannot reproduce or drive these static controls.
+
+For a local Desktop GPU capture, choose `device:"gpu"`, `shader:"toon"`,
+`toonProfile:"linear"` and material `view:"composite"`. Linear v5 uses
+the frozen per-slot ramp, key and fill gains, cast and receive permissions,
+directional face mask and painted palette. Geometry edges and regional ink
+require WebGL2 floating-point render targets. Use CPU for blended contours,
+conflicting shadow flags on a single grouped mesh, diagnostics, and Diffuse
+GI planes. Probe Toon GI remains separate. An external GLB service does
+not bind the Editor's slot overrides. No new timeline parameter is required.
+
+### Character delivery
+
+Use `export_model3d_character({ownerId, instanceId, assetRevision, rate:24})`
+or `scene.model.package` for a full dependency check, bake and reopen.
+Inspect warnings, excludedTracks, dependencies, poses and clips. Resolve
+missing assets, outside wires or moving contact props before retrying.
+The isolated package omits surrounding actors, placement and cameras.
+Use write:true and a fresh name only for requested output. Report the path
+and SHA-256. The broker caps transfer at 32 MiB. Use the native package
+writer for larger results. Preview live 2D links in the editor. Bake their
+XY before switching to rendered media. Live cuts and followers require
+editor rendering and do not add Web Player support.
+
+### Toon edges and film effects
+
+For a CPU Toon shot read the addressed material slot first. Preserve its existing
+surface settings in a surface edit. Set a positive outline width and use
+`view:"composite"`. The optional `toon.edges` object has this complete shape.
+
+```js
+{ version:1, silhouette:true, depth:true, normal:true, depthPercent:1, normalDegrees:45 }
+```
+
+Depth is relative camera Z (0–100 percent). Normal is the geometric crease
+angle (0–180 degrees). These controls do not use the display Normal pass.
+Use contour view to inspect edges, then return to composite. Leave edges
+absent to keep the previous profile. WebGL2 Toon profile geometry also binds per-slot edges on compatible opaque or masked materials.
+
+For post-render editing request CPU Toon PNG passes `["beauty","clean","outline"]`.
+Use a new source read before each write. Add only Beauty to the composition,
+then edit its returned clip with the new output revision. Example host request
+
+```js
+scene.render.edit({jobId,expectedOutputRevision,operation:"edit_clip",clipId,
+  ink:{opacity:.55,color:"#512a48"}})
+```
+
+Opacity zero gives the clean surface. Omit color to retain the original hue.
+Use `clearInk:true` in place of ink to undo the override. Use Clean and
+Outline individually for inspection or delivery. Showing Outline over Beauty
+applies ink twice. These extra layers use 16 bytes/pixel each before encoding.
+
+For editable 2D finishing use `edit_2d_effect_stack` on a flat visual layer or
+pass the same operation to `scene.get(layerId).editEffect(operation)`.
+
+```js
+scene.get(layerId).editEffect({kind:"add",id:"keyLight",type:"filmLight",
+  params:{sourceId:guideId,gain:.6,spanX:.12,spanY:.2,color:"#ffc97a"}})
+```
+
+Use an existing visual anchor for guideId, including a joint follower, or omit
+sourceId for a fixed point. The effect receives light on the edited surface.
+Use contact with a dark tint for a ground shadow. Other rows are filmGrade,
+filmVignette, filmOutline (alpha) and filmLines (luma, alpha or both).
+Avoid a second outline on an already inked render. Grade and light first,
+then add lines. Inspect the chosen times with render_preview. Deliver raster
+frames for clients without these plug-ins.
+
+### Directional face shadows, temporal ink and indirect light
+
+For an imported slot in the material workspace, follow the slot and open
+Face Shadow SDF → Edit masks → Find UV islands. Choose an island or the
+minimum head weight, then preview protection. Gold cells lose face shading,
+including any shared with the selected island. Gray protection is retained.
+Use protection limits the draft brush. Apply masks commits the change.
+Cancel preview or cancel the mask draft to discard it. The UV analysis is
+local to the Editor. MCP and Script can read or replace the resulting
+version 1 protection mask through the material API. They cannot open the
+interactive picker or infer a character's anatomical regions.
+
+Use `get_model3d_material` or `scene.material.read` to inspect the current
+slot first. In a surface edit set `toon.family` to `celToon`. Preserve the
+other fields. Use `toon.face:null` to disable face shading. A four-texel
+test pattern for one rigid surface is shown below.
+
+```js
+const face = {
+  version:1, encoding:"directional-sdf-texel", headId:"@surface", keyId:"@key",
+  right:[1,0,0], forward:[0,0,1], amount:1, rangeTexels:16, softnessTexels:1,
+  size:4, faceMask:"ffff", protectMask:"0000",
+  directions:[{degrees:-180,mask:"0000"},{degrees:-90,mask:"cccc"},
+              {degrees:0,mask:"ffff"},{degrees:90,mask:"3333"}]
+}
+```
+
+Replace the pattern with authored UV0 masks. For a rig supply a stable head
+node ID on that instance. The light must be directional. Use an unambiguous
+key or a resolved light ID. White means face area, protected area or light
+depending on the map. Encode rows from top left, four bits per lowercase
+hex digit, high bit first. The square side must be a multiple of four from
+4 to 1024. Supply 3–32 increasing yaw angles in [−180°,180°) with every gap
+under 180°, including the seam. Distances are in mask texels. CPU creates
+signed distances during capture. Check the head and the eyes at multiple
+times before requesting a long sequence.
+
+Desktop CPU Toon accepts the following fields in a complete render request.
+Use the current scene's layer, camera and full saved settings. For a host
+script call one method per invocation. Run a dry plan and apply its plan ID
+with the returned revision and token. The same input works with
+`start_model3d_render` and `checkOnly:true` for MCP preflight.
+
+```js
+scene.render.capabilities({
+  layerId, cameraId, timeMs:0, frameCount:8, fps:24, background:"transparent",
+  settings:{...savedSettings, device:"cpu", shader:"toon", format:"png", samples:8,
+    history:{version:1,method:"ink-coverage",weight:0.6,relativeDepth:0.01,normalDegrees:20},
+    toonGI:{enabled:true,quality:"reference",strength:1,
+      reference:{samples:8,seed:0,maxDistance:10,saturation:1,shadowMix:0.5}}},
+  passes:["beauty","clean","outline","indirectDiffuse"]
+})
+```
+
+For local CPU Toon PNG, add the following complete optional `settings.toonFinish`
+object to the saved settings before preflight. The finish is frozen for each job.
+
+```js
+{ version:1, look:"authored", shadowWidthPx:1.5, outline:true,
+  normalBlend:0, terminator:false, giSamples:8, denoise:0.8,
+  giHistory:0, compactBeauty:false }
+```
+
+Use 1–2 output pixels for the shadow transition. The `studio` look overrides
+face controls and key shadows for this job. Denoising only runs with `gi`.
+Omit `toonGI` when using Diffuse GI. Temporal GI also requires `history`.
+Changing to GPU clears CPU finish and stroke history. The local CPU finish
+is unavailable on Render Server. For explicit face keys use the authored
+directional key ID. The frozen capture resolves it to a native light ID.
+
+After preflight use `scene.render.start` with the same request in a fresh
+script. A cut, including one with the same camera, starts empty history.
+Depth tolerance 0.01 means 1%. Omit history for independent frames. Choose
+at least two samples and at most 4,194,304 pixels. A single still starts
+empty. In this profile indirectDiffuse is 12 bytes per pixel of linear,
+premultiplied RGB before gain. Inspect or export it separately. Beauty
+already contains the final contribution. Reference accepts exactly one
+directional key and strength 0–4. For probe lighting use eco, balanced
+or high with strength 0.1–12 and omit the reference object. WebGL2 Toon
+supports probes with ramp and geometry. It cannot deliver this raw pass.
+Live viewport, Player and ordinary GLB viewers cannot reproduce the final
+CPU shading. Deliver rendered frames where exact appearance matters.
+
+### Desktop CPU Diffuse GI and face diagnostics
+
+Use the current camera and complete settings for the selected layer. Leave out
+the editor-only giPreferences and any toonGI block when requesting Diffuse.
+Inspect the effective profile and supported passes before starting a job.
+Use a separate dry run and plan application for each QuickJS operation.
+
+```js
+const { giPreferences, toonGI, history, ...base } = savedSettings
+const request = {
+  layerId, cameraId, timeMs: 0, frameCount: 8, fps: 24, background: "transparent",
+  settings: { ...base, device: "cpu", shader: "toon", format: "png", samples: 8,
+    gi: { version: 1, enabled: true, bounces: 2, intensity: 1,
+          colorBleed: 1, toonCap: 0.15, seed: 42 } },
+  passes: ["beauty", "directBeautyLinear", "diffuseGiRaw", "diffuseGiApplied",
+           "giEligibleCoverage", "giDepthMean", "faceShadow"]
+}
+scene.render.capabilities(request)
+```
+
+Use `start_model3d_render` with `checkOnly:true` for the same check over MCP.
+Then use `scene.render.start` or submit without checkOnly. Poll the same job.
+Direct plus applied gives linear premultiplied Beauty. Never add raw GI to
+Beauty. Inspect native float planes separately. The gain is 0–3, color bleed
+0–1, Toon luminance cap 0–2, path length 1–4 and seed an unsigned 32-bit
+integer. The indirect path uses the camera sample count. For CPU PBR omit
+faceShadow and use the canonical cap 0.15. The face plane is zero outside
+the affected mask. Use CPU Cel Toon with UV0 and an active directional key.
+GPU Diffuse, nonzero blended surfaces, live playback of final CPU shading
+and keyframing the job options are unsupported. Keep Probe and Reference
+requests on toonGI. A server needs an explicit matching capability before upload.
+
+In Material Output, edit the face masks as a draft. Brush, Eraser, Undo stroke
+and Redo act on that mask. The optional island lock follows four-connected
+white texels of the face region. Apply publishes the draft. Cancel discards it.
+
+Desktop render preflight can return `capacity` from both `start_model3d_render`
+with `checkOnly:true` and `scene.render.capabilities`. Compare
+`estimatedUncompressedBytes` with `maxOutputBytes`. The source allowance
+`maxSourceBytes` shares that disk. Never add the values or send them back
+as settings. Pressure is normal, elevated or critical. At critical pressure
+Desktop waits between frames for up to one minute. Free memory before retrying
+the saved job. Older hosts can omit capacity. Copy an entire project folder
+to preserve hash-addressed GLBs and PNGs.
+
+### Model instance capacity
+
+Use `get_scene.modelCapacity` in the paired session or `scene.model.limits()`
+in QuickJS. The result contains `storedInstances`, `activeInstances` and
+`profile`. A scene stores up to 48 instances across profiles. Standard,
+Medium and Studio evaluate up to 8, 24 and 48 respectively. Above the
+active limit, preserve the project and switch profiles before rendering.
+Other GLB, texture and memory limits still apply.

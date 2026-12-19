@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { chooseCommand, saveProject, smokePort } from './smoke.mjs'
+import { chooseCommand, saveProject, smokePort, smokeProfileArgs } from './smoke.mjs'
 import { armLoopGlb } from './fixtures/arm-loop-glb.mjs'
 
 const output = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? fileURLToPath(new URL('../../build/desktop/', import.meta.url))
@@ -53,14 +53,15 @@ async function settingsAndDock(application, page, viewport, profile) {
   await page.locator('[data-dock-tab="physicsSimulations"]').waitFor()
   await chooseCommand(page, 'Window', 'Settings…')
   const settings = page.getByRole('dialog', { name: 'Settings' })
-  await settings.getByRole('tab', { name: 'Viewport' }).waitFor()
-  assert.equal(await settings.getByRole('checkbox', { name: 'Show motion path' }).isChecked(), true)
-  const snapping = settings.getByRole('checkbox', { name: 'Enable snapping' })
+  await settings.getByRole('tab', { name: 'Viewport' }).click()
+  assert.equal(await settings.locator('#settings-2d-motion-path').isChecked(), true)
+  await settings.getByRole('tab', { name: 'Snap & Grid' }).click()
+  const snapping = settings.locator('#settings-snap-enabled')
   await snapping.uncheck()
   assert.equal(await snapping.isChecked(), false)
-  await settings.getByRole('tab', { name: 'Workspace' }).click()
+  await settings.getByRole('tab', { name: 'Layout' }).click()
   await settings.getByRole('button', { name: 'Reset Panel Layout' }).click()
-  await settings.getByRole('tab', { name: 'Projects' }).click()
+  await settings.getByRole('tab', { name: 'Files & Backup' }).click()
   const defaultFolder = await realpath(await mkdtemp(join(profile, 'pref-project-folder-')))
   await application.evaluate(({ dialog }, path) => {
     const open = dialog.showOpenDialog
@@ -73,10 +74,10 @@ async function settingsAndDock(application, page, viewport, profile) {
   await settings.getByText(defaultFolder, { exact: true }).waitFor()
   await settings.getByRole('tab', { name: 'Shortcuts' }).click()
   await settings.getByText('Cut Layers', { exact: true }).waitFor()
-  await settings.getByRole('tab', { name: 'Viewport' }).click()
+  await settings.getByRole('tab', { name: 'Snap & Grid' }).click()
   await snapping.uncheck()
   await page.screenshot({ path: join(output, 'qa-settings.png') })
-  await settings.getByRole('button', { name: 'Done' }).click()
+  await settings.getByRole('button', { name: 'Close' }).click()
   assert.equal(await page.locator('[data-dock-tab="physicsSimulations"]').count(), 0)
   const gear = viewport.getByRole('button', { name: 'View options' })
   await gear.click()
@@ -269,6 +270,11 @@ async function exerciseResizeAndAppearance(page, viewport, select, save) {
 
   const appearance = page.getByRole('complementary', { name: 'Quick appearance' })
   await appearance.getByRole('heading', { name: 'Shape Appearance' }).waitFor()
+  await appearance.getByLabel('Fill type').selectOption('radial')
+  assert.ok(await appearance.locator('.quick-appearance-fields').evaluate(element =>
+    element.scrollWidth <= element.clientWidth + 1 && [...element.querySelectorAll('select,input,button')].every(child =>
+      child.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1)))
+  await chooseCommand(page, 'Edit', 'Undo')
   await appearance.getByLabel('Fill type').selectOption('gradient')
   const gradient = viewport.getByTestId('gradient-angle-handle')
   const start = await point(gradient), center = await point(pivot)
@@ -319,7 +325,12 @@ async function exerciseResizeAndAppearance(page, viewport, select, save) {
 
   await select('Resize card')
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
-  await page.getByRole('button', { name: 'Create Mesh2D from closed shape' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Create Mesh2D from closed shape' }).count(), 0)
+  const topLeft = await point(nw), bottomRight = await point(se)
+  await page.mouse.click(topLeft.x + (bottomRight.x - topLeft.x) * 0.3,
+    topLeft.y + (bottomRight.y - topLeft.y) * 0.3, { button: 'right' })
+  await page.getByRole('menuitem', { name: 'Convert', exact: true }).hover()
+  await page.getByRole('menuitem', { name: 'Convert 2D Mesh', exact: true }).click()
   await appearance.getByRole('heading', { name: 'Mesh Appearance' }).waitFor()
   const meshTexture = appearance.getByRole('region', { name: 'Mesh texture' })
   assert.equal(await meshTexture.count(), 0)
@@ -342,8 +353,9 @@ async function exerciseResizeAndAppearance(page, viewport, select, save) {
   await select('Resize card')
   await chooseCommand(page, 'Window', 'Settings…')
   const settings = page.getByRole('dialog', { name: 'Settings' })
-  await settings.getByRole('checkbox', { name: 'Show quick appearance panel' }).uncheck()
-  await settings.getByRole('button', { name: 'Done' }).click()
+  await settings.getByRole('tab', { name: 'General', exact: true }).click()
+  await settings.locator('#settings-2d-quick-appearance').uncheck()
+  await settings.getByRole('button', { name: 'Close' }).click()
   assert.equal(await appearance.count(), 0)
   assert.equal(await page.evaluate(() => localStorage.getItem('chorono.desktop.quick-appearance')), 'off')
   console.log('Four toolbar positions, centered resize and shape/spline/mesh quick appearance verified.')
@@ -447,11 +459,133 @@ async function testGradientHandles(page, viewport, appearance, save, point) {
   console.log('Five gradient types, linked stop/midpoint handles, Undo and quick appearance fx verified.')
 }
 
+/** Verify the command bar without dispatching a command through application internals. */
+async function exerciseCommandIcons(page) {
+  const bar = page.getByRole('navigation', { name: 'Application menu' })
+  const moved = ['Clone Tool…', 'Array Tool…', 'Array Along Path…', 'Array Grid…', 'Mirror Tool…']
+  for (const name of ['File', 'Edit', 'Create', 'Tools', 'Window', 'Help']) {
+    const button = bar.getByRole('button', { name, exact: true })
+    const menu = page.getByRole('menu', { name: name + ' actions' })
+    await button.press('ArrowDown')
+    await menu.waitFor()
+    const rows = menu.locator('[role=menuitem], [role=menuitemcheckbox]')
+    assert.ok(await rows.count())
+    assert.equal(await rows.locator('[data-menu-icon] svg[aria-hidden=true]').count(), await rows.count(), name)
+    if (name === 'Edit' || name === 'Tools') {
+      for (const label of moved) {
+        assert.equal(await menu.getByRole('menuitem', { name: label, exact: true }).count(), name === 'Tools' ? 1 : 0, label)
+      }
+    }
+    if (name === 'Tools') {
+      assert.match(await menu.getByRole('menuitem', { name: 'Array Tool…', exact: true }).innerText(), /⇧⌘A/)
+      assert.equal(await menu.getByRole('menuitem', { name: 'Array Grid…' }).locator('[data-menu-icon]').getAttribute('data-menu-icon'), 'grid')
+    }
+    if (name === 'Create') {
+      await menu.getByRole('menuitem', { name: 'Path & Vector' }).click()
+      const group = menu.getByRole('group', { name: 'Path & Vector' })
+      assert.equal(await group.getByRole('menuitem', { name: 'Path', exact: true }).locator('[data-menu-icon]').getAttribute('data-menu-icon'), 'path')
+      assert.equal(await group.getByRole('menuitem', { name: 'SVG Import', exact: true }).count(), 1)
+    }
+    await page.keyboard.press('Escape')
+    assert.ok(await button.evaluate(node => node === document.activeElement))
+  }
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  for (const reset of [false, true]) {
+    await chooseCommand(page, 'Window', 'Settings…')
+    await settings.getByRole('tab', { name: 'Menu icons' }).click()
+    await settings.getByRole('searchbox', { name: 'Filter commands' }).fill('Clone Tool')
+    if (reset) await settings.getByRole('button', { name: 'Use default', exact: true }).click()
+    else await settings.getByRole('radio', { name: 'Star', exact: true }).check()
+    await settings.getByRole('button', { name: 'Close', exact: true }).click()
+    await bar.getByRole('button', { name: 'Tools', exact: true }).click()
+    const clone = page.getByRole('menuitem', { name: 'Clone Tool…', exact: true })
+    assert.equal(await clone.locator('[data-menu-icon]').getAttribute('data-menu-icon'), reset ? 'clone' : 'star')
+    await page.keyboard.press('Escape')
+  }
+}
+
+/** Select actual ink in the displayed artboard. The red glyphs are unique in
+ * this test and their bounds are independent of the editor selection overlay. */
+async function outlineInk(artboard) {
+  return artboard.evaluate(canvas => {
+    const copy = document.createElement('canvas')
+    copy.width = canvas.width
+    copy.height = canvas.height
+    const ctx = copy.getContext('2d')
+    ctx.drawImage(canvas, 0, 0)
+    const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data
+    let left = copy.width, top = copy.height, right = 0, bottom = 0
+    const ink = []
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] < 150 || pixels[i + 1] > 80 || pixels[i + 2] > 90 || pixels[i + 3] < 190) continue
+      const x = (i / 4) % copy.width, y = Math.floor(i / 4 / copy.width)
+      left = Math.min(x, left)
+      right = Math.max(x, right)
+      top = Math.min(y, top)
+      bottom = Math.max(y, bottom)
+      ink.push({ x, y })
+    }
+    if (ink.length < 100) throw new Error('Missing text or spline pixels.')
+    return { left, top, right, bottom, sample: ink[Math.floor(ink.length / 3)] }
+  })
+}
+
+/** Exercise font consent and conversion in a fresh Electron profile. The
+ * bundled face may change glyphs, while its measured ink stays in place. */
+async function exerciseTextOutline(page, viewport, select, save) {
+  const artboard = viewport.locator('canvas[width="600"][height="400"]').first()
+  const before = await save()
+  const text = before.layers.find(layer => layer.id === 'label')
+  assert.equal(text.type, 'text')
+  const bounds = await outlineInk(artboard)
+  await select(text.name)
+  await artboard.screenshot({ path: join(output, 'qa-text-before.png') })
+  for (const accept of [false, true]) {
+    const box = await artboard.boundingBox()
+    assert.ok(box)
+    await page.mouse.click(box.x + box.width * bounds.sample.x / width,
+      box.y + box.height * bounds.sample.y / height, { button: 'right' })
+    await page.getByRole('menuitem', { name: 'Convert', exact: true }).hover()
+    const [question] = await Promise.all([
+      page.waitForEvent('dialog').then(async dialog => {
+        const message = dialog.message()
+        if (accept) await dialog.accept()
+        else await dialog.dismiss()
+        return message
+      }),
+      page.getByRole('menuitem', { name: 'Convert Spline', exact: true }).click(),
+    ])
+    assert.match(question, /Geist/)
+    if (!accept) assert.deepEqual((await save()).layers, before.layers)
+  }
+  await page.getByRole('heading', { name: 'Spline Appearance', exact: true }).waitFor()
+  const after = await save()
+  const result = after.layers.find(layer => layer.id === text.id)
+  assert.deepEqual(after.layers.map(layer => layer.id), before.layers.map(layer => layer.id))
+  assert.equal(result.type, 'spline')
+  assert.equal(result.name, text.name)
+  assert.deepEqual(result.transform, text.transform)
+  assert.equal(result.style.fill.color, text.text.color)
+  assert.ok(!result.text && !result.size)
+  assert.ok(Object.keys(result.spline.points).length > 10)
+  assert.ok(Object.keys(result.spline.contours).length >= 5, 'B and O outlines must retain holes')
+  await artboard.screenshot({ path: join(output, 'qa-text-after.png') })
+  const converted = await outlineInk(artboard)
+  for (const edge of ['left', 'top', 'right', 'bottom']) {
+    assert.ok(Math.abs(converted[edge] - bounds[edge]) <= 2, edge + ' ink shifted by more than two pixels')
+  }
+  await chooseCommand(page, 'Edit', 'Undo')
+  assert.deepEqual((await save()).layers, before.layers)
+  await chooseCommand(page, 'Edit', 'Redo')
+  assert.deepEqual((await save()).layers, after.layers)
+  console.log('In-place text conversion, font consent, ink bounds, glyph holes, Undo and Redo verified.')
+}
+
 /** Drive an independent copy, then actual normal-aligned path instances. */
 async function editTools(application, page, profile, select) {
   const save = () => saveProject(application, page, join(profile, 'edit-tools.json'))
   await select('Manual card')
-  await chooseCommand(page, 'Edit', 'Clone Tool…')
+  await chooseCommand(page, 'Tools', 'Clone Tool…')
   const clone = page.getByRole('dialog', { name: 'Clone selection' })
   await page.locator('body > [data-workbench-window="clone"]').waitFor()
   await clone.getByRole('button', { name: 'Independent Copy' }).waitFor()
@@ -478,7 +612,7 @@ async function editTools(application, page, profile, select) {
   assert.ok((await save()).layers.some(layer => layer.instanceOf === 'hero'))
   await chooseCommand(page, 'Edit', 'Undo')
   await select('Manual card')
-  await chooseCommand(page, 'Edit', 'Array Tool…')
+  await chooseCommand(page, 'Tools', 'Array Tool…')
   const array = page.getByRole('dialog', { name: 'Array selection' })
   await page.locator('body > [data-workbench-window="array"]').waitFor()
   await array.getByRole('button', { name: 'Array Grid' }).click()
@@ -495,7 +629,7 @@ async function editTools(application, page, profile, select) {
   assert.equal((await save()).layers.length - source.layers.length, 11)
   await chooseCommand(page, 'Edit', 'Undo')
   await select('Manual card')
-  await chooseCommand(page, 'Edit', 'Array Along Path…')
+  await chooseCommand(page, 'Tools', 'Array Along Path…')
   await page.locator('body > [data-workbench-window="array"]').waitFor()
   assert.equal(await array.getByRole('button', { name: 'Array Path' }).getAttribute('aria-pressed'), 'true')
   await array.getByRole('combobox', { name: 'Array Target path' }).selectOption('line')
@@ -536,11 +670,11 @@ await mkdir(join(profile, 'downloads'))
 let application
 let page
 try {
-  application = await electron.launch({ executablePath, timeout: 30_000, args: ['--user-data-dir=' + profile],
+  application = await electron.launch({ executablePath, timeout: 30_000, args: smokeProfileArgs(profile),
     env: { ...process.env, CHORONO_DESKTOP_SMOKE_PORT: await smokePort() } })
   assert.equal(await application.evaluate(({ app }) => app.isPackaged), true)
   assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
-  page = await application.firstWindow()
+  page = await application.firstWindow({ timeout: 30000 })
   page.setDefaultTimeout(8000)
   await page.getByRole('button', { name: 'Open editor', exact: true }).click()
   assert.match(await application.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items
@@ -557,13 +691,28 @@ try {
   await page.keyboard.press('Escape')
   const create = page.getByRole('navigation', { name: 'Application menu' }).getByRole('button', { name: 'Create', exact: true })
   await create.click()
-  const threeDCreateCount = await page.getByRole('menu', { name: 'Create actions' }).getByText('3D Objects', { exact: true }).count()
+  const threeDCreateCount = await page.getByRole('menu', { name: 'Create actions' }).getByText('3D Viewport', { exact: true }).count()
   await page.keyboard.press('Escape')
   const fixture = join(profile, 'quality.chorono.json')
-  await writeFile(fixture, JSON.stringify(source))
+  const menuOutline = process.argv.includes('--menu-outline')
+  const outline = { id: 'label', name: 'Outline sample', type: 'text', opacity: 1,
+    transform: { ...at(205, 130), anchorX: 70, anchorY: 55 }, size: { width: 145, height: 115 },
+    text: { value: 'BO', color: '#C31827', fontFamily: 'Arial', fontSize: 96 } }
+  const testScene = menuOutline ? { ...source,
+    layers: [rect('hero', 'Manual card', 20, 300), outline, source.layers.at(-1)],
+    timelines: [{ ...source.timelines[0], layerIds: ['hero', 'label', 'line'] }] } : source
+  await writeFile(fixture, JSON.stringify(testScene))
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
   await picker.setFiles(fixture)
   await hierarchy.getByRole('treeitem', { name: 'Manual card', exact: true }).waitFor()
+  if (menuOutline) {
+    await exerciseCommandIcons(page)
+    await exerciseTextOutline(page, viewport, select, save)
+  } else if (process.argv.includes('--appearance')) {
+    await exerciseAppearanceWindow(application, page, viewport, select)
+    await exerciseResizeAndAppearance(page, viewport, select, save)
+    console.log('Quick appearance, gradients, panel placement and Mesh2D conversion verified.')
+  } else {
   await settingsAndDock(application, page, viewport, profile)
   await exerciseToolDock(page)
   await exerciseAppearanceWindow(application, page, viewport, select)
@@ -688,7 +837,7 @@ try {
   console.log('Bundled effect icon and native Motion Blur Bake/Clear verified.')
 
   await editTools(application, page, profile, select)
-  assert.equal(threeDCreateCount, 0)
+  assert.equal(threeDCreateCount, 1)
   const model = join(profile, 'quality-arm.glb')
   await writeFile(model, armLoopGlb())
   const [mediaPicker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'From File…')])
@@ -706,6 +855,7 @@ try {
   await chooseCommand(page, 'File', '3D Model or Scene…')
   await page.getByRole('region', { name: '3D viewport 1', exact: true }).waitFor({ timeout: 20_000 })
   console.log('GLB rejected as a 2D asset and imported through the native 3D Modeling command.')
+  }
 } catch (error) {
   await page?.screenshot({ path: join(output, 'qa-failure.png') }).catch(() => undefined)
   throw error

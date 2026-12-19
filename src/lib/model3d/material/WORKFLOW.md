@@ -161,3 +161,76 @@ Texture Set'in aktif UV kanalı bu örnek için kullanılır. GLB, geçerli
 bileşimden oluşturulan doku ve varsa UDIM atlas dönüşümünü içerir.
 Düzenlenebilir katman kaydı ve çözünürlük profili UV iş akışında açıklanır.
 [UV ve Texture çalışma akışı](../uv/WORKFLOW.md#p3-beşinci-teslim--layer-stack-output-ve-sahne-materyali)
+
+## 0.6.3 · Output ve CPU Toon
+
+`PbrSurfaceOptions.toon` isteğe bağlıdır. Eski GLB'deki KHR_materials_unlit okunurken renk dokusu ve ışık almayan yüzey korunur. Material Output üzerinden aile seçilince poz örneğinin materyal türü yeniden çözülür. Sahne ışığını, UV kanalını ve PBR alanlarını değiştirmeden Cartoon Film seçilebilir. Toon ve CPU PNG ile render alın. Mevcut maskeler ve grafik bağlantıları korunur. Render Settings tek mesh seçiminde slotu, kaynak ailesini ve uygulanan görünümü ayrı gösterir. Edit Material Output seçili slotun grafiğini açar. Daha önce katalogdan sabitlenmiş başka bir yüzeye veya geçmiş bir işin kopyasına yazmaz. Web servisi özel Desktop CPU rampasını almaz. Bu işlem iki farklı fiziksel shader'ı maske ile karıştırmaz.
+
+`applyPbrSurface` yerel GLB aktarımında materyal extras alanına statik durakları oluşturan ayarları yazar. `packages/desktop/render/toonMaterials.cjs` geçici karedeki GLB SHA-256 özeti, kök, düğüm ve primitive işaretçileriyle Render occurrence kimliklerini kurar. Paket oluşturucu görüntüleri doğrular ve son işin özetini hesaplar. Kaynak proje ve dış Render deposu bu işlemden etkilenmez. Motor sürümü değişirse occurrence ve source-record sözleşmelerini yeniden sınayın. Standart GLB görüntüleyicisi dinamik bant ve konturları yorumlamaz.
+
+Teknik El Kitabı §11 ve §19.4 uyarınca CPU, ana ışık örneğini bantlar ve sonra ışık katkılarını toplar. Cel eşik değeri üst banda dahildir. Renkler sRGB'den doğrusal ışığa çevrilir. Cartoon Film iki bant, 0,37 eşik, 0 yumuşaklık, sıfır rim ve parlama, 1 çıktı pikseli kontur kullanır. CPU özel yüzey bağları gömülü PNG/JPEG ve UV0/1 ile sınırlıdır. Yerel WebGL2 Linear v5, aynı slotları Composite görünümünde işler. Player ve canlı görünümün PBR gösterimi teslim karesi yerine kullanılamaz.
+
+## MAT63 · CPU Toon bölge ve tanı
+
+Material Output → Cartoon Film ile başlayın. 2–5 bant için threshold
+ilk sınır, stops ise ondan büyük ve 1'den küçük sıralı ek sınırlardır.
+Her ana ışık örneği ayrı bantlanır. Örneğin eşik 0,37 iken 0,2 ve 0,6
+eşit ağırlıkla 0,5 üretir. Key light ve Fill lights 0–4 çarpandır.
+Gölge seçenekleri sahne izinlerini daraltır. Işık ve kamera sahibini
+değiştirmez. CPU render view seçimi kaydedilir ve çıktıya yansır. Base,
+Normal (dünya normali), Lighting (beyaz yüzey), Contour veya Mask ile
+incelemeden sonra Composite seçin.
+
+Add painted region üzerinde sol üst başlangıçlı GLB UV0 koordinatında
+en çok 256 daireyi sıralı boyayın. Son iz kazanır. İsteğe bağlı Occlusion
+kırmızı kanalı doğrusal başlangıç maskesidir. Harita bağlı olmalıdır.
+Bu yolu doğrudan doku veya grafikte Texture Set üzerinden besleyin.
+Sıfır ilk, bir ikinci görünümü seçer. Ara değerler gölgelendirilmiş iki
+doğrusal rengi karıştırır. İkinci görünüm ayrı iki bant ve çizgi katkısı
+taşır. 1–8 sabit sRGB palet girdisi doğrusal RGB uzaklığıyla seçilir,
+eşitlikte ilk renk kazanır. Amount sıfırsa renk indirgenmez. Protect
+göz ve kaş gibi bölgeleri geri alır. Otomatik ten sınıflandırması yoktur.
+
+| Hedef | Davranış |
+| --- | --- |
+| Proje / MCP / QuickJS | Slot kimliği, sürüm ve grafiği saklar. Statik ayar, tek Undo. Timeline, FX, Wire ve durum eylemlerinde yeni kanal yok. |
+| Desktop CPU Toon | UV0/1, doğru sRGB ve ham veri ayrımı, normal yönü GLB yakalamada bir kez, rampa, maske, tanı ve palet. |
+| Desktop WebGL2 Linear v5 | Composite için UV0 yüz gölgesi, ana ve dolgu kazançları, gölge izinleri, rampa, palet ve kontur. Gölge izni model ile slotun ikisinde de açık olmalıdır. |
+| Modelleme, diğer WebGL2 profilleri ve haricî servis | GLB görünümü ve seçilen profil. Tanı görünümleri ve Diffuse GI için yerel CPU seçin. |
+| Standart GLB / Player | PBR veya Unlit. Chorono extras rampa ve maskeyi taşır. Sabit renk UV bake ister. Dinamik ışık ve kontur kayıpsız aktarılamaz. |
+| İleri yüzey | Height için texel ölçeği ve tangent yönü gerekir. Fiziksel Surface Mix, Coat, Transmission ve Subsurface profil desteği yoktur. |
+
+3D Teknik v1 §11 s.47–49 ve §19.4 s.77, 11.05 ve 19.01. CPU paketi
+`toonMaterials.cjs` üzerinden doğrulanmış slot ayarlarını iletir. Çıktı
+pikselindeki bölgesel kontur için GPU Linear v5 kayan noktalı çoklu hedef kullanır. Yarı saydam yüzeyler ve bir mesh üzerinde farklı gölge izinleri için CPU seçin. `scripts/qa/v063-e5.mjs` geçici
+bir projede aynı kamera ve zamanda altı görünümü doğrular.
+
+### Yüz gölgesi ve kontur profili
+
+Material Output → Cel Toon → Face Shadow SDF bölümünde önce kare maske
+çözünürlüğünü seçin. Rijit yüz için `@surface`, rig için aynı instance
+içindeki baş düğümünün kalıcı kimliğini girin. `@key` tek bir yönlü ana
+ışığa bağlanır. Şablon tek bir önden UV adası içindir. Üretim maskesinde
+saç ve kıyafetleri yüz alanından çıkarın. Göz ve dudakları koruma alanında
+beyaz yapın. Yön maskelerindeki beyaz aydınlık bölgedir. PNG yüklenirken
+kırmızı ve alfa kanallarının ikisi de en az 128 olmalıdır. Eşleşmeyen
+boyutlar ve geçersiz yön dizileri uygulanmaz. Apply masks değişikliği
+materyal komutuna verir. Cancel düzenleme kopyasını bırakır.
+
+`toonFace.ts` maskeleri UV0 üst sol başlangıçlı, satır sıralı ve bayt
+sırasından bağımsız saklar. Dört piksel bir hex basamağına soldan sağa
+yazılır. İlk pikselin ağırlığı 8'dir. `captureBindings.cjs` her pozda
+baş kimliğini o instance'ın GLB düğümüne çözer. `toonMaterials.cjs`
+bu bağı renklerle birlikte motora taşır. Yakın iki yönün işaretli
+uzaklıkları kareye özgüdür. Sahne ve Undo yalnızca kaynak maskeleri taşır.
+Özellik, bağımsız Image belgesine canlı bağlantı oluşturmaz.
+
+Baş ve ışık animasyonu mevcut pozlardan gelir. Maske, açı tablosu, motor,
+GI ve geçmiş ayarları statiktir. Timeline, FX kanalı, Wire, State Machine
+ve Player bunlara yazmaz. Sayı kutusundaki hesaplama tek seferliktir.
+Inspector ile aynı doğrulama MCP ve QuickJS'de geçerlidir.
+[Örnekler](../../../../skills/chorono/references/media-and-output.md#directional-face-shadows-temporal-ink-and-indirect-light).
+WebGL2 Geometry v4 derinlik ve geometrik normal konturunu kullanır.
+CPU yüz gölgesini, boyanmış bölgeleri ve tanı görünümünü bu profilde
+kullanmayın. GLB veya Player tesliminde görünümü korumak için render
+dizisi alın.

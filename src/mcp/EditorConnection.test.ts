@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { EditorConnection } from './EditorConnection'
 import { MCP_VERSION } from '../lib/mcp/protocol'
 
-vi.mock('../lib/mcp/storage', () => ({ getLocalToken: async () => 'a'.repeat(64) }))
+vi.mock('../lib/mcp/storage', () => ({ readLocalToken: async () => 'a'.repeat(64) }))
 const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 
 describe('STDIO connection ownership', () => {

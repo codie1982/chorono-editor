@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import type { AssetElementMap } from '@/lib/renderer'
 import {
@@ -20,14 +20,21 @@ import {
 } from '@/lib/export/render/RenderBackendSelection'
 import { useSessionOutputFilename } from '@/components/editorSession/SessionOutputContext'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
+import { VideoFields,useVideoFields,type Container } from './VideoFields'
+import { videoMixStatus } from '@/lib/export/render/videoMix'
 import BaseExportDialog, { Field } from './BaseExportDialog'
 import { useOutputOperation } from './hooks/useOutputOperation'
 import { RenderPreview } from './RenderPreview'
 import { resolveRasterTarget, type FinalRenderProfile } from '@/lib/export/raster/RasterTarget'
 import { acquireIntegratedVideo, integratedVideoLimit } from '@/lib/export/render/IntegratedVideoOutput'
+import { assetSourcePool } from '@/lib/asset/sources'
+import { editorOutputResources } from '@/lib/export/resources'
+import { MovieFileFields } from './MovieFileFields'
+import { movieFileInScope,movieSourceKey,sampleMovie,type MovieOptions } from '@/lib/export/render/DesktopMovieFile'
+import { desktopFrameStream,desktopMovieFile } from '@/components/desktop/desktopRender'
 import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import { selectRenderTimelines } from '@/lib/export/render/RenderTimelineSelection'
-import { resolveSequenceFramePlan } from '@/lib/export/sequence/SequenceFramePlan'
+import { resolveSequenceFramePlan, videoDurationWarning } from '@/lib/export/sequence/SequenceFramePlan'
 
 interface Props {
   scene: ChronoScene
@@ -49,7 +56,7 @@ const BUILTIN_MAX_FRAMES = 4096
 
 /**
  * Unified final-output dialog with capability-aware backend selection.
- * Desktop uses built-in PNG and integrated MP4 with sequence fallback. The
+ * Desktop separates PNG delivery from explicit video profiles. The
  * existing web editor can still transfer to an authenticated companion.
  */
 export default function RenderSettingsDialog({ scene, assets, currentTimeMs, selectedTimelineId, onClose,
@@ -58,7 +65,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
   const desktop = isDesktopEditor()
   const [intent, setIntent] = useState<RenderIntent>('video')
   const [backend, setBackend] = useState<RenderBackendId | null>(null)
-  const [fps, setFps] = useState(Math.round(scene.composition.frameRate || 30))
+  const [fps, setFps] = useState(desktop ? scene.composition.frameRate || 30 : Math.round(scene.composition.frameRate || 30))
   const [scale, setScale] = useState(1)
   const [profile, setProfile] = useState<FinalRenderProfile>('final-native')
   const [timelineId,setTimelineId]=useState(scene.stateMachines?.length?(selectedTimelineId||scene.timelines[0]?.id||''):'')
@@ -66,6 +73,11 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
   const [transparent, setTransparent] = useState(false)
   const [connection, setConnection] = useState<ConnectionState>('checking')
   const [status, setStatus] = useState<ChoronoRenderStatus>()
+  const [sequence,setSequence]=useState(false)
+  const [container,setContainer]=useState<Container>('mp4')
+  const [includeAudio,setIncludeAudio]=useState(false)
+  const [sampleRate,setSampleRate]=useState<44100|48000>(48000)
+  const video=useVideoFields(container,status?.profiles)
   const [error, setError] = useState('')
   const [connectionAttempt, setConnectionAttempt] = useState(0)
   const [phase, setPhase] = useState<RenderPhase>('idle')
@@ -105,25 +117,49 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
   const height = Math.round(scene.composition.height * scale)
   let videoFrames=0
   let rangeError:string|null=null
-  try{videoFrames=resolveSequenceFramePlan(duration,fps,range).frameCount}
+  try{videoFrames=resolveSequenceFramePlan(duration,fps,range,Number.MAX_SAFE_INTEGER).frameCount}
   catch(error){rangeError=error instanceof Error?error.message:String(error)}
   const selectedFrames = intent === 'still' ? 1 : videoFrames
   const frameLimit = !integrated && resolvedBackend === 'chorono' ? CHORONO_MAX_FRAMES : BUILTIN_MAX_FRAMES
-  const fallback = integrated && intent === 'video' ? status?.available
-    ? integratedVideoLimit(width,height,fps,videoFrames) : status?.message : undefined
+  const movie=integrated&&intent==='video'&&!sequence
+  const fileHost = movie ? desktopMovieFile() : undefined
+  const [method,setMethod] = useState<MovieOptions['method']>('saved')
+  const [sourceKey,setSourceKey] = useState<string>()
+  const [repair,setRepair] = useState<number>()
+  const [estimate,setEstimate] = useState<Awaited<ReturnType<typeof sampleMovie>>>()
+  const timing=movie&&videoDurationWarning(end-startTimeMs,videoFrames,fps)
+  const frameRate=(value:number)=>setFps(Math.min(120,Math.max(1,integrated?value:Math.round(value))))
+  const mix=useMemo(()=>videoMixStatus(renderScene,startTimeMs,end,!!fileHost),[renderScene,startTimeMs,end,fileHost])
+  const audioIssue=includeAudio?(mix.error||(!video.profile?.audio?'Audio encoder unavailable. Choose another format or export WAV separately.':
+    container==='webm'&&sampleRate!==48000?'Choose 48 kHz for WebM.':'')):''
+  const fallback = movie ? status?.available
+    ? integratedVideoLimit(width,height,fps,videoFrames,!!fileHost) : status?.message : undefined
   const background: RasterBackground = transparent ? 'transparent' : 'scene'
   let canvasBytes = 0
   let targetError: string | null = null
   try { canvasBytes = resolveRasterTarget(scene.composition, {width,height}, profile).canvasBytes }
   catch (error) { targetError = error instanceof Error ? error.message : String(error) }
   const selectionError=scene.stateMachines?.length&&!timeline?'Select an authored timeline to render a fixed frame or video.':null
-  const validation = targetError ?? selectionError ?? (intent==='video'?rangeError:null) ?? (!integrated && resolvedBackend === 'chorono' && (width > CHORONO_MAX_DIMENSION || height > CHORONO_MAX_DIMENSION)
+  const validation = targetError ?? selectionError ?? (movie?(fallback||video.error||audioIssue||null):null) ?? (intent==='video'?rangeError:null) ?? (!integrated && resolvedBackend === 'chorono' && (width > CHORONO_MAX_DIMENSION || height > CHORONO_MAX_DIMENSION)
     ? `Chorono Render accepts dimensions up to ${CHORONO_MAX_DIMENSION} px.`
     : !integrated && resolvedBackend === 'chorono' && intent === 'video' && (width % 2 !== 0 || height % 2 !== 0)
       ? 'MP4 requires even pixel dimensions. Choose another scale or composition size.'
-      : intent === 'video' && videoFrames > frameLimit
+      : !fileHost && intent === 'video' && videoFrames > frameLimit
         ? `${resolvedBackend === 'chorono' ? 'Chorono Render' : 'Built-in renderer'} accepts at most ${frameLimit} frames; this render has ${videoFrames}.`
         : null)
+
+  useEffect(()=>{
+    setSourceKey(undefined)
+    setRepair(undefined)
+    let current=true
+    if (fileHost&&method==='saved') {
+      void movieSourceKey(renderScene,{fps,scale,background,profile,startTimeMs,endTimeMs:end}).then(
+        key=>{if(current)setSourceKey(key)},e=>{if(current)setError(String(e))})
+    }
+    return ()=>{current=false}
+  },[fileHost,method,renderScene,fps,scale,background,profile,startTimeMs,end])
+  useEffect(()=>{setEstimate(undefined)},[renderScene,method,fps,scale,profile,background,startTimeMs,end,
+    container,video.options.codec,video.options.quality,video.options.bitrateKbps,includeAudio,sampleRate,fileHost])
 
   const fail = (message: string) => {
     setPhase('idle')
@@ -131,13 +167,58 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
     onError?.(message)
   }
 
+  const thumb = useRef<HTMLCanvasElement>(null)
+  const [receipt, setReceipt] = useState('')
+  const started = useRef(0)
+  /** Copy only the last acknowledged frame before the output slot is reused. */
+  function onDelivered(number: number, timeMs: number, canvas: HTMLCanvasElement) {
+    const target = thumb.current
+    if (!target) return
+    const ratio = Math.min(140 / canvas.width, 80 / canvas.height)
+    target.width = Math.max(1, Math.round(canvas.width * ratio))
+    target.height = Math.max(1, Math.round(canvas.height * ratio))
+    target.getContext('2d')?.drawImage(canvas, 0, 0, target.width, target.height)
+    const eta = Math.ceil((performance.now() - started.current) * (videoFrames-number) / number / 1000)
+    setReceipt(`Delivered #${number} · ${timeMs.toFixed(1)} ms` + (eta > 0 ? ` · ~${eta}s of frames left` : ''))
+  }
+
+  /** Route both tests and final delivery through the same managed operation. */
+  async function runFile(test:boolean) {
+    if(!fileHost||validation)return
+    setError('')
+    setReceipt('')
+    started.current=performance.now()
+    setPhase('rendering')
+    const options:MovieOptions={fps,scale,profile,background,startTimeMs,endTimeMs:end,method,
+      name:sessionFilename('movie.'+container).replace(/\.[^.]+$/,''),
+      repairFrom:method==='saved'?repair:undefined,onDelivered,onFinishing:()=>setPhase('transferring'),
+      delivery:{format:container,...video.options,...(includeAudio?{sampleRate}:{})}}
+    if(test){
+      await operation.run((signal,report)=>assetSourcePool.withAssets(renderScene.assets,()=>editorOutputResources.run(
+        (scope,native)=>sampleMovie(fileHost,renderScene,options,scope,native,report),{signal})),
+      lease=>{setEstimate(lease.value);setPhase('idle')},fail)
+      return
+    }
+    await operation.run((signal,report)=>assetSourcePool.withAssets(renderScene.assets,()=>editorOutputResources.run(
+      (scope,native)=>movieFileInScope(fileHost,renderScene,options,'picker',scope,native,report),{signal,movieFile:true})),
+    lease=>{
+      const {format,frameCount,name,warnings}=lease.value
+      onCompleted?.({backend:'chorono',intent:'video',artifact:format,frameCount,filename:name},warnings)
+      onClose()
+      return {format,stage:'handoff'}
+    },fail,'video')
+  }
+
   /** Render with the selected backend. Built-in output downloads immediately;
    * Chorono output transfers a managed PNG archive for final PNG/MP4 finishing. */
   async function handleRender() {
     if (!backend || connection === 'checking' || validation) return
+    started.current = performance.now()
+    setReceipt('')
     setPhase('rendering')
     setError('')
 
+    if (fileHost) return runFile(false)
     if (resolvedBackend === 'builtin' && intent === 'still') {
       await operation.run(signal => acquireRasterImage(renderScene, assets, {
         format: 'png', timeMs: Math.max(0, currentTimeMs), scale, background, profile,
@@ -152,23 +233,24 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
     if(integrated){
       await operation.run((signal,report)=>acquireIntegratedVideo(renderScene,{
-        ...range,fps,scale,background,profile,encoder:status??{available:false,message:'Integrated Chorono Render is unavailable.'},
+        ...range,onDelivered,fps,scale,background,profile,encoder:sequence?undefined:status,frameStream:desktopFrameStream(),
+        delivery:sequence?undefined:{format:container,...video.options,...(includeAudio?{sampleRate}:{})},
         onFinishing:()=>setPhase('transferring'),
       },{signal},report),lease=>{
         const {artifact,frameCount,warnings}=lease.value
         const filename=sessionFilename(lease.value.filename)
         downloadOutput(lease,value=>value.blob,filename)
-        onCompleted?.({backend:artifact==='mp4'?'chorono':'builtin',intent,artifact,frameCount,filename},warnings)
-        if(artifact==='mp4'||!warnings.length)onClose()
+        onCompleted?.({backend:artifact==='png-sequence'?'builtin':'chorono',intent,artifact,frameCount,filename},warnings)
+        if(artifact!=='png-sequence'||!warnings.length)onClose()
         else setError(warnings.join(' '))
-        return { format: artifact === 'mp4' ? 'mp4' : 'sequence', stage: 'download' }
+        return { format: artifact === 'png-sequence' ? 'sequence' : artifact, stage: 'download' }
       },fail,'video')
       return
     }
 
     if (backend === 'builtin') {
       await operation.run((signal, report) => acquireSequence(renderScene, assets, {
-        ...range,format: 'png', fps, scale, background, profile,
+        ...range,onDelivered,format: 'png', fps, scale, background, profile,
       }, { signal }, report), lease => {
         const filename = sessionFilename(lease.value.filename)
         downloadOutput(lease, value => value.blob, filename)
@@ -180,6 +262,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
     await operation.run((signal, report) => acquireSequence(renderScene, assets, {
       format: 'png', fps, scale, background, profile,
+      onDelivered,
       ...(intent === 'still' ? { startTimeMs: Math.max(0, currentTimeMs), frameCount: 1 } : range),
     }, { signal }, report), async (lease, context) => {
       setPhase('transferring')
@@ -209,8 +292,8 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
     : connection === 'unavailable' ? 'border-amber-700/60 bg-amber-950/30 text-amber-200'
       : 'border-gray-700 bg-gray-800/60 text-gray-300'
   const primaryLabel = busy
-    ? phase === 'transferring' ? integrated?'Encoding MP4…':'Sending…' : 'Rendering…'
-    : integrated && intent === 'video' && !fallback ? 'Render MP4'
+    ? phase === 'transferring' ? integrated?'Encoding video…':'Sending…' : 'Rendering…'
+    : movie ? 'Render '+container.toUpperCase()
       : !integrated && backend === 'chorono' ? 'Continue in Chorono Render'
       : intent === 'still' ? 'Render PNG' : 'Render PNG Sequence'
 
@@ -250,17 +333,18 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
 
       <fieldset disabled={busy} className="mb-4">
         <legend className="mb-1.5 text-[10px] uppercase tracking-wide text-gray-500">Output</legend>
-        <div className="grid grid-cols-2 gap-2">
+        <div className={integrated?'grid grid-cols-3 gap-2':'grid grid-cols-2 gap-2'}>
           {([
             ['still', 'Current frame', 'Render the playhead as one PNG frame.'],
-            ['video', 'Video', !fallback&&resolvedBackend === 'chorono' ? 'Finish as MP4 in Chorono Render.' : 'Download a PNG sequence ZIP.'],
+            ...(integrated?[['sequence','Image Sequence','Numbered PNG files in a ZIP.'] as const]:[]),
+            ['video', 'Video', integrated?'Select a format, codec and optional audio.':resolvedBackend==='chorono'?'Finish in Chorono Render.':'Download a PNG sequence ZIP.'],
           ] as const).map(([value, label, description]) => (
             <label key={value}
               className={`min-h-20 cursor-pointer rounded-md border p-3 text-left transition-colors focus-within:ring-2 focus-within:ring-indigo-400 ${
-                intent === value ? 'border-indigo-400 bg-indigo-950/50 text-white' : 'border-gray-700 bg-gray-800/60 text-gray-300 hover:border-gray-500'
+                (sequence?'sequence':intent) === value ? 'border-indigo-400 bg-indigo-950/50 text-white' : 'border-gray-700 bg-gray-800/60 text-gray-300 hover:border-gray-500'
               }`}>
-              <input type="radio" name="render-output" value={value} checked={intent === value}
-                onChange={() => setIntent(value)} className="sr-only" />
+              <input type="radio" name="render-output" value={value} checked={(sequence?'sequence':intent) === value}
+                onChange={() => {setSequence(value==='sequence');setIntent(value==='sequence'?'video':value);setError('')}} className="sr-only" />
               <span className="block text-xs font-semibold">{label}</span>
               <span className="mt-1 block text-[11px] leading-4 text-gray-400">{description}</span>
             </label>
@@ -282,8 +366,8 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
       <div className="grid grid-cols-2 gap-3">
         {intent === 'video' && <Field label="Frame rate">
           <CalculationNumberInput aria-label="Video frame rate" min={1} max={120} value={fps} disabled={busy}
-            onChange={event => setFps(Math.min(120, Math.max(1, Math.round(Number(event.target.value) || 1))))}
-            onCalculate={value => setFps(Math.min(120, Math.max(1, Math.round(value))))}
+            step={integrated?0.001:1} onChange={event=>frameRate(Number(event.target.value)||1)}
+            onCalculate={frameRate}
             className="min-h-9 w-full rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-200 disabled:opacity-50" />
         </Field>}
         <Field label={`Resolution · ${width} × ${height}`}>
@@ -298,6 +382,24 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         </Field>
       </div>
 
+      {movie&&<fieldset disabled={busy} className="mb-4 grid gap-2 rounded border border-slate-700 p-3">
+        <legend className="px-1 text-xs text-slate-300">Video settings</legend>
+        <p className="text-xs tabular-nums text-slate-300">{videoFrames.toLocaleString('en-US')} frames · {(width*height*4/1024**2).toFixed(2)} MiB per frame · {(canvasBytes/1024**2).toFixed(2)} MiB of drawing surfaces</p>
+        {fileHost&&<MovieFileFields host={fileHost} sourceKey={sourceKey} busy={busy} method={method} change={setMethod}
+          repair={repair} select={setRepair} measure={()=>void runFile(true)} estimate={estimate} disabled={busy||!!validation}/>}
+        <VideoFields format={container} change={setContainer} video={video} disabled={busy}/>
+        <label className="flex min-h-8 items-center gap-2 text-xs text-slate-100">
+          <input type="checkbox" checked={includeAudio} onChange={e=>setIncludeAudio(e.target.checked)}/> Include audio
+        </label>
+        <p className="text-xs text-slate-300">Stereo mix · {mix.active} {mix.active===1?'clip':'clips'} · {mix.muted} muted{mix.error?' · '+mix.error:''}</p>
+        {includeAudio&&<label className="grid gap-1 text-xs">Audio sample rate
+          <select className="min-h-8 rounded border border-slate-600 bg-slate-900 px-2" value={sampleRate}
+            onChange={e=>setSampleRate(Number(e.target.value) as 44100|48000)}>
+            <option value="48000">48 kHz</option><option value="44100" disabled={container==='webm'}>44.1 kHz</option>
+          </select>
+        </label>}
+      </fieldset>}
+
       <Field label="Quality">
         <select aria-label="Render quality" value={profile} onChange={event=>setProfile(event.target.value as FinalRenderProfile)} disabled={busy}
           className="min-h-11 w-full rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-200 focus-visible:outline focus-visible:outline-blue-400">
@@ -310,14 +412,14 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-gray-300">
           <input type="checkbox" checked={transparent} disabled={busy}
             onChange={event => setTransparent(event.target.checked)} className="accent-indigo-500" />
-          Transparent background
+          {movie?'Replace scene background with black':'Transparent background'}
         </label>
-        {!fallback && resolvedBackend === 'chorono' && intent === 'video' && transparent && <p className="mt-1 text-[11px] text-amber-300">
+        {!integrated && resolvedBackend === 'chorono' && intent === 'video' && transparent && <p className="mt-1 text-[11px] text-amber-300">
           MP4 has no alpha; Chorono Render composites transparent pixels on black.
         </p>}
       </Field>
 
-      <RenderPreview scene={renderScene} assets={assets} timeMs={Math.max(0,currentTimeMs)} scale={scale}
+      <RenderPreview videoMatte={movie} scene={renderScene} assets={assets} timeMs={Math.max(0,currentTimeMs)} scale={scale}
         profile={profile} background={background} disabled={busy||Boolean(targetError)||Boolean(selectionError)} documentSignal={documentSignal} />
 
       <div className={`mb-3 rounded-md border px-3 py-2 text-[11px] ${statusTone}`} role="status" aria-live="polite" aria-atomic="true">
@@ -339,12 +441,14 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
       </details>}
 
       <div className="mb-3 text-[11px] leading-4 text-gray-400">
-        {selectedFrames.toLocaleString()} PNG {selectedFrames === 1 ? 'frame' : 'frames'} · {width} × {height}
+        {selectedFrames.toLocaleString()} {fileHost&&method==='direct'?'RGBA':'PNG'} {selectedFrames === 1 ? 'frame' : 'frames'} · {width} × {height}
         {intent === 'still' ? ` · playhead ${Math.max(0, currentTimeMs).toFixed(0)} ms` : ` · ${fps} FPS`}
         {intent==='video'&&` · ${(Math.max(0,end-startTimeMs)/1000).toFixed(2)} s`}
         {canvasBytes>0&&` · ${(canvasBytes/1024**2).toFixed(1)} MiB frame surfaces`}
-        <p className="mt-1 text-gray-400">{fallback ? `${fallback} PNG sequence will be used.` : integrated && intent==='video'
-          ? 'MP4 · H.264 · video only'
+        {timing&&<p className="mt-1 text-amber-300" role="status">{timing}</p>}
+        <p className="mt-1 text-gray-400">{movie
+          ? [container.toUpperCase(),video.options.codec?.toUpperCase(),includeAudio?sampleRate+' Hz stereo':'video only'].join(' · ')
+          : integrated&&sequence?'PNG sequence · ZIP'
           : resolvedBackend === 'chorono'
           ? 'Frames are prepared here. Final PNG/MP4 encoding and file saving happen in Chorono Render.'
           : intent === 'still'
@@ -352,15 +456,19 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
             : 'The built-in renderer downloads a PNG sequence ZIP. Start Chorono Render to finish an MP4.'}</p>
       </div>
 
+      <div hidden={!receipt || (!busy && !error)} className="mb-2 text-xs text-slate-300">
+        <canvas ref={thumb} className="mr-2 inline-block align-middle" aria-label="Last delivered frame"/>
+        {receipt}
+      </div>
       {busy && <div className="mb-2" role="status" aria-live="polite">
         <div className="h-2 overflow-hidden rounded bg-gray-800" role="progressbar"
-          aria-label={phase === 'transferring' ? integrated?'Encoding MP4':'Sending frames to Chorono Render' : 'Rendering frames'}
+          aria-label={phase === 'transferring' ? integrated?'Encoding video':'Sending frames to Chorono Render' : 'Rendering frames'}
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={phase === 'transferring' ? undefined : percent}>
           <div className={`h-full bg-indigo-500 transition-[width] motion-reduce:transition-none ${phase === 'transferring' ? 'w-full motion-safe:animate-pulse' : ''}`}
             style={phase === 'rendering' ? { width: `${percent}%` } : undefined} />
         </div>
         <p className="mt-1 text-[10px] tabular-nums text-gray-400">
-          {phase === 'transferring' ? integrated?'Encoding MP4…':'Sending rendered frames…' : `${progress?.frame ?? 0} / ${progress?.total ?? selectedFrames} frames (${percent}%)`}
+          {phase === 'transferring' ? integrated?'Encoding video…':'Sending rendered frames…' : `${progress?.frame ?? 0} / ${progress?.total ?? selectedFrames} frames (${percent}%)`}
         </p>
       </div>}
     </BaseExportDialog>

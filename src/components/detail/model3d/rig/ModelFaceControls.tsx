@@ -42,11 +42,12 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     const selected = morphChoices.find(target => `${target.nodeId}:${target.index}` === key)
     if (selected) morphs[channel] = { nodeId: selected.nodeId, index: selected.index }
     else delete morphs[channel]
-    edit({ ...value, morphs })
+    edit({ ...value, morphs, values:{...neutralFaceValues(),...value.values} })
   }
-  if (!bones.length && !morphChoices.length) return null
+  if (!bones.length && !morphChoices.length) return <p role="status" className="text-xs">No facial morphs or bones in this model.</p>
   return <section aria-label="Face controls" className={styles.section}>
     <h3>Face Controls</h3>
+    {!canSave&&!morphChoices.length&&<p role="status">No facial morphs or mapped jaw/eye bones. Body animation remains available.</p>}
     <details className={rigStyles.bindings}>
       <summary>Face bindings</summary>
       <div className={rigStyles.bindingFields}>

@@ -15,13 +15,15 @@ try {
     await api.finish({})
   } else {
     // The shared viewport initializes the studio's pane controls on scene load.
-    const panes = document.createElement('div')
-    panes.id = 'viewport-panes'
-    panes.hidden = true
-    document.body.append(panes)
-    viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'))
+    if (!document.getElementById('viewport-panes')) {
+      const panes = document.createElement('div')
+      panes.id = 'viewport-panes'
+      panes.hidden = true
+      document.body.append(panes)
+    }
+    viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'), settings.transparentToon === true)
     if (!viewport.gpuAvailable()) throw new Error('Hardware GPU rendering is unavailable.')
-    await viewport.load(source)
+    await viewport.load(source, undefined, id => api.asset(id))
     viewport.setRatio(settings.width, settings.height)
     if (environment) viewport.setHDR(hdr, environment)
     await viewport.setRenderer(settings.renderer, 'image')
@@ -29,7 +31,7 @@ try {
       settings.antiAliasing, settings.pbrProfile, settings.pbrLighting)
     await viewport.validateFrame()
     await api.writeFrame(0, rendered)
-    await api.finish(viewport.gpuInfo())
+    await api.finish({...viewport.gpuInfo(), transparentToon: settings.transparentToon === true})
   }
 } catch (error) {
   await api.error(error instanceof Error ? error.message : String(error))

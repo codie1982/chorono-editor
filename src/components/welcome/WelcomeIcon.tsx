@@ -11,6 +11,7 @@ const paths = {
   game: 'M8 8h8c3 0 4 2 5 6s-1 5-3 3l-2-2H8l-2 2c-2 2-4 1-3-3s2-6 5-6Zm0 2v4m-2-2h4m6 0h.01m2 2h.01',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   folder: 'M3 7V5h6l2 2h10v12H3V7Zm0 0h18',
+  close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
   play: 'm9 5 10 7-10 7V5Z',
   pause: 'M8 5v14m8-14v14',
@@ -52,10 +53,46 @@ const paths = {
   more: 'M4.5 12h1m6 0h1m6 0h1',
   chevron: 'm9 5 7 7-7 7',
   key: 'm14 5 5 5m-6 6-2-2m-3 3-2-2m-3 6 8-8a5 5 0 1 0-2-2l-8 8v2h2Z',
+  undo: 'M9 5 3 11l6 6m-6-6h11a7 7 0 0 1 7 7v1',
+  redo: 'm15 5 6 6-6 6m6-6H10a7 7 0 0 0-7 7v1',
+  select: 'M4 3l6 18 3-8 8-3L4 3Z',
+  pan: 'M8 11V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7c-4 0-6-3-10-9a2 2 0 0 1 3-2l2 2v-2',
+  move: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3',
+  rotate: 'M4 11a8 8 0 1 1 2 7M4 5v6h6',
+  scale: 'M13 4h7v7m0-7-9 9M5 8H3v13h13v-2M3 14h7v7',
+  pivot: 'M2 12h6m8 0h6M12 2v6m0 8v6M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0Z',
+  clone: 'M8 8h13v13H8zM16 8V3H3v13h5m3.5-2h6m-3-3v6',
+  array: 'M2 9h5v6H2zM10 9h5v6h-5zM18 9h4v6h-4z',
+  path: 'M2 15h4v4H2zM18 5h4v4h-4zM6 17C16 17 8 7 18 7',
+  svg: 'M8 5 3 12l5 7m8-14 5 7-5 7M14 5l-4 14',
+  ruler: 'm3 16 13-13 5 5-13 13-5-5ZM7 12l3 3m0-6 2 2m1-5 3 3',
+  triangle: 'M12 3 2 20h20Z',
+  rectangle: 'M3 5h18v14H3z',
+  roundedRect: 'M7 5h10q4 0 4 4v6q0 4-4 4H7q-4 0-4-4V9q0-4 4-4Z',
+  circle: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Z',
+  ellipse: 'M2 12a10 6 0 1 0 20 0 10 6 0 1 0-20 0Z',
+  line: 'M4 20 20 4',
+  polygon: 'M12 2 22 9l-4 12H6L2 9Z',
+  star: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z',
+  arc: 'M3 18a9 9 0 0 1 18 0',
+  spiral: 'M12 12a2 2 0 0 0 4 0 4 4 0 0 0-8 0 6 6 0 0 0 12 0 8 8 0 0 0-16 0 10 10 0 0 0 10 10',
+  wave: 'M2 12q5-14 10 0t10 0',
+  bone: 'M7 14l7-7a3 3 0 1 1 5-2 3 3 0 1 1-2 5l-7 7a3 3 0 1 1-5 2 3 3 0 1 1 2-5Z',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z',
+  keyboard: 'M2 5h20v14H2zM6 9h1m4 0h2m4 0h1M6 12h1m4 0h2m4 0h1M8 15h8',
+  help: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0ZM9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3h.01',
+  timeline: 'M3 6h12M5 12h16M3 18h13m-7-16v20',
+  mesh: 'M3 5l15-2 3 15-15 3-3-16Zm0 0 18 13M18 3 6 21',
+  wire: 'M3 3h6v6H3zM15 15h6v6h-6zM9 6h9v9',
+  material: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0ZM5 17 17 5M9 20 20 9m-5 11 5-5',
 } as const
 
-/** Small, decorative startup action icons; accessible names belong to their buttons. */
-export function WelcomeIcon({ name, size = 20, style }: { name: keyof typeof paths; size?: number; style?: CSSProperties }) {
+export type WelcomeIconName = keyof typeof paths
+/** The only local SVG names offered by the desktop menu icon picker. */
+export const welcomeIconNames = Object.keys(paths) as readonly WelcomeIconName[]
+
+/** Decorative desktop action icons. Accessible names belong to their buttons. */
+export function WelcomeIcon({ name, size = 20, style }: { name: WelcomeIconName; size?: number; style?: CSSProperties }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={style}>
     <path d={paths[name]} />

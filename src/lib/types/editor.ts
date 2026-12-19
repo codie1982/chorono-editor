@@ -2,10 +2,11 @@
 // These types exist only in the builder; they are stripped on runtime export.
 
 import type { LayerType } from './core'
+import { FOLLOW_PATH_OFFSETS } from '../path/followPathOffsets'
 
 // ── Animatable Property Descriptor ────────────────────────────────────────────
 
-export type AnimatableGroup = 'Transform' | 'Fill' | 'Stroke' | 'Text' | 'Effects' | 'Path' | 'Geometry' | 'Trim Path' | 'Audio' | 'Modifiers'
+export type AnimatableGroup = 'Transform' | 'Fill' | 'Stroke' | 'Text' | 'Effects' | 'Path' | 'Geometry' | 'Trim Path' | 'Audio' | 'Modifiers' | 'Particles' | 'Other'
 
 export interface AnimatableProperty {
   label: string
@@ -66,6 +67,9 @@ export const ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
   { label: 'Follow Progress',         path: 'followPath.progress',            group: 'Path', notLayerTypes: NON_VISUAL_LAYER_TYPES },
   { label: 'Follow Rotation Offset',  path: 'followPath.rotationOffset',      group: 'Path', notLayerTypes: NON_VISUAL_LAYER_TYPES },
   { label: 'Follow Perp Offset',      path: 'followPath.perpendicularOffset', group: 'Path', notLayerTypes: NON_VISUAL_LAYER_TYPES },
+  ...FOLLOW_PATH_OFFSETS.map(({ label, path }): AnimatableProperty => ({
+    label, path, group: 'Path', notLayerTypes: NON_VISUAL_LAYER_TYPES,
+  })),
   // ── Audio (audio-only properties) ─────────────────────────────────────────
   { label: 'Volume',          path: 'audio.volume',          group: 'Audio',  layerTypes: ['audio'] },
   // ── Path Stroke Layer ─────────────────────────────────────────────────────

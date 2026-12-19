@@ -21,7 +21,7 @@ export interface ShapePlacementSessionOptions {
   onWarning?: (message: string) => void
   /** Pure composition-pixel acquisition shared with the viewport pointer. */
   snapPoint?: (point: { x: number; y: number }) => { x: number; y: number }
-  resolveSnap?: (point: Vec2) => SnapResult
+  resolveSnap?: (point: Vec2, origin?: Vec2) => SnapResult
   onSnapPoint?: (point?: Vec2) => void
 }
 
@@ -61,7 +61,7 @@ export class ShapePlacementSession extends EditorPointerSession<PlacementPreview
       preview: (base, sample) => {
         const useDefaultSize = Math.hypot(sample.clientX - options.start.clientX, sample.clientY - options.start.clientY) <= 3
         if (useDefaultSize && !phase.finishing) return { scene: base, layer: null, command: null }
-        const rawEnd = canvasPointerWorld(options.canvas, sample.clientX, sample.clientY), acquisition = options.resolveSnap?.(rawEnd)
+        const rawEnd = canvasPointerWorld(options.canvas, sample.clientX, sample.clientY), acquisition = options.resolveSnap?.(rawEnd, start)
         const end = acquisition?.point ?? resolve(rawEnd)
         const layer = placeLayerInGesture(options.template, start, end, { useDefaultSize, constrain: sample.shiftKey })
         const command = makeAddLayerCmd(layer)
@@ -69,7 +69,8 @@ export class ShapePlacementSession extends EditorPointerSession<PlacementPreview
         const endpoint = segment ? { x: layer.transform.x + (layer.shapeParams?.x2 ?? 0), y: layer.transform.y + (layer.shapeParams?.y2 ?? 0) }
           : { x: layer.transform.x + (end.x < start.x ? 0 : layer.size!.width), y: layer.transform.y + (end.y < start.y ? 0 : layer.size!.height) }
         return { scene: command.execute(base), layer, command,
-          snapPoint: acquisition && reachedResizeGuides(endpoint, acquisition.guides).length ? endpoint : undefined }
+          snapPoint: acquisition && (reachedResizeGuides(endpoint, acquisition.guides).length ||
+            acquisition.candidate && Math.hypot(endpoint.x - acquisition.point.x, endpoint.y - acquisition.point.y) <= 1e-5) ? endpoint : undefined }
       },
       hasChanges: preview => preview.command !== null,
       show: preview => { options.onDraft(preview.layer); options.onSnapPoint?.(preview.snapPoint) },

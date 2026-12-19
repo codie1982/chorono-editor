@@ -18,12 +18,15 @@ export function newImageDocument(width=512,height=512,name='Untitled image',prof
 export type ImageEdit =
   |{kind:'addLayer';name:string;group?:boolean;parentId?:string}
   |{kind:'patchLayer';id:string;patch:Partial<Omit<ImageDocumentLayer,'id'|'cels'|'kind'>>}
+  |{kind:'duplicateLayer';id:string;name?:string}
   |{kind:'removeLayer';id:string}
   |{kind:'moveLayer';id:string;direction:-1|1}
   |{kind:'operation';id:string;frame:string;mask:boolean;operation:ImageOperation}
   |{kind:'mask';id:string;action:'add'|'remove'|'toggle'|'invert'|'link';scope?:'all'|'frame'}
   |{kind:'maskScope';id:string;scope:'all'|'frame';frame:string}
   |{kind:'upgrade';blendSpace?:ImageBlendSpace}
+  |{kind:'copyCel'|'moveCel';id:string;from:string;frame:string;replace?:boolean}
+  |{kind:'setFrameDuration';frame:string;ticks:number}
   |{kind:'addFrame';from?:string}
   |{kind:'removeFrame';id:string}
   |{kind:'moveFrame';id:string;direction:-1|1}
@@ -33,6 +36,28 @@ export type ImageEdit =
 /** Copy a recipe to a new frame. Immutable bitmap dependencies remain shared. */
 function copyCel(cel:ImageCel):ImageCel {
   return {operations:cel.operations.map(op=>({...op,id:imageId()}))}
+}
+
+/** Copy an entire layer subtree beside the original. Renew operation, effect
+ * and layer IDs but keep immutable image/coverage sources and frame IDs. */
+function duplicateLayer(document:LayeredImageDocument, layer:ImageDocumentLayer, name?:string) {
+  const ids = new Map([[layer.id,imageId()]])
+  for (let size = 0; size !== ids.size;) {
+    size = ids.size
+    for (const item of document.layers)
+      if (item.parentId && ids.has(item.parentId) && !ids.has(item.id)) ids.set(item.id,imageId())
+  }
+  const cels = (items:ImageDocumentLayer['cels']) =>
+    Object.fromEntries(Object.entries(items).map(([id,cel]) => [id,copyCel(cel)]))
+  const copies = document.layers.filter(item => ids.has(item.id)).map(item => ({
+    ...item, id:ids.get(item.id)!, name:item === layer ? name ?? (layer.name.slice(0,90)+' copy') : item.name,
+    parentId:item.parentId && (ids.get(item.parentId) ?? item.parentId), cels:cels(item.cels),
+    effects:item.effects?.map(effect => ({...effect,id:imageId()})),
+    mask:item.mask && {...item.mask,cels:cels(item.mask.cels),allCel:item.mask.allCel && copyCel(item.mask.allCel)},
+  }))
+  const layers = [...document.layers]
+  layers.splice(layers.indexOf(layer)+1,0,...copies)
+  return {...document,layers}
 }
 
 /** Promote the selected mask frame to a common source, or duplicate the
@@ -57,6 +82,11 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
   switch(edit.kind){
     case 'addLayer': {const id=imageId();next={...source,layers:[...source.layers,{id,name:edit.name,kind:edit.group?'group':'raster',parentId:edit.parentId,visible:true,locked:false,opacity:1,blend:source.schemaVersion===5?'normal':'source-over',transform:identity(),cels:{}}]};break}
     case 'patchLayer':if(Object.keys(edit.patch).some(k=>!['name','visible','locked'].includes(k)))writable();replace(edit.patch);break
+    case 'duplicateLayer':
+      writable()
+      if(!layer)throw new Error('Select an image layer.')
+      next=duplicateLayer(source,layer,edit.name)
+      break
     case 'removeLayer':{writable();const removed=new Set([edit.id]);let old=0;while(old!==removed.size){old=removed.size;source.layers.forEach(l=>{if(l.parentId&&removed.has(l.parentId))removed.add(l.id)})}next={...source,layers:source.layers.filter(l=>!removed.has(l.id))};break}
     case 'moveLayer':{writable();const siblings=source.layers.filter(l=>l.parentId===layer?.parentId),at=siblings.findIndex(l=>l.id===edit.id),other=siblings[at+edit.direction];if(!other)return source
       const items=[...source.layers],a=items.findIndex(l=>l.id===edit.id),b=items.indexOf(other);[items[a],items[b]]=[items[b],items[a]];next={...source,layers:items};break}
@@ -101,16 +131,38 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
       }))}
       break
     }
+    case 'copyCel':
+    case 'moveCel':{
+      writable()
+      if(layer?.kind!=='raster'||!source.frames.includes(edit.from)||!source.frames.includes(edit.frame)||edit.frame===edit.from)
+        throw Error('Choose two distinct frames of a raster layer.')
+      const cel=layer.cels[edit.from]
+      if(!cel?.operations.length)throw Error('Source cel is empty.')
+      if(layer.cels[edit.frame]?.operations.length&&!edit.replace)throw Error('Destination cel is occupied.')
+      const cels={...layer.cels,[edit.frame]:edit.kind==='moveCel'?cel:copyCel(cel)}
+      if(edit.kind==='moveCel')delete cels[edit.from]
+      replace({cels})
+      break
+    }
+    case 'setFrameDuration':{
+      if(!source.frames.includes(edit.frame))throw Error('Frame is missing.')
+      const frameHolds={...source.frameHolds,[edit.frame]:edit.ticks}
+      if(edit.ticks===1)delete frameHolds[edit.frame]
+      next={...source,frameHolds}
+      break
+    }
     case 'addFrame':{const frame=imageId();if(edit.from&&!source.frames.includes(edit.from))throw new Error('Frame is missing.')
       const copy=(cels:ImageDocumentLayer['cels'])=>edit.from&&cels[edit.from]?{...cels,[frame]:copyCel(cels[edit.from])}:cels
-      next={...source,frames:[...source.frames,frame],layers:source.layers.map(l=>{
+      next={...source,frames:[...source.frames,frame],
+        ...(edit.from&&source.frameHolds&&Object.hasOwn(source.frameHolds,edit.from)
+          ?{frameHolds:{...source.frameHolds,[frame]:source.frameHolds[edit.from]}}:{}),layers:source.layers.map(l=>{
         const mask=l.mask,base=edit.from?mask?.frameBases?.[edit.from]:undefined
         return {...l,cels:copy(l.cels),...(mask&&mask.scope!=='all'?{mask:{...mask,cels:copy(mask.cels),
           ...(base?{frameBases:{...mask.frameBases,[frame]:base}}:{})}}:{})}
       })};break}
     case 'removeFrame':{if(source.frames.length===1)throw new Error('Keep at least one frame.')
       const clean=<T>(cels:Readonly<Record<string,T>>)=>Object.fromEntries(Object.entries(cels).filter(([id])=>id!==edit.id))
-      next={...source,frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),
+      next={...source,frameHolds:source.frameHolds&&clean(source.frameHolds),frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),
         ...(l.mask&&l.mask.scope!=='all'?{mask:{...l.mask,cels:clean(l.mask.cels),
           ...(l.mask.frameBases?{frameBases:clean(l.mask.frameBases)}:{})}}:{})}))};break}
     case 'moveFrame':{const frames=[...source.frames],a=frames.indexOf(edit.id),b=a+edit.direction;if(a<0||b<0||b>=frames.length)return source;[frames[a],frames[b]]=[frames[b],frames[a]];next={...source,frames};break}

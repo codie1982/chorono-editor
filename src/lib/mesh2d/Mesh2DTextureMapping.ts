@@ -19,6 +19,14 @@ export const DEFAULT_MESH2D_TEXTURE_TRANSFORM: Mesh2DTextureTransform = Object.f
   flipY: false,
 })
 
+/** Scale both texture axes in one update while preserving their existing
+ * aspect ratio. The caller validates the result against the owning fields. */
+export function linkedTextureScale(scale: Pick<Mesh2DTextureTransform, 'scaleX' | 'scaleY'>, axis: 'scaleX' | 'scaleY', value: number) {
+  const other = axis === 'scaleX' ? 'scaleY' : 'scaleX'
+  const factor = scale[axis] > 0 ? value / scale[axis] : 1
+  return { [axis]: value, [other]: scale[other] * factor }
+}
+
 export interface Mesh2DTexturePlacement {
   /** Converts source-image pixels into layer-local composition pixels. */
   readonly sourceToLocal: Matrix2D

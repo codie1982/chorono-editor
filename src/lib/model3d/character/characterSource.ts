@@ -1,3 +1,4 @@
+import { modelLimits } from '@/lib/resources/modelLimits'
 import type { ChronoScene, Track } from '../../types'
 import { emptyScene, nextKfId } from '../../defaults'
 import type { Model3DData } from '../types'
@@ -37,7 +38,11 @@ function characterTextureSets(model: Model3DData, from: string, to: string) {
 export function projectCharacterScene(model: Model3DData, source: Pick<ChronoScene, 'assets'>, instanceId: string): ChronoScene {
   const instance = model.content?.instances[instanceId]
   if (!instance) throw new Error('Select an imported character to package.')
-  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, wires: _wires,
+  if(instance.rig?.ik.contacts?.some(c=>c.propId))throw Error('Rebind foot contacts to ground before isolating a character from its moving platform.')
+  if (instance.rig?.ik.contacts?.length && (instance.scale !== 1 ||
+    [...Object.values(instance.position), ...Object.values(instance.rotation)].some(value => value !== 0)))
+    throw Error('Reset instance placement and recheck foot anchors before packaging ground contacts.')
+  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
     measurement, ...presentation } = model
   const sets = characterTextureSets(model, instanceId, 'primary')
   const clipSource = model.animation
@@ -80,8 +85,8 @@ export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId
   const layer = scene.layers[0], model = layer?.model3d, content = model?.content
   const original = content?.instances[instanceId]
   if (!model || !content || !original) throw new Error('Select an imported character to duplicate.')
-  if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= 8)
-    throw new Error('This scene already has eight model slots or contains that instance ID.')
+  if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= modelLimits.instances)
+    throw new Error('This scene has reached its model slot limit or contains that instance ID.')
   const duplicate: ModelContentInstance = { ...structuredClone(original), name: `${original.name.slice(0, 113)} Copy`, frozen: false }
   const copied = structuredClone(characterTextureSets(model, instanceId, newId))
     .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))

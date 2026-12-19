@@ -1,11 +1,12 @@
 import path from 'node:path'
 import os from 'node:os'
 import net from 'node:net'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { access, mkdir, readFile, writeFile, open, lstat, rename, rm, realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { configureClients, safeDirectory, CLIENTS } from './config.mjs'
+import { desktopPort, findDesktop, launchDesktop, probeDesktop } from './desktop.mjs'
 import { manageSkills } from './skills.mjs'
 
 const defaultRepo = 'https://github.com/codie1982/chorono-editor.git'
@@ -32,10 +33,10 @@ function npmCommand(args) {
 }
 async function editorPackage(root) {
   const pkg = await readJson(path.join(root, 'package.json'))
-  return pkg?.name === 'chorono-editor' && pkg.scripts?.['mcp:build'] && await has(path.join(root, 'src/app/api/mcp/route.ts')) ? pkg : null
+  return pkg?.name === 'chorono-editor' && pkg.choronoMcpHost === 'desktop' && pkg.scripts?.['mcp:build'] && await has(path.join(root, 'src/app/api/mcp/route.ts')) ? pkg : null
 }
 async function ensureEditor(root) {
-  if (!await editorPackage(root)) throw new Error(`Not an MCP-capable Chorono checkout: ${root}. Use a repository/ref containing the MCP changes, or pass --editor to an existing checkout.`)
+  if (!await editorPackage(root)) throw new Error(`Expected a desktop MCP-capable Chorono checkout at ${root}. Use a repository/ref containing the MCP changes, or pass --editor to an existing checkout.`)
 }
 export async function resolveInstallation(options) {
   const projectRoot = path.resolve(options.project ?? process.cwd())
@@ -50,17 +51,14 @@ export async function resolveInstallation(options) {
   }
   editorRoot ??= path.join(projectRoot, '.chorono/editor')
   if (await has(editorRoot)) editorRoot = await realpath(editorRoot)
-  const port = options.port ?? pointer?.port ?? 2000
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Saved or requested port must be an integer from 1024 to 65535')
+  const port = desktopPort
+  if (options.port !== undefined && options.port !== port) throw new Error('Chorono Desktop uses port 47640. Remove the web --port option.')
+  if (pointer?.port !== undefined && (!Number.isInteger(pointer.port) || pointer.port < 1024 || pointer.port > 65535)) throw new Error('Saved or requested port is invalid')
   return { projectRoot, editorRoot, port, url: origin(port) }
 }
-async function tokenFor(root, create = false) {
+/** Read legacy credentials only to verify an already-managed web process on stop. */
+async function tokenFor(root) {
   const directory = path.join(root, '.chorono'), file = path.join(directory, 'mcp-token')
-  if (create) {
-    await safeDirectory(directory); await mkdir(directory, { recursive: true, mode: 0o700 })
-    try { const handle = await open(file, 'wx', 0o600); try { await handle.writeFile(randomBytes(32).toString('hex')) } finally { await handle.close() } }
-    catch (e) { if (e.code !== 'EEXIST') throw e }
-  }
   if (!await has(file)) return null
   const stat = await lstat(file)
   if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw new Error('Local MCP token must be a private regular file (0600)')
@@ -68,7 +66,9 @@ async function tokenFor(root, create = false) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid local MCP token file')
   return token
 }
-export async function probeEditor({ editorRoot, projectRoot = editorRoot, port }, options = {}) {
+/** Authenticate a previous CLI server before a requested stop. Desktop clients
+ * never probe this legacy route during setup, launch or diagnosis. */
+async function probeLegacyServer({ editorRoot, projectRoot = editorRoot, port }, options = {}) {
   const fetcher = options.fetch ?? fetch
   let status
   try {
@@ -112,14 +112,26 @@ async function atomicJson(file, value) {
   await writeFile(temporary, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
   try { await rename(temporary, file) } finally { await rm(temporary, { force: true }) }
 }
-const nextFile = root => path.join(root, 'node_modules/next/dist/bin/next')
 async function dependenciesReady(root) {
   const files = ['next/dist/bin/next', '@modelcontextprotocol/sdk/package.json', 'quickjs-emscripten/package.json', 'ajv/package.json', 'esbuild/package.json']
   return (await Promise.all(files.map(file => has(path.join(root, 'node_modules', file))))).every(Boolean)
 }
+
+/** Validate the selected checkout before writing any local client configuration.
+ * Both setup paths require a loadable adapter and its external dependencies. */
+export async function requireDesktopAdapter(root) {
+  await ensureEditor(root)
+  if (!await dependenciesReady(root)) throw new Error('Missing checkout dependencies. Run npm ci first.')
+  const adapter = await lstat(path.join(root, 'dist/mcp/server.cjs')).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (!adapter?.isFile() || !adapter.size) throw new Error('Missing desktop adapter. Run npm run mcp:build first.')
+}
 const selectedAgents = agent => !agent || agent === 'all' ? CLIENTS : [agent]
 const selectedSkillAgents = agent => agent === 'claude-desktop' ? null : agent ?? 'all'
 
+/** Prepare only the STDIO adapter, client entries and skill bundle. Electron
+ * owns its own renderer build and creates the credential during pairing. */
 export async function setupEditor(options, context = {}) {
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Node.js 20 or later is required')
   const install = await resolveInstallation(options)
@@ -144,102 +156,86 @@ export async function setupEditor(options, context = {}) {
     const dependencies = await dependenciesReady(editorRoot)
     const installDependencies = !dependencies || options.reinstall
     const mcpBuild = installDependencies || options.rebuild || !await has(path.join(editorRoot, 'dist/mcp/server.cjs'))
-    const editorBuild = installDependencies || options.rebuild || !await has(path.join(editorRoot, '.next/BUILD_ID'))
-    if (installDependencies || mcpBuild || editorBuild) {
+    if (installDependencies || mcpBuild) {
       const recorded = await readJson(path.join(editorRoot, '.chorono/server.json'))
-      if (await portBusy(port) || (recorded?.port && recorded.port !== port && await portBusy(recorded.port))) throw new Error('Stop the running editor before installing dependencies or building it. A busy port is never stopped automatically.')
+      if (recorded?.port && await portBusy(recorded.port)) throw new Error('Stop the running editor before installing dependencies or building it. A busy port is never stopped automatically.')
     }
     const npm = async args => { const [command, argv] = npmCommand(args); await runner(command, argv, { cwd: editorRoot, log: context.log }) }
     if (installDependencies) await npm(['ci', '--include=dev', '--no-audit', '--no-fund'])
     if (mcpBuild) await npm(['run', 'mcp:build'])
-    if (editorBuild) await npm(['run', 'build'])
-    await tokenFor(editorRoot, true)
-    const configs = await configureClients({ ...context.config, editorRoot, projectRoot, port, agents: selectedAgents(options.agent), install: !options.noClients })
+    await requireDesktopAdapter(editorRoot)
+    const configs = await configureClients({ ...context.config, editorRoot, projectRoot, agents: selectedAgents(options.agent), install: !options.noClients })
     const skillAgent = selectedSkillAgents(options.agent)
     const skills = options.noSkills || !skillAgent ? null : await manageSkills({ action: 'update', packageRoot: context.packageRoot ?? packageRoot, project: projectRoot, home: context.home ?? os.homedir(), agent: skillAgent, global: false })
     await atomicJson(path.join(projectRoot, '.chorono/installation.json'), { editorRoot, port })
-    return { ...install, ok: (options.noClients || configs.clients.every(c => ['installed', 'current'].includes(c.status))) && (!skills || skills.ok), cloned, built: { mcp: !!mcpBuild, editor: !!editorBuild }, configs, skills, nextSteps: ['Run chorono start --background --open', 'In the editor choose MCP → Connect this editor', 'Reload client MCP connections / start a new agent session', 'Run chorono doctor'] }
+    const ok = (options.noClients || configs.clients.every(c => ['installed', 'current'].includes(c.status))) && (!skills || skills.ok)
+    const nextSteps = ok ? ['Run chorono start', 'In Chorono Desktop choose MCP → Connect this editor', 'Reload the MCP client and run chorono doctor']
+      : ['Review existing entries and modified skills before retrying. No conflicting entry was replaced.']
+    return { ...install, ok, cloned, built: { mcp: !!mcpBuild, editor: false }, configs, skills, nextSteps }
   })
 }
 
+/** Diagnose the same target the installer writes. A live STDIO session is
+ * required even if a matching app is already running outside the usual paths. */
 export async function doctorEditor(options, context = {}) {
   const install = await resolveInstallation(options)
-  const { editorRoot, projectRoot, port } = install
+  const { editorRoot, projectRoot } = install
   const checkout = !!await editorPackage(editorRoot)
   const dependencies = checkout && await dependenciesReady(editorRoot)
-  const builds = { mcp: await has(path.join(editorRoot, 'dist/mcp/server.cjs')), editor: await has(path.join(editorRoot, '.next/BUILD_ID')) }
-  const server = await probeEditor(install, context)
-  const configs = await configureClients({ ...context.config, editorRoot, projectRoot, port, agents: selectedAgents(options.agent), install: false, generate: false })
+  const builds = { mcp: await has(path.join(editorRoot, 'dist/mcp/server.cjs')),
+    editor: !!await (context.findDesktop ?? findDesktop)(editorRoot) }
+  const configs = await configureClients({ ...context.config, editorRoot, projectRoot, agents: selectedAgents(options.agent), generate: false })
+  const server = dependencies && builds.mcp ? await probeDesktop(editorRoot, context) : { state: 'adapter-missing', connectedEditors: 0 }
+  if (!builds.editor && server.state === 'offline') server.state = 'app-missing'
   const checks = { node: Number(process.versions.node.split('.')[0]) >= 20, checkout, dependencies, builds, clients: configs.clients, server }
-  const ready = checks.node && checkout && dependencies && builds.mcp && builds.editor && configs.clients.every(c => c.status === 'current') && server.state === 'running' && server.connectedEditors > 0
+  const configured = configs.clients.every(c => c.status === 'current')
+  const ready = checks.node && configured && server.state === 'connected'
   const nextSteps = []
-  if (!checkout || !dependencies || !builds.mcp || !builds.editor || configs.clients.some(c => c.status === 'missing')) nextSteps.push('Run chorono setup')
-  if (configs.clients.some(c => ['stale', 'unverified'].includes(c.status))) nextSteps.push(`Review the existing chorono client entry; generated snippets: ${path.join(editorRoot, '.chorono/client-configs')}`)
-  if (server.state === 'offline') nextSteps.push('Run chorono start --background --open')
-  else if (server.state !== 'running') nextSteps.push(`Resolve editor server state: ${server.state}. Another process is never replaced automatically.`)
-  if (server.state === 'running' && server.connectedEditors === 0) nextSteps.push('Open the editor and choose MCP → Connect this editor')
-  if (ready) nextSteps.push('The bridge is ready. If tools are absent in this chat, reload the client MCP connections / start a new session.')
-  return { ...install, ok: !!ready, ready: !!ready, checks, nextSteps }
+  if (server.state === 'adapter-missing' || configs.clients.some(c => c.status === 'missing')) nextSteps.push('Run chorono setup')
+  if (configs.clients.some(c => !['current', 'missing'].includes(c.status))) nextSteps.push('Review the existing Chorono client entries. Keep one matching desktop profile.')
+  if (server.state === 'offline') nextSteps.push('Run chorono start')
+  else if (server.state === 'app-missing') nextSteps.push('Install Chorono Desktop or set CHORONO_DESKTOP_EXECUTABLE')
+  else if (['waiting-for-pairing', 'profile-missing'].includes(server.state)) nextSteps.push('Confirm the desktop profile and choose MCP → Connect this editor')
+  else if (server.state !== 'connected' && server.state !== 'adapter-missing') nextSteps.push('Check the desktop build, profile and protocol (' + server.state + ')')
+  if (ready) nextSteps.push('The desktop editor is paired. Reload the MCP client if its tools are missing.')
+  return { ...install, ok: ready, ready, checks, nextSteps }
 }
 
-async function openBrowser(url) {
-  const [command, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
-  await runProcess(command, args, { timeout: 10000 })
-}
+/** Open or reuse the native application. Pairing remains a visible user action. */
 export async function startEditor(options, context = {}) {
   const install = await resolveInstallation(options)
-  const { editorRoot, projectRoot, port, url } = install
-  await ensureEditor(editorRoot)
-  if (!await dependenciesReady(editorRoot) || !await has(path.join(editorRoot, '.next/BUILD_ID')) || !await has(path.join(editorRoot, 'dist/mcp/server.cjs'))) throw new Error('Editor is not built. Run chorono setup first.')
-  const managed = await readJson(path.join(editorRoot, '.chorono/server.json'))
-  if (managed?.port && managed.port !== port && await portBusy(managed.port)) throw new Error(`This checkout already has a managed server on port ${managed.port}. Stop it before choosing another port, or use a separate editor checkout.`)
-  await tokenFor(editorRoot, true)
-  const existing = await probeEditor(install, context)
-  if (existing.state === 'running') {
-    if (options.open) await (context.openBrowser ?? openBrowser)(url)
-    return { ...install, ok: true, reused: true, server: existing, nextSteps: existing.connectedEditors ? [] : ['Choose MCP → Connect this editor in the browser'] }
-  }
-  if (await portBusy(port)) throw new Error(`Port ${port} is occupied (${existing.state}). Stop the existing service yourself or choose --port. No process was replaced.`)
-  return locked(editorRoot, async () => {
-    if (await portBusy(port)) throw new Error(`Port ${port} became occupied; no process was replaced`)
-    const args = [nextFile(editorRoot), 'start', '-H', '127.0.0.1', '-p', String(port)]
-    const env = { ...process.env, CHORONO_MCP_ENABLED: '1', CHORONO_PROJECT_ROOT: editorRoot, CHORONO_MCP_PROJECT_DIR: path.join(projectRoot, 'projects') }
-    if (!options.background) {
-      context.log?.(`Chorono: ${url}\nChoose MCP → Connect this editor after opening the browser.\n`)
-      const child = spawn(process.execPath, args, { cwd: editorRoot, env, stdio: 'inherit', shell: false })
-      if (options.open) setTimeout(() => void (context.openBrowser ?? openBrowser)(url).catch(e => context.log?.(e.message + '\n')), 1500).unref()
-      const exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', code => resolve(code ?? 0)) })
-      return { ...install, ok: exitCode === 0, exitCode }
-    }
-    const logPath = path.join(editorRoot, '.chorono/editor.log')
-    try { const stat = await lstat(logPath); if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Refusing non-regular server log') } catch (e) { if (e.code !== 'ENOENT') throw e }
-    const log = await open(logPath, 'a', 0o600)
-    let child
-    try { child = spawn(process.execPath, args, { cwd: editorRoot, env, detached: true, stdio: ['ignore', log.fd, log.fd], shell: false }); await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject) }); child.unref() }
-    finally { await log.close() }
-    let server
-    const until = Date.now() + 45000
-    while (Date.now() < until) {
-      server = await probeEditor(install, context)
-      if (server.state === 'running') break
-      if (child.exitCode !== null || child.signalCode) break
+  const { editorRoot } = install
+  await requireDesktopAdapter(editorRoot)
+  let server = await probeDesktop(editorRoot, context)
+  const reused = server.state !== 'offline'
+  if (!reused) {
+    if (await portBusy(desktopPort)) throw new Error('Desktop port occupied. No process was replaced.')
+    const executable = await (context.findDesktop ?? findDesktop)(editorRoot)
+    if (!executable) throw new Error('Install Chorono Desktop or set CHORONO_DESKTOP_EXECUTABLE')
+    await (context.launchDesktop ?? launchDesktop)(executable)
+    const until = Date.now() + 30000
+    do {
       await new Promise(resolve => setTimeout(resolve, 300))
-    }
-    if (server?.state !== 'running') { try { process.kill(child.pid) } catch {} throw new Error(`Editor did not become ready. Read ${logPath}`) }
-    await atomicJson(path.join(editorRoot, '.chorono/server.json'), { pid: server.pid, editorRoot, port, startedAt: new Date().toISOString() })
-    await atomicJson(path.join(projectRoot, '.chorono/installation.json'), { editorRoot, port })
-    if (options.open) await (context.openBrowser ?? openBrowser)(url)
-    return { ...install, ok: true, reused: false, server, logPath, nextSteps: ['Choose MCP → Connect this editor in the browser', 'Run chorono doctor'] }
-  })
+      server = await probeDesktop(editorRoot, context)
+    } while (server.state === 'offline' && Date.now() < until)
+  }
+  if (server.state === 'other-service') throw new Error('Desktop port occupied by another service. No process was replaced.')
+  const ok = ['connected', 'waiting-for-pairing', 'profile-missing'].includes(server.state)
+  const nextSteps = ok ? (server.connectedEditors ? [] : ['Choose MCP → Connect this editor in Chorono Desktop'])
+    : ['Check desktop startup and profile with chorono doctor (' + server.state + ')']
+  return { ...install, ok, reused, server, nextSteps }
 }
 
+/** Never terminate a native editor. A verified, previously managed legacy Next
+ * process may still be stopped with its original checkout and process record. */
 export async function stopEditor(options, context = {}) {
   const install = await resolveInstallation(options)
   return locked(install.editorRoot, async () => {
     const file = path.join(install.editorRoot, '.chorono/server.json')
     const record = await readJson(file)
-    if (!record) throw new Error('No managed editor process. Stop a manually started server from its own terminal.')
-    const server = await probeEditor({ ...install, port: record.port }, context)
+    if (!record || record.port === desktopPort) return { ...install, ok: true, stopped: false, nextSteps: ['Close the native editor from its own window to preserve unsaved work.'] }
+    if (!Number.isInteger(record.port) || record.port < 1024 || record.port > 65535) throw new Error('Invalid legacy port')
+    const server = await probeLegacyServer({ ...install, port: record.port }, context)
     if (server.state === 'offline') return { ...install, ok: true, stopped: false }
     if (server.state !== 'running' || server.pid !== record.pid || record.editorRoot !== install.editorRoot || !Number.isSafeInteger(record.pid) || record.pid <= 1) throw new Error('Server identity does not match the managed process; nothing was stopped')
     process.kill(record.pid, 'SIGTERM')

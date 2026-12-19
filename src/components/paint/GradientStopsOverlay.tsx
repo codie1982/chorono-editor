@@ -1,4 +1,5 @@
 'use client'
+import { identifiedGradient } from '@/lib/paint/gradientChannels'
 import { useEffect, useRef, useState } from 'react'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
 import type { GradientFill } from '@/lib/types'
@@ -135,7 +136,7 @@ export function GradientStopsOverlay({ gradient, pointAt, clientOffset, circular
         if (key === 'Delete' || key === 'Backspace') {
           if (color && gradient.stops.length > 2) {
             onSelect?.(null)
-            onChange({ ...gradient, stops: gradient.stops.filter((_, i) => i !== index) })
+            onChange({ ...gradient, stops: identifiedGradient(gradient).stops.filter((_, i) => i !== index) })
           } else if (!color) onChange(update(gradient, handle, (start + end) / 2))
           return
         }

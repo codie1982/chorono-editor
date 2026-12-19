@@ -30,6 +30,7 @@ function mount(kind: 'spline' | 'mesh2d' = 'spline') {
   const noise = createPolylineSpline(Array.from({ length: 21 }, (_, i) => ({ x: i * 5, y: Math.sin(i) * .1 })), false), rectangle = createRectangleSpline({ width: 20, height: 10 })
   Object.values(noise.subShapes)[0].name = 'Noise'; Object.values(rectangle.subShapes)[0].name = 'Rectangle'
   const layer = kind === 'mesh2d' ? newStructuredGridMesh2DLayer() : newSplineLayerFromData(mergeSplineData(noise, rectangle)), scene = emptyScene(); scene.layers = [layer]
+  const editUV = vi.fn()
   let live: { editor: EditorStateReturn; controller: SplineEditController; mode: GeometryEditMode }
   function Host() {
     const editor = useEditorState(scene), current = editor.scene.layers[0], controller = useSplineEditSelection(current, editor.getDocumentSignal()), mode = useGeometryEditMode(current, controller, editor.getDocumentSignal())
@@ -38,7 +39,7 @@ function mount(kind: 'spline' | 'mesh2d' = 'spline') {
     const session = useModifierStackSession(current.id, editor.getDocumentSignal())
     live = { editor, controller, mode }
     return <><button type="button" onClick={() => setView(view === 'tools' ? 'combined' : 'tools')}>Swap tab</button>
-    <GeometryEditPanel key={view} view={view} onShowSource={() => { if (!mode.active) mode.enter('point') }} modifierSession={session} quickSelection={quickSelection} onQuickSelect={selectQuick}
+    <GeometryEditPanel onToggleMeshUV={editUV} key={view} view={view} onShowSource={() => { if (!mode.active) mode.enter('point') }} modifierSession={session} quickSelection={quickSelection} onQuickSelect={selectQuick}
       onEditEffect={(id, operation) => editor.dispatchCommand(makeEditLayerEffectCmd(editor.getScene(), id, operation))}
       layer={current} editMode={mode} selectedPointId={controller.mode === 'point' ? controller.ids[0] ?? null : null} selectedIds={[layer.id]}
       selectedSegmentIds={controller.mode === 'edge' ? controller.bank.edge : []}
@@ -58,7 +59,7 @@ function mount(kind: 'spline' | 'mesh2d' = 'spline') {
   const toggle = (label: string, checked: boolean) => act(() => {
     root!.root.findAllByType('input').find(node => node.props['aria-label'] === label)!.props.onChange({ target: { checked }, currentTarget: { checked } })
   })
-  return { get: () => live!, scene, noise, rectangle, click, add, button, input, toggle }
+  return { get: () => live!, scene, noise, rectangle, click, add, button, input, toggle, editUV }
 }
 
 describe('live modifier workspace', () => {
@@ -158,7 +159,7 @@ describe('live modifier workspace', () => {
     expect(host.get().controller.mode).toBe('edge')
   })
 
-  it('expands the added modifier inside its row and keeps Result after effects', () => {
+  it('keeps one active form below the ordered rows and Result after effects', () => {
     const host = mount()
     host.add('Noise')
     host.add('Zig Zag')
@@ -168,14 +169,21 @@ describe('live modifier workspace', () => {
     const rowButton = (id: string) => row(id).findAllByType('button').find(button => 'aria-expanded' in button.props)!
     const opened = rowButton(zigzag.id)
     expect(opened.props['aria-expanded']).toBe(true)
-    expect(row(zigzag.id).findByProps({ id: opened.props['aria-controls'] }).findAllByType(ScrubInput)).not.toHaveLength(0)
+    const list = root!.root.findByProps({ 'aria-label': 'Ordered modifiers' })
+    const formId = opened.props['aria-controls']
+    const form = () => root!.root.findByProps({ id: formId })
+    expect(form().parent).toBe(list.parent)
+    expect(form().findAllByType(ScrubInput)).not.toHaveLength(0)
+    expect(list.findAllByType(ScrubInput)).toHaveLength(0)
     expect(rowButton(noise.id).props['aria-expanded']).toBe(false)
     act(() => rowButton(noise.id).props.onClick())
+    expect(form().props['aria-label']).toBe('Noise settings')
     expect(row(zigzag.id).findAllByType(ScrubInput)).toHaveLength(0)
     expect(rowButton(noise.id).props['aria-expanded']).toBe(true)
     act(() => { host.get().mode.enter('edge') })
     act(() => editor.dispatchCommand(makeEditLayerEffectCmd(editor.getScene(), layer.id, { kind: 'add', id: 'end-blur', type: 'blur' })))
     host.click('Effect · Blur')
+    expect(root!.root.findAllByProps({ id: formId })).toHaveLength(0)
     expect(rowButton(noise.id).props['aria-expanded']).toBe(false)
     const buttons = root!.root.findAllByType('button')
     expect(buttons.indexOf(host.button('Result'))).toBeGreaterThan(buttons.indexOf(host.button('Effect · Blur')))
@@ -184,6 +192,40 @@ describe('live modifier workspace', () => {
     expect(host.button('Result').props['aria-pressed']).toBe(true)
     expect(host.get().mode.active).toBe(false)
     expect(host.input('Radius (px)')).toBeUndefined()
+  })
+
+  it('offers whole-mesh tools on Object and passes the selected UV Map row to Edit UV', () => {
+    const host = mount('mesh2d')
+    host.click('Edit Mesh · Source')
+    expect(host.get().mode.mode).toBe('point')
+    expect(host.button('Add Mesh modifiers').props.disabled).toBe(true)
+    host.click('Switch to Object mode for UV Map and mesh-wide modifiers')
+    expect(host.get().mode.mode).toBe('object')
+    host.add('UV Map')
+    const labels = items.filter(item => item.kind === 'action').map(item => item.label)
+    expect(labels).toEqual(expect.arrayContaining(['UV Map', 'Edit Mesh', 'Smooth', 'Subdivision', 'Dynamic Mesh', 'Deformation Clip']))
+    expect(host.button('Edit UV').props['aria-keyshortcuts']).toBe('T')
+    host.click('Edit UV')
+    expect(host.editUV).toHaveBeenCalledWith(host.get().editor.getScene().layers[0].modifierStack!.modifiers[0].id)
+  })
+
+  it('switches UV Map and Edit Mesh below a stationary list without altering the stack', () => {
+    const host = mount('mesh2d')
+    host.add('UV Map')
+    const before = host.get().editor.getScene()
+    const list = root!.root.findByProps({ 'aria-label': 'Ordered modifiers' })
+    const row = list.findByProps({ 'data-modifier-id': before.layers[0].modifierStack!.modifiers[0].id })
+    const select = () => row.findAllByType('button').find(button => 'aria-expanded' in button.props)!
+    expect(host.input('UV Map Offset X')).toBeDefined()
+    expect(list.findAllByType(ScrubInput)).toHaveLength(0)
+    host.click('Edit Mesh · Source')
+    expect(host.input('UV Map Offset X')).toBeUndefined()
+    expect(host.button('Mesh edge mode')).toBeDefined()
+    expect(list.findAllByProps({ 'aria-label': 'Mesh editing' })).toHaveLength(0)
+    act(() => select().props.onClick())
+    expect(host.input('UV Map Offset X')).toBeDefined()
+    expect(host.button('Mesh edge mode')).toBeUndefined()
+    expect(host.get().editor.getScene()).toBe(before)
   })
 
   it('uses the renamed modifier in the same row and preserves identity over JSON and Undo', () => {
@@ -211,5 +253,57 @@ describe('live modifier workspace', () => {
     act(() => host.input('Path Simplify Tolerance').props.onChange(.01))
     expect(host.get().editor.getScene().layers[0].modifierStack!.modifiers[0].settings.tolerancePx).toBe(.01)
     expect(root!.root.findAllByProps({ role: 'alert' })).toHaveLength(0)
+  })
+})
+
+describe('shared stack and lattice inspector', () => {
+  it('keeps one transient cage, cancels without history and applies all offsets in one Undo', () => {
+    const host = mount('mesh2d')
+    host.add('UV Map')
+    host.toggle('Link UV scale ratio', true)
+    act(() => host.input('UV Map Scale X').props.onChange(2))
+    expect(host.input('UV Map Scale Y').props.value).toBe(2)
+    host.click('Reset UV Map')
+    expect(host.input('UV Map Scale Y').props.value).toBe(1)
+    host.add('FFD / Lattice')
+    const initial = host.get().editor.getScene()
+    expect(host.input('UV Map Scale X')).toBeUndefined()
+    const shift = () => {
+      host.click('Select all points')
+      act(() => host.input('Lattice X offset').props.onChange(12))
+      act(() => host.input('Lattice Y offset').props.onChange(-8))
+      expect(host.get().editor.getScene()).toBe(initial)
+      expect(host.button('Execute Stack').props.disabled).toBe(true)
+    }
+    shift()
+    host.click('Cancel')
+    expect(host.input('Lattice X offset').props.value).toBe(0)
+    shift()
+    host.click('Apply Lattice')
+    const result = host.get().editor.getScene().layers[0].modifierStack!.modifiers[1]
+    expect(result.settings).toMatchObject({p0_0X:12,p0_0Y:-8,p2_2X:12,p2_2Y:-8})
+    expect(host.button('6×6').props.disabled).toBe(true)
+    act(() => host.get().editor.undo())
+    expect(host.get().editor.getScene()).toEqual(initial)
+    host.click('6×6')
+    expect(host.get().editor.getScene().layers[0].modifierStack!.modifiers[1].settings).toMatchObject({p5_5X:0,p5_5Y:0})
+  })
+
+  it('retains the selected ID across reorder, expands a compact 20-row list and removes one copy', () => {
+    const host = mount('mesh2d')
+    host.add('UV Map')
+    for (let i = 1; i < 20; i++) host.click('Duplicate modifier')
+    const rows = () => root!.root.findAll(node => !!node.props['data-modifier-id'])
+    expect(rows()).toHaveLength(6)
+    host.click('Show all 20 modifiers · 15–20 visible')
+    expect(rows()).toHaveLength(20)
+    const last = rows()[19].props['data-modifier-id']
+    host.click('Move UV Map up 20')
+    expect(rows()[18].props['data-modifier-id']).toBe(last)
+    expect(rows()[18].findByProps({'aria-pressed':true})).toBeDefined()
+    host.click('Remove UV Map modifier 19')
+    expect(rows()).toHaveLength(19)
+    expect(rows().some(item=>item.props['data-modifier-id']===last)).toBe(false)
+    expect(root!.root.findAllByType(ScrubInput).filter(node=>node.props.fieldLabel==='UV Map Offset X')).toHaveLength(1)
   })
 })

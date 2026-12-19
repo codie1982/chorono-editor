@@ -22,6 +22,30 @@ function apply(scene: ChronoScene, changes: readonly TransformChange[]): ChronoS
 }
 
 describe('prepared viewport transform targets', () => {
+  it('scales five anchored roots in place locally and around the shared center in scene axes', () => {
+    const layers = [100,200,300,400,500].map(x => layer(String(x), { x: x - 50, anchorX: 50, anchorY: 50 }))
+    for (const local of [false, true]) {
+      const selection = prepareTransformTargets({ ...emptyScene(), layers }, layers.map(l => l.id), 0, undefined,
+        local ? { pivotMode: 'individual', transformSpace: 'local' } : {})
+      if (!selection.ok) throw Error(selection.reason)
+      const scaled = scaleTransformTargets(selection.targets, selection.pivot, .5, .5)
+      if (!scaled.ok) throw Error(scaled.reason)
+      expect(scaled.changes.map(c => c.transform.x + 50)).toEqual(local ? [100,200,300,400,500] : [200,250,300,350,400])
+      expect(scaled.changes.every(c => c.transform.scaleX === .5)).toBe(true)
+    }
+  })
+  it('distinguishes a local X drag from a free move and rotates around individual anchors', () => {
+    const layers = [layer('a'), layer('b', { x: 100, rotationDeg: 90 })]
+    const selection = prepareTransformTargets({ ...emptyScene(), layers }, ['a','b'], 0, undefined,
+      { pivotMode: 'individual', transformSpace: 'local' })
+    if (!selection.ok) throw Error(selection.reason)
+    const { targets, pivot } = selection
+    for (const [result, x, y] of [[translateTransformTargets(targets, { x: 10, y: 0 }, targets[0].localAxes),100,30],
+      [translateTransformTargets(targets, { x: 10, y: 0 }),110,20], [rotateTransformTargets(targets,pivot,30),100,20]] as const) {
+      if (!result.ok) throw Error(result.reason)
+      expect(result.changes[1].transform).toMatchObject({x,y})
+    }
+  })
   it('keeps authored root order, excludes selected descendants, and uses root-pivot bounds', () => {
     const parent = layer('parent', { x: 100, y: 50, anchorX: 0, anchorY: 0 })
     const child = layer('child', { x: 1000 }, parent.id)

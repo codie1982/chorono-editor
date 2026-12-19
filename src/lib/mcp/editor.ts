@@ -1,3 +1,4 @@
+import { modelCapacity } from '../resources/modelLimits'
 import { PARTICLE_TOOLS } from './particles/tools'
 import { executeParticleTool } from './particles/executeParticleTool'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from './rig2d/tools'
@@ -17,6 +18,12 @@ import type { AssetElementMap } from '../renderer'
 import type { ChronoScene } from '../types'
 import { actionRegistry } from '../ai/ActionRegistry'
 import { bootstrapMCPActions } from './actions'
+import { shaderReport } from '../model3d/material/toonSurface'
+import { materialMethods } from './model3d/materialTools'
+import { runMaterialOperation } from './model3d/materialAuthoring'
+import { textureOperation } from './texture/operation'
+import { textureMethods } from './texture/tools'
+import { imageOperation } from './image/drafts'
 import { validateToolCall } from './catalog'
 import { assertCloneBudget, assertScene, LIMITS, summarize, type BridgeJob, type JsonObject, type Snapshot } from './protocol'
 import { ChronoPlayer } from '../player/ChronoPlayer'
@@ -25,7 +32,8 @@ import type { ParamValueMap } from '../runtime/paramResolver'
 import {svgInScope} from '../export/vector/SVGOutput'
 import { renderSequenceOutput } from '../export/sequence/SequenceExportEngine'
 import { renderRasterFrame } from '../export/raster/renderRasterFrame'
-import { renderVideoInScope } from '../export/render/IntegratedVideoOutput'
+import { deliverVideo,inspectDelivery,planDelivery,maxDelivery } from './videoDelivery'
+import { exportDesktopRender } from './model3d/renderDelivery'
 import {selectRenderTimelines as filteredScene} from '../export/render/RenderTimelineSelection'
 import { probeChoronoRender, transferToChoronoRender } from '../export/choronoRender/ChoronoRenderBridge'
 import { defaultRuntimeExporter } from '../export'
@@ -41,15 +49,24 @@ import { assetSourcePool } from '../asset/sources'
 import { releaseImportSources } from '../import/resources/importSources'
 import {acquirePortableScene,portableSceneInScope} from '../export/portable'
 import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJson,type OutputScope} from '../export/resources'
+import { exportComposition } from './output/exportComposition'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
 import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
 import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
+import { applyRenderOutput, readOutputEdits } from './model3d/renderOutput'
+import { coverageThumbnail } from '../model3d/render/coveragePreview'
+import { isDataPass, estimatedFrameBytes, supportedPasses, deliveredPasses } from '../model3d/render/renderPasses'
+import { withRenderOptions } from './model3d/renderOptions'
+import { preparationStatus } from './model3d/renderUpload'
+import { renderOptions } from './model3d/renderSchema'
+import { desktopStill, submitDesktopRender, lookupDesktopRender, desktopRenderStatus, type DesktopRenderHost } from './model3d/desktopRender'
 import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
 import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
 import { startMCPDynamicMeshBake, controlMCPDynamicMeshBake, isMCPDynamicMeshBake } from './bake/MCPDynamicMeshBake'
 import {editorDocumentEpoch, assertEditorSourceAuthorization} from './source/EditorSourceIdentity'
+import type { SourceDocument } from './source/SourceDocument'
 import {isSourceMutation} from './source/ToolSourcePolicy'
 import {SourceAccessError} from './source/SourceAccessError'
 import {summarizeSourceChanges} from './source/SourceChangeSummary'
@@ -71,7 +88,29 @@ import { makeClearRigidBakeCmd } from '../editor/commands-rigid-bake-lifecycle'
 import { RigidBakeOwnershipInspector } from '../physics/RigidBakeOwnership'
 import { FractureRenderColliderAnalyzer } from '../fracture/FractureRenderColliderAnalyzer'
 
+import { documentExpressionReview } from '../editor/inputExpressions/ExpressionBakeReview'
+import { querySceneExplorer } from '../script/api/ExplorerAPI'
+import { readDependencies } from './project/dependencies'
+import { makeAssetCollectionCmd } from '../editor/commands-asset-collections'
+import { makeRemoveUnusedAssetsCmd } from '../editor/commands-project-assets'
+import { projectModelCommand } from './project/models'
+import { projectModelUsage } from '../editor/session/ProjectModelUsage'
+import { inspectProjectAsset, replacementFile } from './project/assets'
+import { publishAssetReimport } from '../editor/publishAssetReimport'
+import type { Project2DEdit } from '../editor/session/Project2DWorkspace'
+import type { AuthoringStamp } from '../types/authoring'
+import { projectDocuments, requireDocument, type ProjectRef } from './project/documents'
+
 export interface MCPHost {
+  render?: DesktopRenderHost
+  /** Folder workspace operations are available only in Desktop. */
+  project?: {
+    assertReady?(): void
+    select(ref: ProjectRef): void
+    edit2D?(edit: Project2DEdit, stamp: AuthoringStamp): { id: string; restoreUntilMs?: number }
+  }
+  /** Live Desktop history owner. Read at snapshot and before each commit. */
+  getSourceDocument?: () => SourceDocument
   /** Optional platform adapters; production uses the native bounded workers. */
   splineExecutors?: SplineExecutors
   fracturePreparer?: FracturePreviewPreparer
@@ -140,13 +179,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
   const selected = readsSnapshot ? captureSceneSelection(before, host.getLayerSelection?.()) : null
   const ensureWritable = () => {
     if (signal?.aborted) throw new Error('MCP connection closed; operation cancelled')
-    assertEditorSourceAuthorization(job.sourceAuthorization, { documentEpoch: editorDocumentEpoch(editor), revision: editor.getRevision(), transactionActive: editor.isTransactionActive() })
+    assertEditorSourceAuthorization(job.sourceAuthorization, { documentEpoch: editorDocumentEpoch(editor),
+      sourceDocument: host.getSourceDocument?.(), revision: editor.getRevision(), transactionActive: editor.isTransactionActive() })
     if (args.expectedRevision !== job.sourceAuthorization!.expectedRevision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
   }
   const boundParticleRequest = !!job.sourceAuthorization && (method === 'inspect_particle_simulation' || method === 'measure_particle_geometry' || method === 'control_particle_capture')
   if (isSourceMutation(method) || boundParticleRequest) ensureWritable()
   return assetSourcePool.withAssets(before.assets, async () => {
-    const snapshot = (): Snapshot => ({ scene: before, revision, documentEpoch, transactionActive, selectedTimelineId: host.selectedTimelineId, currentTimeMs: host.currentTimeMs, selected })
+    const snapshot = (): Snapshot => ({ modelCapacity, scene: before, revision, documentEpoch, transactionActive,
+      ...(host.getSourceDocument && { sourceDocument: host.getSourceDocument() }),
+      selectedTimelineId: host.selectedTimelineId, currentTimeMs: host.currentTimeMs, selected })
     const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}, viewportProjection?: Depth25DView,
       analyticsCommand: AnalyticsCommand = 'apply_edit', workspace = method.includes('model3d') ? '3d' as const : '2d' as const) => {
       ensureWritable()
@@ -161,6 +203,14 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         addedProjectModelSceneIds: (next.projectModelScenes ?? []).filter(item =>
           !before.projectModelScenes?.some(previous => previous.id === item.id)).map(item => item.id) }
     }
+    if (method===textureMethods.read||method===textureMethods.edit) {
+      const lifetime=editor.getDocumentSignal()
+      return textureOperation({scene:before,revision,lifetime,signal:signal?AbortSignal.any([signal,lifetime]):lifetime,
+        writable:ensureWritable,commit:(next,label)=>commit(next,label,{},undefined,'edit_texture','3d')},args,method)
+    }
+    if (method==='image_document_operation') return imageOperation(before,revision,editor.getDocumentSignal(),
+      args,ensureWritable,command=>commit(command.execute(before),command.label,commandAuthoringHints(command),undefined,'edit_texture'),
+      bytes=>outputBase64(scope,bytes,4*1024**2,signal).value,signal)
     if (PARTICLE_TOOLS.some(tool => tool.name === method)) {
       const result = await executeParticleTool(method, args, host, scope,
         command => commit(command.execute(editor.getScene()), command.label, commandAuthoringHints(command)),
@@ -169,6 +219,80 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return result
     }
     if (method === 'snapshot') return snapshot()
+    if (method === 'preview_expression_bake' || method === 'apply_expression_bake') {
+      if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+      const review = documentExpressionReview(editor.getDocumentSignal())
+      const parameters = host.getLiveFrame().paramValues
+      if (method === 'preview_expression_bake')
+        return { revision, documentEpoch, ...review.preview(before, {
+          layerId: args.layerId, path: args.path, startMs: args.startMs, endMs: args.endMs,
+          fps: args.fps, tolerance: args.tolerance,
+        }, parameters, revision) }
+      const command = review.consume(before, args.previewId, parameters, revision)
+      return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
+    if (method === 'query_scene_explorer') {
+      const timelineId = before.timelines.find(t => t.id === host.selectedTimelineId)?.id ?? before.timelines[0]?.id
+      return { revision, documentEpoch, ...querySceneExplorer(before, { ...args, limit: args.limit ?? 100 }, timelineId) }
+    }
+    if (method === 'get_project_dependencies') {
+      return { revision, documentEpoch, ...readDependencies(editor.getCommittedHistory(), args) }
+    }
+    if (method === 'edit_project_assets') {
+      host.project?.assertReady?.()
+      if (args.edit.operation !== 'remove') {
+        const command = makeAssetCollectionCmd(before, args.edit)
+        const next = command.execute(before)
+        const result = next === before ? { revision, unchanged: true } : commit(next, command.label, commandAuthoringHints(command))
+        return { ...result, collectionId: command.collectionId }
+      }
+      const command = makeRemoveUnusedAssetsCmd(editor.getCommittedHistory(), args.edit.assetIds)
+      return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
+    if (method === 'get_project_asset_usage') {
+      return { revision, documentEpoch, ...inspectProjectAsset(editor.getCommittedHistory(), args.assetId) }
+    }
+    if (method === 'reimport_asset') {
+      host.project?.assertReady?.()
+      const { assetId, sourceRevision, name, mimeType, data } = args
+      const file = replacementFile(editor.getCommittedHistory(), { assetId, sourceRevision, name, mimeType, data })
+      const target = before.assets.find(asset => asset.id === assetId)
+      if (!target) throw new Error('The selected asset changed before import.')
+      initImportPipeline()
+      const documentSignal = editor.getDocumentSignal()
+      const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
+      return await publishAssetReimport(before, target,
+        () => importManager.importFile(file, {}, undefined, { signal: loadSignal }), loadSignal, command => {
+          ensureWritable()
+          const result = commit(command.execute(before), command.label, commandAuthoringHints(command))
+          return { ...result, ...inspectProjectAsset(editor.getCommittedHistory(), assetId) }
+        }, host.assets.media)
+    }
+    if (method === 'list_project_documents') {
+      const history = editor.getCommittedHistory()
+      return { documentEpoch, ...projectDocuments(history, host.getSourceDocument?.().draft ?? null, revision),
+        ...(args.modelId ? { modelUsage: projectModelUsage(history, args.modelId) } : {}) }
+    }
+    if (method === 'edit_project_3d_scene') {
+      host.project?.assertReady?.()
+      const command = projectModelCommand(editor.getCommittedHistory(), args.edit)
+      const next = command.execute(before)
+      if (next === before) return { revision, unchanged: true }
+      return commit(next, command.label, commandAuthoringHints(command), undefined, 'apply_edit', '3d')
+    }
+    if (method === 'edit_project_2d_scene') {
+      if (!host.project?.edit2D) throw new Error('Open this project in Desktop to manage 2D scenes.')
+      const result = host.project.edit2D(args.edit, job.sourceAuthorization!.authoring)
+      return { ...result, revision: editor.getRevision(), documentEpoch: editorDocumentEpoch(editor),
+        active2DId: editor.getCommittedHistory().workspace2D?.activeId }
+    }
+    if (method === 'select_project_document') {
+      if (!host.project) throw new Error('Open this project in Desktop to select a document.')
+      const ref: ProjectRef = { kind: args.kind, id: args.id }
+      requireDocument(editor.getCommittedHistory(), ref)
+      host.project.select(ref)
+      return { selected: ref, revision: editor.getRevision(), documentEpoch: editorDocumentEpoch(editor) }
+    }
     if (method === 'get_handoff_context') {
       if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
       const focus = host.getAgentHandoff?.(args.handoffId)
@@ -185,6 +309,104 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return {...snapshot(),scene}
     }
     if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
+    const guardDelivery=()=>{
+      scope.check(signal)
+      if(editor.getRevision()!==revision||editorDocumentEpoch(editor)!==documentEpoch)
+        throw new Error('Source changed during delivery. Render again.')
+    }
+    if(method==='export_model3d_character'){
+      await validateToolCall(method,args)
+      const {exportCharacter}=await import('./model3d/characterExport')
+      const {summary,bytes}=await exportCharacter(before,args as Parameters<typeof exportCharacter>[1],signal??editor.getDocumentSignal())
+      guardDelivery()
+      return {...summary,revision,...(bytes&&{data:outputBase64(scope,bytes,32*1024**2,signal).value})}
+    }
+    if(method==='get_model3d_character'||method==='edit_model3d_character'){
+      await validateToolCall(method,args)
+      const documentSignal=editor.getDocumentSignal()
+      const loadSignal=signal?AbortSignal.any([signal,documentSignal]):documentSignal
+      const {inspectCharacter,editCharacter}=await import('./model3d/characterAuthoring')
+      if(method==='get_model3d_character')return {revision,...await inspectCharacter(before,args as Parameters<typeof inspectCharacter>[1],loadSignal)}
+      const next=await editCharacter(before,args as Parameters<typeof editCharacter>[1],loadSignal)
+      ensureWritable()
+      if(next===before)return {revision,changed:false}
+      return {...commit(next,'Edit 3D character'),changed:true}
+    }
+    if (method==='export_model3d_glb') {
+      await validateToolCall(method,args)
+      const formats=Array.from(new Set(['glb',...await host.render?.api.formats?.()??[]]))
+      if (args.format && !formats.includes(args.format)) throw Error('This converter is unavailable.')
+      if (args.write && args.format && args.format!=='glb') throw Error('Use 3D Export for a converted file. Automation writes GLB only.')
+      const {exchangeModel}=await import('./model3d/modelExchange')
+      const {summary,bytes}=await exchangeModel(before,args.ownerId,args.timeMs??0,!!args.write,formats,signal??editor.getDocumentSignal())
+      guardDelivery()
+      return {...summary,revision,...(bytes&&{data:outputBase64(scope,bytes,16*1024**2,signal).value})}
+    }
+    if (method === 'list_desktop_renders') {
+      const entries = []
+      const byLayer = new Map<string,import('../../components/desktop/desktopRender').DesktopRenderJob[]>()
+      for (const {jobId,ref} of args.handles) {
+        if (!host.render || ref.projectKey!==host.render.projectKey || ref.documentEpoch!==documentEpoch) continue
+        if (!byLayer.has(ref.layerId)) byLayer.set(ref.layerId,await host.render.api.list(ref.projectKey,ref.layerId))
+        const item=byLayer.get(ref.layerId)!.find(job=>job.id===ref.outputId)
+        if (item) entries.push({jobId,layerId:ref.layerId,...desktopRenderStatus(item),frameCount:item.frameCount,passes:item.passes})
+      }
+      guardDelivery()
+      return {jobs:entries}
+    }
+    if (method==='export_desktop_layers') {
+      const {api,scope:owner,job:output}=await lookupDesktopRender(host,args.ref)
+      if (!api.channelArchive || output.state!=='completed') throw Error('Choose a completed Desktop job.')
+      const check=async()=>{
+        if (readOutputEdits(await api.getComposition(...owner),output).outputRevision!==args.expectedOutputRevision)
+          throw Error('Read the current outputRevision before exporting.')
+        guardDelivery()
+      }
+      await check()
+      const bytes=await api.channelArchive(...owner,output.id,{passes:args.passes,from:args.from??0,count:args.count??1})
+      await check()
+      return {data:outputBase64(scope,bytes,30*1024**2,signal).value}
+    }
+    if(method==='export_desktop_render') {
+      await validateToolCall('render_2d',args.input)
+      const result=await exportDesktopRender(host,args.refs,args.input,scope,signal??editor.getDocumentSignal(),guardDelivery)
+      return {...result,revision}
+    }
+    if (method === 'apply_desktop_render') {
+      ensureWritable()
+      return applyRenderOutput(host, args, ensureWritable,
+        command => commit(command.execute(before), command.label, commandAuthoringHints(command)), signal)
+    }
+    if (method === 'inspect_desktop_render') {
+      const preparing = preparationStatus(editor.getDocumentSignal(), args.ref.outputId, args.cancel)
+      if (preparing) return preparing
+      const { job: output, scope: owner, api } = await lookupDesktopRender(host, args.ref)
+      const status = desktopRenderStatus(output)
+      if (args.cancel && status.state === 'rendering') {
+        await api.cancel(...owner, output.id)
+        return desktopRenderStatus((await lookupDesktopRender(host, args.ref)).job)
+      }
+      if (status.state !== 'complete') return { ...status, readyPasses: [] }
+      const result: JsonObject = { ...status, readyPasses: deliveredPasses(output),
+        ...readOutputEdits(await api.getComposition(...owner), output) }
+      if (args.previewIndex !== undefined) {
+        if (args.previewIndex >= output.frameCount) throw new Error('Choose a completed frame index.')
+        const pass = args.previewPass ?? 'beauty'
+        if (!result.readyPasses.includes(pass)) throw new Error('This channel was not rendered.')
+        if (args.pixel) {
+          if (!isDataPass(pass) || !api.sample) throw Error('Choose an available CPU data channel for pixel readback.')
+          result.pixel = { ...args.pixel, ...await api.sample(...owner, output.id, args.previewIndex, pass, args.pixel.x, args.pixel.y) }
+        }
+        const image = await api.frame(...owner, output.id, args.previewIndex, isDataPass(pass) ? { thumbnail: pass } : 'thumbnail')
+        const bytes = pass === 'alpha' || pass === 'mask' ? await coverageThumbnail(image) : image
+        result.preview = { pass, index: args.previewIndex, pngBase64: outputBase64(scope, bytes, 2 * 1024 ** 2, signal).value }
+      }
+      if (args.download) {
+        const bytes = await api.frame(...owner, output.id, 0)
+        result.data = outputBase64(scope, bytes, 32 * 1024 ** 2, signal).value
+      }
+      return result
+    }
     await validateToolCall(method === 'prepare_model3d_render' ? 'start_model3d_render' : requestedMethod, args)
     if (method === SELECT_LAYERS) {
       scope.check(signal)
@@ -202,6 +424,15 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (method === RIG_DIAGNOSTICS.name) return { revision, ...readRigDiagnostics(before, args, host.currentTimeMs, live) }
       const command = buildRigCommand(method, args, before, host.currentTimeMs, live)
       return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
+    if (method===materialMethods.read || method===materialMethods.edit) {
+      const lifetime = editor.getDocumentSignal()
+      const input = args as Parameters<typeof runMaterialOperation>[1]
+      const {result,command} = await runMaterialOperation(before,input,method===materialMethods.edit,
+        signal?AbortSignal.any([signal,lifetime]):lifetime)
+      if (result) return {revision,...result}
+      if (!command) return {revision,changed:false}
+      return commit(command.execute(before),command.label,commandAuthoringHints(command))
     }
     if (method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
       const documentSignal = editor.getDocumentSignal()
@@ -269,6 +500,23 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       assertModelRenderSettings(settings)
       const timeMs = args.timeMs ?? (project ? 0 : host.currentTimeMs)
       if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > (project ? 86400000 : before.composition.durationMs)) throw new Error('3D render time is outside the supported range.')
+      const extended = args.checkOnly || Object.keys(renderOptions).some(key => args[key] !== undefined)
+      if (extended && !host.render) throw new Error('These render options require the Desktop queue.')
+      if (host.render && (extended || (settings.device === 'cpu' && settings.format === 'png'))) {
+        const base = desktopStill(before, args.layerId, settings, revision, timeMs)
+        const capacity = await host.render.api.capacity?.(host.render.projectKey, args.layerId)
+        if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch)
+          throw new Error('Scene changed during capacity check. Read the scene and retry.')
+        const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs, capacity?.maxOutputBytes)
+        if (args.checkOnly) return { checkOnly: true, capacity, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi)
+            .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
+          passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
+          estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes, settings.toonFinish?.compactBeauty),
+          derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: (request.passes?.filter(isDataPass).length ?? 0) +
+            Number(request.passes?.some(pass => pass === 'objectId' || pass === 'materialId') ?? false) }
+        return submitDesktopRender(host, host.render, before, args.layerId, request, signal)
+      }
       const glb = await prepareModelRenderGlb(before, args.layerId, timeMs, settings, signal)
       if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch) throw new Error('Scene changed while preparing 3D render; read it and retry.')
       return { revision, timeMs, settings, data: outputBase64(scope, glb, 16 * 1024 * 1024, signal).value }
@@ -305,6 +553,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       try { const runtime = defaultRuntimeExporter.export(before); return { revision, valid: true, warnings: runtime.warnings } }
       catch (error: any) { return { revision, valid: false, errors: error.validation?.errors ?? [(error as Error).message] } }
     }
+    if (method === 'export_2d') {
+      const result = await exportComposition(before, { format: args.format, timelineId: args.timelineId,
+        workArea: args.workArea, previewOnly: args.previewOnly }, scope, signal)
+      return { revision, ...result }
+    }
     if (method === 'export_runtime') {
       const runtime = await runtimePackageInScope(before,scope,signal)
       const json=outputJson(scope,runtime,{space:2,maxBytes:24*1024**2})
@@ -320,11 +573,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (before.stateMachines?.length && !args.timelineIds) throw new Error('Specify timelineIds to render fixed frames from a state-machine scene.')
       const scene = filteredScene(before, args.timelineIds)
       const fps = args.fps ?? scene.composition.frameRate
-      if (scene.composition.durationMs * fps / 1000 > 300 || scene.composition.width * scene.composition.height > LIMITS.previewPixels) throw new Error('Sequence limit: at most 300 frames and 4 MP per frame; reduce duration, FPS or resolution')
-      const exported = await renderSequenceOutput(scene,{ format:'png',fps,profile:args.profile },scope,signal,undefined,24*1024**2)
-      return { revision, extension: '.zip', data:(await outputBlobBase64(scope,exported.blob,24*1024**2,signal)).value,warnings:exported.warnings }
+      const { durationMs, width, height } = scene.composition
+      const { range, summary } = planDelivery(args, durationMs, fps, width, height)
+      if (args.previewOnly) return { revision, previewOnly: true, ...summary }
+      const exported = await renderSequenceOutput(scene, { format: 'png', fps, profile: args.profile, ...range },
+        scope, signal, undefined, maxDelivery)
+      return { revision, ...summary, extension: '.zip',
+        data: (await outputBlobBase64(scope, exported.blob, maxDelivery, signal)).value, warnings: exported.warnings }
     }
     if (method === 'render_2d') {
+      const delivery=inspectDelivery(args)
       if (before.stateMachines?.length && !args.timelineIds) throw new Error('Specify timelineIds to render fixed frames from a state-machine scene.')
       const scene = filteredScene(before, args.timelineIds)
       const intent = args.intent as 'still' | 'video'
@@ -334,38 +592,38 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const profile = args.profile ?? 'final-native'
       const outputWidth = Math.round(scene.composition.width * scale)
       const outputHeight = Math.round(scene.composition.height * scale)
-      const frameCount = intent === 'still' ? 1 : Math.max(1, Math.round(scene.composition.durationMs / 1000 * fps))
-      if (!Number.isSafeInteger(scale) || outputWidth * outputHeight > LIMITS.previewPixels) {
+      if (!Number.isSafeInteger(scale) || (!args.encodingMethod && outputWidth * outputHeight > LIMITS.previewPixels)) {
         throw new Error('2D render limit: use an integer scale and at most 4,194,304 output pixels per frame')
       }
       const requestedBackend = args.backend ?? 'auto'
       const status = requestedBackend === 'builtin'
         ? { available: false, message: 'Built-in renderer selected.' }
         : await probeChoronoRender(signal)
-      if (status.integrated && intent === 'video') {
-        if (frameCount > 300) throw new Error('MCP file output accepts at most 300 frames per render.')
-        const output = await renderVideoInScope(scene, { fps, scale, background, profile, encoder:status, title:args.name },
-          scope,signal,undefined,24*1024**2)
-        return {revision, backend:output.artifact==='mp4'?'chorono':'builtin',intent,artifact:output.artifact,
-          width:outputWidth,height:outputHeight,frameCount:output.frameCount,extension:output.artifact==='mp4'?'.mp4':'.zip',
-          data:(await outputBlobBase64(scope,output.blob,24*1024**2,signal)).value,warnings:output.warnings}
+      if (intent === 'video' && (status.integrated || delivery || args.container === 'png-sequence')) {
+        if(!status.integrated&&args.backend==='chorono')throw new Error('A Desktop profile is required.')
+        const output=await deliverVideo(scene,args,status,scope,signal,{fps,width:outputWidth,height:outputHeight,
+          duration:scene.composition.durationMs})
+        guardDelivery()
+        return {revision,...output}
       }
       if (requestedBackend === 'chorono' && !status.available) throw new Error(status.message)
       const useChorono = requestedBackend !== 'builtin' && status.available && !status.integrated
+      const plan = intent === 'video' ? planDelivery(args, scene.composition.durationMs, fps, outputWidth,
+        outputHeight, { transfer: useChorono }) : undefined
       if (useChorono) {
         if (outputWidth > 4096 || outputHeight > 4096) throw new Error('Chorono Render accepts dimensions up to 4096 px')
         if (intent === 'video' && (outputWidth % 2 !== 0 || outputHeight % 2 !== 0)) throw new Error('MP4 requires even pixel dimensions')
-        if (frameCount > 1800) throw new Error('Chorono Render accepts at most 1800 frames per transfer')
+        if (args.previewOnly) return { revision, previewOnly: true, ...plan?.summary }
         const exported = await renderSequenceOutput(scene, {
           format: 'png', fps, scale, background, profile,
-          ...(intent === 'still' ? { startTimeMs: args.timeMs ?? host.currentTimeMs, frameCount: 1 } : {}),
+          ...(intent === 'still' ? { startTimeMs: args.timeMs ?? host.currentTimeMs, frameCount: 1 } : plan?.range),
         }, scope, signal)
         const transfer = await transferToChoronoRender(exported.blob, {
           title: args.name ?? (scene.composition.id.trim() || 'Chorono 2D scene'),
           fps,
           intent: intent === 'still' ? 'still' : 'mp4',
         }, signal)
-        return { revision, backend: 'chorono', intent, artifact: intent === 'still' ? 'png' : 'mp4',
+        return { revision, ...plan?.summary, backend: 'chorono', intent, artifact: intent === 'still' ? 'png' : 'mp4',
           frameCount: transfer.frameCount, transfer, warnings: exported.warnings }
       }
       if (intent === 'still') {
@@ -377,9 +635,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           data: (await outputBlobBase64(scope, rendered.blob, 24 * 1024 ** 2, signal)).value,
           warnings: [...rendered.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
       }
-      if (frameCount > 300) throw new Error('Built-in MCP video render accepts at most 300 frames; reduce duration or FPS, or start Chorono Render')
-      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background, profile }, scope, signal, undefined, 24 * 1024 ** 2)
-      return { revision, backend: 'builtin', intent, artifact: 'png-sequence', frameCount: exported.frameCount,
+      if (args.previewOnly) return { revision, previewOnly: true, ...plan?.summary }
+      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background, profile,
+        ...plan?.range }, scope, signal, undefined, maxDelivery)
+      return { revision, ...plan?.summary, backend: 'builtin', intent, artifact: 'png-sequence', frameCount: exported.frameCount,
         extension: '.zip', data: (await outputBlobBase64(scope, exported.blob, 24 * 1024 ** 2, signal)).value,
         warnings: [...exported.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
     }
@@ -543,16 +802,18 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         ? new File([JSON.stringify(emptyModelSceneDocument())], 'Empty 3D Scene.gltf', { type: 'model/gltf+json' })
         : new File([Uint8Array.from(atob(args.data), c => c.charCodeAt(0))], args.name, { type: args.mimeType })
       initImportPipeline()
-      const imported = await importManager.importFile(file)
+      const documentSignal = editor.getDocumentSignal()
+      const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
+      const imported = await importManager.importFile(file, {}, undefined, { signal: loadSignal })
       try {
+        ensureWritable()
         if (imported.errors.length) throw new Error(imported.errors.map(e => e.message).join('; '))
         if (name !== undefined) {
           const layer = imported.layers[0], asset = imported.assets[0]
           if (!layer?.model3d || asset?.type !== 'model3d') throw new Error('The import did not produce a Model3D source.')
           let owner = layer
           if (!layer.model3d.content) {
-            const documentSignal = editor.getDocumentSignal()
-            const lease = await modelAssetService.acquire(asset, { signal: signal ? AbortSignal.any([signal, documentSignal]) : documentSignal })
+            const lease = await modelAssetService.acquire(asset, { signal: loadSignal })
             try {
               if (!lease.value.inventory) throw new Error('The imported model has no editable inventory.')
               owner = { ...layer, model3d: withModelContent(layer.model3d, lease.value.inventory) }

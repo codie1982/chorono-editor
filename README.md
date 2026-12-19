@@ -36,7 +36,7 @@ After connecting, ask your agent to use **chorono** to create a scene, inspect p
 
 ## Build the desktop app from source
 
-Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `a0730fd`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
+Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `13b0368`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
 
 ```sh
 git clone --branch v0.6.0 https://github.com/codie1982/chorono-editor.git
@@ -47,6 +47,8 @@ open "build/desktop/mac-arm64/Chorono Editor.app"
 ```
 
 Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. On a supported native host, set `CHORONO_DESKTOP_OUTPUT_ROOT` and use `npm run desktop:build -- --release` to create a distribution file. Stop the source checkout’s Next process before building.
+
+In the v0.6.3 desktop build, a fresh launch starts on Home. **Open editor** starts with an empty 2D project. If a local draft exists, choose **Resume last session** to restore it with its undo history. Reloading the same window retains its own draft. Desktop timelines start paused in all three cases. **Play** starts the preview and the saved `autoplay` setting still applies to exported playback.
 
 ## ⚡ Headline Feature: GPU-Accelerated Rendering
 
@@ -356,11 +358,13 @@ player.setPlaybackRate(1.5)
 
 Run `npm run desktop:build` to package the macOS editor. Local build retention keeps the newest successful Electron app across worktrees. A failed build keeps the last successful app available. Project files, test profiles, and smoke reports stay in place, including files next to the app under `CHORONO_DESKTOP_OUTPUT_ROOT`.
 
-For an MCP-enabled Electron package, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
+From v0.6.3, MCP runs exclusively in Chorono Desktop. The browser editor has no MCP controls and returns HTTP 404 for `/api/mcp`. To connect, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
 
 The local MCP server is implemented in this repository. It connects Claude Desktop, Claude Code and Codex to the actual editor, with isolated QuickJS scripting, multi-timeline control, PNG previews, portable project persistence and the native ActionRegistry tools.
 
-Build the local bridge with `npm run mcp:build` and connect it to Electron using the [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron). The [MCP reference](docs/tr/mcp.md) documents the tool contracts and smoke tests.
+Build the local bridge with `npm run mcp:build` and connect it to Electron using the [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron). The [CLI](packages/cli/README.md) creates one `chorono-desktop` entry for a fresh client and reports conflicting entries for review. Check `list_sessions` after pairing. For each scene request, use `get_scene` to see the current document and selection. See [collaborative editing](skills/chorono/references/collaborative-editing.md) for detecting changes across reads.
+
+For isolated testing, set `CHORONO_DESKTOP_OUTPUT_ROOT` to a new absolute directory, then run `npm run desktop:build -- --preserve-other-builds` and `npm run desktop:smoke -- --mcp` with that same environment. The smoke test pairs an isolated profile and checks a disposable scene. Run `node scripts/mcp/web-disabled.mjs` after a web production build or use `--dev` for development. Keep these Next processes and builds sequential.
 
 **Claude Desktop, Cursor, VS Code Copilot integration:**
 
@@ -419,10 +423,18 @@ src/lib/render/renderMotionBlurAccumulated.ts   # Motion-blur orchestration
 ## 🧪 Testing
 
 ```bash
-npm test                    # Run all tests
-npm test -- --watch       # Watch mode
-npm test -- --coverage    # Coverage report
+npm test                 # Vitest suites under src/
+npm run test:coverage    # Vitest with V8 coverage for selected editor modules
+npm run coverage:check   # Compare coverage/coverage-summary.json with the measured baseline
+node scripts/qa/editor-sensitivity.mjs  # Inject three regressions in isolated Vitest processes
+npm run test:watch       # Rerun affected Vitest suites on changes
+npm run desktop:test     # Node tests for desktop services and project storage
+npm run branch:test      # Git branch guard
+npm run cli:build        # Prepare the bundled CLI skills
+npm run cli:test         # CLI and skill installation
 ```
+
+The desktop service tests use temporary files and a loopback callback. To test a packaged macOS ARM64 editor, build the MCP server and keep the same `CHORONO_DESKTOP_OUTPUT_ROOT` used for the desktop build. Run `npm run desktop:regression -- 01 02` for legacy curves, `npm run desktop:regression -- 30 31 32` for startup and recovery, or `npm run desktop:regression` for all 32 workflows. Each case opens its own disposable profile. Reports go to `build/regression` or `CHORONO_QA_REPORT`. The [test plan and acceptance criteria (Turkish)](docs/tr/plans/v0.6.3-editor-test-plan.md) describe the fixture, CI schedule and coverage limits. The CI-only Render adapter supports editor startup and reports no offline formats. Use the full Render build for release validation.
 
 ## 🛠️ Development
 

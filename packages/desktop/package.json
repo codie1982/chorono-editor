@@ -1,6 +1,6 @@
 {
   "name": "@chorono/desktop",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "main": "main.cjs",
   "choronoRelease": {
@@ -9,6 +9,7 @@
       { "script": "mcp:build" },
       { "script": "build" },
       { "script": "desktop:build", "macArm64": true },
+      { "script": "desktop:regression", "macArm64": true, "requires": "desktop:build" },
       { "script": "desktop:smoke", "args": ["--startup-pages"], "macArm64": true, "requires": "desktop:build" }
     ]
   },

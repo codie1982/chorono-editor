@@ -15,7 +15,7 @@ export type EmitterMode  = 'continuous' | 'burst'
 export type EmitterShape = 'point' | 'line' | 'circle' | 'rectangle' | 'path' | 'sourceLayer'
 
 export interface EmitterArea {
-  /** rectangle: half-extents */
+  /** rectangle: full dimensions in local pixels */
   width?:       number
   height?:      number
   /** circle: radius in px */

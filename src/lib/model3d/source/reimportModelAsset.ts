@@ -6,7 +6,7 @@ import type { Model3DData } from '../types'
  * match the file. Authored node indices, geometry edits, clips and bindings
  * remain revision-specific and require a separate Modeling source to relink.
  * A whole-model transform and independently authored primitives survive. */
-export function reimportModelAsset(data: Model3DData, assetId: string, before: ModelInventory, after: ModelInventory): Model3DData {
+export function reimportModelAsset(data: Model3DData, assetId: string, before: Pick<ModelInventory, 'revision' | 'nodes' | 'materials'>, after: ModelInventory): Model3DData {
   const affected = Object.entries(data.content?.instances ?? {}).filter(([, instance]) => instance.assetId === assetId)
   if (data.assetId !== assetId && !affected.length || before.revision === after.revision) return data
   if (!affected.length) return { ...data }

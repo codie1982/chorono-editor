@@ -28,6 +28,8 @@ describe('viewport measurement geometry', () => {
     expect(points[0].x).toBeCloseTo(11)
     expect(points[0].y).toBeCloseTo(-4)
     expect(guideHelperTargets([{ id: 'tangent', kind: 'tangent', points: [{ x: 10, y: -6 }, points[0]] },
-      { id: 'hidden', kind: 'point', points: [{ x: 8, y: 3 }], hidden: true }])).toEqual([{ kind: 'tangent', point: points[0] }])
+      { id: 'hidden', kind: 'point', points: [{ x: 8, y: 3 }], hidden: true }])).toEqual([
+        { kind: 'tangent', point: points[0], helperId: 'tangent', partId: 'point-1', locked: false },
+      ])
   })
 })

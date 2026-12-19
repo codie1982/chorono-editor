@@ -69,8 +69,8 @@ it('toggles the exact inspector key on the active Timeline and restores it with 
     source = deletion.undo(source)
     expect(source.timelines[0].tracks[0].keyframes).toEqual([previousKey, addedKey, nearKey])
     act(() => renderer!.update(host(350)))
-    expect(button().props['data-keyframe-state']).toBe('animated')
-    expect(input().props['data-keyframe-state']).toBe('animated')
+    expect(button().props['data-keyframe-state']).toBeUndefined()
+    expect(input().props['data-keyframe-state']).toBeUndefined()
   } finally {
     if (renderer) act(() => renderer!.unmount())
     vi.unstubAllGlobals()

@@ -4,6 +4,8 @@
 // ── Gradient ──────────────────────────────────────────────────────────────────
 
 export interface GradientStop {
+  /** Stable within the owning ramp. Legacy ramps resolve IDs lazily. */
+  id?: string
   /** Position along the gradient axis: 0 (start) → 1 (end) */
   offset: number
   /** Hex colour string: '#rrggbb' or '#rrggbbaa' */

@@ -143,10 +143,101 @@ Use `get_capabilities({toolName})` for exact MCP arguments and `get_scene` for t
 | Image and gradient | `assign_layer_image`, `replace_layer_fields` | `layer.assignImage(assetId)`, `layer.patch({style: ...})` |
 | Measurements | `measure_2d`, `edit_viewport_helpers`, `set_spline_dimension` | `scene.measure(query)`, `scene.editViewportHelpers(operation)`, `layer.setSplineDimension(input)` |
 
-Rebinding a Path or Spline preserves omitted settings and existing progress keys. `seedIfEmpty` can populate an empty channel on an existing timeline. Effect and mask edits address stable row IDs. Legacy index-based animations can block stack reordering. Image assignment reuses an existing static image asset.
+Use the ID of an existing Path, Spline or Path Stroke with at least one segment. New bindings and guide changes place the follower's pivot on the guide. Older bindings without `attachment` keep their origin placement when editing settings on the same guide. Rebinding preserves omitted settings and existing progress keys. `seedIfEmpty` can populate an empty channel on an existing timeline.
+
+`layer.followPath(guide.id, {offsetX:12, offsetY:-4})` moves only the follower 12 composition pixels right and 4 up. The same finite numeric fields are available in `assign_motion_path`. They default to zero, combine with the normal displacement `perpendicularOffset` and animate independently as `followPath.offsetX` and `followPath.offsetY`.
+
+Use `{orientToPath:true, orientToNormal:false}` for tangent alignment. `{orientToNormal:true}` enables alignment to the normal (tangent minus 90°). `rotationOffset` adds degrees after alignment. Explicit `orientToPath:false` clears both flags. Rotation leaves the offset axes unchanged.
+
+Effect and mask edits address stable row IDs. Legacy index-based animations can block stack reordering. Image assignment reuses an existing static image asset.
 
 Path Array defaults to one new copy per `count` and supports fixed, tangent and normal heading. Linear and Radial counts include the original by default. Grid defaults to including the original in its rows × columns. Multi-root placement copies tracks across all timelines by default. Use `timelineIds` to select the track scope and `timeMs` to place at an evaluated composition frame. Mirror origin coordinates are in composition pixels. Axis `x` reflects the X coordinate and axis `y` reflects the Y coordinate.
 
 Measurements use composition-space points and project calibration in pixels per inch. For example, `scene.measure({kind:'distance',points:[{x:0,y:0},{x:30,y:40}]})` returns 50 px with the calibrated value. `setSplineDimension` supports generated circle radius, rectangle width/height and spline segment length. Use a stable segment ID for `segmentLength` and set `unit` to override the viewport unit.
 
+For a Circle or an equal-axis Ellipse, `scene.measure({kind:'tangent',layerId:circle.id,points:[{x:250,y:150}]})` returns `contacts` in composition pixels. An external point gives two contacts, a point on the rim gives one, and an interior point gives none. The query leaves the scene unchanged.
+
 Discover typed Wire source and destination addresses with `scene.wireParameters(layerId)` or the MCP tool `list_wire_parameters`. State machines drive visual Wires by writing scene parameters. Fixed-step particle Wires use authored defaults and independent numeric tracks.
+
+## Desktop render requests in MCP QuickJS
+
+For WebGL2 Toon PNGs, choose `device:"gpu"`, `shader:"toon"` and
+`toonProfile:"material"` or `"ramp"` in the complete settings. Request
+`background:"transparent"` for Alpha and `target.mode:"only"` for Mask.
+These are job options. QuickJS has no file access. Use MCP `render_2d`
+outside the script for 2D video with `encodingMethod:"saved"` or `"direct"`.
+
+Use one deferred host operation per script, separately from scene edits.
+`scene.render.capabilities(input)` checks a Desktop PNG request without
+starting it. Use `scene.render.start(input)` with the start_model3d_render
+schema. To inspect the job use `scene.render.status({jobId})`,
+`scene.render.outputs({jobId})`, `scene.render.preview({jobId,previewIndex})`
+or `scene.render.composition({jobId})`. The result arrives on the outer call.
+`scene.render.edit(input)` uses the apply_model3d_render schema, including
+expectedOutputRevision for clip edits. Use `scene.render.edit({jobId,operation:'use_sequence',maskPass:'alpha'})` on an unchanged box with a completed CPU sequence that delivered alpha. Omit maskPass for Beauty alone. `scene.render.cancel({jobId})` cancels
+active work. Pass authorization only on the outer call. A dry run returns
+pendingRender and a plan. Apply the plan to perform the request.
+
+## Desktop image, UV and material requests
+
+Inside MCP QuickJS, one script may send one Desktop operation. Its data is returned by the outer call. Scene edits and host requests run in separate scripts. Omit session and authorization fields in the request. A dry run returns `pendingOperation` and the plan credentials for `apply_script_plan`. To inspect pixels or UVs use the explicit preview options in a live call.
+
+| QuickJS | Native operation |
+| --- | --- |
+| `scene.image.open/read/edit/apply/discard` | open/get/edit/apply/discard_image_document |
+| `scene.uv.read/edit` | get/edit_model3d_uv |
+| `scene.material.read/edit` | get/edit_model3d_material |
+
+For example, run `scene.image.open({name:"Ink",width:256,height:256})`. Copy the returned draftId, draftRevision and first layer ID into a second request. Use `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` and the new revision for `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})`. Supply the actual IDs in each script. No bindings survive between scripts. Discard abandoned drafts. See [the MCP guide](mcp.md) for selection, mesh and surface limits.
+
+## Canvas collections and Explorer
+
+Choose **Project → Dependency Viewer** to inspect both directions of a reference.
+**Find References** starts at a library asset. **Select Unused Assets** checks
+only records with no consumer across committed canvases, backgrounds, standalone
+models, image sources and protected simulation or game sources. Collections
+organize IDs and do not count as consumers. Search narrows the list. Checkboxes
+control the action independently of the highlighted row.
+
+`get_project_dependencies({assetId})` returns consumers with their source IDs.
+Omit the ID to list the active library and collections. Use `unusedOnly` for
+a removal preview. `edit_project_assets` takes one `edit` and a fresh scene
+grant. Its `remove` operation rechecks all consumers and removes only unused
+records in the active canvas. Other canvas copies and disk files survive.
+Project-wide removal and 3D scene organization require Desktop MCP.
+
+QuickJS and MCP share collection operations. Choose an existing asset ID,
+a unique name and a fresh grant for the script plan.
+
+```js
+const assetIds = [scene.assets[0].id]
+const collectionId = scene.editAssetCollection({operation:'create', name:'Props', assetIds})
+scene.log(collectionId, scene.assetCollections)
+```
+
+Use `add` or `detach` with `collectionId`, or `move` with `fromId` and destination
+`collectionId`. Always supply distinct `assetIds`. Adding an existing member
+is harmless. Membership is canvas-local editor metadata with Undo. It has
+no animation channels, runtime behavior or exported effect.
+
+`query_scene_explorer({search:'type:rect',includeAncestors:true})` pages
+through authored rows. Use `parentId:null` for roots, `recursive:true` for
+descendants, `timelineId` and `timeMs` for evaluation. The tool returns
+`total`, `offset` and `nodes` with a page size of 1–200. Use
+`scene.explorer.query` in scripts. Review IDs before `rename`, `reorder` or
+`reparent`. Locked hierarchies, cycles and invalid sibling indices fail.
+Bake an unrepresentable world transform or explicitly choose a local move
+with `keepWorld:false` if that change is intended.
+
+## Timeline selections and baking
+
+Read the destination timeline and exact key IDs first. All times are local milliseconds, including fractions. For example, `scene.timeline('intro').editKeys({operation:'scale',pivotMs:0,factor:1.5,keys:[{target:'layers.card.transform.x',keyId:'k1'}]})` moves that key to 1.5 times its original time. The same edit object works in `edit_timeline_keys({timelineId,edit})`.
+
+- `stagger` uses `offsetMs` and `direction` of `forward` or `backward` in chronological order. Input order breaks ties. `alignToFrame` rounds to composition frames. `mirrorTiming` reflects times about the selection midpoint.
+- `reverseValues` reflects numeric values about the range midpoint. `flatten` copies the first value into the next key on the same numeric track.
+- `paste` takes existing key IDs, `timeMs` for the earliest copy and an optional `sourceTimelineId`. New IDs preserve spacing and curve data. Time transforms and paste reject occupied destinations by default. Use `collisionPolicy:'overwrite'` only for reviewed unselected destination keys.
+- `scene.timeline('intro').editItem({kind:'marker',operation:'add',id:'cut',timeMs:125.5,label:'Cut'})` adds a marker. Use `kind:'event'` with `name` and optional `payload` for events. Update individual fields with `operation:'update'` or remove by kind and ID with `operation:'remove'`. The native equivalent is `edit_timeline_item({timelineId,edit})`.
+
+Use `scene.editMotionBlurBake('card','bake')` with live blur enabled. Pass the same original ID and `'unbake'` to clear verified trails. Groups with missing ownership data or changed membership remain intact. MCP exposes `edit_motion_blur_bake({layerId,operation})`.
+
+To turn an Inspector formula into keys, call `const p = scene.previewExpressionBake({layerId:'card',path:'size.width',startMs:0,endMs:1000,fps:24,tolerance:0})`. Inspect `p.resultType` and `p.report`. Call `scene.applyExpressionBake(p.previewId)` in the same script before any other change. QuickJS uses saved parameter defaults. Review the dry run before applying its plan. For live parameters use `preview_expression_bake`, then `apply_expression_bake` with the preview ID and a fresh source read. A new preview replaces the old one. IDs expire after five minutes, cannot be reused and require unchanged source and parameters. State-owned expressions require state-specific recording.

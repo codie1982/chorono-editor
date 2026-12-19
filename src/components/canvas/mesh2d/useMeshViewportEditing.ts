@@ -1,3 +1,5 @@
+import { addVertexPick } from './addVertexPick'
+import { uid } from '@/lib/spline/util/uid'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Layer, ChronoScene } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
@@ -40,10 +42,14 @@ export function useMeshViewportEditing(options: {
   const [bank, setBank] = useState<MeshSelectionBank>(emptyBank)
   const [targetWeldSource, setTargetWeldSource] = useState<string>()
   const [targetWeldPointer, setTargetWeldPointer] = useState<{ x: number; y: number }>()
+  const pendingSelection = useRef<{ hash: string; layerId: string; document: AbortSignal; ids: readonly string[] } | undefined>(undefined)
   const rangeAnchor = useRef<Partial<Record<MeshComponentMode, string>>>({})
   const topologyHash = mesh?.geometry.topology.topologyHash, document = editor.getDocumentSignal()
   useEffect(() => {
-    setBank(emptyBank)
+    const pending = pendingSelection.current
+    pendingSelection.current = undefined
+    setBank(pending && pending.hash === topologyHash && pending.document === document && pending.layerId === layer?.id
+      ? { ...emptyBank, edge: pending.ids } : emptyBank)
     rangeAnchor.current = {}
     setTargetWeldSource(undefined)
     setTargetWeldPointer(undefined)
@@ -76,6 +82,7 @@ export function useMeshViewportEditing(options: {
     model?.points.length, model?.edges.length, model?.faces.length])
   useEffect(() => {
     options.onSelectionChange?.(active && layer && model ? {
+      onConnected: (hash, ids) => { pendingSelection.current = { hash, ids, layerId: layer.id, document } },
       layerId: layer.id, mode, ids, edgeIds: mode === 'border' ? model.selectedEdges(mode, ids) : undefined,
       selectedVertexIsBoundary: mode === 'point' && ids.length === 1 ? model.isBoundaryVertex(ids[0]) : undefined,
       targetWeldSource, topologyHash, modifierId, selected: ids.length,
@@ -84,19 +91,29 @@ export function useMeshViewportEditing(options: {
     } : null)
     // Report only selection/connectivity changes, not position preview frames.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectionKey, options.onSelectionChange])
+  }, [selectionKey, document, options.onSelectionChange])
   const selectAll = () => { if (model) select(new Set(model.allIds(mode)), 'replace') }
   const cancelPickTool = () => {
-    if (mode !== 'point' || !tools.targetWeld) return false
+    if (mode !== 'point' || (!tools.targetWeld && !tools.addVertex)) return false
     setTargetWeldSource(undefined)
     setTargetWeldPointer(undefined)
-    options.changeTools?.({ targetWeld: false })
+    options.changeTools?.({ targetWeld: false, addVertex: false })
     options.warning('')
     return true
   }
 
   const pointerDown = (x: number, y: number, event: React.PointerEvent): boolean => {
     if (!active || !model || !matrix || !layer || (!options.selectionOnly && !modifierId)) return false
+    if (mode === 'point' && tools.addVertex && modifierId && topologyHash) {
+      event.preventDefault(); event.stopPropagation()
+      if (editor.isTransactionActive()) return true
+      try {
+        const edit = addVertexPick(model,matrix,{ x,y },options.zoom,topologyHash,uid('mesh-vertex'))
+        editor.dispatchCommand(makeMeshTopologyCmd(editor.getScene(),layer.id,modifierId,edit))
+        options.warning('')
+      } catch (error) { options.warning(error instanceof Error ? error.message : String(error)) }
+      return true
+    }
     const hit = model.pick(mode, { x, y }, 8 / options.zoom)
     if (!hit) return mode === 'point' && tools.targetWeld
     event.preventDefault(); event.stopPropagation()

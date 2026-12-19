@@ -30,15 +30,15 @@ const help = `Chorono editor and skills for Claude Code and Codex
 Editor options:
   --editor PATH                 Existing checkout or download destination
   --project PATH                Animation project (default: current directory)
-  --port NUMBER                 Loopback port (default: saved port or 2000)
+  --port NUMBER                 Desktop port (fixed at 47640)
   --agent NAME                  codex|claude-code|claude-desktop|all
   --repo URL --ref BRANCH_OR_TAG Source for a fresh setup (existing work is preserved)
   --rebuild --reinstall          Explicitly rebuild / reinstall dependencies
   --no-clients --no-skills       Skip those setup steps
-  --background --open            Start in background / open the browser
+  --background --open            Accepted for compatibility. Start opens the desktop app.
 
 Updates use the skills bundled with this exact package version. Use the latest
-npm package version for newer skills. Browser MCP pairing remains explicit.
+npm package version for newer skills. Pair explicitly in Chorono Desktop.
 `
 
 async function editorCommand(command, flags, context, output) {

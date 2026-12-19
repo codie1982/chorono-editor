@@ -1,5 +1,6 @@
 'use client'
 
+import type { DocumentKind } from './projectDocuments'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { COMPOSITION_PRESETS } from '@/lib/types'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
@@ -30,15 +31,18 @@ const formats = [
 
 /** Desktop startup and Home share the same profile-backed project list,
  * native destination picker and existing composition presets. */
-export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacyError, graphics, modeling, initialKind, onBrowseActive,
-  onOpenMode, version, update, onCheckUpdates, startInCreation = false }: {
-  projects: DesktopProjectController; legacyError: string | null; copy: boolean; onClose(): void; onImport(): void
+export function DesktopProjectCenter({ projects, copy, onClose, onCloseProject, onOpenBlank, onImport, legacyError, graphics, modeling, initialKind, onBrowseActive,
+  onOpenMode, onResume, version, update, onCheckUpdates, creationMode = '2d', startInCreation = false }: {
+  projects: DesktopProjectController; legacyError: string | null; copy: boolean; onClose(): void; onOpenBlank(): void; onImport(): void
+  onResume?(): void
+  onCloseProject?(): void
   initialKind: '2d' | '3d'; graphics: ViewportGalleryProps; modeling: ViewportGalleryProps; onBrowseActive(kind: ViewportKind): void
-  onOpenMode?(mode: HomeEditorMode): void; version?: string; update?: DesktopUpdateState; onCheckUpdates?(): void; startInCreation?: boolean
+  onOpenMode?(mode: HomeEditorMode): void; version?: string; update?: DesktopUpdateState; onCheckUpdates?(): void; creationMode?: DocumentKind; startInCreation?: boolean
 }) {
   const menu = useContextMenu()
+  const homeTab = useRef('Home')
   const newProjectButton = useRef<HTMLButtonElement>(null)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<DocumentKind>()
   const [target, setTarget] = useState<DesktopProject>()
   const [kind, setKind] = useState(initialKind)
   const [selectedKey, setSelectedKey] = useState<string>()
@@ -69,9 +73,9 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
   /** Close Home before entering an existing editor or one of its workspaces. */
   const enter = (action: () => void) => { onClose(); action() }
 
-  if (copy || startInCreation || creating) return <FolderProjectCreation projects={projects} copy={copy} error={error}
+  if (copy || startInCreation || creating) return <FolderProjectCreation mode={creating ?? creationMode} projects={projects} copy={copy} error={error}
     onBack={copy || startInCreation ? onClose : () => {
-      setCreating(false)
+      setCreating(undefined)
       requestAnimationFrame(() => newProjectButton.current?.focus({ preventScroll: true }))
     }} />
 
@@ -119,7 +123,7 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
           </div>
           <button type="button" className="desktop-project-button desktop-primary"
             disabled={projects.busy || !selected.available}
-            onClick={() => live ? onBrowseActive(kind) : projects.openRecent(selected.key, { kind })}>Open Project</button>
+            onClick={() => live ? onBrowseActive(kind) : projects.openRecent(selected.key)}>Open Project</button>
         </div>
         <div className="desktop-home-actions desktop-home-project-actions" aria-label="Selected project actions">
           <button type="button" className="desktop-project-button" disabled={projects.busy}
@@ -153,14 +157,19 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
         </> : <p className="desktop-empty-projects">The project folder is unavailable.</p>}
       </section> : undefined
   return <>
-    <DesktopHome version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton}
-      onDismissProject={() => { setSelectedKey(undefined); setShowExamples(false) }} onNewProject={() => setCreating(true)}
+    <DesktopHome onCloseProject={onCloseProject} homeTab={homeTab} local={projects.recent} onSelectProject={key => {
+      setKind(initialKind)
+      setShowExamples(false)
+      setSelectedKey(key)
+    }} onPublicExample={projects.openExample} version={version} update={update} onCheckUpdates={onCheckUpdates} busy={projects.busy} error={error} recent={recent} detail={detail} newProjectRef={newProjectButton} onResume={onResume}
+      onDismissProject={() => { setSelectedKey(undefined); setShowExamples(false) }} onNewProject={mode => setCreating(mode === 'texture' ? 'image' : mode === 'graphics' ? '2d' : '3d')}
       onOpenMode={mode => enter(() => onOpenMode?.(mode))} onOpenFolder={projects.openFolder} onOpenExample={async item => {
         const opened = await projects.openHubExample(item)
         if (opened) onClose()
         return opened
       }}
-      onContinue={() => enter(() => { if (initialKind === '2d' && active2D) graphics.onOpen(active2D.id) })} />
+      onContinue={() => enter(() => { if (initialKind === '2d' && active2D) graphics.onOpen(active2D.id)
+        else if (!projects.project && !active2D && !modeling.scenes.length) onOpenBlank() })} />
     {menu.state && target && <ContextMenu {...menu.state} items={projectMenuItems(target, projects, false, true)}
       onClose={menu.close} autoFocus />}
   </>
@@ -169,8 +178,8 @@ export function DesktopProjectCenter({ projects, copy, onClose, onImport, legacy
 /** Create a native folder project or save a copy while keeping writes with
  * the existing project controller. The full-page form remains available
  * during validation and I/O errors. */
-function FolderProjectCreation({ projects, copy, error, onBack }: {
-  projects: DesktopProjectController; copy: boolean; error: string | null; onBack(): void
+function FolderProjectCreation({ mode, projects, copy, error, onBack }: {
+  mode: DocumentKind; projects: DesktopProjectController; copy: boolean; error: string | null; onBack(): void
 }) {
   const nameInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
@@ -181,11 +190,11 @@ function FolderProjectCreation({ projects, copy, error, onBack }: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!projects.busy) projects.create({ name, presetId: preset, frameRate: fps, custom: !!projects.location, copy })
+    if (!projects.busy) projects.create({ name, mode, presetId: preset, frameRate: fps, custom: !!projects.location, copy })
   }
 
   return <DesktopCreationPage icon="folder" title={copy ? 'Save as Folder Project' : 'New Project'}
-    description={copy ? 'Save the current project to a new folder.' : 'Set up a folder and the first 2D scene.'}
+    description={copy ? 'Save the current project to a new folder.' : 'Choose the project folder and set up your first ' + (mode === 'image' ? 'image.' : mode.toUpperCase() + ' scene.')}
     onBack={projects.busy ? undefined : onBack}>
     <form className={creation.form} onSubmit={submit}>
       <label className={creation.field}>Project name
@@ -213,11 +222,11 @@ function FolderProjectCreation({ projects, copy, error, onBack }: {
             })}
           </div>
         </fieldset>
-        <label className={creation.field}>Frame rate
+        {mode === '2d' && <label className={creation.field}>Frame rate
           <select value={fps} disabled={projects.busy} onChange={event => setFps(Number(event.target.value))}>
             {[24, 30, 60].map(rate => <option key={rate} value={rate}>{rate} FPS</option>)}
           </select>
-        </label>
+        </label>}
       </>}
       {error && <p className={creation.error} role="alert">{error}</p>}
       <div className={creation.actions}>

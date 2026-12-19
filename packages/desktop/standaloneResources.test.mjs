@@ -34,7 +34,10 @@ test('packages the Next bootstrap and untraced App Route runtime without relying
     const files = [join(modules, 'next/index.js'), join(modules, '@scope/style/entry.js'), join(electron, 'index.js')]
       .map(path => relative(join(root, '.next'), path))
     await writeFile(join(root, '.next/next-server.js.nft.json'), JSON.stringify({ version: 1, files }))
+    await mkdir(join(root, '.next/standalone/projects'))
+    await writeFile(join(root, '.next/standalone/projects/private.chorono.json'), '{}')
     const output = await prepareStandaloneResources(root)
+    await assert.rejects(access(join(output, 'projects')), { code: 'ENOENT' })
     assert.match(await readFile(join(output, 'node_modules/next/index.js'), 'utf8'), /scope\/style/)
     await assert.rejects(access(join(output, '.chorono'))); await assert.rejects(access(join(output, '.env.local')))
     await assert.rejects(access(join(output, 'node_modules/electron')))

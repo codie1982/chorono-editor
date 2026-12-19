@@ -48,7 +48,9 @@ describe('scene guide source ownership', () => {
     expect(restored.layers).toBe(base.layers)
     expect(restored.timelines).toBe(base.timelines)
     expect(() => makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { points: [{ x: 99, y: 0 }] } })).toThrow('Unlock')
-    const hidden = makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { hidden: true, color: '#5566AA' } }).execute(point)
+    expect(() => makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { hidden: true, color: '#5566AA' } })).toThrow('Unlock')
+    const unlocked = makeEditViewportHelperCmd(point, { kind: 'update', id: 'source-point', patch: { locked: false } }).execute(point)
+    const hidden = makeEditViewportHelperCmd(unlocked, { kind: 'update', id: 'source-point', patch: { hidden: true, color: '#5566AA' } }).execute(unlocked)
     const calibrated = makeEditViewportHelperCmd(hidden, { kind: 'calibrate', calibration: { unit: 'in', pixelsPerInch: 100 } }).execute(hidden)
     const circle = makeEditViewportHelperCmd(calibrated, { kind: 'add', helper: { id: 'circle-a', kind: 'circle',
       points: [{ x: 20, y: 20 }, { x: 50, y: 60 }] } }).execute(calibrated)
@@ -59,7 +61,9 @@ describe('scene guide source ownership', () => {
     expect(viewportPointHelper(reopened.editorGuides, 'source-point')).toEqual({ x: 25, y: 30 })
     expect(viewportPointHelper(reopened.editorGuides, 'circle-a')).toBeUndefined()
     expect(measureViewport(reopened, { kind: 'circle', points: [{ x: 20, y: 20 }, { x: 50, y: 60 }] }))
-      .toEqual({ kind: 'circle', radius: { pixels: 50, value: .5, unit: 'in' }, diameter: { pixels: 100, value: 1, unit: 'in' } })
+      .toEqual({ kind: 'circle', radius: { pixels: 50, value: .5, unit: 'in' }, diameter: { pixels: 100, value: 1, unit: 'in' },
+        area: { squarePixels: 2500 * Math.PI, value: Math.PI / 4, unit: 'in²' },
+        circumference: { pixels: 100 * Math.PI, value: Math.PI, unit: 'in' } })
     expect(exportToRuntime(reopened)).toEqual(exportToRuntime(base))
     expect(() => makeEditViewportHelperCmd(line, { kind: 'update', id: 'line-a', patch: { color: 'not a color' } })).toThrow('Invalid')
   })

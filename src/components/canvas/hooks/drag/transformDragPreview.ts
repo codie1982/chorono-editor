@@ -17,6 +17,7 @@ import { readSceneGuides } from '@/lib/geometry/guides/sceneGuideData'
 import { resizeHandlePoint, snapResizeHandle, reachedResizeGuides } from '@/lib/canvas/math/resizeSnapping'
 
 export interface DragWorldBounds {
+  snapContext?: import('@/lib/snap/CanvasSnapCollector').CanvasSnapContext
   moving: PathBounds | null
   others: Array<PathBounds & { id: string }>
   parents?: readonly PathBounds[]
@@ -73,14 +74,18 @@ export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPr
     let dx = locked.dx, dy = locked.dy
     if (bounds.moving && (dx !== 0 || dy !== 0)) {
       const rect = { ...bounds.moving, x: bounds.moving.x + dx, y: bounds.moving.y + dy }
-      const snap = engine?.snapRect(rect, { canvasWidth: dimensions.width, canvasHeight: dimensions.height,
+      const snap = engine?.snapRect(rect, { ...bounds.snapContext,
+        origin: { x: bounds.moving.x + rect.width / 2, y: bounds.moving.y + rect.height / 2 },
+        canvasWidth: dimensions.width, canvasHeight: dimensions.height,
         otherLayers: bounds.others, parentBounds: bounds.parents, zoom: input.zoom,
         customGuides: readSceneGuides(base).guides })
-      if (snap) { dx = snap.point.x - bounds.moving.x; dy = snap.point.y - bounds.moving.y; guides = snap.guides
-        if (guides.length) snapPoint = { x: guides.find(g => g.axis === 'v')?.position ?? snap.point.x, y: guides.find(g => g.axis === 'h')?.position ?? snap.point.y } }
+      if (snap) { dx = snap.point.x - bounds.moving.x; dy = snap.point.y - bounds.moving.y; guides = snap.guides }
       // Axis constraints survive object/grid snap as well as the raw pointer.
       const constrained = constrainAxisDelta({ x: dx, y: dy }, locked.axis, false, drag.axisFrame)
       dx = constrained.dx; dy = constrained.dy
+      const reached = snap?.candidate?.point
+      if (reached && Math.hypot(bounds.moving.x + dx + rect.width / 2 - reached.x,
+        bounds.moving.y + dy + rect.height / 2 - reached.y) < 1e-5) snapPoint = reached
     }
     // Command/Ctrl-drag copy gestures use the same snap engine to keep the
     // duplicate on the horizontal or vertical axis without requiring Shift.
@@ -101,10 +106,10 @@ export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPr
         ? [rect.x + dx, rect.x + dx + rect.width / 2, rect.x + dx + rect.width]
         : [rect.y + dy, rect.y + dy + rect.height / 2, rect.y + dy + rect.height])
         .some(value => Math.abs(value - guide.position) < 1e-5))
-      if (!guides.length) snapPoint = undefined
     }
     if(drag.perspectiveTargets) return {...transformPreview(base,drag.perspectiveTargets,translatePerspectiveTargets(drag.perspectiveTargets,{x:dx,y:dy}),guides,`ΔX ${Math.round(dx)} ΔY ${Math.round(dy)}`),snapPoint}
-    result = translateTransformTargets(targets, { x: dx, y: dy })
+    result = translateTransformTargets(targets, { x: dx, y: dy }, locked.axis ? drag.axisFrame : undefined)
+    if (locked.axis && targets.length > 1 && targets[0].localAxes) guides = []
     label = `${drag.cloneMode ? drag.cloneMode === 'instance' ? '⧉ Instance   ' : '⧉ Copy   ' : ''}ΔX ${Math.round(dx)}   ΔY ${Math.round(dy)}`
   } else if (drag.kind === 'rotate') {
     if (targets.length === 1 && drag.gesture) {
@@ -119,7 +124,7 @@ export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPr
     label = `${angle.toFixed(1)}°  (${targets.length} layers)`
   } else if (drag.selectionResize) {
     const { bounds: box, handle } = drag.selectionResize, proportional = event.shiftKey || event.ctrlKey || event.metaKey
-    const centered = (event.metaKey || event.ctrlKey) && event.shiftKey
+    const centered = !!targets[0].explicitPivot || (event.metaKey || event.ctrlKey) && event.shiftKey
     let resize = selectionResize(box, handle, delta, proportional, centered)
     if (!resize) throw new Error('The selection bounds cannot be resized. Select geometry with nonzero bounds.')
     const handleFor = (value: NonNullable<typeof resize>) => resizeHandlePoint({ x: value.pivot.x + (box.x - value.pivot.x) * value.factorX,
@@ -130,18 +135,22 @@ export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPr
       resize = { ...resize,
         factorX: proportional || /[ew]/.test(handle) ? Math.max(MIN_SCALE, MIN_SELECTION_RESIZE_EXTENT / box.width, engine.snapScale(resize.factorX)) : 1,
         factorY: proportional || /[ns]/.test(handle) ? Math.max(MIN_SCALE, MIN_SELECTION_RESIZE_EXTENT / box.height, engine.snapScale(resize.factorY)) : 1 }
-    } else if (engine) {
+    } else if (engine && !targets[0].individual) {
       const originalPoint = resizeHandlePoint(box, handle), point = handleFor(resize)
       const direction = proportional ? { x: originalPoint.x - resize.pivot.x, y: originalPoint.y - resize.pivot.y }
         : handle.length === 1 ? { x: 'ew'.includes(handle) ? 1 : 0, y: 'ns'.includes(handle) ? 1 : 0 } : null
+      const origin = resize.pivot
       const acquired = snapResizeHandle(point, direction, engine.radiusWorld(input.zoom), p => engine.resolvePoint(p, {
+        ...bounds.snapContext, origin,
         canvasWidth: dimensions.width, canvasHeight: dimensions.height, otherLayers: bounds.others, parentBounds: bounds.parents,
         customGuides: readSceneGuides(base).guides, zoom: input.zoom }))
       resize = selectionResize(box, handle, { x: acquired.point.x - originalPoint.x, y: acquired.point.y - originalPoint.y }, proportional, centered)!
       const reached = handleFor(resize)
       guides = reachedResizeGuides(reached, acquired.guides); if (guides.length) snapPoint = reached
     }
-    result = scaleTransformTargets(targets, resize.pivot, resize.factorX, resize.factorY)
+    const pivot = targets[0].explicitPivot && drag.pivotX !== undefined && drag.pivotY !== undefined
+      ? { x: drag.pivotX, y: drag.pivotY } : resize.pivot
+    result = scaleTransformTargets(targets, pivot, resize.factorX, resize.factorY, drag.axisFrame)
     label = `${(resize.factorX * 100).toFixed(0)}% × ${(resize.factorY * 100).toFixed(0)}%  (${targets.length} layers)`
   } else {
     const axis = event.shiftKey ? 'both' : drag.axis

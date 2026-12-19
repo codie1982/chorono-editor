@@ -1,6 +1,6 @@
 import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
-import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import type { MenuItem } from '@/components/ui/ContextMenu'
+import { menuCommandIcon } from '@/components/desktop/menus/DesktopMenuIcons'
 import { helperPointCount, type HelperKind } from '@/lib/geometry/guides/ViewportMeasurement'
 
 /** Keep editor guides out of the layer factory while sharing the Add catalog. */
@@ -9,10 +9,9 @@ export function helperKindForAddItem(item: string): HelperKind | undefined {
   return Object.hasOwn(helperPointCount, kind) ? kind as HelperKind : undefined
 }
 
-/** List creation tools for the current composer. Desktop 3D files enter through
- * the Modeling workspace. Existing boxed layers can still open in 2D. */
+/** Only composition hosts provide an Add owner. Models here are boxed layers. */
 export function compositionAddGroups() {
-  return isDesktopEditor() ? ADD_LAYER_GROUPS.filter(group => group.title !== '3D Objects') : ADD_LAYER_GROUPS
+  return ADD_LAYER_GROUPS
 }
 
 /** Registry-backed Add submenu shared by object and empty-space context menus.
@@ -25,8 +24,9 @@ export function buildAddLayerMenu(onAdd?: (kind: string) => void): MenuItem[] {
   if (!onAdd) return []
   const groups: MenuItem[] = compositionAddGroups().flatMap(group => {
     const items = group.items.filter(item => item.available)
-    return items.length ? [{ kind: 'submenu' as const, label: group.title,
-      items: items.map(item => ({ kind: 'action' as const, label: item.label, onSelect: () => onAdd(item.type) })) }] : []
+    return items.length ? [{ kind: 'submenu' as const, label: group.title, icon: menuCommandIcon('Create', group.title),
+      items: items.map(item => ({ kind: 'action' as const, label: item.label,
+        icon: menuCommandIcon('Create', group.title, { id: item.type, label: item.label }), onSelect: () => onAdd(item.type) })) }] : []
   })
-  return groups.length ? [{ kind: 'submenu', label: 'Add', items: groups }] : []
+  return groups.length ? [{ kind: 'submenu', label: 'Add', icon: menuCommandIcon('Create', 'Add'), items: groups }] : []
 }

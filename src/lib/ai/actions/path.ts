@@ -3,6 +3,7 @@
 // layer follow a path (followPath) and optionally animates progress 0→1;
 // trim_path reveals part of a stroke.
 
+import { isFollowPathSource } from '../../path/followPathSource'
 import { errorCmd } from './_shared'
 import type { Layer } from '@/lib/types'
 import { pathFromPoints } from '@/lib/types/path'
@@ -54,7 +55,7 @@ export function registerPathActions(reg: ActionRegistry): void {
         points: {
           type: 'array',
           description: 'Array of [x,y] pairs, e.g. [[0,0],[100,50],[200,0]]',
-          items: { type: 'array', items: { type: 'number' } },
+          minItems: 2, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
         },
         closed:      { type: 'boolean', description: 'Close the path into a loop (default false)' },
         role:        { type: 'string', enum: PATH_ROLE_ENUM, description: 'visual or motion (default visual)' },
@@ -72,7 +73,9 @@ export function registerPathActions(reg: ActionRegistry): void {
       if (scene.layers.some((l) => l.id === p.id)) {
         return errorCmd(`layer id "${p.id}" already exists`)
       }
-      const pts = p.points.map(([x, y]) => [Number(x) || 0, Number(y) || 0] as [number, number])
+      if (p.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)))
+        return errorCmd('Each path point must be a finite [x,y] pair.')
+      const pts = p.points.map(([x, y]) => [x, y] as [number, number])
       const base = p.role === 'motion' ? newMotionPathLayer() : newBezierPathLayer()
       const layer: Layer = {
         ...base,
@@ -90,6 +93,7 @@ export function registerPathActions(reg: ActionRegistry): void {
             } } }
           : {}),
       }
+      if (p.role === 'motion' && !isFollowPathSource(layer)) return errorCmd('A motion guide must have nonzero length.')
       return makeAddLayerCmd(layer)
     },
   })
@@ -99,17 +103,21 @@ export function registerPathActions(reg: ActionRegistry): void {
     id: 'path.assignMotion',
     toolName: 'assign_motion_path',
     description:
-      'Bind an existing path while preserving omitted settings and existing progress keys. ' +
+      'Follow an existing Path, Spline or Path Stroke. New or changed guides align the follower pivot. Offsets move only the follower. ' +
+      'Rebinding preserves omitted settings and existing progress keys. ' +
       'Use seedIfEmpty on an existing timeline to author progress over the layer range.',
     parameters: {
       type: 'object',
       required: ['layerId', 'pathLayerId'],
       properties: {
         layerId:     { type: 'string', description: 'Layer that should follow the path' },
-        pathLayerId: { type: 'string', description: 'Path or Spline layer to follow' },
-        orientToPath:{ type: 'boolean', description: 'Rotate to face path tangent' },
-        rotationOffset:      { type: 'number', description: 'Extra rotation on top of tangent (deg)' },
+        pathLayerId: { type: 'string', description: 'ID of an existing Path, Spline or Path Stroke with at least one segment.' },
+        orientToPath: { type: 'boolean', description: 'Rotate with the path. False also clears normal alignment.' },
+        orientToNormal: { type: 'boolean', description: 'Face the path normal (tangent minus 90 degrees) instead of the tangent. Enables alignment unless orientToPath is explicitly false.' },
+        rotationOffset:      { type: 'number', description: 'Extra rotation after tangent or normal alignment (degrees).' },
         perpendicularOffset: { type: 'number', description: 'Offset perpendicular to path (px)' },
+        offsetX: { type: 'number', description: 'Follower displacement in composition pixels, positive right. Defaults to 0 on first binding.' },
+        offsetY: { type: 'number', description: 'Follower displacement in composition pixels, positive down. Defaults to 0 on first binding.' },
         progress: { type: 'number', minimum: 0, maximum: 1, description: 'Optional static progress. Omission preserves current value.' },
         seedIfEmpty: { type: 'boolean', description: 'Seed an empty progress track over the layer range on an existing timeline.' },
         animateMs: { type: 'number', minimum: 0, description: 'Seed an empty progress track from 0 over this duration. Supersedes the layer range.' },

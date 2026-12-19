@@ -1,5 +1,5 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { SkinnedMesh, Vector3 } from 'three'
+import { BufferGeometry, Float32BufferAttribute, SkinnedMesh, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { armLoopGlb } from '../../../../packages/desktop/fixtures/arm-loop-glb.mjs'
 import { prepareModelSource } from '../resources/modelInventory'
@@ -33,6 +33,28 @@ async function arm() {
 }
 
 describe('imported GLB loop rigs', () => {
+  it.each([
+    ['same edge direction', [0, 1, 2, 0, 1, 3]],
+    ['non-manifold edge', [0, 1, 2, 1, 0, 3, 1, 0, 4]],
+    ['isolated vertex', [0, 1, 2]],
+    ['disconnected fan', [0, 1, 2, 0, 3, 4]],
+  ] as const)('declines %s without altering a displayable primitive', (_, indices) => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0, 0,-1,0, 0,0,1], 3))
+    geometry.setIndex([...indices])
+    for (const guide of [true, false, true, false]) expect(importedRigTopology(geometry, guide)).toBeUndefined()
+    expect(Array.from(geometry.index!.array)).toEqual(indices)
+    geometry.dispose()
+  })
+
+  it('leaves an oriented boundary mesh available for bind and guide reads', () => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0, 0,-1,0], 3))
+    geometry.setIndex([0,1,2, 1,0,3])
+    for (const guide of [false, true]) expect(importedRigTopology(geometry, guide)?.vertexMap).toEqual([0,1,2,3])
+    geometry.dispose()
+  })
+
   it('recovers three anatomical center loops and authors only the distal limb', async () => {
     const { prepared, topology, sections, mesh } = await arm()
     expect(mesh).toBeInstanceOf(SkinnedMesh)

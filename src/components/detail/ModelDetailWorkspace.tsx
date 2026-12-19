@@ -1,4 +1,5 @@
 'use client'
+import { modelLimits } from '@/lib/resources/modelLimits'
 import { useFaceExtrude } from './model3d/useFaceExtrude'
 import { meshTransferReason } from '@/lib/model3d/modeling/object-tools/transferMeshElements'
 import { usePolyEditTools } from './model3d/usePolyEditTools'
@@ -23,6 +24,7 @@ import { MODEL_SIMULATION_DYNAMICS_VISIBLE, MODEL_SIMULATION_TASKS, ModelSimulat
 import { useModelParticleBake } from './model3d/simulation/useModelParticleBake'
 import { ModelParticleBakePanel } from './model3d/simulation/ModelParticleBakePanel'
 import { prepareModelParticleRenderCapture } from '@/lib/model3d/render/modelParticleRenderCapture'
+import { modelBoxSourceHash } from '@/lib/model3d/render/modelBoxOutput'
 import { captureModelRenderGlb } from '@/lib/model3d/render/captureModelRenderGlb'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
@@ -217,7 +219,7 @@ import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
 import { createMaterialNode, type AddMaterialNode } from './model3d/material/materialNodeCreation'
 import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
-import { modelMaterialName } from './model3d/material/modelMaterialTarget'
+import { modelMaterialName, modelMaterialTarget } from './model3d/material/modelMaterialTarget'
 import { importedMaterialSlots } from './model3d/material/importedMaterialView'
 import { MaterialAssignmentControls, type MaterialReplacement } from './model3d/material/MaterialAssignmentControls'
 import { useMaterialWorkspaceAssignment } from './model3d/material/useMaterialWorkspaceAssignment'
@@ -232,11 +234,13 @@ import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorks
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import { FootContacts } from './model3d/rig/FootContacts'
 import { withModelIk, type ModelIkSettings } from '@/lib/model3d/rig/modelRigSource'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelCurveEditor } from './ModelCurveEditor'
 import { ModelAnimatedRigControls } from './model3d/rig/ModelAnimatedRigControls'
 import { ModelExportWorkspace, ModelSceneExportDialog } from './model3d/ModelExportWorkspace'
+import { useModelExportPanel } from './model3d/ModelExportPanel'
 import { ModelExportComposition } from './model3d/ModelExportComposition'
 import styles from './ItemDetailWorkspace.module.css'
 
@@ -266,7 +270,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [toolbarRenderRequest, setToolbarRenderRequest] = useState<{ consume(): void }>()
   const [scenePlacementSelected, setScenePlacementSelected] = useState(false)
   const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
-  const renderOutputs = useRenderOutputs(renderScope, workspace === 'render' || workspace === 'export')
+  const [dockExport, setDockExport] = useState(false)
+  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
+  const exportPanel = useModelExportPanel(!!renderScope && !linkedTextureEditor)
+  const renderOutputs = useRenderOutputs(renderScope, exportPanel.detached || workspace === 'render' || workspace === 'export')
   const [revealRenderViewport, setRevealRenderViewport] = useState(0)
   const [renderReview, setRenderReview] = useState(false)
   const [renderSequenceSample, setRenderSequenceSample] = useState<RenderSequenceSample>()
@@ -290,12 +297,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setSelectedJobId(id)
     setRevealRenderViewport(request => request + 1)
   }
-  const exportOutput = (id: string) => { setSelectedJobId(id); setWorkspace('export') }
+  /** A second command focuses the current window. Blocked windows fall back to the dock. */
+  const openExport = () => {
+    if (dockExport || !exportPanel.open()) setWorkspace('export')
+  }
+  const exportOutput = (id: string) => { setSelectedJobId(id); openExport() }
   const output: ModelOutputSelection | undefined = renderScope ? {
     scope: renderScope, completed: completedOutputs, job: activeOutput,
     frame: activeOutput ? selectedFrames.get(activeOutput.id) ?? 1 : 1,
     onSelect: setSelectedJobId, onFrame: frame => { if (activeOutput) selectFrame(activeOutput.id, frame) },
-    onRender: () => setWorkspace('render'), loading: renderOutputs.loading, error: renderOutputs.error,
+    onRender: () => { exportPanel.close(); setWorkspace('render') }, loading: renderOutputs.loading, error: renderOutputs.error,
   } : undefined
   const simulationAvailable = !!desktop && !!session.projectModel
   const model = useModelClipEditor(content, draft, {
@@ -381,7 +392,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [materialFocusPort, setMaterialFocusPort] = useState<MaterialTexturePortId>()
   const [uvPick, setUvPick] = useState(true)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
-  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
   const textureReturnWorkspace = useRef<ModelWorkspace>()
   const paintingTexture = !!linkedTextureEditor
   const [textureIndex, setTextureIndex] = useState(0)
@@ -453,7 +463,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }, [workspace, editSelection, stale, closeObjectTools])
 
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
-  const assets = useAssetCache(demanded)
+  const [modelLoadError, setModelLoadError] = useState<string | null>(null)
+  const assets = useAssetCache(demanded, { onModelError: setModelLoadError })
   const simulation = useModelSimulation(model, content, simulationAvailable, workspace === 'simulation', previewSequence?.timeMs)
   const particleBake = useModelParticleBake(draft, content,
     () => main.getRevision() === session.revision && !session.document.aborted, model.playback.currentTimeMs)
@@ -487,6 +498,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const particles = target?.mode === 'only' ? undefined
         : await prepareModelParticleRenderCapture(committed, source, content.owner.id, { startMs, fps, frameCount }, signal)
       return {
+        modelSourceHash: session.source.layers.some(l=>l.id===content.owner.id)
+          ? modelBoxSourceHash({...session.source,assets:committed.assets},{...content.owner,model3d:source}) : undefined,
         capture(timeMs: number, width: number, height: number, cameraId?: string) {
           signal.throwIfAborted()
           session.document.throwIfAborted()
@@ -579,6 +592,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
   const instanceId = (selectedNode || selectedAssembly) && selection ? selection.instanceId : 'primary'
   const instance = inspectorData.content?.instances[instanceId]
+  const authoredIk=draft.scene.layers[0]?.model3d?.content?.instances[instanceId]?.rig?.ik
   const authoredDriver = draft.scene.layers[0]?.model3d?.content?.instances[instanceId]?.poseDriver
   const reportPoseDriver = useCallback((value: ModelRigProjection['poseDriverMeasurement']) => {
     const revision = instance?.revision
@@ -825,6 +839,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     context: materialContext, selections, slot: selection && activeSlot ? { ...selection, slotId: activeSlot.id } : undefined,
     inventoryFor: owner => materialSourceFor(owner)?.inventory, blocked: materialBlocked, commit: commitMaterialStructure })
   const materialTarget = materialEditor.target
+  // Render follows the selected mesh, even when the graph previously pinned a different catalog entry.
+  const renderMaterial = workspace === 'render' && selections.length === 1 && materialContext
+    ? modelMaterialTarget(inspectorData, materialContext, owner => materialSourceFor(owner)?.inventory) : undefined
   const materialPreviewSource = materialEditor.material?.kind === 'imported' ? materialSourceFor(materialEditor.material.instanceId) : selectedResource
   const activeImportedSlot = importedSlots?.find(slot => slot.id === activeSlot?.id)
   const materialUvMesh = selectedNode && activeImportedSlot && materialInventory?.uvMeshes?.[selectedNode.id]
@@ -2104,7 +2121,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
         </button>)}
     </ModelTextureInspector>
+  const faceBinding = materialEditor.followSlot && materialEditor.material?.kind === 'imported' ? materialEditor.material : undefined
+  const faceInstance = faceBinding && inspectorData.content?.instances[faceBinding.instanceId]
+  const readFaceUv = materialPreviewSource?.readFaceUvTriangles
   const materialEditorProps = {
+    uvSource: faceBinding && faceInstance && readFaceUv ? {
+      revision: draft.getCommittedScene(),
+      read: (headId: string, signal: AbortSignal) => readFaceUv(faceInstance, faceBinding.id, headId, signal),
+    } : undefined,
     target: materialTarget, stack: materialStack, drawTexture: materialPreviewSource?.drawTexturePreview,
     cameraMemory: materialGraphCameras.current,
     baseColorImageName: materialEditor.followSlot ? projectTextures.find(asset => asset.id === explicitModelBaseColorImage(textureSet))?.name : undefined,
@@ -2332,6 +2356,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
           ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
       }} />
+    {rigTask==='pose' && authoredIk && <FootContacts key={instanceId+authoredIk.tipId} ik={authoredIk}
+      props={inspectorData.modeling?.objects??[]} save={editRigIk} timeMs={model.playback.currentTimeMs}/>}
+    {rigTask === 'pose' && <ModelCharacterPackagePanel key={instanceId}
+      name={characterReady ? session.layer.name : undefined}
+      readSource={characterReady ? readCharacterSource : undefined}
+      duplicate={characterReady ? cloneCharacter : undefined}
+      disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />}
     {rigTask === 'pose' && characterPoseControls}
     {poseDriverControls}
   </ModelRigInspector></> : taskInspector[workspace]
@@ -2369,11 +2400,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     const { renderer: _renderer, ...render } = job.settings
     const savedCamera = job.cameraId && data.sceneObjects?.objects.find(object => object.id === job.cameraId
       && object.kind === 'camera' && object.renderable !== false)
-    const sceneObjects = job.cameraId && data.sceneObjects ? { ...data.sceneObjects, activeCameraId: savedCamera ? savedCamera.id : undefined }
-      : data.sceneObjects
     const note = job.shots ? undefined : job.cameraId ? (!savedCamera ? 'The saved camera is unavailable. Choose an output camera.' : undefined)
       : 'Settings restored. This older output uses the current render camera.'
-    change({ ...data, render, sceneObjects, renderEnvironment: job.environment ?? undefined })
+    change({ ...data, render, renderEnvironment: job.environment ?? undefined })
     if (job.target) select({ instanceId: job.target.instanceId, nodeId: job.target.nodeId })
     setSelectedJobId(job.id)
     setToolbarRenderRequest(undefined)
@@ -2421,10 +2450,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !!selectedSceneTargetKey || !selections.length),
   ] }, ...meshSections.filter(section => section.label === 'Geometry').map(section => ({
     ...section, items: section.items.map(item => ({ ...item, disabled: menuBlocked || item.disabled })),
-  })), ...(!editSelection ? [{ label: 'Duplication', items: [
+  }))]
+  // The modeling viewport already owns these commands under Tools. Other
+  // workspaces route to the same operations by opening the modeling pane.
+  const duplicationTools = !editSelection ? [
     clone, editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!referenceCloneReason(selections)),
     editorMenuAction('Line Clone…', () => requestDuplication('line'), menuBlocked || !!arrayReason(selections)), array, mirror,
-  ] }] : [])]
+  ] : []
+  const toolboxSections = duplicationTools.length ? [...editSections, { label: 'Duplication', items: duplicationTools }] : editSections
   const snapPanel = {
     state: viewportLayout, measurement: modelMeasurement(data), defaults: viewportDefaults,
     onDefaultsChange: updateViewportDefaults, onMeasurementChange: changeMeasurement,
@@ -2447,7 +2480,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     { id: MODELING_OBJECT_TOOL_PANEL, title: activeObjectTool ? modelObjectToolLabels[activeObjectTool] : 'Object Tools',
       render: () => <div className="min-h-0 flex-1 overflow-auto">{objectToolPanel}</div> },
     { id: MODELING_SNAP_PANEL, title: '3D Snap Settings', render: () => <ModelSnapPanel {...snapPanel} docked /> },
-    { id: MODELING_TOOLBOX_PANEL, title: 'Modeling Toolbox', render: () => <ModelToolbox sections={editSections} /> },
+    { id: MODELING_TOOLBOX_PANEL, title: 'Modeling Toolbox', render: () => <ModelToolbox sections={toolboxSections} /> },
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection} actions={uvAtlasActions}
       transformOwner={projectionScope ? { scope: projectionScope, basis: draft.getCommittedScene(),
@@ -2560,6 +2593,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           else if (selected.primaryId) selectSceneTarget(selected.primaryId)
         }}
         desktopSceneTools={{ label: 'Scene', items: [
+          ...(!modelingContext ? duplicationTools : []),
           editorMenuAction('Scene Explorer', () => openPanel(workspace, 'explorer'), menuBlocked),
           editorMenuAction('Object Properties', () => { openPanel('modeling', 'properties'); setPropertiesTab('object') }, menuBlocked || !selection),
           editorMenuAction(isolatedKeys ? 'Exit Isolation' : 'Isolate Selection', toggleIsolation, menuBlocked || !selections.length && !isolatedKeys),
@@ -2610,7 +2644,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         weightPaint={weightTool}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) + (data.shapes?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
-        canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}
+        canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < modelLimits.instances}
         canAddSceneObject={!stale && (data.sceneObjects?.objects.length ?? 0) < 64}
         onAddCamera={(projection, camera) => {
           const id = `camera_${crypto.randomUUID().replaceAll('-', '')}`
@@ -2637,7 +2671,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           const resource = lookup(assetId)
           if (!resource?.inventory || resource.isExplicitEmptyScene) throw new Error('Choose a prepared 3D model.')
           const base = withModelContent(data, primary.inventory), id = `part_${crypto.randomUUID().replaceAll('-', '')}`
-          if (Object.keys(base.content!.instances).length >= 8) throw new Error('This scene already has eight model slots.')
+          if (Object.keys(base.content!.instances).length >= modelLimits.instances) throw new Error('This scene has reached its model slot limit.')
           const instance = contentInstance(assetId, resource.inventory, draft.scene.assets.find(asset => asset.id === assetId)?.name)
           instance.position.x = primary.isExplicitEmptyScene ? 0 : 1.5
           change({ ...base, content: { ...base.content!, instances: { ...base.content!.instances, [id]: instance } } })
@@ -2667,9 +2701,21 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         disabled={wires.disabled} unavailableTargets={wires.unavailableTargets} onSave={wires.save} onRemove={wires.remove} />
     </div> },
     { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Properties' : 'Inspector', render: () => {
+      const previewActive = extrusion.active || polyTools.active || modifierTool.active || !!importedUvMapPreview
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
+          selectedMaterial={renderMaterial && activeSlot ? {
+            name: renderMaterial.title, slotId: activeSlot.id, surface: renderMaterial.surface.toon,
+            blocked: materialBlocked || paintingTexture || manualRigPending || previewActive,
+            openOutput: () => {
+              materialEditor.follow()
+              setMaterialNode({ target: renderMaterial.keyRoot, node: { kind: 'output' } })
+              openPanel('material', 'material-graph')
+            },
+          } : undefined}
           prepareRenderCapture={prepareRenderCapture} renderTimeMs={model.playback.currentTimeMs}
+          projectName={session.layer.name} durationMs={Math.max(model.durationMs,
+            ...(data.simulation?.systems ?? []).map(system => system.source.settings.durationSeconds * 1000))}
           onAddCameraFromView={() => {
             if (stale || draft.isTransactionActive() || data.sceneObjects?.objects.some(object => object.kind === 'camera')
               || (data.sceneObjects?.objects.length ?? 0) >= 64) return
@@ -2708,6 +2754,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             recall: renderRecall,
             previewVisible: !renderReview,
             onSequencePreview: showRenderSequenceSample,
+            boxShots:data.boxShots,
+            onBoxShots:boxShots=>model.change('Set live 2D camera cuts',scene=>{
+              const layer=scene.layers[0]
+              const {boxShots:old,...base}=layer.model3d!
+              return {...scene,layers:[{...layer,model3d:boxShots?{...base,boxShots}:base}]}
+            }),
             durationMs: Math.max(
               model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
               ...(data.simulation?.systems ?? []).map(system => system.source.settings.durationSeconds * 1000),
@@ -2733,7 +2785,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const importedUvAvailable = workspace === 'modeling' && selectedNode && selectedResource?.inventory?.uvMeshes?.[selectedNode.id]?.length
         && selections.length === 1 && !instance?.frozen && !instance?.nodes[selectedNode.id]?.frozen
       const meshInspector = workspace === 'modeling' && (!!selectedPrimitive || !!importedUvAvailable)
-      const previewActive = extrusion.active || polyTools.active || modifierTool.active || !!importedUvMapPreview
       const controls = <ModelWireFieldContext.Provider value={wires}>
         <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
           {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
@@ -2818,14 +2869,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (next !== 'modeling') setEditSelection(null)
     if (next !== 'animation') model.endCrossfade()
     setPanelRequest(undefined)
+    if (next === 'export' && renderScope) { openExport(); return true }
     if (next === 'render' && next !== workspace) setRenderReview(false)
     setWorkspace(next)
     return true
   }
   const dismissModelError = useCallback(() => model.setError(null), [model.setError])
   if (paintingTexture && onLinkedTextureChange) return null
-  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error}
-    onDismissDraftError={dismissModelError} clipMode nestedEditor={paintingTexture} onApplied={onApplied ? () => {
+  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error ?? modelLoadError}
+    onDismissDraftError={model.error ? dismissModelError : undefined} clipMode nestedEditor={paintingTexture} onApplied={onApplied ? () => {
       const applied = content.model(draft.getCommittedScene())
       onApplied(captureModelViewport(applied, lookup(applied.assetId), lookup))
     } : undefined}
@@ -2900,12 +2952,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     <div className={styles.modelWorkspaceSurface} role={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? 'tabpanel' : undefined}
       id={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? simulationPanelId : undefined}
       aria-labelledby={MODEL_SIMULATION_DYNAMICS_VISIBLE && workspace === 'simulation' && !focused ? `${simulationPanelId}-${simulationTask}` : undefined}>
-      {linkedTextureEditor ?? (workspace === 'export' && output ? <ModelExportComposition key={JSON.stringify(output.scope)} output={output}
-        onRerender={recallRenderSettings} />
+      {linkedTextureEditor ?? (workspace === 'export' && output && !exportPanel.detached ? exportPanel.dock
         : <ModelToolbarDock profile={toolbarProfile} bindings={toolbarBindings} actions={toolbarActions}><ModelPanelDock key={inMotion ? `${workspace}:${animationLayout}` : workspace === 'simulation' ? `${workspace}:${simulationTask}` : workspace} registry={registry}
         focused={focused} layout={workspace} workspace={workspace} objectToolOpen={!!activeObjectTool} onPanelClosed={id => { if (id === MODELING_OBJECT_TOOL_PANEL) closeObjectTools() }} animationLayout={animationLayout} simulationTask={simulationTask} desktop={desktop}
         panelRequest={activePanelRequest} revealViewport={workspace === 'render' ? revealRenderViewport : undefined} /></ModelToolbarDock>)}
     </div>
+    {output && (exportPanel.detached || workspace === 'export') && exportPanel.render(
+      <ModelExportComposition key={JSON.stringify(output.scope)} output={output}
+        onRerender={job=>{exportPanel.close();recallRenderSettings(job)}} />, () => { setDockExport(true); setWorkspace('export') },
+        () => { setDockExport(false); setWorkspace('render') })}
     {sceneExport && <ModelSceneExportDialog data={data} resource={primary} lookup={lookup} name={session.layer.name}
       width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} onClose={() => showSceneExport(false)} />}
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>

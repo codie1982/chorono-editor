@@ -1,3 +1,4 @@
+import { isolatedDesktopOrigin } from './mcp/isolated-desktop.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises'
@@ -5,12 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
-// Real STDIO/browser acceptance. Only an isolated port-2002 source snapshot is
+// Real STDIO/Electron acceptance. Only an isolated desktop source snapshot is
 // allowed. Model-authored code runs in QuickJS, never in Node. After READY, edit
-// the named clock through browser UI to 09:05, then create manual-edit.done in
+// the named clock through the Electron UI to 09:05, then create manual-edit.done in
 // the output directory. No token or private connection credential is logged.
 const [directory, target] = process.argv.slice(2)
-const root = path.resolve(directory ?? ''), output = path.resolve(target ?? 'artifacts/validation/mcp-source-editing-20261110/browser')
+const root = path.resolve(directory ?? ''), output = path.resolve(target ?? 'artifacts/validation/mcp-source-editing-20261110/desktop')
 assert(root.startsWith('/private/tmp/chorono-e11-validation-'), 'Isolated source snapshot required')
 await mkdir(output, { recursive: true })
 const clients = [0, 1].map(() => new Client({ name: 'same-agent-name', version: '1.0.0' }))
@@ -37,7 +38,7 @@ async function reject(index, name, args, code) {
 try {
   for (const client of clients) await client.connect(new StdioClientTransport({ command: process.execPath,
     args: [path.join(root, 'dist/mcp/server.cjs')], cwd: root, stderr: 'pipe', env: {
-      ...process.env, CHORONO_PROJECT_ROOT: root, CHORONO_EDITOR_URL: 'http://127.0.0.1:2002',
+      ...process.env, CHORONO_PROJECT_ROOT: root, CHORONO_EDITOR_URL: isolatedDesktopOrigin(),
       CHORONO_MCP_TOOL_PROFILE: 'standard',
     } }))
   const sessions = (await call(0, 'list_sessions')).sessions
@@ -47,7 +48,7 @@ try {
   const clock = read.scene.layers.find(layer => layer.name === 'Human clock setting')
   assert(clock, 'Run mcp-catalog-editor-check.mjs first')
   await call(0, 'update_layer', { ...scope, layerId: clock.id, text: '10:10', ...authority(read) })
-  // Prepare the stale payload before the real browser's manual edit.
+  // Prepare the stale payload before the desktop window's manual edit.
   const stale = await call(0, 'get_scene', scope)
   await reject(0, 'update_layer', { ...scope, layerId: clock.id, text: 'wrong' }, 'EXPECTED_REVISION_REQUIRED')
   await reject(0, 'update_layer', { ...scope, layerId: clock.id, text: 'wrong', expectedRevision: stale.revision }, 'SOURCE_READ_REQUIRED')
@@ -56,7 +57,7 @@ try {
   const deadline = Date.now() + 300000
   while (true) {
     if (await access(path.join(output, 'manual-edit.done')).then(() => true, () => false)) break
-    assert(Date.now() < deadline, 'Timed out waiting for browser manual edit')
+    assert(Date.now() < deadline, 'Timed out waiting for desktop manual edit')
     await delay(500)
   }
   await reject(0, 'update_layer', { ...scope, layerId: clock.id, text: '10:10', textColor: '#ff0000', ...authority(stale) }, 'SOURCE_REVISION_CONFLICT')
@@ -64,7 +65,7 @@ try {
   assert.equal(read.scene.layers.find(layer => layer.id === clock.id).text.value, '09:05')
   assert.deepEqual(read.scene.timelines, stale.scene.timelines)
   assert.deepEqual(read.scene.layers.filter(layer => layer.id !== clock.id), stale.scene.layers.filter(layer => layer.id !== clock.id))
-  report.checks.push('Real browser manual 09:05 survives stale write; other layers and animation data unchanged')
+  report.checks.push('Real desktop manual 09:05 survives stale write; other layers and animation data unchanged')
   const args = { ...scope, layerId: clock.id, textColor: '#22c55e', ...authority(read), requestId: `color-${stamp}` }
   const changed = await call(0, 'update_layer', args)
   assert(changed.changeSummary.changedPaths.includes(`layers.${clock.id}.text.color`))

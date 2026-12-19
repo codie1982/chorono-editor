@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NextRequest } from 'next/server'
@@ -12,21 +12,28 @@ import { getLocalToken } from '../storage'
 afterEach(() => vi.unstubAllEnvs())
 const req = (headers: Record<string,string> = {}, body?: unknown) => new NextRequest('http://localhost:2000/api/mcp?op=status', { method: body ? 'POST' : 'GET', headers: { host:'127.0.0.1:2000', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) })
 describe('local MCP HTTP boundary', () => {
-  it('supports Next normalized URLs while validating the actual Host and Origin', async () => {
-    vi.stubEnv('CHORONO_MCP_ENABLED','1')
-    expect(await (await GET(req())).json()).toMatchObject({enabled:true,pid:process.pid,editorId:expect.stringMatching(/^[a-f0-9]{16}$/),projectId:expect.stringMatching(/^[a-f0-9]{16}$/),version:expect.any(String)})
-    expect((await GET(req({host:'evil.example:2000'}))).status).toBe(403)
-    expect((await GET(req({origin:'http://evil.example'}))).status).toBe(403)
-    expect((await GET(req({'sec-fetch-site':'cross-site'}))).status).toBe(403)
-  })
-  it('requires explicit same-origin pairing and authenticates MCP calls', async () => {
-    vi.stubEnv('CHORONO_MCP_ENABLED','1')
-    expect((await POST(req({'Content-Type':'application/json'},{op:'pair'}))).status).toBe(400)
-    expect((await POST(req({'Content-Type':'application/json'},{op:'call',name:'list_sessions'}))).status).toBe(400)
-    const response = await POST(req({'Content-Type':'application/json',origin:'http://127.0.0.1:2000'},{op:'pair',label:'Route test'}))
-    expect(response.status).toBe(200)
-    const pair = await response.json()
-    disconnect(pair.id,pair.token)
+  it.each(['0', '1'])('rejects all web operations before touching storage with legacy flag %s', async flag => {
+    const state = await mkdtemp(join(tmpdir(), 'chorono-web-mcp-'))
+    vi.stubEnv('CHORONO_MCP_ENABLED', flag)
+    vi.stubEnv('CHORONO_DESKTOP_SESSION', undefined)
+    vi.stubEnv('CHORONO_MCP_STATE_DIR', state)
+    const headers = { 'Content-Type': 'application/json', origin: 'http://127.0.0.1:2000' }
+    try {
+      const poll = req()
+      poll.nextUrl.searchParams.delete('op')
+      for (const request of [req(), poll]) {
+        expect((await middleware(request)).status).toBe(404)
+        const response = await GET(request)
+        expect(response.status).toBe(404)
+        expect(await response.text()).toBe('')
+      }
+      for (const op of ['pair', 'reply', 'disconnect', 'connect_client', 'call', 'close_client']) {
+        const request = req(headers, { op })
+        expect((await middleware(request)).status).toBe(404)
+        expect((await POST(request)).status).toBe(404)
+      }
+      expect(await readdir(state)).toEqual([])
+    } finally { await rm(state, { recursive: true, force: true }) }
   })
   it('keeps Electron pairing private while accepting an authenticated local MCP client', async () => {
     const state = await mkdtemp(join(tmpdir(), 'chorono-desktop-mcp-'))
@@ -35,8 +42,19 @@ describe('local MCP HTTP boundary', () => {
     vi.stubEnv('CHORONO_DESKTOP_SESSION', desktopToken)
     vi.stubEnv('CHORONO_DESKTOP_HOST', '127.0.0.1:2000')
     vi.stubEnv('CHORONO_MCP_STATE_DIR', state)
+    vi.stubEnv('CHORONO_MCP_PROJECT_DIR', join(state, 'projects'))
     try {
       const editorHeaders = { 'Content-Type': 'application/json', origin: 'http://127.0.0.1:2000' }
+      const privateHeaders = { 'x-chorono-desktop-session': desktopToken }
+      expect(await (await GET(req(privateHeaders))).json()).toEqual({ enabled: true, version: MCP_VERSION })
+      expect((await GET(req())).status).toBe(403)
+      const rejectedHeaders: Record<string, string>[] = [
+        { host: '127.0.0.1:2001' }, { host: 'evil.example' }, { origin: 'http://evil.example' }, { 'sec-fetch-site': 'cross-site' },
+      ]
+      for (const headers of rejectedHeaders) {
+        expect((await GET(req({ ...privateHeaders, ...headers }))).status).toBe(403)
+      }
+      expect((await POST(req({ ...privateHeaders, 'Content-Type': 'application/json' }, { op: 'pair' }))).status).toBe(400)
       const pairRequest = req({ ...editorHeaders, 'x-chorono-desktop-session': desktopToken }, { op: 'pair' })
       expect((await middleware(pairRequest)).status).toBe(200)
       const pair = await (await POST(pairRequest)).json()
@@ -50,6 +68,11 @@ describe('local MCP HTTP boundary', () => {
         expect((await POST(req({ ...clientHeaders, ...editorHeaders }, { op: 'pair' }))).status).toBe(400)
         expect((await POST(req(clientHeaders, { op: 'disconnect', sessionId: pair.id }))).status).toBe(400)
         expect((await POST(req(clientHeaders, { op: 'reply', sessionId: pair.id }))).status).toBe(400)
+        for (const op of ['call', 'close_client']) {
+          const missing = await POST(req(clientHeaders, { op, name: 'list_sessions' }))
+          expect(missing.status).toBe(409)
+          expect((await missing.json()).error.code).toBe('CLIENT_CONNECTION_REQUIRED')
+        }
         const connect = req(clientHeaders, { op: 'connect_client', protocolVersion: MCP_VERSION })
         expect((await middleware(connect)).status).toBe(200)
         const connection = await (await POST(connect)).json()

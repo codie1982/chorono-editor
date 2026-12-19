@@ -201,7 +201,13 @@ const result = scene.measure({ kind: "distance", points: [{ x: 0, y: 0 }, { x: 3
 | Ölçüm ve yardımcı nesneler | `measure_2d`, `edit_viewport_helpers` | `scene.measure(query)`, `scene.editViewportHelpers(operation)` |
 | Spline boyutu | `set_spline_dimension` | `layer.setSplineDimension({dimension, value, unit?, segmentId?, timeMs?})` |
 
-Motion Path tekrar bağlanırken mevcut progress keyframe’leri ve belirtilmeyen ayarlar korunur. `seedIfEmpty` yalnızca belirtilen veya varsayılan timeline’da boş progress kanalını doldurur. Efekt ve maskeler kalıcı satır kimliği kullanır. Mevcut indeks tabanlı animasyon adreslerini kaydıracak yığın düzenlemeleri hata verir. Geometri modifier komutları Basic Shape, Spline ve Mesh2D üzerinde kaynağa uygun modifier’ları gösterir.
+En az bir segmenti olan mevcut Path, Spline veya Path Stroke katmanının kimliğini kullanın. İlk bağlantıda veya yol değiştiğinde takip eden katmanın pivotu yolun üzerine yerleşir. `attachment` alanı bulunmayan eski bağlantılarda aynı yolun ayarlarını değiştirirken önceki konumlandırma korunur. Yeniden bağlarken mevcut progress keyframe’leri ve belirtilmeyen ayarlar korunur. `seedIfEmpty` yalnızca belirtilen veya varsayılan timeline’da boş progress kanalını doldurur.
+
+`layer.followPath(guide.id, {offsetX:12, offsetY:-4})` yolu değiştirmeden nesneyi kompozisyonda 12 piksel sağa ve 4 piksel yukarı kaydırır. `assign_motion_path` aynı alanları kabul eder. İki değer de sonlu sayı olmalıdır ve varsayılanları sıfırdır. Yola dik uzaklığı belirleyen `perpendicularOffset` ayrıca uygulanır. X ve Y kaymalarını `followPath.offsetX` ve `followPath.offsetY` kanallarında bağımsız olarak canlandırabilirsiniz.
+
+`{orientToPath:true, orientToNormal:false}` nesneyi teğet yönüne hizalar. `{orientToNormal:true}` normal yönüne hizalamayı açar ve teğet açısından 90° çıkarır. `rotationOffset` bu açıya derece cinsinden eklenir. `orientToPath:false` iki hizalama seçeneğini de kapatır. Dönüş, X ve Y kaymalarının eksenlerini değiştirmez.
+
+Efekt ve maskeler kalıcı satır kimliği kullanır. Mevcut indeks tabanlı animasyon adreslerini kaydıracak yığın düzenlemeleri hata verir. Geometri modifier komutları Basic Shape, Spline ve Mesh2D üzerinde kaynağa uygun modifier’ları gösterir.
 
 Path Array’in varsayılan `count` değeri yeni kopyaları sayar. Linear ve Radial’da sayı kaynağı içerir. Grid’de toplam `columns × rows` yerleşim vardır. `sourcePolicy` bu varsayılanı değiştirir. Path yönü `fixed`, `tangent` veya `normal` olabilir. Çoklu seçim komutları varsayılan olarak tüm timeline’ları kopyalar. `timelineIds` bu kapsamı daraltır. `timeMs` yerleşim hesabında kompozisyon zamanıdır. Mirror’da `x` düşey doğru üzerinden X koordinatını, `y` yatay doğru üzerinden Y koordinatını yansıtır.
 
@@ -209,4 +215,88 @@ Image ataması mevcut ve paylaşılabilir asset kimliği kullanır. Gradient dur
 
 Yardımcı nesne noktaları kompozisyon pikseliyle saklanır. Kalibrasyon fiziksel inç başına piksel cinsindendir ve ölçüm çıktısı piksel ile seçilen px/cm/in değerini verir. Tek noktalı teğet sorgusu hedef katman kimliğiyle birlikte kullanılır. Spline ölçüsü ayarlarken `segmentLength` sabit segment kimliği ister. Yay uzunluğu mevcut Bézier toleransını kullanır. Dekoratif yuvarlatılmış köşelerin tek eksende ölçeklenmesi eğriyi düzenlenebilir geometriye dönüştürür.
 
+Circle veya eşit eksenli Ellipse için `scene.measure({kind:'tangent',layerId:circle.id,points:[{x:250,y:150}]})` sorgusu temas noktalarını kompozisyon pikseliyle `contacts` dizisinde döndürür. Dışarıdaki nokta için iki, çember üzerindeki nokta için bir temas vardır. İçerideki nokta için dizi boştur. Sorgu sahneyi değiştirmez.
+
 Tipli kaynakları ve hedefleri `scene.wireParameters(layerId)` ile okuyun. MCP’de karşılığı `list_wire_parameters` aracıdır. [Wire Parameters](../../src/lib/wiring/README.md)
+
+## MCP QuickJS ile Desktop render
+
+WebGL2 Toon PNG için tam ayar nesnesinde `device:"gpu"`, `shader:"toon"`
+ve `toonProfile:"material"` veya `"ramp"` seçin. Alpha için
+`background:"transparent"`, Mask için ayrıca `target.mode:"only"` gerekir.
+Bu seçenekler render işine aittir. QuickJS dosya yazamaz. 2D filmi
+betik dışında MCP `render_2d` ile alın. `encodingMethod:"saved"` kareleri
+saklar. `"direct"` seçilirse kesinti sonrasında aralığı yeniden kodlamak gerekir.
+
+Her betikte tek bir [render isteği](model3d-mcp-render.md) çalıştırın.
+`scene.render.capabilities(input)` temel PNG kanallarını kontrol eder.
+`scene.render.start(input)` bir iş başlatır. `status`, `outputs`, `preview`,
+`composition` ve `cancel` aynı bağlantıdaki bir işin kimliğini alır.
+`scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})` üretilmiş izole maskeyle tüm diziyi kutuya bağlar. Yalnız Beauty için maskPass alanını çıkarın. `scene.render.edit(input)` ayrıca kutuya tek kare bağlar, canlı kameraya döner
+veya çıktı kliplerini düzenler. Yetkiyi dış çağrıya verin. Sonuç da
+dış yanıtta gelir. Kuru çalıştırma `pendingRender` alanında isteği bildirir.
+`apply_script_plan` planın okuma belirteciyle çalışır.
+
+## Masaüstü görsel, UV ve materyal istekleri
+
+MCP QuickJS içinde betik başına tek masaüstü işlemi gönderilir. Yanıt dış çağrıya gelir. Sahne düzenlemesi ayrı betikte yapılır. Oturum ve yetki alanları yalnız dış çağrıya aittir. Dry run yanıtında `pendingOperation` ve `apply_script_plan` için yeni yetki döner. Piksel veya UV önizlemesi için aracın kendi önizleme alanını kullanın.
+
+| QuickJS | Yerel araçlar |
+| --- | --- |
+| `scene.image.open/read/edit/apply/discard` | open/get/edit/apply/discard_image_document |
+| `scene.uv.read/edit` | get/edit_model3d_uv |
+| `scene.material.read/edit` | get/edit_model3d_material |
+
+Örneğin `scene.image.open({name:"Mürekkep",width:256,height:256})` sonucundan draftId, draftRevision ve ilk katmanın kimliğini alın. İkinci betikte bu değerlerle `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` kullanın. Son revizyonla `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})` çağırın. Her betikte gerçek kimlikleri yeniden verin. Açık taslağı kullanmayacaksanız discard ile bırakın. Sınırlar [MCP kılavuzunda](mcp.md) açıklanmıştır.
+
+## Tuval koleksiyonları ve Scene Explorer
+
+**Project → Dependency Viewer** ile bir varlıktan onu kullanan kayda ve
+kaydın diğer kaynaklarına gidin. **Find References** seçili varlıktan başlar.
+**Select Unused Assets** açık ve kapalı tuvalleri, arka planı, 3D kayıtları,
+görsel kaynaklarını ve korunan simülasyon ve oyun kaynaklarını tarar.
+Koleksiyon üyeliği kullanım sayılmaz. Arama listeyi daraltır. İşlem için
+işaretlenen satırlar ile inceleme için vurgulanan satır bağımsızdır.
+
+`get_project_dependencies({assetId})` tüketicileri ve kaynak kimliklerini verir.
+Kimlik verilmezse etkin kitaplık ve koleksiyonlar listelenir. Silme öncesi
+`unusedOnly` ile inceleyin. `edit_project_assets` tek bir `edit` ve güncel
+sahne yetkisi alır. `remove` tüm tüketicileri yeniden denetler. Yalnız etkin
+tuvalin kullanılmayan kayıtlarını kaldırır. Diğer tuval kopyaları ve dosyalar
+korunur. Bu silme ve 3D proje düzeni Desktop MCP üzerinden yönetilir.
+
+QuickJS ve MCP aynı koleksiyon işlemlerini destekler. Örnek, en az bir
+varlık ile benzersiz bir koleksiyon adı gerektirir.
+
+```js
+const assetIds = [scene.assets[0].id]
+const collectionId = scene.editAssetCollection({operation:'create', name:'Dekor', assetIds})
+scene.log(collectionId, scene.assetCollections)
+```
+
+`add` ve `detach` için `collectionId`, `move` için `fromId` ve hedef
+`collectionId` verin. `assetIds` birbirinden farklı kimlikler içermelidir.
+Mevcut üyelik yinelenmez. Üyelikler tuvalin Undo geçmişinde tutulur.
+Animasyon kanalını, oynatıcıyı ve dışa aktarılan görüntüyü etkilemez.
+
+`query_scene_explorer({search:'type:rect',includeAncestors:true})` sahne
+sırasını korur. Kök için `parentId:null`, alt ağaç için `recursive:true`,
+değerlendirme için `timelineId` ve `timeMs` kullanın. Yanıt `total`,
+`offset` ve `nodes` içerir. Sayfa boyutu 1–200 satırdır. Script içinde
+`scene.explorer.query` kullanılır. `rename`, `reorder` veya `reparent`
+öncesi kimlikleri inceleyin. Kilitli hiyerarşi, döngü ve geçersiz sıra
+reddedilir. Dünya dönüşümü korunamıyorsa önce bake yapın. Yalnız yerel
+taşıma isteniyorsa `keepWorld:false` seçin.
+
+## Zaman çizelgesinde seçim ve anahtara dönüştürme
+
+Önce hedef zaman çizelgesini ve anahtar kimliklerini okuyun. Zamanlar kesirli olabilen yerel milisaniyelerdir. Örneğin `scene.timeline('intro').editKeys({operation:'scale',pivotMs:0,factor:1.5,keys:[{target:'layers.card.transform.x',keyId:'k1'}]})` anahtarın zamanını 1,5 ile çarpar. MCP üzerinden aynı düzenlemeyi `edit_timeline_keys({timelineId,edit})` ile gönderin.
+
+- `stagger` için `offsetMs` ile `forward` veya `backward` yönünü `direction` alanında verin. Sıralama zamana göre yapılır. Eşitlikte giriş sırası korunur. `alignToFrame` en yakın kareye yuvarlar. `mirrorTiming` zamanları seçimin orta noktasına göre yansıtır.
+- `reverseValues` sayısal değerleri aralığın ortasına göre yansıtır. `flatten` aynı sayısal izdeki ardışık iki anahtardan ilkinin değerini ikinciye yazar.
+- `paste` mevcut anahtar kimliklerini, ilk kopyanın hedefi için `timeMs` ve isteğe bağlı `sourceTimelineId` alır. Kopyalar yeni kimliklerle aralık ve eğrileri korur. Zaman düzenleme ve yapıştırma dolu hedefi varsayılan olarak reddeder. Yalnız gözden geçirdiğiniz seçilmemiş hedeflerin üzerine yazmak için `collisionPolicy:'overwrite'` kullanın.
+- `scene.timeline('intro').editItem({kind:'marker',operation:'add',id:'cut',timeMs:125.5,label:'Kesme'})` tek işaret ekler. Olay için `kind:'event'`, `name` ve gerekirse `payload` verin. Aynı kimlik ve türle `operation:'update'` yalnız verilen alanları düzenler, `operation:'remove'` kaydı kaldırır. MCP karşılığı `edit_timeline_item({timelineId,edit})`.
+
+Canlı Motion Blur açıkken `scene.editMotionBlurBake('card','bake')` izleri düzenlenebilir katmanlara çevirir. Aynı kaynak kimliği ve `'unbake'` ile yalnız doğrulanmış grup temizlenir. Sahipliği bilinmeyen veya üyeleri değişmiş gruplar korunur. MCP karşılığı `edit_motion_blur_bake({layerId,operation})`.
+
+Inspector formülü için `const p = scene.previewExpressionBake({layerId:'card',path:'size.width',startMs:0,endMs:1000,fps:24,tolerance:0})` ile türü ve örnekleme raporunu alın. `p.resultType` ve `p.report` uygun olduğunda aynı betikte başka değişiklik yapmadan `scene.applyExpressionBake(p.previewId)` çağırın. QuickJS kayıtlı parametre varsayılanlarını kullanır. Önce kuru çalıştırmanın sonucunu inceleyin. Canlı değerler için MCP'de `preview_expression_bake` sonrasında yeni kaynak okuması ve önizleme kimliğiyle `apply_expression_bake` çağırın. Son önizleme beş dakika geçerli ve tek kullanımlıktır. Kaynak veya parametreler değişirse yeniden önizleyin. Durum makinesine bağlı ifadeler duruma özgü kayıt gerektirir.

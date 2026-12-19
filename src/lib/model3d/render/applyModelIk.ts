@@ -1,4 +1,7 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from 'three'
+import type { Model3DData } from '../types'
+import { modelPlacementMatrix } from '../modeling/object-tools/modelPlacementMatrix'
+import { sampleFootContact } from '../rig/footContacts'
 import type { ModelVector } from '../content/types'
 import type { ModelIkSettings, ModelIkStatus } from '../rig/modelRigSource'
 import { solveTwoBoneIk3D } from '../rig/solveTwoBoneIk3D'
@@ -10,14 +13,24 @@ export interface ModelRigGuidePoints { target: Vector3; pole?: Vector3; status: 
  * saved and test poses use this adapter and the same two-link solver. Only the
  * pose-owned local rotations change. Points and tolerance checks use world
  * coordinates; input offsets use normalized instance axes. */
-export function applyModelIk(frame: Object3D, tip: Object3D | undefined, settings: ModelIkSettings): ModelRigGuidePoints | undefined {
+export function applyModelIk(frame: Object3D, tip: Object3D | undefined, settings: ModelIkSettings, model?: Model3DData): ModelRigGuidePoints | undefined {
   const middle = tip?.parent, root = settings.chainLength === 2 ? middle?.parent : middle
   if (tip?.type !== 'Bone' || middle?.type !== 'Bone' || root?.type !== 'Bone') return undefined
   const tipPosition = worldPoint(tip), origin = worldPoint(root)
+  const contact=settings.contacts && sampleFootContact(settings.contacts,model?.content?.timeMs??0)
   const target = offsetPoint(frame, tipPosition, settings.targetOffset)
+  if(contact){
+    target.set(contact.x,contact.y,contact.z)
+    if(contact.propId){
+      const prop=model?.modeling?.objects.find(item=>item.id===contact.propId)
+      if(!prop)throw Error('Rebind the missing contact prop.')
+      target.applyMatrix4(modelPlacementMatrix(prop))
+    }
+    frame.parent?.localToWorld(target)
+  }
   const pole = middle === root ? undefined : offsetPoint(frame, origin, settings.poleOffset)
   const guides = { target, pole }
-  const weight = MathUtils.clamp(settings.influence, 0, 1)
+  const weight = MathUtils.clamp(settings.influence, 0, 1)*(settings.contacts?.length?contact?.weight??0:1)
   if (!weight) return { ...guides, status: 'disabled' }
   if (!root.parent || !uniformWorldFrame(root.parent) || !uniformWorldFrame(root) || !uniformWorldFrame(middle))
     return { ...guides, status: 'unsupported-transform' }
@@ -39,7 +52,8 @@ export function applyModelIk(frame: Object3D, tip: Object3D | undefined, setting
   const actual = worldPoint(tip), elbow = worldPoint(middle)
   const tolerance = Math.max(1e-8, (origin.distanceTo(elbow) + elbow.distanceTo(actual)) * 1e-6)
   const reached = actual.distanceTo(target) <= tolerance
-  return { ...guides, status: reached ? 'reached' : weight < 1 ? 'blended' : 'clamped' }
+  const straight=!!contact && reached && Math.abs(origin.distanceTo(elbow)+elbow.distanceTo(actual)-origin.distanceTo(actual))<=tolerance
+  return { ...guides, status: straight?'straight-knee':reached ? 'reached' : weight < 1 ? 'blended' : 'clamped' }
 }
 
 /** Read a detached world-space joint position and refresh ancestor matrices. */

@@ -109,7 +109,7 @@ export class StaticGroupPlan {
       && !layer.hidden && this.timeMs >= (layer.startMs ?? 0)
       && (layer.endMs === undefined || this.timeMs <= layer.endMs)
       && !Object.keys(layer.paramBindings ?? {}).length && !layer.draggable
-      && !(layer.type === 'path' && layer.pathRole === 'motion')
+      && layer.pathRole !== 'motion'
   }
 
   /** Memoized descendant calculation; current transforms are local, unanimated

@@ -185,6 +185,7 @@
 }
 
 .assetPicker .actions { gap: 4px; }
+.assetPicker .accountChoice { height: auto; max-width: 100%; white-space: normal; }
 .assetPicker :global(.desktop-viewport-switch) { justify-self: start; margin-block: 0; }
 .ownedAssets { max-height: 160px; overflow-y: auto; }
 .ownedAssets button { display: block; width: 100%; }

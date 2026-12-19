@@ -13,8 +13,10 @@
 
 import type { Layer } from '@/lib/types'
 import type { Matrix2D } from '@/lib/geometry/Matrix2D'
+import { getEditablePath } from '@/lib/path/editablePath'
 
 interface PathEditOverlayProps {
+  selected?: readonly number[]
   layer: Layer
   zoom: number
   worldMatrix: Matrix2D
@@ -24,11 +26,16 @@ const ANCHOR_SIZE  = 7
 const HANDLE_DOT_R = 3.5
 
 /** Display path anchors/handles through the same complete matrix used by
- * picking and dragging; handles retain screen-pixel size at every zoom. */
-export default function PathEditOverlay({ layer, zoom, worldMatrix }: PathEditOverlayProps) {
-  if (layer.type !== 'path' || !layer.path) return null
-  const anchors = layer.path.anchors
+ * picking and dragging. Handles retain screen-pixel size at every zoom.
+ * While editing a trimmed stroke, reveal the rest of its source contour.
+ * Motion-only paths already have a full dashed guide in PathGuideOverlay. */
+export default function PathEditOverlay({ layer, selected, zoom, worldMatrix }: PathEditOverlayProps) {
+  const path = getEditablePath(layer)
+  if (!path) return null
+  const anchors = path.anchors
   if (anchors.length === 0) return null
+  const trimmedContour = layer.type === 'pathStroke' && layer.pathRole !== 'motion'
+    && layer.pathStroke?.trim.mode === 'movingSegment' && layer.pathStroke.path.customPath
 
   const toScreen = (x: number, y: number) => {
     const point = worldMatrix.applyToPoint({ x, y })
@@ -40,6 +47,9 @@ export default function PathEditOverlay({ layer, zoom, worldMatrix }: PathEditOv
       className="absolute inset-0 z-30 overflow-visible pointer-events-none"
       style={{ width: '100%', height: '100%' }}
     >
+      {trimmedContour && <path data-pen-contour={layer.id} d={trimmedContour}
+        transform={`scale(${zoom}) matrix(${worldMatrix.toArray().join(' ')})`}
+        vectorEffect="non-scaling-stroke" fill="none" stroke="#60A5FA" strokeWidth={1.5} strokeDasharray="5 4" />}
       {anchors.map((a, i) => {
         const p     = toScreen(a.x, a.y)
         const inP   = a.inX  !== undefined && a.inY  !== undefined ? toScreen(a.inX,  a.inY)  : null
@@ -71,7 +81,7 @@ export default function PathEditOverlay({ layer, zoom, worldMatrix }: PathEditOv
               y={p.y - ANCHOR_SIZE / 2}
               width={ANCHOR_SIZE}
               height={ANCHOR_SIZE}
-              fill={i === 0 && !layer.path!.closed && anchors.length >= 2 ? '#F59E0B' : '#FFFFFF'}
+              fill={selected?.includes(i) ? '#38BDF8' : i === 0 && !path.closed && anchors.length >= 2 ? '#F59E0B' : '#FFFFFF'}
               stroke="#1F2937"
               strokeWidth={1}
             />

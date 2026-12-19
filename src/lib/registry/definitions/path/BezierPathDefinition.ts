@@ -1,5 +1,6 @@
 // ── Bezier Path LayerDefinition (Pen Tool layer) ─────────────────────────────
 
+import { bezierPathToPathDefinition } from '@/lib/path/bezierToPathDefinition'
 import type { Layer } from '@/lib/types'
 import type { LayerDefinition } from '../../LayerDefinition'
 import type { PropertyGroup } from '../../PropertySchema'
@@ -18,35 +19,7 @@ const pathGroup = (): PropertyGroup => ({
 
 /** Convert a layer.path (BezierPath with anchor handles) to a NormalizedPathDefinition. */
 export const bezierPathToNormalized = (layer: Layer): PathDefinition => {
-  const path = layer.path
-  if (!path || path.anchors.length === 0) {
-    return { closed: false, commands: [] }
-  }
-  const commands: PathDefinition['commands'] = []
-  commands.push({ type: 'M', x: path.anchors[0].x, y: path.anchors[0].y })
-
-  const segCount = path.closed ? path.anchors.length : path.anchors.length - 1
-  for (let i = 0; i < segCount; i++) {
-    const a = path.anchors[i]
-    const b = path.anchors[(i + 1) % path.anchors.length]
-    const hasOut = a.outX !== undefined && a.outY !== undefined
-    const hasIn  = b.inX  !== undefined && b.inY  !== undefined
-    if (hasOut || hasIn) {
-      commands.push({
-        type: 'C',
-        x1: hasOut ? a.outX! : a.x,
-        y1: hasOut ? a.outY! : a.y,
-        x2: hasIn  ? b.inX!  : b.x,
-        y2: hasIn  ? b.inY!  : b.y,
-        x:  b.x,
-        y:  b.y,
-      })
-    } else {
-      commands.push({ type: 'L', x: b.x, y: b.y })
-    }
-  }
-  if (path.closed) commands.push({ type: 'Z' })
-  return { closed: path.closed, commands }
+  return layer.path ? bezierPathToPathDefinition(layer.path, 2) : { closed: false, commands: [] }
 }
 
 export const bezierPathDefinition: LayerDefinition = {

@@ -30,7 +30,7 @@ interface Props {
   footer: ReactNode
 }
 
-/** Desktop Export supplies a single native dialog. Embedded forms report when
+/** Desktop Export supplies a single dockable surface. Embedded forms report when
  * their existing output operation must keep that window and format selection open. */
 export const EmbeddedExportBusyContext = createContext<((busy: boolean) => void) | null>(null)
 

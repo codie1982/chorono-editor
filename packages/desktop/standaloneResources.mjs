@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
  * the renderer bundle. Electron Builder owns the signed application shell. */
 export function isStandaloneResource(path) {
   const parts = path.split(/[\\/]/)
+  if (parts[0] === 'projects') return false
   return !parts.some((part, index) =>
     part === '.chorono' || part === '.mcp.json' || part === '.bin' || part === '.env' || part.startsWith('.env.')
     || (part === 'electron' && parts[index - 1] === 'node_modules'))

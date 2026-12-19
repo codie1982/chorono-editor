@@ -1,3 +1,5 @@
+import { assertGradientKey } from '../../paint/gradientChannels'
+import { assertFollowPathOffset } from '../../path/followPathOffsets'
 import { particleParameterChannel, sampleParticleParameter } from '../../particles/simulation/ParticleParameterChannels'
 import { assertParticleParameterKey } from './particleKeys'
 import { assertModifierParameterKey, modifierParameterChannel, sampleModifierParameter } from '../../modifiers/parameterAnimation'
@@ -68,6 +70,8 @@ export function prepareSetKey(scene: ChronoScene, options: SetKeyOptions): SetKe
       const key: Keyframe = existing.length ? { ...existing[0], value } : { id: nextKfId(), timeMs, value, easing: { type: 'linear' } }
       const updated = { ...(track ?? { target, ...(particle ? { label: `${particle.nodeId} · ${particle.label}` } : {}) }), keyframes: [...(track?.keyframes.filter(item => item.id !== key.id) ?? []), key].sort(compareKeyTime) }
       try {
+        assertGradientKey(layer, channel.path, value)
+        assertFollowPathOffset(layer, channel.path, value)
         assertModifierParameterKey(scene, target, value)
         assertParticleParameterKey(scene, target, value)
         assertTrackValues(updated, channel.value)

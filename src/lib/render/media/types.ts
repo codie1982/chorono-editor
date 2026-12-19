@@ -12,10 +12,13 @@ export interface MediaFrameInput {
   /** Explicit renderSingleLayer/ghost roots bypass standalone root filtering. */
   rootIds?: readonly string[]
 }
-export interface VisualDemand { key: string; asset: Asset; layerId?: string; required: boolean }
+export interface VisualDemand { key: string; asset: Asset; sequenceIndex?: number; layerId?: string; required: boolean }
 export interface MediaFrameBridge {
   /** Synchronous demand diff; completion asynchronously invalidates the host. */
   request(input: MediaFrameInput, mode?: 'replace' | 'extend'): void
+  /** Release only this viewport's model demand during a source handoff.
+   * Call the returned function once to allow a fresh frame to restore it. */
+  suspendModels?(): (replacedUrl?: string) => void
   /** Detached numeric/readiness data; reading never starts preparation. */
   snapshot(): { loading: readonly string[]; errors: Readonly<Record<string, string>> }
 }

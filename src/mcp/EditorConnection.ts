@@ -1,4 +1,4 @@
-import { getLocalToken } from '../lib/mcp/storage'
+import { readLocalToken } from '../lib/mcp/storage'
 import { MCP_VERSION } from '../lib/mcp/protocol'
 import { SourceAccessError, sourceFailure } from '../lib/mcp/source/SourceAccessError'
 
@@ -52,7 +52,7 @@ export class EditorConnection {
    * or tool replies. The server composition validates the endpoint's origin. */
   private async post(body: Record<string, unknown>, connectionToken?: string, timeoutMs = 130000): Promise<any> {
     const response = await this.fetcher(this.endpoint, { method: 'POST', headers: {
-      'Content-Type': 'application/json', Authorization: `Bearer ${await getLocalToken()}`,
+      'Content-Type': 'application/json', Authorization: `Bearer ${await readLocalToken()}`,
       ...(connectionToken ? { 'X-Chorono-MCP-Connection': connectionToken } : {}),
     }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
     const value = await response.json()

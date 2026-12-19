@@ -1,3 +1,4 @@
+import { formatExtensions } from './output/formats'
 import { PreparedPlanStore, type PreparedPlan } from './plans/PreparedPlanStore'
 import type { AuthoringHints } from '../types/authoring'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
@@ -13,17 +14,21 @@ import { isSourceMutation } from './source/ToolSourcePolicy'
 import type { ScriptParticleHostRequest } from './particles/ScriptParticleHostRequest'
 import { APPLY_FRACTURE, DISCARD_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE, PREPARE_FRACTURE } from './fracture/tools'
 import type { SourceAuthorization } from './source/EditorSourceIdentity'
+import { sourceHistoryKey } from './source/SourceDocument'
 import { summarizeSourceChanges } from './source/SourceChangeSummary'
 import { MCPBakeJobOwnership, type MCPBakeJobOwner } from './bake/MCPBakeJobOwnership'
+import { desktopMethods, type DesktopRequest } from './desktopRequests'
+import { DesktopRenderHandles } from './model3d/DesktopRenderHandles'
 import { startModelRenderJob, getModelRenderJob, cancelModelRenderJob } from '../../server/model3d/render/ModelRenderJobs'
 import { assertModelRenderSettings } from '../model3d/renderSettings/modelRenderSettings'
 
 interface Pending { job: BridgeJob; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 interface Session { id: string; token: string; label: string; seenAt: number; queue: Pending[]; pending: Map<string, Pending>; wake?: () => void; tail: Promise<unknown>; results: Map<string, { hash: string; result: Promise<any> }> }
 type Plan = PreparedPlan
-interface BrokerState { sessions: Map<string, Session>; plans: Map<string, Plan>; reads?: ReadAccessRegistry; clients?: ClientConnections; bakeJobs?: MCPBakeJobOwnership }
+interface BrokerState { renders?: DesktopRenderHandles; sessions: Map<string, Session>; plans: Map<string, Plan>; reads?: ReadAccessRegistry; clients?: ClientConnections; bakeJobs?: MCPBakeJobOwnership }
 const globalBroker = globalThis as typeof globalThis & { __choronoBroker?: BrokerState }
 const state: BrokerState = globalBroker.__choronoBroker ??= { sessions: new Map(), plans: new Map() }
+const renders = state.renders ??= new DesktopRenderHandles()
 const reads = state.reads ??= new ReadAccessRegistry(() => randomBytes(32).toString('hex'))
 const bakeJobs = state.bakeJobs ??= new MCPBakeJobOwnership()
 const clients = state.clients ??= new ClientConnections(() => randomBytes(32).toString('hex'), id => {
@@ -50,7 +55,14 @@ export const getClientConnection = (token?: string): MCPClientIdentity => client
 export const closeClientConnection = (token: string): void => clients.close(token)
 
 function cleanup() {
-  for (const [id, session] of Array.from(state.sessions)) if (Date.now() - session.seenAt > 120000) disconnect(id, session.token)
+  for (const [id, session] of Array.from(state.sessions)) {
+    if (Date.now() - session.seenAt <= 120000) continue
+    // A renderer cannot long-poll while consuming its file job. Its bounded
+    // request timer still applies. Never prolong a session for uncollected work.
+    const rendering = Array.from(session.pending.values()).some(p =>
+      p.job.method === 'render_2d' && p.job.args.encodingMethod && !session.queue.includes(p))
+    if (!rendering) disconnect(id, session.token)
+  }
   for (const [id, plan] of Array.from(state.plans)) if (plan.expiresAt < Date.now()) { plans.delete(id) }
   cancelOwnedBakeJobs(bakeJobs.prune())
 }
@@ -137,7 +149,7 @@ function cancelOwnedBakeJobs(owners: readonly MCPBakeJobOwner[]): void {
 function chooseSession(id?: string) {
   cleanup()
   if (id) { const session = state.sessions.get(id); if (!session) throw new Error('Editor session not found'); return session }
-  if (state.sessions.size !== 1) throw new Error(state.sessions.size ? 'Multiple editors connected; choose sessionId using list_sessions' : 'No editor connected. Start npm run dev:mcp, open the editor, then connect MCP in its toolbar.')
+  if (state.sessions.size !== 1) throw new Error(state.sessions.size ? 'Multiple editors connected; choose sessionId using list_sessions' : 'No editor connected. Open Chorono Desktop and choose MCP → Connect this editor.')
   return Array.from(state.sessions.values())[0]
 }
 
@@ -168,34 +180,101 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
   const result = session.tail.catch(() => {}).then(async () => {
     const snapshot = (): Promise<Snapshot> => ask(session, 'snapshot')
     const checkRevision = (revision: number) => { if (args.expectedRevision !== undefined && args.expectedRevision !== revision) throw new Error(`Scene revision conflict: expected ${args.expectedRevision}, actual ${revision}`) }
-    if (name === 'get_model3d_render_job' || name === 'cancel_model3d_render') {
-      const identity = clients.verify(client)
-      return name === 'get_model3d_render_job'
-        ? getModelRenderJob(args.jobId, identity.id, session.id)
-        : cancelModelRenderJob(args.jobId, identity.id, session.id)
-    }
-    if (name === 'start_model3d_render') {
-      const identity = clients.verify(client)
-      const prepared = await ask(session, 'prepare_model3d_render', args, 90000)
-      clients.verify(client)
-      assertModelRenderSettings(prepared.settings)
-      return startModelRenderJob({ ownerId: identity.id, sessionId: session.id, layerId: args.layerId,
-        revision: prepared.revision, timeMs: prepared.timeMs, glb: Buffer.from(prepared.data, 'base64'),
-        settings: prepared.settings, name: args.name })
-    }
     let before: Snapshot | undefined, authorization: SourceAuthorization | undefined
     if (sourceWrite || name === 'get_scene') {
       const identity = clients.verify(client)
       before = await snapshot()
       if (!before.documentEpoch || typeof before.transactionActive !== 'boolean') throw new SourceAccessError('SOURCE_PROTOCOL_REQUIRED')
       if (before.transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
-      const scope = { clientId: identity.id, sessionId: session.id, documentEpoch: before.documentEpoch, revision: before.revision }
+      const historyKey = sourceHistoryKey(before.sourceDocument)
+      const scope = { clientId: identity.id, sessionId: session.id, documentEpoch: before.documentEpoch, historyKey, revision: before.revision }
+      if (before.sourceDocument?.draft) {
+        if (name === 'get_scene') return { ...before, writeBlocked: 'SOURCE_DRAFT_ACTIVE' }
+        throw new SourceAccessError('SOURCE_DRAFT_ACTIVE', before.revision)
+      }
       if (name === 'get_scene') return { ...before, ...reads.issue(scope) }
-      if (args.expectedRevision !== before.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+      if (args.expectedRevision !== before.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT', before.revision)
       reads.consume(args.readToken, scope, ['apply_script_plan', 'apply_spline_edit', APPLY_FRACTURE].includes(name) ? args.planId : undefined)
-      authorization = { documentEpoch: before.documentEpoch, expectedRevision: before.revision,
+      authorization = { documentEpoch: before.documentEpoch, historyKey, expectedRevision: before.revision,
         authoring: { actor: { kind: 'agent', name: identity.label }, transactionId: randomUUID(), ...(args.requestId ? { requestId: args.requestId } : {}) },
-        ...(name === 'load_project' ? { sourceMode: 'restore' } : name === 'import_asset' ? { sourceMode: 'import' } : {}) }
+        ...(name === 'load_project' ? { sourceMode: 'restore' } : name === 'import_asset' || name === 'reimport_asset' ? { sourceMode: 'import' } : {}) }
+    }
+    /** Native tools and QuickJS plans resolve the same connection-owned
+     * handle. Only the broker can add a private desktop reference. */
+    const runRender = async (name: string, args: JsonObject) => {
+      if (name === 'list_model3d_render_jobs') {
+        const handles=renders.owned(clients.verify(client).id,session.id).map(({summary,ref})=>({jobId:summary.jobId,ref}))
+        return ask(session,'list_desktop_renders',{handles})
+      }
+      if (name === 'export_model3d_layers') {
+        const native=renders.find(args.jobId,clients.verify(client).id,session.id)
+        if (!native) throw Error('Choose an owned Desktop render.')
+        const {data}=await ask(session,'export_desktop_layers',{...args,ref:native.ref},120000)
+        clients.verify(client)
+        return writeArtifact(args.name??'layers-'+Date.now(),'.zip',Buffer.from(data,'base64'),false,'exports')
+      }
+      if (name === 'apply_model3d_render') {
+        const identity = clients.verify(client)
+        const native = renders.find(args.jobId, identity.id, session.id)
+        if (!native || !authorization) throw new Error('Choose an authorized Desktop render.')
+        const resolveMask = (change:JsonObject) => {
+          const mask = change.maskJobId && renders.find(change.maskJobId, identity.id, session.id)
+          if ((change.maskClipId || change.maskJobId) && (!mask || mask.ref.documentEpoch !== native.ref.documentEpoch ||
+            mask.ref.layerId !== native.ref.layerId || mask.ref.projectKey !== native.ref.projectKey))
+            throw new Error('Choose an owned mask in the same scene.')
+          return { ...change, maskOutputId: mask?.ref.outputId }
+        }
+        return ask(session, 'apply_desktop_render', { ...resolveMask(args), ref: native.ref, edits:args.edits?.map(resolveMask) }, args.operation==='use_sequence' ? 120000 : 30000, authorization)
+      }
+      if (name === 'get_model3d_render_job' || name === 'cancel_model3d_render') {
+        const identity = clients.verify(client)
+        const native = renders.find(args.jobId, identity.id, session.id)
+        if (native) return renders.inspect(native, name === 'cancel_model3d_render', input => ask(session, 'inspect_desktop_render', input), args.previewIndex, args.previewPass, args.pixel)
+        if (args.previewIndex !== undefined || args.previewPass || args.pixel) throw new Error('Frame previews require a Desktop output.')
+        return name === 'get_model3d_render_job'
+          ? getModelRenderJob(args.jobId, identity.id, session.id)
+          : cancelModelRenderJob(args.jobId, identity.id, session.id)
+      }
+      if (name === 'start_model3d_render') {
+        const identity = clients.verify(client)
+        const prepared = await ask(session, 'prepare_model3d_render', args, 90000)
+        clients.verify(client)
+        assertModelRenderSettings(prepared.settings)
+        if (prepared.checkOnly) return prepared
+        if (prepared.desktop) return renders.register(identity.id, session.id, prepared, args.name)
+        return startModelRenderJob({ ownerId: identity.id, sessionId: session.id, layerId: args.layerId,
+          revision: prepared.revision, timeMs: prepared.timeMs, glb: Buffer.from(prepared.data, 'base64'),
+          settings: prepared.settings, name: args.name })
+      }
+      throw new Error('Unknown render operation.')
+    }
+    const runDesktop = async (tool: string, input: JsonObject) => {
+      if(tool==='export_model3d_character'){
+        const {data,...metadata}=await ask(session,tool,input,120000)
+        clients.verify(client)
+        if(!data)return metadata
+        return {...metadata,...await writeArtifact(input.name??'character-'+Date.now(),'.chorono-character.json',Buffer.from(data,'base64'),false,'exports')}
+      }
+      if (tool==='export_model3d_glb') {
+        const {data,...metadata}=await ask(session,tool,input,120000)
+        clients.verify(client)
+        if (!data) return metadata
+        return {...metadata,...await writeArtifact(input.name??'model-'+Date.now(),'.glb',Buffer.from(data,'base64'),false,'exports')}
+      }
+      if (Object.values(desktopMethods.render).some(item => item===tool)) return runRender(tool,input)
+      if (Object.values(desktopMethods.texture).some(item=>item===tool))
+        return ask(session,tool,{...input,owner:clients.verify(client).id},90000,authorization)
+      if (Object.values(desktopMethods.image).some(item => item===tool))
+        return ask(session,'image_document_operation',{...input,operationName:tool,owner:clients.verify(client).id},90000,authorization)
+      if ([...Object.values(desktopMethods.model),...Object.values(desktopMethods.uv),...Object.values(desktopMethods.material)].some(item=>item===tool)) return ask(session,tool,input,60000,authorization)
+      throw new Error('Unknown desktop operation.')
+    }
+    if (Object.values(desktopMethods).some(group => Object.values(group).some(item=>item===name))) return runDesktop(name,args)
+    const scriptDesktop = async (request: DesktopRequest, dryRun = false) => {
+      const input = isSourceMutation(request.name)
+        ? { ...request.input, expectedRevision: before!.revision, readToken: args.readToken } : request.input
+      await validateToolCall(request.name, input)
+      return dryRun ? {} : runDesktop(request.name, input)
     }
     const startBake = async (tool: string, input: JsonObject) => {
       const started = await ask(session, tool, input, 30000, authorization)
@@ -227,7 +306,8 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       const source = before!, prepared = await ask(session, tool, input, 60000, authorization)
       clients.verify(client)
       if (prepared.revision !== source.revision || prepared.documentEpoch !== source.documentEpoch) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
-      const planId = randomUUID(), access = reads.issue({ clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision }, planId)
+      const planId = randomUUID(), access = reads.issue({ clientId: client!.id, sessionId: session.id,
+        documentEpoch: source.documentEpoch, historyKey: sourceHistoryKey(source.sourceDocument), revision: source.revision }, planId)
       try { plans.put(planId, { kind: tool === PREPARE_FRACTURE ? 'fracture' : 'spline',
         clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision,
         scene: prepared.scene, result: prepared.result, authoringHints: prepared.authoringHints, commandCount: prepared.commandCount, logs: [], expiresAt: access.readTokenExpiresAtMs }) }
@@ -242,20 +322,24 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       const source = before!
       const generated = await runSafeScript(args.code, source.scene)
       clients.verify(client)
+      if (generated.desktopRequest && args.dryRun) await scriptDesktop(generated.desktopRequest, true)
       const summary = { ...summarize(generated.scene), logs: generated.logs, commandCount: generated.commandCount,
         changeSummary: summarizeSourceChanges(source.scene, generated.scene),
+        ...(generated.desktopRequest && args.dryRun ? { [Object.values(desktopMethods.render).some(t=>t===generated.desktopRequest!.name)?'pendingRender':'pendingOperation']:generated.desktopRequest } : {}),
         ...(generated.bakeRequest ? { pendingBake: generated.bakeRequest.name } : {}),
         ...(generated.particleRequest?.name === 'control_particle_capture'
           ? { pendingParticleCapture: generated.particleRequest.name }
           : generated.particleRequest ? { pendingParticleRead: generated.particleRequest.name } : {}) }
       if (args.dryRun) {
         const planId = randomUUID()
-        const access = reads.issue({ clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision }, planId)
+        const access = reads.issue({ clientId: client!.id, sessionId: session.id,
+          documentEpoch: source.documentEpoch, historyKey: sourceHistoryKey(source.sourceDocument), revision: source.revision }, planId)
         try { plans.put(planId, { kind: 'script', clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision,
           ...generated, expiresAt: access.readTokenExpiresAtMs }) }
         catch (error) { reads.revoke({ planId }); throw error }
         return { planId, revision: source.revision, documentEpoch: source.documentEpoch, ...access, dryRun: true, ...summary }
       }
+      if (generated.desktopRequest) return { ...summary, ...await scriptDesktop(generated.desktopRequest) }
       if (generated.bakeRequest) {
         const { name, input } = generated.bakeRequest
         const request = { ...input, expectedRevision: source.revision, readToken: args.readToken }
@@ -275,6 +359,7 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
         throw new Error('Use the matching ' + target + ' Apply tool for this plan.')
       }
       if (plan.documentEpoch !== before!.documentEpoch || plan.revision !== before!.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+      const desktopRequest = plan.kind === 'script' ? plan.desktopRequest : undefined
       const bakeRequest = plan.kind === 'script' ? plan.bakeRequest : undefined
       const particleRequest = plan.kind === 'script' ? plan.particleRequest : undefined
       let started: unknown
@@ -283,10 +368,11 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
         await validateToolCall(bakeRequest.name, request)
         started = await startHostRequest(bakeRequest.name, request)
       }
-      const result = bakeRequest ? started as JsonObject : particleRequest ? await executeScriptParticle(particleRequest, before!)
+      const result = desktopRequest ? await scriptDesktop(desktopRequest) : bakeRequest ? started as JsonObject : particleRequest ? await executeScriptParticle(particleRequest, before!)
         : plan.commandCount ? await ask(session, 'apply_scene', { scene: plan.scene, authoringHints: plan.authoringHints, expectedRevision: plan.revision,
           label: kind === 'fracture' ? 'Apply Fracture' : kind === 'spline' ? 'MCP spline edit' : 'MCP script plan' }, 30000, authorization) : { revision: plan.revision }
       plans.delete(args.planId)
+      if (desktopRequest) return { ...result, logs: plan.logs, commandCount: plan.commandCount }
       return { ...result, logs: plan.logs, commandCount: plan.commandCount, ...(kind !== 'script' ? { result: plan.result } : {}), ...summarize(plan.scene) }
     }
     if (BAKE_START_TOOLS.has(name)) return startBake(name, args)
@@ -305,15 +391,29 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
     if (name === 'load_project') {
       return ask(session, 'apply_scene', { scene: await loadProject(args.name), expectedRevision: before!.revision, label: 'Load MCP project' }, 30000, authorization)
     }
-    if (['export_runtime', 'export_svg', 'export_sequence', 'render_audio_preview', 'export_audio'].includes(name)) {
+    if (['export_2d', 'export_runtime', 'export_svg', 'export_sequence', 'render_audio_preview', 'export_audio'].includes(name)) {
       const exported = await ask(session, name, args, 120000)
+      if (name === 'export_2d') {
+        if (args.previewOnly) return exported
+        if (exported.extension !== formatExtensions[args.format as keyof typeof formatExtensions])
+          throw new Error('Unexpected 2D format extension.')
+      }
+      if (name === 'export_sequence' && args.previewOnly) return exported
       const data = Buffer.from(exported.data, 'base64')
       const { data: _data, extension: _extension, ...metadata } = exported
       return { ...metadata, ...await writeArtifact(args.name ?? 'animation-' + Date.now(), exported.extension, data, false, 'exports'), revision: exported.revision, warnings: exported.warnings ?? [] }
     }
     if (name === 'render_2d') {
-      const rendered = await ask(session, name, args, 120000)
+      const refs=args.renderJobIds?.map((id:string)=>{
+        const handle=renders.find(id,clients.verify(client).id,session.id)
+        if(!handle)throw new Error('Choose an owned Desktop render.')
+        return handle.ref
+      })
+      const rendered = refs ? await ask(session,'export_desktop_render',{refs,input:args},120000)
+        : await ask(session, name, args, args.encodingMethod ? 4*3600000 : 120000)
+      if(refs)clients.verify(client)
       if (!rendered.data || !rendered.extension) return rendered
+      if(!['.png','.zip','.mp4','.mov','.webm'].includes(rendered.extension))throw new Error('Unexpected render extension.')
       const data = Buffer.from(rendered.data, 'base64')
       const { data: _data, extension: _extension, ...metadata } = rendered
       return { ...metadata, ...await writeArtifact(args.name ?? 'render-' + Date.now(), rendered.extension, data, false, 'exports'),

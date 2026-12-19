@@ -30,8 +30,9 @@ export interface ValidatorOptions {
 export class RuntimeValidator {
   constructor(private opts: ValidatorOptions = {}) {}
 
-  /** Check declared references before packaging. Font families can resolve to
-   * installed or host-provided fonts; only explicit asset IDs are mandatory. */
+  /** Check declared references before packaging. Only explicit font asset IDs
+   * are mandatory. Zero layers yields a non-fatal EMPTY_SCENE warning even
+   * when the editor has helpers, which are omitted from runtime output. */
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
@@ -70,7 +71,7 @@ export class RuntimeValidator {
       })
     }
     if (scene.layers.length === 0) {
-      warnings.push({ code: 'EXCESSIVE_LAYERS', message: 'Scene has no layers' })
+      warnings.push({ code: 'EMPTY_SCENE', message: 'Scene has no layers' })
     }
 
     // ── Asset references ────────────────────────────────────────────────────

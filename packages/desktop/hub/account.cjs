@@ -18,8 +18,9 @@ const random = () => randomBytes(32).toString('base64url')
 const equality = (a, b) => typeof a === 'string' && a.length === b.length &&
   Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-/** Read a response under a decoded size limit, including chunked responses. */
-async function bounded(response, limit) {
+/** Read a bounded stream. The optional observer receives cumulative decoded
+ * bytes within the limit, before any asset checksum or disk verification. */
+async function bounded(response, limit, onBytes) {
   if (Number(response.headers.get('content-length')) > limit) throw new Error('The response is too large.')
   if (!response.body) return Buffer.alloc(0)
   const reader = response.body.getReader()
@@ -32,18 +33,27 @@ async function bounded(response, limit) {
       size += value.byteLength
       if (size > limit) { await reader.cancel(); throw new Error('The response is too large.') }
       chunks.push(value)
+      onBytes?.(size)
     }
     return Buffer.concat(chunks, size)
   } finally { reader.releaseLock() }
 }
 
-/** Own the OS-browser OAuth transaction and token storage in Electron main.
+/** Own browser login transactions and token storage in Electron main.
  * The renderer receives only profile and status, never codes or tokens. */
-function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = () => {}, configuration = production, fetcher = fetch }) {
+function desktopAccount({ profile, safeStorage, openBrowser, openAlternate, focus, changed = () => {}, configuration = production, fetcher = fetch }) {
   const vault = join(profile, 'chorono-hub-session')
   const config = { ...configuration }
   let tokens, identity, refresh, pending, generation = 0, lastError
   let initialized
+  let vaultWork = Promise.resolve()
+  /** Serialize vault changes so a delayed refresh cannot replace the new login on disk. */
+  function changeVault(operation) {
+    const result = vaultWork.then(operation)
+    vaultWork = result.catch(() => {})
+    return result
+  }
+  const clearVault = () => changeVault(() => rm(vault, { force: true }))
   const requests = new AbortController()
   const secureVault = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
   const state = () => ({ profile: identity ?? null, signingIn: Boolean(pending), error: lastError })
@@ -81,7 +91,8 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
 
   async function send(path, options, session, epoch) {
     if (epoch !== generation || !session?.access) throw new Error('Sign in to Chorono.')
-    const response = await fetcher(config.api + path, {
+    const url = path.startsWith('/render/') ? new URL('../render/' + path.slice(8), config.api + '/').href : config.api + path
+    const response = await fetcher(url, {
       ...options, redirect: 'error',
       signal: AbortSignal.any([options.signal ?? AbortSignal.timeout(90000), requests.signal]),
       headers: { ...options.headers, Authorization: 'Bearer ' + session.access },
@@ -90,7 +101,10 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     return response
   }
 
-  async function apply(session, epoch, expectedUser, signal) {
+  /** Verify the candidate before replacing a session. Cancellation is honored
+   * through staging. The atomic rename starts the final non-cancellable commit. */
+  async function apply(session, epoch, expectedUser, login) {
+    const signal = login?.signal
     const result = await send('/me', { signal: signal ?? AbortSignal.timeout(12000) }, session, epoch)
     if (!result.ok) {
       await result.body?.cancel()
@@ -100,15 +114,30 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     if (epoch !== generation || typeof data?.id !== 'string' || !data.id || (expectedUser && data.id !== expectedUser)) {
       throw new Error('The account changed.')
     }
-    if (session.refresh && secureVault()) await writeAtomic(vault, safeStorage.encryptString(JSON.stringify({ refresh: session.refresh, user: data.id })), {
-      canPublish: () => epoch === generation,
+    return changeVault(async () => {
+      const current = () => epoch === generation && !signal?.aborted
+      if (!current()) throw new Error('The account changed.')
+      const previous = tokens?.refresh
+      if (session.refresh && secureVault()) {
+        const encrypted = safeStorage.encryptString(JSON.stringify({ refresh: session.refresh, user: data.id }))
+        await writeAtomic(vault, encrypted, { canPublish() {
+          if (!current()) return false
+          if (login) login.committing = true
+          return true
+        } })
+      }
+      if (!current()) throw new Error('The account changed.')
+      if (login) {
+        generation++
+        refresh = undefined
+        if (previous && previous !== session.refresh) void revoke(previous)
+      }
+      tokens = session
+      identity = { id: data.id, email: data.email, displayName: data.displayName }
+      lastError = undefined
+      if (!login) publish()
+      return session
     })
-    if (epoch !== generation) throw new Error('The account changed.')
-    tokens = session
-    identity = { id: data.id, email: data.email, displayName: data.displayName }
-    lastError = undefined
-    publish()
-    return session
   }
 
   function renew(force = false) {
@@ -123,18 +152,25 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
       : legacyRefresh(saved.refresh))
       .then(session => apply({ ...session, refresh: session.refresh || saved.refresh }, epoch, owner))
       .catch(async error => {
-        if (epoch === generation && error.invalid) { tokens = identity = undefined; await rm(vault, { force: true }); publish() }
+        if (epoch === generation && error.invalid) {
+          generation++
+          tokens = identity = undefined
+          publish()
+          await clearVault()
+        }
         throw error
       }).finally(() => { if (refresh === request) refresh = undefined })
     refresh = request
     return request
   }
 
+  /** Check for a saved session before asking macOS for the app's encryption key. */
   function restore() {
     return initialized ??= (async () => {
-      if (!secureVault()) return
+      const epoch = generation
       try {
         const encrypted = await readFile(vault)
+        if (!encrypted.length || generation !== epoch || !secureVault()) return
         const data = JSON.parse(safeStorage.decryptString(encrypted))
         if (typeof data.refresh !== 'string' || typeof data.user !== 'string') return
         tokens = data
@@ -143,12 +179,14 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     })()
   }
 
-  async function signIn() {
+  /** Normal login may reuse web cookies. An explicit switch opens a fresh
+   * window and leaves the active owner and transfers intact until verified. */
+  async function beginLogin(different) {
     await restore()
-    if (pending || identity) return state()
-    if (tokens?.refresh) await renew().catch(() => {})
-    if (pending || identity) return state()
-    const epoch = ++generation
+    if (pending || (!different && identity)) return state()
+    if (!different && tokens?.refresh) await renew().catch(() => {})
+    if (pending || (!different && identity)) return state()
+    const epoch = generation
     const controller = new AbortController()
     const verifier = random()
     const expected = random()
@@ -170,7 +208,8 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
         if (!attempt || !linkKey.test(code ?? '')) throw new Error('Chorono sign-in was cancelled or declined.')
         const session = await desktopAuth('/exchange', { attempt, code, verifier }, controller.signal).then(readSession)
         if (!linked(session.refresh)) throw new Error('Chorono returned an invalid Editor session.')
-        await apply(session, epoch, undefined, controller.signal)
+        try { await apply(session, epoch, undefined, login) }
+        catch (error) { void revoke(session.refresh); throw error }
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
           'Referrer-Policy': 'no-referrer' }).end('Signed in to Chorono. You can close this tab and return to the Editor.')
         focus()
@@ -183,10 +222,12 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
       browser.close()
       if (pending?.finish === finish) { pending = undefined; lastError = error?.message; publish() }
     }
-    pending = { finish }
+    const cancel = error => { if (!login.committing && pending === login) finish(error) }
+    const login = { finish, cancel, signal: controller.signal, committing: false }
+    pending = login
     lastError = undefined
     publish()
-    timeout = setTimeout(() => finish(new Error('Chorono sign-in timed out.')), 5 * 60_000)
+    timeout = setTimeout(() => cancel(new Error('Chorono sign-in timed out.')), 5 * 60_000)
     try {
       browser.listen(0, '127.0.0.1')
       await once(browser, 'listening')
@@ -202,7 +243,10 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
       if (!linkKey.test(attempt ?? '')) throw new Error('Chorono returned an invalid sign-in request.')
       const url = new URL('/login', config.web)
       url.searchParams.set('desktop', attempt)
-      if (epoch === generation && pending) await openBrowser(url.href)
+      if (pending !== login) return state()
+      if (epoch !== generation) throw new Error('The account changed.')
+      if (different) openAlternate({ url: url.href, redirect, signal: controller.signal, cancel })
+      else await openBrowser(url.href)
     } catch (error) { finish(error) }
     return state()
   }
@@ -212,8 +256,14 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
     generation++
     pending?.finish()
     pending = tokens = identity = refresh = lastError = undefined
-    await rm(vault, { force: true })
     publish()
+    await clearVault()
+    await revoke(saved)
+    return state()
+  }
+
+  /** Release a displaced session without revoking the user's browser login. */
+  async function revoke(saved) {
     if (saved) try {
       const reply = linked(saved) ? await desktopAuth('/revoke', { refreshToken: saved }, AbortSignal.timeout(4000))
         : await fetcher(config.issuer + '/protocol/openid-connect/revoke', {
@@ -222,23 +272,36 @@ function desktopAccount({ profile, safeStorage, openBrowser, focus, changed = ()
       })
       await reply.body?.cancel()
     } catch { /* Local credentials have already been removed. */ }
-    return state()
   }
 
   return {
-    state, signIn, signOut, restore,
+    state, signOut, restore, epoch: () => generation,
+    signIn: () => beginLogin(false),
+    signInDifferent: () => beginLogin(true),
+    cancelSignIn() { pending?.cancel(); return state() },
     stop() { generation++; pending?.finish(); requests.abort() },
     /** Use a fixed API origin and retry one expired bearer request. */
     async request(path, options = {}, expectedUser = identity?.id) {
-      if (!/^\/(?:me|projects-assets|projects|library)(?:[/?]|$)/.test(path)) throw new Error('Invalid Hub resource.')
-      await restore()
+      if (!/^\/render\/(?:events|capabilities|jobs(?:\/[a-z0-9_-]+)*(?:\/frame_\d{6}\.png|\/frames\.zip|\/video\.mp4)?)$/.test(path) &&
+          path !== '/dashboard' && path !== '/activity' && !/^\/search\/(?:projects|assets)\?/.test(path) &&
+          !/^\/(?:me|decisions|launch|projects-assets|projects|library)(?:[/?]|$)/.test(path)) throw new Error('Invalid Hub resource.')
       const epoch = generation
+      await restore()
+      if (epoch !== generation) throw new Error('The account changed.')
       const session = await renew()
       if (expectedUser && identity?.id !== expectedUser) throw new Error('The account changed.')
       const response = await send(path, options, session, epoch)
       if (response.status !== 401) return response
       await response.body?.cancel()
-      return send(path, options, await renew(true), epoch)
+      const retry = await send(path, options, await renew(true), epoch)
+      if (retry.status === 401 && generation === epoch) {
+        generation++
+        tokens = identity = undefined
+        lastError = 'Your session expired. Sign in again.'
+        publish()
+        await clearVault()
+      }
+      return retry
     },
   }
 }

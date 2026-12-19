@@ -149,6 +149,7 @@ export async function checkMeshFaceEditing(keepScene = false): Promise<string> {
   const deleteFace = document.querySelector<HTMLButtonElement>('[aria-label="Delete Face"]')
   assert(deleteFace?.querySelector('svg') && !deleteFace.textContent?.trim() && !deleteFace.disabled, 'Selected face is missing its enabled icon-only Delete action')
   await click('Delete Face')
+  await click('Apply Delete Face')
   assert(model().faces.length === 11, 'Delete Face left the center cell')
   const pixelAt = (pixels: Uint8ClampedArray, x: number, y: number) => {
     const index = (Math.floor(y) * source.composition.width + Math.floor(x)) * 4
@@ -184,6 +185,7 @@ export async function checkMeshFaceEditing(keepScene = false): Promise<string> {
     }
   }
   await click('Fill')
+  await click('Apply Fill')
   assert(model().faces.length === 12, 'Face Fill missed the completely surrounded hole')
   await click('Undo')
   equal(current().editor.getScene(), holeScene, 'Face Fill was not one Undo')
@@ -196,6 +198,7 @@ export async function checkMeshFaceEditing(keepScene = false): Promise<string> {
   assert(document.querySelector('[data-mesh-selected-edges]')?.getAttribute('d')?.match(/M/g)?.length === 4,
     'Border picking did not select the inner loop')
   await click('Fill')
+  await click('Apply Fill')
   assert(model().faces.length === 12, 'Border Fill missed the inner loop')
   await click('Undo')
   equal(current().editor.getScene(), holeScene, 'Border Fill was not one Undo')
@@ -207,6 +210,7 @@ export async function checkMeshFaceEditing(keepScene = false): Promise<string> {
     await toggleAt((a.x + b.x) / 2, (a.y + b.y) / 2)
   }
   await click('Fill')
+  await click('Apply Fill')
   assert(model().faces.filter((f) => f.kind === 'quad').length === 12, 'Fill missed the quad')
   const restoredPixels = await raster()
   const viewportTexel = canvas().getContext('2d')!.getImageData(Math.floor(sampleX), Math.floor(sampleY), 1, 1).data
@@ -301,6 +305,7 @@ async function checkMeshTriangleFlip() {
   await selectEdge(0, 3)
   assert(flipButton() && !flipButton()!.disabled, 'Flip did not admit the shared triangle diagonal')
   await click('Flip Edge')
+  await click('Apply Flip Edge')
   const changed = current().editor.getScene()
   assert(model().faces.length === 2 && model().edges.some(edge => edge.a === 1 && edge.b === 2) &&
     model().edges.every(edge => edge.a !== 0 || edge.b !== 3), 'Flip did not replace exactly the shared diagonal')

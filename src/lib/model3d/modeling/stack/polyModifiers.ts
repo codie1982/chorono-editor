@@ -1,3 +1,5 @@
+import { OptimizeModifier } from './OptimizeModifier'
+import { defaultOptimize } from '../optimize/target'
 import { UvMapModifier, defaultUvMapSettings } from './UvMapModifier'
 import { SkinModifier } from './SkinModifier'
 import { createNativeSkin } from '../organic/nativeSkinBinding'
@@ -30,6 +32,8 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
     create: record => new MirrorModifier(record), defaults: () => ({ ...defaultMirrorSettings }) })
   .register({ descriptor: new SubdivisionModifier({ id: 'descriptor', type: 'subdivision', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new SubdivisionModifier(record), defaults: () => structuredClone(defaultSubdivisionSettings) })
+  .register({ descriptor: new OptimizeModifier({id:'descriptor', type:'optimize', version:1, enabled:true, settings:{}}).descriptor,
+    create: record => new OptimizeModifier(record), defaults: () => ({...defaultOptimize,faceIds:[],inputFingerprint:''}) })
   .register({ descriptor: new ShellModifier({ id: 'descriptor', type: 'shell', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new ShellModifier(record), defaults: () => ({ ...defaultShellSettings }) })
 

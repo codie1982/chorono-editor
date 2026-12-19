@@ -1,0 +1,457 @@
+{
+  "date": "2026-12-13",
+  "branch": "codex/v0.6.3/2d-editor-fixes",
+  "implementationCommit": "30b260aafaa1f1cb618c567eb37f9481c6507249",
+  "baselineCommit": "2576d1f7acc1969f759feb00ea9a29918e1dce19",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v25.2.1",
+    "editor": "0.6.3",
+    "electron": "45.2.3",
+    "vitest": "4.1.6"
+  },
+  "scope": "Local development acceptance. Source tests and builds ran while preparing the implementation commit. The 30 packaged workflows started from a clean checkout at that commit.",
+  "added": {
+    "vitest": 964,
+    "desktopNode": 50,
+    "editorAndDesktopTotal": 1014,
+    "coverageChecksSeparate": 3,
+    "electronSeparate": 30
+  },
+  "vitest": {
+    "command": "npm run test:coverage",
+    "runs": [
+      {
+        "run": "before",
+        "files": 956,
+        "passed": 6429,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationSeconds": 224.62,
+        "sourceFiles": 442,
+        "coveredBranches": 11110,
+        "totalBranches": 16885
+      },
+      {
+        "run": "after1",
+        "files": 971,
+        "passed": 7383,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationSeconds": 361.73,
+        "sourceFiles": 442,
+        "coveredBranches": 11138,
+        "totalBranches": 16885
+      },
+      {
+        "run": "after2",
+        "files": 972,
+        "passed": 7384,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationSeconds": 229.06,
+        "sourceFiles": 442,
+        "coveredBranches": 11138,
+        "totalBranches": 16885
+      },
+      {
+        "run": "after3",
+        "files": 972,
+        "passed": 7393,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationSeconds": 274.83,
+        "sourceFiles": 442,
+        "coveredBranches": 11204,
+        "totalBranches": 16885
+      }
+    ],
+    "finalCoverage": {
+      "lines": {
+        "total": 15348,
+        "covered": 11297,
+        "skipped": 0,
+        "pct": 73.6
+      },
+      "statements": {
+        "total": 21793,
+        "covered": 15134,
+        "skipped": 0,
+        "pct": 69.44
+      },
+      "functions": {
+        "total": 5374,
+        "covered": 3712,
+        "skipped": 0,
+        "pct": 69.07
+      },
+      "branches": {
+        "total": 16885,
+        "covered": 11204,
+        "skipped": 0,
+        "pct": 66.35
+      },
+      "branchesTrue": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "comparison": "npm run coverage:check",
+    "areas": {
+      "src/components/timeline": {
+        "covered": 475,
+        "total": 2508
+      },
+      "src/app/hooks": {
+        "covered": 190,
+        "total": 996
+      },
+      "src/lib/timeline": {
+        "covered": 1725,
+        "total": 2133
+      },
+      "src/lib/format": {
+        "covered": 729,
+        "total": 976
+      },
+      "src/lib/editor/persistence": {
+        "covered": 199,
+        "total": 343
+      },
+      "src/lib/editor": {
+        "covered": 5425,
+        "total": 6972
+      },
+      "src/lib/geometry": {
+        "covered": 2165,
+        "total": 2550
+      },
+      "src/lib/path": {
+        "covered": 121,
+        "total": 182
+      },
+      "src/lib/registry": {
+        "covered": 175,
+        "total": 225
+      }
+    },
+    "failedAreas": []
+  },
+  "nodeTests": [
+    {
+      "command": "npm run branch:test",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "npm run cli:test",
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "npm run desktop:test",
+      "passed": 91,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "node --test scripts/qa/editor-coverage.test.mjs",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "sensitivity": {
+    "command": "node scripts/qa/editor-sensitivity.mjs",
+    "detected": [
+      "preview",
+      "identity",
+      "history"
+    ],
+    "sourceUnmodified": true
+  },
+  "builds": {
+    "web": "passed",
+    "mcp": "passed",
+    "cli": "passed",
+    "playbackRegistry": "passed",
+    "lockfileDryRun": "passed",
+    "packaging": "Local macOS ARM64 ad hoc signed application with the existing integrated Render runtime. Signature verified. No release or notarization.",
+    "correctiveAction": "An initial editor-only fixture omitted renderVendor.cjs and prevented startup. The final local bundle includes the full matching module and native renderer. The CI-only adapter declares zero offline formats. Inputs and staged resources are checked before launching."
+  },
+  "desktop": {
+    "command": "npm run desktop:regression",
+    "worktreeDirtyAtStart": false,
+    "fixtureVersion": 1,
+    "passed": 30,
+    "failed": 0,
+    "skipped": 0,
+    "elapsedMs": 93891,
+    "flows": [
+      {
+        "id": "01",
+        "name": "legacyHover",
+        "passed": true,
+        "elapsedMs": 14980,
+        "expected": "Three independent migrated keys, unchanged input, Undo disabled"
+      },
+      {
+        "id": "02",
+        "name": "dragCancelUndo",
+        "passed": true,
+        "elapsedMs": 4594,
+        "expected": "Cancel restores 100 ms. Undo and Redo preserve 100 and 150 ms with stable IDs"
+      },
+      {
+        "id": "03",
+        "name": "denseSelection",
+        "passed": true,
+        "drawMs": 1715,
+        "rendererKB": [
+          322336
+        ],
+        "elapsedMs": 3885,
+        "expected": "174 layers, 1924 distinct selected points and finite coordinates"
+      },
+      {
+        "id": "04",
+        "name": "secondTimeline",
+        "passed": true,
+        "elapsedMs": 3185,
+        "expected": "Only the second timeline changes and survives reopening"
+      },
+      {
+        "id": "05",
+        "name": "restartDuringPreview",
+        "passed": true,
+        "elapsedMs": 3255,
+        "expected": "Pending drag lost on reload, committed key and Undo recovered"
+      },
+      {
+        "id": "06",
+        "name": "damagedHistoryThenMissingMedia",
+        "passed": true,
+        "elapsedMs": 3678,
+        "expected": "Corrupt history and missing media warn and keep the last intact source"
+      },
+      {
+        "id": "07",
+        "name": "writeFailureAndOutsideEdit",
+        "passed": true,
+        "elapsedMs": 1997,
+        "expected": "Denied write and external conflict preserve disk contents. Retry succeeds after permission restoration"
+      },
+      {
+        "id": "08",
+        "name": "delayedProjectWrite",
+        "passed": true,
+        "elapsedMs": 2159,
+        "expected": "Delayed write to the previous project rejected, both files intact"
+      },
+      {
+        "id": "09",
+        "name": "renameAndCancel",
+        "passed": true,
+        "elapsedMs": 2426,
+        "expected": "Cancel then rename and Undo restore the original name"
+      },
+      {
+        "id": "10",
+        "name": "duplicateLayer",
+        "passed": true,
+        "elapsedMs": 2076,
+        "expected": "Duplicate creates an independent layer ID, Undo removes the copy"
+      },
+      {
+        "id": "11",
+        "name": "deleteWithTracks",
+        "passed": true,
+        "elapsedMs": 2234,
+        "expected": "Deleting a layer also removes its track. Undo restores it"
+      },
+      {
+        "id": "12",
+        "name": "copyPaste",
+        "passed": true,
+        "elapsedMs": 2032,
+        "expected": "Paste preserves style with a fresh ID"
+      },
+      {
+        "id": "13",
+        "name": "hideLayer",
+        "passed": true,
+        "elapsedMs": 2077,
+        "expected": "Hide and Undo leave the other layer intact"
+      },
+      {
+        "id": "14",
+        "name": "lockLayer",
+        "passed": true,
+        "elapsedMs": 2090,
+        "expected": "Lock and Undo leave the other layer intact"
+      },
+      {
+        "id": "15",
+        "name": "soloLayer",
+        "passed": true,
+        "elapsedMs": 2285,
+        "expected": "Solo and Undo leave the other layer intact"
+      },
+      {
+        "id": "16",
+        "name": "holdStep",
+        "passed": true,
+        "elapsedMs": 2514,
+        "expected": "Only the middle key becomes Hold. Undo restores linear"
+      },
+      {
+        "id": "17",
+        "name": "deleteSingleKey",
+        "passed": true,
+        "elapsedMs": 2200,
+        "expected": "Delete middle point and restore it without changing adjacent keys"
+      },
+      {
+        "id": "18",
+        "name": "bezierTangent",
+        "passed": true,
+        "elapsedMs": 2051,
+        "expected": "Aligned tangent belongs to the selected custom Bezier key"
+      },
+      {
+        "id": "19",
+        "name": "rejectStaleAgent",
+        "passed": true,
+        "elapsedMs": 2959,
+        "expected": "Stale revision rejected. Reread and Undo retain the manual edit"
+      },
+      {
+        "id": "20",
+        "name": "applyPlanOnce",
+        "passed": true,
+        "elapsedMs": 2759,
+        "expected": "Dry run preserves the source. One Undo removes both script edits"
+      },
+      {
+        "id": "21",
+        "name": "previewMotion",
+        "passed": true,
+        "centers": [
+          100.01979886863607,
+          150.0197988686361
+        ],
+        "elapsedMs": 2899,
+        "expected": "Opaque red pixels centre on x=100 and x=150 within one pixel at 0 and 100 ms"
+      },
+      {
+        "id": "22",
+        "name": "manualCheckpoint",
+        "passed": true,
+        "elapsedMs": 1938,
+        "expected": "Manual version equals saved bytes and reopened revision"
+      },
+      {
+        "id": "23",
+        "name": "isolateCopy",
+        "passed": true,
+        "elapsedMs": 1761,
+        "expected": "Editing the duplicate leaves the source file unchanged"
+      },
+      {
+        "id": "24",
+        "name": "optInBackup",
+        "passed": true,
+        "elapsedMs": 3749,
+        "expected": "Disabled backup produces no copy. Enabled backup stores the draft separately"
+      },
+      {
+        "id": "25",
+        "name": "importProjectAsset",
+        "passed": true,
+        "elapsedMs": 1878,
+        "expected": "File picker copies bytes independently of source and honours read size limits"
+      },
+      {
+        "id": "26",
+        "name": "gamePreviewPersistence",
+        "passed": true,
+        "elapsedMs": 2460,
+        "expected": "Committed preview checkpoint survives reload and rejects player scope"
+      },
+      {
+        "id": "27",
+        "name": "competingGameSaves",
+        "passed": true,
+        "elapsedMs": 3764,
+        "expected": "Only one competing reservation succeeds and another slot stays empty"
+      },
+      {
+        "id": "28",
+        "name": "roundTrip3D",
+        "passed": true,
+        "elapsedMs": 2998,
+        "expected": "Applying a new 1080x1080 3D scene preserves original 2D layers and tracks"
+      },
+      {
+        "id": "29",
+        "name": "portableAgentExport",
+        "passed": true,
+        "elapsedMs": 2836,
+        "expected": "SVG contains the intended fill and a portable reload restores layers and tracks"
+      },
+      {
+        "id": "30",
+        "name": "coldRestart",
+        "passed": true,
+        "elapsedMs": 4172,
+        "expected": "A new Electron process recovers both layers and Undo removes the duplicate"
+      }
+    ]
+  },
+  "localCiPreview": {
+    "command": "npm run desktop:regression -- 01 02",
+    "render": "CI-only adapter",
+    "results": [
+      {
+        "id": "01",
+        "name": "legacyHover",
+        "passed": true,
+        "elapsedMs": 11652
+      },
+      {
+        "id": "02",
+        "name": "dragCancelUndo",
+        "passed": true,
+        "elapsedMs": 5601
+      }
+    ]
+  },
+  "desktopMcp": {
+    "command": "npm run desktop:smoke -- --mcp",
+    "passed": true,
+    "tools": 144,
+    "resources": 3,
+    "connectedTestEditors": 1
+  },
+  "warnings": [
+    "Eight existing CommonJS import.meta warnings from the MCP build",
+    "Existing duplicate border key in MeshSettings",
+    "Three.js CommonJS deprecation during MCP tests"
+  ],
+  "notMeasured": [
+    "GitHub Actions durations and scheduled runs",
+    "Windows and Linux packaged workflows",
+    "Live Hub account sync",
+    "Native offline Render job and media codec parity",
+    "Release update, rollback and notarization"
+  ]
+}

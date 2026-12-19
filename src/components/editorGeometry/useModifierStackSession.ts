@@ -1,10 +1,11 @@
 'use client'
 import { useCallback, useState } from 'react'
+import type { LatticeDraft } from './latticeDraft'
 import type { ModifierRecord } from '@/lib/modifiers'
 
 export type ModifierDraft = { base: ModifierRecord; patch: Readonly<Record<string, unknown>> }
 type Drafts = Record<string, ModifierDraft>
-type StackDraft = { selected: string | undefined; drafts: Drafts }
+type StackDraft = { lattice?: LatticeDraft; selected: string | undefined; drafts: Drafts }
 const empty: StackDraft = { selected: undefined, drafts: {} }
 
 /** Retain uncommitted stack UI while its dock tab is hidden. A new document
@@ -24,7 +25,8 @@ export function useModifierStackSession(layerId?: string, document?: AbortSignal
     const next = change(current.drafts)
     return next === current.drafts ? current : { ...current, drafts: next }
   }), [update])
-  return { selected: draft.selected, drafts: draft.drafts, setSelected, setDrafts }
+  const setLattice = useCallback((lattice?:LatticeDraft) => update(current => ({...current,lattice})),[update])
+  return { lattice:draft.lattice,setLattice,selected: draft.selected, drafts: draft.drafts, setSelected, setDrafts }
 }
 
 export type ModifierStackSession = ReturnType<typeof useModifierStackSession>

@@ -1,5 +1,6 @@
 import type { Asset, ChronoScene } from '@/lib/types'
 import { PROJECT_MODEL_ASSET_GROUPS, projectModelGroupAssets, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
+import { managedMedia } from '../../../packages/desktop/project/managedMedia.cjs'
 import type { ProjectFile } from './desktopProjects'
 import { GAME_FOLDERS, gameLibraryFolderLabel } from '@/lib/game/libraryFolders'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
@@ -69,7 +70,7 @@ const categoryByType: Partial<Record<Asset['type'], MediaCategory>> = {
 function diskRows(files: ProjectFile[], sceneId: string, group: ProjectModelAssetGroup): ProjectTreeRow[] {
   return files.flatMap<ProjectTreeRow>(file => {
     if (file.children) return [{ ...fileRow(file), children: diskRows(file.children, sceneId, group) }]
-    return /-[a-f0-9]{16}\.[a-z0-9]{1,8}$/i.test(file.name) ? [] : [{ ...fileRow(file), sceneId, group }]
+    return managedMedia(file.path) ? [] : [{ ...fileRow(file), sceneId, group }]
   })
 }
 
@@ -160,12 +161,12 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
   })
   const modelIds = new Set((scene.projectModelScenes ?? []).flatMap(model =>
     Object.keys(PROJECT_MODEL_ASSET_GROUPS).flatMap(group => projectModelGroupAssets(model, group as ProjectModelAssetGroup))))
-  const roots = (['2d', '3d'] as const).map(mode => library?.children?.find(file => file.name === mode))
+  const roots = (['2d', '3d', 'image'] as const).map(mode => library?.children?.find(file => file.name === mode))
   const indexedIds = new Set(roots.flatMap(root => root?.assetMembers?.map(member => member.id) ?? []))
   const legacyMedia = new Map(library?.children?.filter(file => Object.hasOwn(mediaCategories, file.name)).map(file => [file.name, file]))
   const mediaFiles = new Map(Array.from(legacyMedia.values()).flatMap(group =>
     (group.children ?? []).map(file => [file.path, file] as const)))
-  const modeRow = (mode: '2d' | '3d', directory: ProjectFile | undefined, scenes: ProjectTreeRow): ProjectTreeRow => {
+  const modeRow = (mode: '2d' | '3d' | 'image', directory: ProjectFile | undefined, scenes?: ProjectTreeRow): ProjectTreeRow => {
     const base = 'assets/' + mode
     const authored = new Map<MediaCategory, ProjectTreeRow[]>()
     const add = (category: MediaCategory, row: ProjectTreeRow) => {
@@ -181,7 +182,8 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
       }
     }
     for (const asset of scene.assets) {
-      if (indexedIds.has(asset.id) || (mode === '3d') !== modelIds.has(asset.id)) continue
+      if (indexedIds.has(asset.id)) continue
+      if (mode === 'image' ? !asset.editableImage : (mode === '3d') !== modelIds.has(asset.id) || (mode === '2d' && asset.editableImage)) continue
       const category = asset.type === 'image' && mode === '3d' &&
         (scene.projectModelScenes ?? []).some(model => projectModelGroupAssets(model, 'textures').includes(asset.id))
         ? 'textures' : categoryByType[asset.type] ?? 'other'
@@ -190,18 +192,19 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     const categories = Object.entries(mediaCategories).map(([name, title]): ProjectTreeRow => {
       const file = directory?.children?.find(item => item.name === name && item.children)
       const olderItems = mode === '2d' ? legacyMedia.get(name)?.children ?? [] : []
-      const legacyRows = olderItems.filter(item => item.children || !/-[a-f0-9]{16}\.[a-z0-9]{1,8}$/i.test(item.name)).map(fileRow)
+      const legacyRows = olderItems.filter(item => item.children || !managedMedia(item.path)).map(fileRow)
       return { key: base + '/' + name, name: title, file, category: name as MediaCategory, children: [
         ...(file?.children ?? []).map(fileRow), ...legacyRows, ...(authored.get(name as MediaCategory) ?? []),
       ] }
     })
-    return { key: mode + '-mode', name: mode.toUpperCase() + ' Mode', file: directory, children: [
-      scenes, ...categories, ...(directory?.children ?? []).filter(file => !Object.hasOwn(mediaCategories, file.name)).map(fileRow),
+    return { key: mode + '-mode', name: mode === 'image' ? 'Image Editor' : mode.toUpperCase() + ' Mode', file: directory, children: [
+      ...(scenes ? [scenes] : []), ...categories, ...(directory?.children ?? []).filter(file => !Object.hasOwn(mediaCategories, file.name)).map(fileRow),
     ] }
   }
   const assetTree: ProjectTreeRow = { key: 'assets', name: 'Assets', file: library, children: [
     ...(library?.children ?? []).filter(file => file.path === 'assets/raw' && file.children)
       .map(file => ({ ...fileRow(file), name: 'Raw' })),
+    modeRow('image', roots[2]),
     modeRow('2d', roots[0], { key: '2d-scenes', name: '2D Scenes', file: twoD, children: flatScenes }),
     modeRow('3d', roots[1], { key: '3d-scenes', name: '3D Scenes', file: threeD, children }),
     ...(library?.children ?? []).filter(file => file !== sceneLibrary && !roots.includes(file)

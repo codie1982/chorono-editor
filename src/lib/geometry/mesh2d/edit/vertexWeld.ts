@@ -14,6 +14,7 @@ export function meshVertexWelds(input: Mesh2DGeometry, edit: MeshTopologyEdit): 
   const vertices = Array.from(new Set(edit.ids), id => byId.get(id))
   if (vertices.some(index => index === undefined)) throw new Error('A selected vertex no longer exists.')
   const selected = vertices as number[]
+  if (edit.kind === 'collapseVertices') return [{ keep: Math.min(...selected), members: selected }]
   if (edit.kind === 'targetWeld') {
     if (selected.length !== 2) throw new Error('Pick a moving vertex, then a distinct target vertex.')
     return [{ keep: selected[1], members: selected }]

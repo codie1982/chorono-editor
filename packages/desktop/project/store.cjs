@@ -9,6 +9,7 @@ const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAsset
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
 const { projectRenderOutputs } = require('../render/projectOutputs.cjs')
+const { compareLegacyViews, beginProjectSave, endProjectSave, repairProjectViews, pendingProjectSave } = require('./revisionJournal.cjs')
 const { AutomaticBackups } = require('./automaticBackups.cjs')
 const { readProjectRevision, readProjectSource, sourceRevision, withProjectRevisionLock } = require('./sourceRevision.cjs')
 const { ensureGameFolders, hasGameSource, gameAssetLocation } = require('./gameFolders.cjs')
@@ -21,6 +22,31 @@ const RECENT_LIMIT = 40
  * absolute paths from the renderer, and mutations run in order. */
 class ProjectStore {
   #active
+  #verifiedFrames = new (require('./sequenceMedia.cjs').VerifiedFrames)()
+  #mediaCopy = new (require('./mediaCopy.cjs').MediaCopy)()
+
+  /** Media calls run on the same serialized IPC queue as project publication. */
+  beginMediaCopy() { return this.#mediaCopy.begin(this.#active) }
+
+  /** Drop abandoned media if the initiating window disappears. */
+  disposeMediaCopy() { return this.#mediaCopy.dispose() }
+
+  /** Release temporary bytes after cancellation, failure or success. */
+  endMediaCopy(key) { return this.#mediaCopy.end(key) }
+
+  /** Keep decoded media in the broker. Limit each IPC request to 256 hashes
+   * or a single new item. No unvalidated path crosses the renderer boundary. */
+  async prepareMedia(key, copy, kind, hashes, bytes) {
+    if (!Array.isArray(hashes) || !hashes.length || hashes.length > 256 ||
+        (bytes !== undefined && hashes.length !== 1)) throw Error('Invalid project media batch.')
+    for (const digest of hashes) {
+      const adapter = require('./mediaCopy.cjs').mediaAdapter(kind, digest)
+      if (copy !== undefined) await this.#mediaCopy.stage(copy, this.#active, kind, digest, bytes)
+      else if (kind === 'frame' && bytes === undefined) await this.#verifiedFrames.check(this.#root(key),digest)
+      else if (bytes === undefined) await adapter.read(this.#root(key), digest)
+      else await adapter.write(this.#root(key), digest, bytes)
+    }
+  }
   #authorized = new Map()
   #pending = Promise.resolve()
   #destination
@@ -112,6 +138,9 @@ class ProjectStore {
     if (!input.custom) await io.mkdir(parent, { recursive: true })
     const canonical = await io.realpath(parent)
     if (input.custom && canonical !== parent) throw new Error('Choose the destination again because it has moved.')
+    await io.access(canonical, fs.constants.W_OK | fs.constants.X_OK)
+    const free = await io.statfs(canonical, { bigint: true })
+    if (free.bavail * free.bsize < BigInt(Buffer.byteLength(input.scene))) throw new Error('Not enough space for this project.')
     let root
     let number = 1
     for (; number <= 1000; number++) {
@@ -121,24 +150,36 @@ class ProjectStore {
     }
     if (!root) throw new Error('Choose a different project name or location.')
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
-    for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
-    await ensureModeFolders(root)
-    if (hasGameSource(scene)) await ensureGameFolders(root)
-    if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
-    if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
-    const serialized = JSON.stringify(scene, null, 2)
-    await mirrorProjectScenes(root, prepareProjectSceneMirrors(scene), input.previews)
-    await this.renderEnvironments.mirror(root, scene)
-    await writeAtomic(projectPath(root, SCENE, true), serialized)
-    await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
-    return { project: await this.#remember(root, manifest), scene: serialized, diskRevision: sourceRevision(serialized) }
+    // Only the exclusively created directory is eligible for rollback.
+    const identity = await io.lstat(root)
+    try {
+      for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
+      await ensureModeFolders(root)
+      if (input.copyKey !== undefined) await this.#mediaCopy.publish(input.copyKey, this.#active, root)
+      if (hasGameSource(scene)) await ensureGameFolders(root)
+      if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
+      if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+      const serialized = JSON.stringify(scene, null, 2)
+      await mirrorProjectScenes(root, prepareProjectSceneMirrors(scene), input.previews, sourceRevision(serialized))
+      await this.renderEnvironments.mirror(root, scene)
+      await writeAtomic(projectPath(root, SCENE, true), serialized)
+      await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
+      return { project: await this.#remember(root, manifest), scene: serialized, diskRevision: sourceRevision(serialized) }
+    } catch (error) {
+      const current = await io.lstat(root).catch(() => null)
+      if (current?.isDirectory() && current.dev === identity.dev && current.ino === identity.ino &&
+          !fs.existsSync(path.join(root, MANIFEST))) await io.rm(root, { recursive: true, force: true })
+      throw error
+    }
   }
 
   /** Open archives only through the picker or the known recent-project index. */
   async openFolder(folder) {
     const root = await io.realpath(folder)
     const manifest = await this.#manifest(root)
+    const ready = await repairProjectViews(root, manifest.id)
     const source = await readProjectSource(root)
+    if (!ready) source.mirrorsSaved = false
     // Older projects can still be opened from a read-only volume.
     await ensureProjectDirectory(root, 'assets/raw').catch(() => undefined)
     return { project: await this.#remember(root, manifest), ...source }
@@ -148,6 +189,18 @@ class ProjectStore {
     const item = (await this.#recent()).find(record => record.key === key)
     if (!item) throw new Error('This project is no longer in Recent Projects.')
     return this.openFolder(item.folder)
+  }
+
+  /** Read one broker-verified source without activating, repairing or touching
+   * recents. Reject stale identities even if a new folder has the same name. */
+  async compareSource(key) {
+    const { folder, id } = await this.#managed(key)
+    if (await io.realpath(folder) !== folder || createHash('sha256').update(folder).digest('hex') !== key)
+      throw new Error('The project folder moved. Open it again.')
+    const { scene, diskRevision } = await readProjectSource(folder)
+    const data = parseScene(scene)
+    return { id, diskRevision, title: data.composition.id,
+      layers: data.layers.length, assets: data.assets.length, timelines: data.timelines.length }
   }
 
   /** Read a recent project’s saved scene entries without opening its workspace
@@ -255,6 +308,7 @@ class ProjectStore {
 
   /** Bind native output only after the renderer has adopted a valid scene. */
   activate(key) {
+    if(this.#active?.key!==key) this.#verifiedFrames.clear()
     if (key === null) { this.#active = undefined; return }
     const project = this.#authorized.get(key)
     if (!project) throw new Error('Open the project before activating it.')
@@ -284,13 +338,23 @@ class ProjectStore {
 
       const mirrors = prepareProjectSceneMirrors(scene)
       await this.renderEnvironments.mirror(root, scene)
-      const published = await writeAtomic(projectPath(root, SCENE, true), text, { canPublish: matchesDisk })
+      const next = sourceRevision(text)
+      if (!await beginProjectSave(root, projectId, expectedDiskRevision, next)) return { ok: false, code: 'REVISION_CONFLICT' }
+      let durable = true
+      const published = await writeAtomic(projectPath(root, SCENE, true), text, {
+        canPublish: matchesDisk, onSyncError: () => { durable = false },
+      })
       if (!published) return { ok: false, code: 'REVISION_CONFLICT' }
 
-      const result = { ok: true, diskRevision: sourceRevision(text) }
+      const result = { ok: true, diskRevision: next }
+      if (!durable) {
+        if (await readProjectRevision(root) !== result.diskRevision) return { ok: false, code: 'REVISION_CONFLICT' }
+        result.durable = false
+      }
       try {
         if (hasGameSource(scene)) await ensureGameFolders(root)
-        await mirrorProjectScenes(root, mirrors, previews)
+        await mirrorProjectScenes(root, mirrors, previews, next, compareLegacyViews(root, expectedDiskRevision))
+        await endProjectSave(root)
       }
       catch { result.mirrorsSaved = false }
       if (checkpoint) {
@@ -351,6 +415,12 @@ class ProjectStore {
       tree.push({ name: 'versions', path: 'versions', children: [{ name: 'automatic', path: 'versions/automatic', children: backups }] })
     }
     await attachModeAssets(root, tree.find(item => item.path === 'assets'))
+    // Never offer a partial set of managed scenes as current.
+    if (fs.existsSync(path.join(root, pendingProjectSave))) {
+      const assets = tree.find(item => item.path === 'assets')
+      if (assets?.children) assets.children = assets.children.filter(item => item.path !== 'assets/scenes')
+      return tree
+    }
     const files = await identifySceneFolders(root, tree)
     describeAssetLocations(files)
     return files
@@ -378,6 +448,30 @@ class ProjectStore {
 
   /** Read an environment from the active project or the unsaved draft store. */
   renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
+
+  /** Read a self-contained high-detail asset from the adopted folder.
+   * The digest is verified at the broker and again by the decoder. */
+  async readProjectModel(digest) {
+    if(!this.#active || typeof digest!=='string' || !/^[a-f0-9]{64}$/.test(digest))
+      throw Error('Open the model project before reading its media.')
+    return require('./modelMedia.cjs').readModel(this.#active.folder, digest)
+  }
+
+  /** Only a currently adopted folder accepts new model content. */
+  async writeProjectModel(key, digest, bytes) {
+    return require('./modelMedia.cjs').writeModel(this.#root(key), digest, bytes)
+  }
+
+  /** Bind writes to the active key so a project switch cannot redirect an in-flight save. */
+  writeSequenceFrame(key,digest,bytes) {
+    return require('./sequenceMedia.cjs').writeSequenceFrame(this.#root(key),digest,bytes)
+  }
+
+  /** Resolve hash-only references inside the currently adopted project. */
+  readSequenceFrame(digest) {
+    if(!this.#active)throw Error('Open the project folder to read the render sequence.')
+    return require('./sequenceMedia.cjs').readSequenceFrame(this.#active.folder,digest)
+  }
 
   /** Read an owned project asset. Consumers such as thumbnail cards can lower
    * the byte budget without increasing the broker's project-wide asset limit. */

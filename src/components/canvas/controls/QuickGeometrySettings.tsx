@@ -13,6 +13,7 @@ export function QuickGeometrySettings({ layer, row, getScene, dispatch, perspect
 }) {
   const [draft, setDraft] = useState<{ source: ModifierRecord; values: Record<string, unknown> }>()
   const [error, setError] = useState('')
+  if (row.type === 'meshFFD') return <p>Edit lattice controls in Edit &amp; Modifiers.</p>
   const descriptor = geometryModifierRegistry.get(row.type).descriptor
   const scene = getScene(), stack = modifierStackService.stackFor(layer)
   const input = modifierStackService.evaluator.execute(stack, { layerId: layer.id }, stack.modifiers.findIndex(item => item.id === row.id))

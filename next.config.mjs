@@ -32,7 +32,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...(process.env.CHORONO_DESKTOP_BUILD === '1' ? { output: 'standalone' } : {}),
-  experimental: { serverComponentsExternalPackages: ['quickjs-emscripten'] },
+  experimental: {
+    serverComponentsExternalPackages: ['quickjs-emscripten'],
+    // The desktop MCP route resolves local documents at runtime. They must
+    // never enter the standalone application through Next's file tracing.
+    outputFileTracingExcludes: { '/*': ['./projects/**/*', './.chorono/**/*'] },
+  },
 };
 
 export default nextConfig;

@@ -1,3 +1,4 @@
+const { version: editorVersion } = require('../package.json')
 const { createHash } = require('node:crypto')
 const { lstat, opendir } = require('node:fs/promises')
 const { ensureProjectDirectory, mirrorAsset, mirrorLibraryAsset, projectPath, readBounded, writeAtomic, SCENE_LIMIT } = require('./files.cjs')
@@ -36,7 +37,8 @@ function project2DEntries(project) {
     return { id, playhead, scene }
   })
   if (!ids.has(workspace.activeId)) throw new Error('Missing active 2D scene.')
-  return { activeId: workspace.activeId, scenes }
+  const internal = project.implicitCanvas === true && !project.layers?.length && scenes.length === 1
+  return { activeId: workspace.activeId, scenes: internal ? [] : scenes }
 }
 
 /** Resolve shared embedded media only when materializing scene files. */
@@ -45,7 +47,7 @@ function project2DScenes(project) {
   const media = new Map((project.editorSession?.media ?? []).map(entry =>
     [entry.key, entry.presentAssetIndex === undefined ? entry.dataUrl : project.assets[entry.presentAssetIndex]?.url]))
   return scenes.map(({ id, playhead, scene }) => {
-    const { editorSession: _, projectModelScenes: __, ...source } = scene
+    const { editorSession: _, projectModelScenes: __, choronoSource: ___, implicitCanvas: ____, ...source } = scene
     const assets = scene.assets.map(asset => {
       const url = media.get(asset?.url) ?? asset?.url
       if (typeof url === 'string' && url.startsWith('chorono-session-media:')) throw new Error('Missing project 2D scene media.')
@@ -90,12 +92,31 @@ async function readProjectPreview(root, relative) {
 
 /** Publish the bounded scene payload before its small tree index. Both paths
  * are derived from known parent directories and stable scene identity. */
-async function writeScene(root, directory, metadata, source) {
-  const json = JSON.stringify({ ...metadata, ...source }, null, 2)
-  const index = JSON.stringify(metadata, null, 2)
+async function writeScene(root, directory, metadata, source, diskRevision, compare) {
+  const start = { kind: metadata.kind, id: metadata.id }
+  const choronoSource = { version: 1, editorVersion, kind: metadata.kind, documents: [start], start }
+  const json = JSON.stringify({ ...metadata, ...source, choronoSource }, null, 2)
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+  const sceneHash = digest(json)
+  if (compare?.hashes) { compare.hashes.set(directory, sceneHash); return }
+  const index = JSON.stringify({ ...metadata, sceneHash, diskRevision }, null, 2)
   if (Buffer.byteLength(json) > SCENE_LIMIT || Buffer.byteLength(index) > INDEX_LIMIT) throw new Error('A project scene file exceeds its size limit.')
-  await writeAtomic(projectPath(root, directory + '/' + SOURCE, true), json)
-  await writeAtomic(projectPath(root, directory + '/' + INDEX, true), index)
+  const file = projectPath(root, directory + '/' + SOURCE, true)
+  const descriptor = projectPath(root, directory + '/' + INDEX, true)
+  const managed = await readBounded(descriptor, INDEX_LIMIT).then(bytes => JSON.parse(bytes.toString('utf8')))
+    .catch(error => { if (error.code !== 'ENOENT') throw error })
+  const matches = async () => {
+    try {
+      const actual = digest(await readBounded(file, SCENE_LIMIT))
+      // Never trust a legacy scene ID alone. Reconstruct the previous view
+      // from the verified portable backup, without writing old media.
+      if (actual === sceneHash) return true
+      if (managed?.sceneHash) return managed.sceneHash === actual
+      return managed?.id === metadata.id && !!compare?.previous && (await compare.previous()).get(directory) === actual
+    } catch (error) { if (error.code === 'ENOENT') return true; throw error }
+  }
+  if (!await writeAtomic(file, json, { canPublish: matches })) throw new Error('A scene copy was edited outside Chorono.')
+  await writeAtomic(descriptor, index)
 }
 
 /** Only known scene IDs can publish a bounded WebP beside their source.
@@ -143,26 +164,29 @@ function prepareProjectSceneMirrors(project) {
  * shared media paths; 3D retains organizer groups and their editable source.
  * Files are saved views of the portable workspace, which remains the owner
  * of shared assets, Undo/Redo and scene switching. Legacy folders are kept. */
-async function mirrorProjectScenes(root, { scenes2D, models, assets, originalAssets }, previews) {
+async function mirrorProjectScenes(root, { scenes2D, models, assets, originalAssets }, previews, diskRevision, compare) {
+  const describeOnly = !!compare?.hashes
+  const directoryFor = async relative => { if (!describeOnly) await ensureProjectDirectory(root, relative) }
   const mirrored = new Map()
   const sharedPath = async asset => {
     let byUrl = mirrored.get(asset?.id)
     if (!byUrl) { byUrl = new Map(); mirrored.set(asset?.id, byUrl) }
-    if (!byUrl.has(asset?.url)) byUrl.set(asset?.url, await mirrorLibraryAsset(root, asset))
+    if (!byUrl.has(asset?.url)) byUrl.set(asset?.url, await mirrorLibraryAsset(root, asset, describeOnly))
     return byUrl.get(asset?.url)
   }
-  await ensureModeFolders(root)
+  if (!describeOnly) await ensureModeFolders(root)
   const allAssetIds = new Set([...assets.keys(), ...scenes2D.flatMap(entry => entry.source.assets.map(asset => asset?.id))])
   const modelAssetIds = referencedModeAssets(models, allAssetIds)
   const graphicsAssetIds = referencedModeAssets(scenes2D.map(entry => entry.source), allAssetIds)
-  const modeViews = { '2d': new Map(), '3d': new Map() }
+  const modeViews = { '2d': new Map(), '3d': new Map(), image: new Map() }
   const registerGraphics = (asset, file) => {
-    if (file && (graphicsAssetIds.has(asset.id) || !modelAssetIds.has(asset.id))) modeViews['2d'].set(file, { id: asset.id, path: file })
+    if (file && asset.editableImage) modeViews.image.set(file, { id: asset.id, path: file })
+    if (file && (graphicsAssetIds.has(asset.id) || (!asset.editableImage && !modelAssetIds.has(asset.id)))) modeViews['2d'].set(file, { id: asset.id, path: file })
   }
-  await ensureProjectDirectory(root, 'assets/textures')
-  await ensureProjectDirectory(root, SCENES)
-  await ensureProjectDirectory(root, SCENES + '/2d')
-  await ensureProjectDirectory(root, SCENES + '/3d')
+  await directoryFor('assets/textures')
+  await directoryFor(SCENES)
+  await directoryFor(SCENES + '/2d')
+  await directoryFor(SCENES + '/3d')
   // Keep the active scene's library filename for a shared ID/source revision.
   for (const asset of originalAssets) {
     const file = await sharedPath(asset)
@@ -171,39 +195,39 @@ async function mirrorProjectScenes(root, { scenes2D, models, assets, originalAss
   }
   for (const { id, name, source, playhead } of scenes2D) {
     const directory = SCENES + '/2d/' + folderName(id)
-    await ensureProjectDirectory(root, directory)
+    await directoryFor(directory)
     const localAssets = []
     for (const asset of source.assets) {
       const file = await sharedPath(asset)
       registerGraphics(asset, file)
       localAssets.push(file ? { ...asset, url: file, storage: { ...asset.storage, mode: 'projectPackage' } } : asset)
     }
-    await writeScene(root, directory, { version: 1, kind: '2d', id, name }, { playhead, source: { ...source, assets: localAssets } })
-    await writePreview(root, directory, previews?.['2d']?.[id])
+    await writeScene(root, directory, { version: 1, kind: '2d', id, name }, { playhead, source: { ...source, assets: localAssets } }, diskRevision, compare)
+    if (!describeOnly) await writePreview(root, directory, previews?.['2d']?.[id])
   }
   for (const scene of models) {
     const directory = SCENES + '/3d/' + folderName(scene.id)
-    await ensureProjectDirectory(root, directory)
+    await directoryFor(directory)
     const files = []
     const model = scene.model3d
     const modelIds = [model?.assetId, ...Object.values(model?.content?.instances ?? {}).map(instance => instance?.assetId)]
     for (const group of GROUPS) {
       const subfolder = directory + '/' + group
-      await ensureProjectDirectory(root, subfolder)
+      await directoryFor(subfolder)
       const links = scene.assetGroups?.[group] ?? []
       for (const id of new Set(group === 'models' ? modelIds.concat(links) : links)) {
         const asset = assets.get(id)
-        const file = await mirrorAsset(root, subfolder, asset)
+        const file = await mirrorAsset(root, subfolder, asset, describeOnly)
         if (!file) continue
         files.push({ id, group, file })
-        if (group === 'textures') await mirrorAsset(root, 'assets/textures', asset)
+        if (!describeOnly && group === 'textures') await mirrorAsset(root, 'assets/textures', asset)
       }
     }
     await writeScene(root, directory, { version: 1, kind: '3d', id: scene.id, name: scene.name, files },
-      { model3d: model, assetGroups: scene.assetGroups })
-    await writePreview(root, directory, previews?.['3d']?.[scene.id])
+      { model3d: model, assetGroups: scene.assetGroups }, diskRevision, compare)
+    if (!describeOnly) await writePreview(root, directory, previews?.['3d']?.[scene.id])
   }
-  await writeModeAssetIndex(root, { '2d': Array.from(modeViews['2d'].values()), '3d': Array.from(modeViews['3d'].values()) })
+  if (!describeOnly) await writeModeAssetIndex(root, { image: Array.from(modeViews.image.values()), '2d': Array.from(modeViews['2d'].values()), '3d': Array.from(modeViews['3d'].values()) })
 }
 
 /** Recover managed folders independently of the generic file tree's node
@@ -262,4 +286,4 @@ function isSceneAssetPath(relative) {
   return /^scenes\/[a-f0-9]{24}\/(models|textures|images)\/.+/u.test(relative)
 }
 
-module.exports = { prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }
+module.exports = { project2DEntries, prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }

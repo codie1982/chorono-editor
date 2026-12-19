@@ -1,7 +1,7 @@
 import { evaluatedImportedUvChannels } from '../resources/readModelUvLayouts'
 import { ModelImportedSkinGeometry } from './ModelImportedSkinGeometry'
 import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSource'
-import { Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SRGBColorSpace, TangentSpaceNormalMap, type BufferGeometry, type Material, type Object3D, type Texture } from 'three'
+import { DoubleSide, FrontSide, MeshBasicMaterial, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SRGBColorSpace, TangentSpaceNormalMap, type BufferGeometry, type Material, type Object3D, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { assertImportedMaterialBindings } from '../content/assertInstanceInventory'
 import type { ModelContentInstance, ModelMaterial } from '../content/types'
@@ -137,13 +137,16 @@ export class ModelPoseMaterials {
             ...(baseColor && { map: { layerStack: 'map' } }),
           }
           const variant = deriveTangents || explicitTangents || !!stack || !!uvPreview || Object.keys(sets).length > 0
-          const key = variant ? JSON.stringify([id, deriveTangents, explicitTangents, sets, stack?.set.id, uvPreview?.channel]) : id
+          // A source can switch between an unlit glTF template and a lit
+          // surface without changing its stable material or skin identity.
+          const unlit = surface?.toon?.family==='unlit'
+          const key = variant || unlit ? JSON.stringify([id, deriveTangents, explicitTangents, sets, stack?.set.id, uvPreview?.channel,unlit]) : id
           const byId = next.get(original) ?? new Map<string, MaterialCopy>()
           const existing = byId.get(key)
           if (existing) return existing.material
           let copy = this.copies.get(original)?.get(key)
-          if (!copy) { copy = this.makeCopy(instance, original, originalId, id, variant); staged.add(copy) }
-          if (surface && !(copy.material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
+          if (!copy) { copy = this.makeCopy(instance, original, originalId, id, variant, unlit); staged.add(copy) }
+          if (surface && !unlit && !(copy.material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
           const boundStack = stack && binding && usesTextureFaceIds(stack.set.layers) ? { ...stack,
             faces: modelTextureFaceSource(evaluatedGeometry, stack.uvSet,
               importedTextureTopology(this.source.inventory.revision, binding.ownerId, binding.meshId),
@@ -192,14 +195,15 @@ export class ModelPoseMaterials {
   }
 
   /** Allocate a concrete material variant under the pose's resource budget. */
-  private makeCopy(instance: ModelContentInstance | undefined, original: Material, originalId: string, id: string, variant: boolean): MaterialCopy {
+  private makeCopy(instance: ModelContentInstance | undefined, original: Material, originalId: string, id: string, variant: boolean, unlit: boolean): MaterialCopy {
     const sourceId = importedMaterialSourceId(instance, id)
     const template = sourceId === originalId || id === originalId ? original : sourceId && this.source.materials.get(sourceId)
     const supplemental = id !== originalId || variant
     const reservation = supplemental ? editorResourceBudget.reserve('derived', 4096) ?? undefined : undefined
     if (supplemental && !reservation) throw new Error('3D material assignments exceed the managed resource budget.')
     try {
-      const material = template ? cloneMaterialForPose(template) : new MeshPhysicalMaterial()
+      const material = unlit ? (template instanceof MeshBasicMaterial ? template.clone() : new MeshBasicMaterial())
+        : template && !(template instanceof MeshBasicMaterial) ? cloneMaterialForPose(template) : new MeshPhysicalMaterial()
       material.vertexColors = original.vertexColors
       if (material instanceof MeshStandardMaterial && original instanceof MeshStandardMaterial) material.flatShading = original.flatShading
       material.name = instance?.materialAssets?.[id]?.name ?? this.source.inventory.materialNames?.[id] ?? material.name
@@ -235,6 +239,19 @@ export class ModelPoseMaterials {
   private applyCopy({ copy, surface, graph, textures, deriveTangents, explicitTangents, bakedNormal, uvPreview, uvPreviewTile }: PreparedMaterial): void {
     const { material, baseline } = copy
     applyModelUvTexturePreview(material, uvPreview, uvPreviewTile)
+    if (surface && material instanceof MeshBasicMaterial) {
+      const mode = pbrAlphaMode(surface)
+      const map = textures.map??null
+      const side = surface.doubleSided?DoubleSide:FrontSide
+      const transparent = mode==='blend'
+      const alphaTest = mode==='mask'?surface.alphaCutoff??.5:0
+      if (map!==material.map || side!==material.side || transparent!==material.transparent || alphaTest!==material.alphaTest)
+        material.needsUpdate = true
+      material.color.set(evaluateMaterialGraph(surface).output.color)
+      Object.assign(material,{map,side,transparent,alphaTest,opacity:surface.opacity,depthWrite:!transparent})
+      delete material.userData.choronoToon
+      return
+    }
     if (!surface || !(material instanceof MeshStandardMaterial)) return
     applyPbrSurface(material, surface, baseline)
     material.userData.choronoTextureGraph = Object.keys(graph).length > 0

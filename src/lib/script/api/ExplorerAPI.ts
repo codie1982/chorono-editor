@@ -92,34 +92,61 @@ function flags(layer: Layer): ExplorerNode['flags'] {
   return { hidden: !!layer.hidden, locked: !!layer.locked, solo: !!layer.solo, pinned: !!layer.pinned, frozen: !!layer.frozen }
 }
 
+/** Resolve timeline and bounds once per read. Nodes are detached from source. */
+function readExplorer(scene: ChronoScene, options: ExplorerReadOptions, defaultTimelineId?: string) {
+  const index = hierarchy(scene)
+  const timeMs = options.timeMs ?? 0
+  if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > 3600000) throw new Error('Explorer time must be finite and within one hour.')
+  const timelineId = options.timelineId ?? defaultTimelineId
+  if (options.timelineId !== undefined && !scene.timelines.some(timeline => timeline.id === options.timelineId)) throw new Error('Explorer timeline was not found.')
+  const timelines = scene.timelines.filter(timeline => timeline.id === timelineId)
+  const bounds = createLayerWorldBoundsResolver(scene, timeMs, evaluateSceneFrame({ ...scene, timelines }, timeMs).overrides)
+  const makeNode = (id: string, data = false): ExplorerNode => {
+    const layer = requireLayer(index, id), ancestorIds = index.ancestors.get(id)!
+    const ancestors = ancestorIds.map(id => index.byId.get(id)!)
+    const prefix = `layers.${id}.`
+    return copyScriptData({ id, name: layer.name, type: layer.type, parentId: layer.parentId ?? null,
+      childIds: index.children.get(id) ?? [], ancestorIds, depth: ancestorIds.length,
+      index: (index.children.get(layer.parentId ?? null) ?? []).indexOf(id), flags: flags(layer),
+      inherited: { hidden: ancestors.some(parent => parent.hidden), locked: ancestors.some(parent => parent.locked), frozen: ancestors.some(parent => parent.frozen) },
+      links: { instanceOf: layer.instanceOf ?? null, sourceLayerId: layer.repeater?.sourceLayerId ?? layer.particleEmitter?.emitter.area?.sourceLayerId ?? null,
+        pathLayerId: layer.followPath?.pathLayerId ?? layer.particleEmitter?.emitter.area?.pathLayerId ?? null, assetId: layer.image?.assetId ?? layer.video?.assetId ?? layer.audio?.assetId ?? layer.frameSequence?.assetId ?? null,
+        maskLayerIds: layer.masks?.map(mask => mask.maskLayerId) ?? [] },
+      tracks: timelines.flatMap(timeline => timeline.tracks.filter(track => track.target.startsWith(prefix)).map(track => ({ timelineId: timeline.id, target: track.target, keyframeCount: track.keyframes.length }))),
+      effects: { css: layer.effects ?? null, chain: layer.effectsChain ?? [], masks: layer.masks ?? [] },
+      worldBounds: bounds(layer), ...(data ? { data: layer } : {}) })
+  }
+  return { scene, index, timelines, makeNode }
+}
+
+/** Collect matches and optional ancestors in authored order before paging.
+ * Bounds use composition pixels and milliseconds. The caller supplies the
+ * active timeline fallback. This read never mutates editor or panel state. */
+export function querySceneExplorer(scene: ChronoScene, input: ExplorerQuery, defaultTimelineId?: string) {
+  const { index, timelines, makeNode } = readExplorer(scene, input, defaultTimelineId)
+  const search = parseSearchQuery(input.search ?? '')
+  const animated = (layer: Layer) => timelines.some(timeline => timeline.tracks.some(track => track.target.startsWith(`layers.${layer.id}.`) && track.keyframes.length > 0))
+  const hasEffects = (layer: Layer) => !!(layer.effectsChain?.length || layer.masks?.length)
+  let scope: Set<string> | undefined
+  if (input.parentId !== undefined) {
+    if (input.parentId !== null) requireLayer(index, input.parentId)
+    const childIds = index.children.get(input.parentId) ?? []
+    scope = new Set(input.recursive ? childIds.flatMap(id => [id, ...descendantIds(index, id)]) : childIds)
+  }
+  const matches = new Set(scene.layers.filter(layer => (!scope || scope.has(layer.id)) && matchesQuery(layer, search, { isAnimated: animated, hasEffects })).map(layer => layer.id))
+  if (input.includeAncestors) for (const id of Array.from(matches)) for (const ancestor of index.ancestors.get(id)!) matches.add(ancestor)
+  const offset = input.offset ?? 0, limit = input.limit ?? 5000
+  if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 0 || limit > 5000) throw new Error('Invalid Explorer query offset/limit.')
+  const nodes = scene.layers.filter(layer => matches.has(layer.id)).slice(offset, offset + limit).map(layer => makeNode(layer.id))
+  return { total: matches.size, offset, nodes }
+}
+
 /** Scene Explorer domain API. It does not read/change DOM, selection, columns or collapse state. */
 export class ExplorerAPI {
   constructor(private readonly ctx: ApiContext) {}
 
   private read(options: ExplorerReadOptions = {}) {
-    const scene = this.ctx.host.getScene(), index = hierarchy(scene)
-    const timeMs = options.timeMs ?? 0
-    if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > 3600000) throw new Error('Explorer time must be finite and within one hour.')
-    const timelineId = options.timelineId ?? this.ctx.resolveTimelineId()
-    if (options.timelineId !== undefined && !scene.timelines.some(timeline => timeline.id === options.timelineId)) throw new Error('Explorer timeline was not found.')
-    const timelines = scene.timelines.filter(timeline => timeline.id === timelineId)
-    const bounds = createLayerWorldBoundsResolver(scene, timeMs, evaluateSceneFrame({ ...scene, timelines }, timeMs).overrides)
-    const makeNode = (id: string, data = false): ExplorerNode => {
-      const layer = requireLayer(index, id), ancestorIds = index.ancestors.get(id)!
-      const ancestors = ancestorIds.map(id => index.byId.get(id)!)
-      const prefix = `layers.${id}.`
-      return copyScriptData({ id, name: layer.name, type: layer.type, parentId: layer.parentId ?? null,
-        childIds: index.children.get(id) ?? [], ancestorIds, depth: ancestorIds.length,
-        index: (index.children.get(layer.parentId ?? null) ?? []).indexOf(id), flags: flags(layer),
-        inherited: { hidden: ancestors.some(parent => parent.hidden), locked: ancestors.some(parent => parent.locked), frozen: ancestors.some(parent => parent.frozen) },
-        links: { instanceOf: layer.instanceOf ?? null, sourceLayerId: layer.repeater?.sourceLayerId ?? layer.particleEmitter?.emitter.area?.sourceLayerId ?? null,
-          pathLayerId: layer.followPath?.pathLayerId ?? layer.particleEmitter?.emitter.area?.pathLayerId ?? null, assetId: layer.image?.assetId ?? layer.video?.assetId ?? layer.audio?.assetId ?? layer.frameSequence?.assetId ?? null,
-          maskLayerIds: layer.masks?.map(mask => mask.maskLayerId) ?? [] },
-        tracks: timelines.flatMap(timeline => timeline.tracks.filter(track => track.target.startsWith(prefix)).map(track => ({ timelineId: timeline.id, target: track.target, keyframeCount: track.keyframes.length }))),
-        effects: { css: layer.effects ?? null, chain: layer.effectsChain ?? [], masks: layer.masks ?? [] },
-        worldBounds: bounds(layer), ...(data ? { data: layer } : {}) })
-    }
-    return { scene, index, timelines, makeNode }
+    return readExplorer(this.ctx.host.getScene(), options, this.ctx.resolveTimelineId())
   }
   private apply(label: string, update: (scene: ChronoScene) => ChronoScene): void {
     const before = this.ctx.host.getScene(), after = update(before)
@@ -145,21 +172,7 @@ export class ExplorerAPI {
   /** Same faceted grammar as the UI; default results contain matches, not retained ancestor rows. */
   query(filter: string | ExplorerQuery = '', options: ExplorerQuery = {}): ExplorerNode[] {
     const input = typeof filter === 'string' ? { ...options, search: filter } : filter
-    const { scene, index, timelines, makeNode } = this.read(input)
-    const search = parseSearchQuery(input.search ?? '')
-    const animated = (layer: Layer) => timelines.some(timeline => timeline.tracks.some(track => track.target.startsWith(`layers.${layer.id}.`) && track.keyframes.length > 0))
-    const hasEffects = (layer: Layer) => !!(layer.effectsChain?.length || layer.masks?.length)
-    let scope: Set<string> | undefined
-    if (input.parentId !== undefined) {
-      if (input.parentId !== null) requireLayer(index, input.parentId)
-      const childIds = index.children.get(input.parentId) ?? []
-      scope = new Set(input.recursive ? childIds.flatMap(id => [id, ...descendantIds(index, id)]) : childIds)
-    }
-    const matches = new Set(scene.layers.filter(layer => (!scope || scope.has(layer.id)) && matchesQuery(layer, search, { isAnimated: animated, hasEffects })).map(layer => layer.id))
-    if (input.includeAncestors) for (const id of Array.from(matches)) for (const ancestor of index.ancestors.get(id)!) matches.add(ancestor)
-    const offset = input.offset ?? 0, limit = input.limit ?? 5000
-    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 0 || limit > 5000) throw new Error('Invalid Explorer query offset/limit.')
-    return scene.layers.filter(layer => matches.has(layer.id)).slice(offset, offset + limit).map(layer => makeNode(layer.id))
+    return querySceneExplorer(this.ctx.host.getScene(), input, this.ctx.resolveTimelineId()).nodes
   }
 
   rename(id: string, name: string): void {

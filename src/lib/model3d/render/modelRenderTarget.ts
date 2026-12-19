@@ -4,7 +4,7 @@ import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import type { Model3DData } from '../types'
 
 export interface ModelRenderTarget {
-  readonly mode: 'only' | 'exclude'
+  readonly mode: 'only' | 'exclude' | 'visible'
   readonly instanceId: string
   readonly nodeId: string
   readonly name: string
@@ -21,6 +21,8 @@ export function filterModelRenderTarget(data: Model3DData, target: ModelRenderTa
     : source.content?.instances[target.instanceId]
   if (!selected || selected.renderable === false) throw new Error(`The render model “${target.name}” is missing or disabled for output.`)
 
+  // Visible Mask samples the original scene, including all occluders.
+  if (target.mode === 'visible') return data
   const keep = (matches: boolean) => target.mode === 'only' ? matches : !matches
   const instances = source.content && Object.fromEntries(Object.entries(source.content.instances).map(([id, instance]) =>
     [id, keep(!primitive && id === target.instanceId) ? instance : { ...instance, renderable: false }]))

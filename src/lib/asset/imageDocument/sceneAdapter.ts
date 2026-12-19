@@ -33,7 +33,7 @@ export function makeApplyImageDocumentCmd(scene:ChronoScene,document:LayeredImag
   const used=new Set(imageDocumentAssetIds(document));dependencies=dependencies.filter(a=>used.has(a.id))
   const remap=new Map(dependencies.filter(a=>scene.assets.some(old=>old.id===a.id&&old.url!==a.url)).map(a=>[a.id,imageId()]))
   if(remap.size){document=remapImageDocumentSources(document,remap);dependencies=dependencies.map(a=>({...a,id:remap.get(a.id)??a.id}))}
-  const sprite=document.frames.length>1,layout=sprite?imageSheetLayout(document):{width:document.width,height:document.height,columns:1,rows:1}
+  const sprite=document.frames.length>1,layout=sprite?imageSheetLayout(document):{width:document.width,height:document.height,columns:1,rows:1,frameCount:1}
   if(options.targetLayerId && (sprite || options.addLayer || options.meshTexture)) throw new Error('A scene image assignment requires a single static image.')
   const previous=options.replaceId?scene.assets.find(a=>a.id===options.replaceId):undefined
   if(options.replaceId&&!previous)throw new Error('The target image asset was removed.')
@@ -46,7 +46,7 @@ export function makeApplyImageDocumentCmd(scene:ChronoScene,document:LayeredImag
   const asset:Asset={id:previous?.id??imageId(),name:document.name,type:sprite?'spriteSheet':'image',url,width:layout.width,height:layout.height,
     editableImage:document,storage:{mode:'embedded'},metadata:{filesize:encodedBytes}}
   for(const dependency of dependencies){const existing=scene.assets.find(a=>a.id===dependency.id);if(existing&&existing.url!==dependency.url)throw new Error('An image dependency changed. Reopen the current source.')}
-  const config=()=>buildSpriteGrid(asset.id,{imageWidth:layout.width,imageHeight:layout.height,columns:layout.columns,rows:layout.rows,frameCount:document.frames.length,fps:document.fps})
+  const config=()=>buildSpriteGrid(asset.id,{imageWidth:layout.width,imageHeight:layout.height,columns:layout.columns,rows:layout.rows,frameCount:layout.frameCount,fps:document.fps})
   const layer:Layer|undefined=options.addLayer?{...newImageLayer(asset.id,document.width,document.height),name:document.name,...(sprite?{type:'frameSequence',image:undefined,frameSequence:config()}:{} )}:undefined
   const dependencyIds=new Set(scene.assets.map(a=>a.id))
   const next:ChronoScene={...scene,assets:[...scene.assets.filter(a=>a.id!==asset.id),...dependencies.filter(a=>!dependencyIds.has(a.id)),asset],

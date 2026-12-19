@@ -1,0 +1,60 @@
+<svg viewBox="0 0 380 250" xmlns="http://www.w3.org/2000/svg" class="cloud-graphic" aria-hidden="true">
+<defs>
+ <linearGradient id="edge" x2=".15" y2="1">
+  <stop stop-color="#c6f6ff"/><stop offset=".12" stop-color="#56adff"/><stop offset=".31" stop-color="#3987ff"/><stop offset=".48" stop-color="#91e2ff"/><stop offset=".63" stop-color="#2874fa"/><stop offset=".92" stop-color="#1048d5"/><stop offset="1" stop-color="#7cd4ff"/>
+ </linearGradient>
+ <linearGradient id="ice" x1=".3" y1="0" x2=".72" y2="1">
+  <stop stop-color="#87ceff"/><stop offset=".25" stop-color="#4399ff"/><stop offset=".63" stop-color="#1967f4"/><stop offset="1" stop-color="#05298d"/>
+ </linearGradient>
+ <linearGradient id="shimmer" x1="0" x2="1" y1="0" y2="1">
+  <stop stop-color="#e6ffff"/><stop offset=".4" stop-color="#48a8ff"/><stop offset=".7" stop-color="#b8f0ff"/><stop offset="1" stop-color="#1d69f9"/>
+ </linearGradient>
+ <linearGradient id="plate" x2=".7" y2="1">
+  <stop stop-color="#1269fe" stop-opacity=".4"/><stop offset=".44" stop-color="#062f98" stop-opacity=".12"/><stop offset=".74" stop-color="#1671f8" stop-opacity=".26"/><stop offset="1" stop-color="#398eff" stop-opacity=".42"/>
+ </linearGradient>
+ <radialGradient id="aura">
+  <stop stop-color="#039aff" stop-opacity=".88"/><stop offset=".5" stop-color="#135fff" stop-opacity=".42"/><stop offset="1" stop-color="#0c49f2" stop-opacity="0"/>
+ </radialGradient>
+ <radialGradient id="fade"><stop stop-color="white"/><stop offset=".47" stop-color="#eee"/><stop offset="1"/></radialGradient>
+ <mask id="vignette"><ellipse cx="200" cy="130" rx="198" ry="155" fill="url(#fade)"/></mask>
+ <pattern id="grid" width="68" height="34" patternUnits="userSpaceOnUse" x="0" y="5">
+   <path d="M0 0 68 34M0 34 68 0" fill="none" stroke="#599ff9" stroke-width=".65" opacity=".26"/>
+   <circle cx="34" cy="17" r="1.15" fill="#71b3ff" opacity=".6"/>
+ </pattern>
+ <filter id="blur" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="5"/></filter>
+ <path id="tile" d="M85 151 179 104Q187 100 195 104L289 151Q298 155 289 160L195 207Q187 211 179 207L85 160Q76 155 85 151Z"/>
+ <path id="puff" d="M-51 48A32.5 32.5 0 0 1 -52 -17A46 46 0 0 1 38 -25A36.8 36.8 0 0 1 42 48Z"/>
+ <path id="glint" d="M0-6Q.7-.6 5 0Q.6.9 0 6Q-.6.6-5 0Q-.6-.9 0-6Z" fill="#c9f3ff"/>
+</defs>
+<g mask="url(#vignette)">
+ <rect width="380" height="250" fill="url(#grid)"/>
+ <path d="M-30 100 76 153 145 118M330 234 254 196 375 135M221 193 340 134 302 115 351 90M51 196 89 177M105 130 47 101M230 111 315 68 279 50" fill="none" stroke="#3999ff" stroke-width="1" opacity=".65"/>
+ <ellipse cx="189" cy="131" rx="180" ry="138" fill="url(#aura)" opacity=".58"/>
+</g>
+<g stroke-linejoin="round">
+ <use href="#tile" transform="translate(0,23)" fill="url(#plate)" stroke="#2767e6" opacity=".52"/>
+ <use href="#tile" transform="translate(0,12)" fill="url(#plate)" stroke="#2582ff" opacity=".85"/>
+ <use href="#tile" fill="url(#plate)" stroke="#58b5ff" stroke-width="1.3"/>
+ <path d="M94 164 179 207Q187 211 195 207L255 177" fill="none" stroke="url(#shimmer)" stroke-width="1.3"/>
+</g>
+<ellipse cx="187" cy="158" rx="94" ry="33" fill="url(#aura)"/>
+<ellipse cx="194" cy="157" rx="60" ry="8" fill="#49c7ff" opacity=".5" filter="url(#blur)" transform="rotate(-10 194 157)"/>
+<g transform="translate(198 103) skewY(-11) scale(.9 1)">
+ <use href="#puff" fill="#194af9" stroke="#0080ff" stroke-width="9" filter="url(#blur)" opacity=".46"/>
+ <g transform="translate(-17 -11)">
+  <use href="#puff" fill="url(#edge)" stroke="#a6eaff" stroke-width="1.4"/>
+
+  <use href="#puff" transform="translate(7 4.5)" fill="url(#edge)"/>
+  <use href="#puff" transform="translate(13 8.5)" fill="url(#edge)"/>
+ </g>
+ <use href="#puff" fill="url(#ice)" stroke="url(#shimmer)" stroke-width="2.1"/>
+ <use href="#puff" transform="scale(.94 .92)" stroke="#88d6ff" opacity=".32" fill="none"/>
+ <path d="M-80 20C-53 18 6-10 19-46Q-6-70-34-41Q-43-34-48-14Q-80-12-80 20Z" fill="#d0f6ff" opacity=".1"/>
+ <path d="M-51-16C-34-17-25-8-22 0M38-24Q25-23 18-15" stroke="url(#shimmer)" stroke-linecap="round" stroke-width="1.4" fill="none"/>
+ <path d="M-59 46Q-54 48-50 48H42Q53 48 60 43" fill="none" stroke="#48b5ff" stroke-width="2" opacity=".6"/>
+</g>
+<g fill="#a1e2ff">
+ <circle cx="75" cy="153" r="2.4"/><circle cx="315" cy="68" r="2.2"/><circle cx="302" cy="115" r="2.1"/><circle cx="89" cy="177" r="2.4"/>
+ <use href="#glint" x="103" y="76"/><use href="#glint" x="273" y="53"/><use href="#glint" x="295" y="178"/>
+</g>
+</svg>

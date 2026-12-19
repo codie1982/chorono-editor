@@ -1,10 +1,11 @@
+import { assertFootContacts, type FootContact } from './footContacts'
 import { removeModelIkTracks } from '../animation/removeInstanceTracks'
 import { assertModelFaceSource } from '../face/modelFaceSource'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
 /** Frame result reported by both the saved and temporary IK paths. */
-export type ModelIkStatus = 'reached' | 'clamped' | 'blended' | 'disabled' | 'unsupported-transform' | 'degenerate-chain'
+export type ModelIkStatus = 'straight-knee' | 'reached' | 'clamped' | 'blended' | 'disabled' | 'unsupported-transform' | 'degenerate-chain'
 
 /** Offsets in normalized instance axes. Target starts at the sampled FK tip
  * and pole at the sampled root. Influence blends local joint rotations. */
@@ -14,6 +15,7 @@ export interface ModelIkSettings {
   readonly targetOffset: ModelVector
   readonly poleOffset: ModelVector
   readonly influence: number
+  readonly contacts?:readonly FootContact[]
 }
 
 /** One authored two-link chain on an imported skeleton. Bone IDs belong to
@@ -30,6 +32,7 @@ export function assertModelRigSource(instance: ModelContentInstance): void {
   const rig = instance.rig
   if (rig === undefined) return
   const ik = rig?.ik
+  if(ik?.contacts!==undefined)assertFootContacts(ik.contacts)
   const inRange = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max
   const validOffset = (offset: ModelVector) => offset && [offset.x, offset.y, offset.z].every(value => inRange(value, -10, 10))
   if (rig?.version !== 1 || rig.assetRevision !== instance.revision || ik?.chainLength !== 2
@@ -73,8 +76,10 @@ export function withModelIk(data: Model3DData, instanceId: string, inventory: Mo
   if (settings) {
     const chain = modelIkChain(settings.tipId, id => inventory.nodes.find(node => node.id === id))
     if (settings.chainLength !== 2 || !chain) throw new Error('Select a two-bone IK chain before saving.')
+    const contacts=settings.contacts??(chain.tipId===oldRig?.ik.tipId?oldRig.ik.contacts:undefined)
+    if(contacts)assertFootContacts(contacts,data)
     next = { ...base, rig: { version: 1, assetRevision: instance.revision, ik: {
-      ...chain, chainLength: 2, influence: settings.influence,
+      ...chain,...(contacts?.length && {contacts:structuredClone(contacts)}), chainLength: 2, influence: settings.influence,
       targetOffset: { ...settings.targetOffset }, poleOffset: { ...settings.poleOffset },
     } } }
     assertModelRigSource(next)

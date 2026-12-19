@@ -1,9 +1,11 @@
 const { join } = require('node:path')
 const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } = require('electron')
 const { registerHub } = require('./hub/ipc.cjs')
+const { openAccountWindow } = require('./hub/account-window.cjs')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
 const { registerGameCheckpoints } = require('./game/checkpointIpc.cjs')
+const { readModelMemory, saveModelMemory } = require('./project/modelMemory.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
 const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 const { normalizeUpdateSite } = require('./updateSite.cjs')
@@ -54,14 +56,17 @@ const officialProfiles = new Set([
 function handleWindowOpen({ url, frameName }, allowPanels) {
   const target = new URL(url)
   if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
+    const export3d = frameName === 'chorono-panel-model-export3d'
+    const export2d = frameName === 'chorono-panel-graphics-export2d'
+    const particleGraph = frameName.endsWith('-graphics-particleGraph')
     const snapPanel = frameName.endsWith('-modeling-snap')
     return { action: 'allow', overrideBrowserWindowOptions: {
-      width: snapPanel ? 440 : 500, height: snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
+      width: export3d ? 1100 : export2d ? 840 : particleGraph ? 1220 : snapPanel ? 440 : 500, height: export3d ? 730 : export2d ? 720 : particleGraph ? 800 : snapPanel ? 470 : 640, minWidth: 320, minHeight: 280, useContentSize: true,
       backgroundColor: '#0b1220', title: 'Chorono Panel', autoHideMenuBar: true,
       fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     } }
   }
-  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs\/|\/blog(?:\/|$)|\/animations(?:\/|$)|\/dashboard(?:\/|$))/.test(target.pathname)
+  const officialPage = target.origin === 'https://www.chorono.com' && /^(?:\/docs(?:\/|$)|\/blog(?:\/|$)|\/animations(?:\/|$)|\/dashboard(?:\/|$))/.test(target.pathname)
   const officialRelease = target.origin === 'https://github.com' &&
     /^\/codie1982\/chorono-editor\/releases\/tag\/v[0-9][a-z0-9.+-]{0,80}$/i.test(target.pathname)
   if (!target.username && !target.password && (officialPage || officialRelease || officialProfiles.has(target.href))) {
@@ -84,9 +89,12 @@ async function launchEditor() {
     app.setAsDefaultProtocolClient(scheme)
   }
   const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
+  const { gib, mode } = await readModelMemory(profile)
+  require('./project/modelMemory.cjs').configureModelMemory(gib, mode)
+  const modelMemory = `${gib},${mode}`
   host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
-  })
+  }, modelMemory)
   host.connect(partition)
   await host.ready()
   if (quitting) return
@@ -100,6 +108,7 @@ async function launchEditor() {
       session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: join(__dirname, 'preload.cjs'),
       additionalArguments: [
+        `--chorono-model-memory=${modelMemory}`,
         installedProduction ? '--chorono-desktop-production' : '--chorono-desktop-test',
         installedProduction && process.env.CHORONO_ANALYTICS_DISABLED !== '1'
           ? '--chorono-analytics-production' : '--chorono-analytics-test',
@@ -112,7 +121,9 @@ async function launchEditor() {
     window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents'),
     onCreated: project => hub?.track(project), onAssetsChanged: (key, operation) => hub?.queue(key, operation),
   })
-  hub = registerHub({ ipcMain, safeStorage, shell, window: editorWindow, origin: host.origin, profile, projects, installedProduction })
+  hub = registerHub({ ipcMain, safeStorage, shell, dialog, window: editorWindow, origin: host.origin, profile, projects, installedProduction, appVersion: app.getVersion(),
+    openAlternate: attempt => openAccountWindow({ BrowserWindow, session, parent: editorWindow }, attempt),
+  })
   const renderBusy = registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   registerExamples({ window: editorWindow, origin: host.origin, catalog, launches })
   const updates = registerUpdates({
@@ -121,6 +132,12 @@ async function launchEditor() {
   updateInstalling = updates.isInstalling
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
+  require('./project/pressure.cjs').watchPressure(contents, allowed)
+  ipcMain.handle('chorono:save-model-memory', (event, value) => {
+    const frame = event.senderFrame
+    if (event.sender !== contents || !frame || frame !== contents.mainFrame || !allowed(frame.url)) return false
+    return saveModelMemory(profile, gib, value)
+  })
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
     const frame = event.senderFrame
     const url = normalizeUpdateSite(value)

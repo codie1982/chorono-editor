@@ -10,6 +10,7 @@ import { assertMotionGameInterface } from '../../animation/gameInterface'
 import { assertSceneSurfaceMasks } from '../../mesh2d/surfaceMask/codec'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
+import { assertJointLink } from '../../model3d/animation/jointLink'
 import { assertModelLayer } from '../../model3d/source/modelCapabilities'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
 import { assertNumericInputExpressions } from '../../editor/inputExpressions/NumericInputExpression'
@@ -27,6 +28,7 @@ import { assertDepth25DScene } from '../../depth25d'
 import { assertBoneGuide2D } from '../../rig2d/types'
 import { assertSceneFluidBindings } from '../../simulation/fluid/PhysicsFluidAuthoring'
 import { assertSceneGasBindings } from '../../simulation/gas/PhysicsGasAuthoring'
+import { describeDocument } from '../../../../packages/desktop/project/document.cjs'
 import { isChoronoScene } from './sceneRecognition'
 export { isChoronoScene } from './sceneRecognition'
 
@@ -47,7 +49,9 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   if (!isChoronoScene(scene, complete)) throw new Error(complete
     ? 'Not a complete Chorono scene: expected version 1.x, composition, layers, assets, timelines, parameters, bindings and triggers.'
     : 'Not a valid Chorono scene: expected version 1.x, a composition object and a layers array.')
+  if ('choronoSource' in scene) describeDocument(scene)
   scene.layers.forEach(layer => {
+    if(layer.modelJoint!==undefined)assertJointLink(layer.modelJoint)
     assertModelLayer(layer, scene.layers)
     assertBoneGuide2D(layer)
     assertModelTextureImages(layer.model3d, scene.assets ?? [])

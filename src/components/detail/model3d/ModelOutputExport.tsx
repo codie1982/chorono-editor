@@ -1,7 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { desktopRender, type DesktopRenderJob, type RenderDeliveryFormat, type RenderScope } from '@/components/desktop/desktopRender'
+import { useVideoFields } from '@/components/export/VideoFields'
+import { DeliveryRange,useDeliveryRange } from './DeliveryRange'
+import { DeliveryFields } from './DeliveryFields'
+import { deliveryKind } from '@/lib/model3d/render/deliverySource'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelNumber } from './ModelNumber'
 import styles from './ModelRenderWorkspace.module.css'
@@ -20,7 +24,7 @@ export interface ModelOutputSelection {
 
 /** Deliver a completed job's retained pixels. Frame inspection belongs to the
  * Render viewport and shares this selection through the model detail workspace. */
-export function ModelOutputExport({ output }: { output: ModelOutputSelection }) {
+export function ModelOutputExport({ output, onBusy, onVideo }: { output: ModelOutputSelection; onBusy(value:boolean):void; onVideo(value:boolean):void }) {
   const { scope, completed, job, frame, onSelect, onFrame, onRender, loading } = output
   const [format, setFormat] = useState<RenderDeliveryFormat>('png')
   const [status, setStatus] = useState('')
@@ -29,22 +33,27 @@ export function ModelOutputExport({ output }: { output: ModelOutputSelection }) 
   const inFlight = useRef(false)
   const index = Math.min(frame, job?.frameCount ?? 1) - 1
   const target = format === 'raw' && !job?.raw ? 'png' : format
-  const usesFrame = target !== 'mp4' && target !== 'webm' && target !== 'sequence'
+  const usesFrame = deliveryKind(target)==='still'
+  const video=useVideoFields(format)
+  const isVideo=deliveryKind(format)==='video'
+  useEffect(()=>{onVideo(isVideo)},[isVideo,onVideo])
+  const range=useDeliveryRange(job?.id??'',job?.frameCount??1)
+  const [name,setName]=useState('Render')
   const oddDimensions = !!job && (job.settings.width % 2 !== 0 || job.settings.height % 2 !== 0)
-  const blocker = target === 'mp4' && oddDimensions ? 'MP4 requires an even width and height.' : ''
+  const blocker = isVideo && oddDimensions ? 'Video requires an even width and height.' : isVideo?video.error:''
 
   /** Keep the chosen source, frame and format stable while the save dialog is open. */
   const save = async () => {
     if (!job || inFlight.current || blocker) return
     inFlight.current = true
-    setBusy(true)
+    setBusy(true); onBusy(true)
     setStatus('Preparing delivery…')
     setError('')
     try {
-      const result = await desktopRender()!.exportOutput(...scope, job.id, target, index)
+      const result = await desktopRender()!.exportOutput(...scope, job.id, target, index, usesFrame?undefined:{name,from:range.from,count:range.count,...(isVideo?video.options:{})})
       setStatus(result ? `Saved ${result.name}.` : '')
     } catch (failure) { setStatus(''); setError((failure as Error).message) }
-    finally { inFlight.current = false; setBusy(false) }
+    finally { inFlight.current = false; setBusy(false); onBusy(false) }
   }
 
   return <section aria-label="Rendered outputs" className={styles.outputExport}>
@@ -68,21 +77,15 @@ export function ModelOutputExport({ output }: { output: ModelOutputSelection }) 
         <section className={styles.group} aria-label="Delivery settings">
           <h3 className={styles.groupTitle}>Delivery</h3>
           <div className={styles.fields}>
-            <label className={styles.field}>Delivery format
-              <select value={target} disabled={busy} onChange={event => { setFormat(event.target.value as RenderDeliveryFormat); setStatus(''); setError('') }}>
-                <optgroup label="Image">
-                  <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option>
-                  <option value="raw" disabled={!job.raw}>RAW · RGBA32F</option>
-                </optgroup>
-                <optgroup label="Sequence and video">
-                  <option value="sequence">PNG sequence · ZIP</option>
-                  <option value="mp4">MP4 / H.264</option><option value="webm">WebM / VP9</option>
-                </optgroup>
-              </select>
-            </label>
+            <DeliveryFields video={video} format={target} raw={job.raw} disabled={busy}
+              change={next=>{ setFormat(next); setStatus(''); setError('') }} />
+            {!usesFrame && <>
+              <label className={styles.field}>File name<input maxLength={160} disabled={busy} value={name} onChange={e=>setName(e.target.value)} /></label>
+              <DeliveryRange range={range} fps={job.fps} disabled={busy} sequence={deliveryKind(target)==='sequence'} />
+            </>}
             {usesFrame && job.frameCount > 1 && <ModelNumber label="Output frame" value={index + 1} min={1} max={job.frameCount} step={1}
               onChange={value => onFrame(Math.round(value))} disabled={busy} />}
-            {blocker && <p className={styles.warning}>{blocker}</p>}
+            {isVideo && oddDimensions && <p className={styles.warning}>{blocker}</p>}
           </div>
         </section>
       </>}

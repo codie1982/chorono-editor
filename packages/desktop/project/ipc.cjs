@@ -1,4 +1,6 @@
 const { dialog, ipcMain, shell } = require('electron')
+const { safeName, parseScene } = require('./files.cjs')
+const { saveSceneCopy } = require('./sceneExport.cjs')
 const { ProjectStore } = require('./store.cjs')
 
 /** The sandbox gets only project commands. File access is brokered through
@@ -35,11 +37,25 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
       return folder ? store.openFolder(folder) : null
     },
     openRecent: key => store.openRecent(key),
+    compareSource: key => store.compareSource(key),
     inspectRecent: key => store.inspectRecent(key),
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
+    save: async (key, scene, diskRevision, checkpoint, previews) => {
+      const result = await store.save(key, scene, diskRevision, checkpoint === true, previews)
+      if (result.ok) onAssetsChanged?.(key)
+      return result
+    },
+    saveSceneCopy: async (name, text) => {
+      parseScene(text)
+      const choice = await dialog.showSaveDialog(window, {
+        title: 'Save Scene JSON', defaultPath: safeName(String(name).replace(/\.json$/i, ''), 'scene') + '.json',
+        filters: [{ name: 'Chorono Scene', extensions: ['json'] }],
+      })
+      if (choice.canceled || !choice.filePath) return null
+      return saveSceneCopy(choice.filePath, text)
+    },
     backupPreferences: () => store.backups.preferences(),
     setBackupPreferences: value => store.backups.setPreferences(value),
     saveAutomaticBackup: (key, scene, historyHashes) => store.saveAutomaticBackup(key, scene, historyHashes),
@@ -69,6 +85,13 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
       onAssetsChanged?.(key)
     },
     readVersion: (key, relative) => store.readVersion(key, relative),
+    beginMediaCopy: () => store.beginMediaCopy(),
+    endMediaCopy: key => store.endMediaCopy(key),
+    prepareMedia: (key, copy, kind, hashes, bytes) => store.prepareMedia(key, copy, kind, hashes, bytes),
+    writeSequenceFrame: (key,digest,bytes) => store.writeSequenceFrame(key,digest,bytes),
+    writeProjectModel: (key, digest, bytes) => store.writeProjectModel(key, digest, bytes),
+    readProjectModel: digest => store.readProjectModel(digest),
+    readSequenceFrame: digest => store.readSequenceFrame(digest),
     readAsset: (key, relative, maxBytes) => store.readAsset(key, relative, maxBytes),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),
   }
@@ -99,6 +122,7 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
   window.once('closed', () => {
     partition.removeListener('will-download', projectDownload)
     ipcMain.removeHandler('chorono:projects')
+    void store.run(() => store.disposeMediaCopy()).catch(() => {})
   })
   return store
 }

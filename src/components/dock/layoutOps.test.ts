@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { addPanelToLayout, defaultLayout, findLeafOfPanel, isValidLayout, removePanel } from './layoutOps'
 import type { DockLeaf, DockNode } from './types'
 
+it('returns from a docked graph to its canvas without stealing focus from other tabs', () => {
+  const leaf: DockLeaf = { kind: 'leaf', id: 'drawing', panels: ['canvas', 'stateMachine', 'particleGraph'], activeIndex: 2 }
+  for (const [activeIndex, expected] of [[2, 0], [1, 1], [0, 0]]) {
+    expect(removePanel({ ...leaf, activeIndex }, 'particleGraph')).toMatchObject({ activeIndex: expected })
+  }
+})
+
 /** Includes the registered-but-closed panels, as the real page registry does. */
 function registeredPanels(): Set<string> {
   const panels = new Set(['resourceMonitor', 'player', 'scriptConsole', 'curveModifiers'])

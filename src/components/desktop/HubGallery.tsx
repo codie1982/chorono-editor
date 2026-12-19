@@ -1,5 +1,7 @@
 'use client'
 
+import type { MutableRefObject } from 'react'
+import type { GalleryPosition } from './useHomeNavigation'
 import { useCallback, useEffect, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { type ExampleCard, type ExampleCollection, type HubExample, type LibraryExample } from './desktopHub'
@@ -11,23 +13,26 @@ const libraryUrl = 'https://www.chorono.com/animations'
 const examplesPerPage = 12
 
 /** Show published samples and the signed-in user's saved example variants. */
-export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item: HubExample): Promise<boolean> }) {
+export function HubGallery({ library, onOpen, onSaved, onPreview, position }: {
+  position?: MutableRefObject<GalleryPosition | undefined>
+  library: boolean; onOpen(item: HubExample): Promise<boolean>; onSaved?(): void; onPreview?(card: ExampleCard): void
+}) {
   const account = useHubAccount()
   const { api } = account
   const owner = account.profile?.id
   const [examples, setExamples] = useState<ExampleCard[]>([])
   const [saved, setSaved] = useState<LibraryExample[]>([])
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(position?.current?.query ?? '')
   const [collections, setCollections] = useState<ExampleCollection[]>([])
-  const [collectionSlug, setCollectionSlug] = useState('')
-  const [page, setPage] = useState(1)
+  const [collectionSlug, setCollectionSlug] = useState(position?.current?.collectionSlug ?? '')
+  const [page, setPage] = useState(position?.current?.page ?? 1)
+  useEffect(() => { if (position) position.current = { query, collectionSlug, page } }, [position, query, collectionSlug, page])
   const [catalogError, setCatalogError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(true)
-  const [pendingSave, setPendingSave] = useState<ExampleCard>()
   useEffect(() => {
-    if (!api) { setLoading(false); return }
+    if (!api || library) { setLoading(false); return }
     let current = true
     void api.exampleCollections().then(items => {
       if (current) setCollections(items)
@@ -45,14 +50,14 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
     })().catch(() => { if (current) setCatalogError('The example catalog is temporarily unavailable.') })
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false }
-  }, [api])
+  }, [api, library])
   useEffect(() => {
     setSaved([])
     if (!api || !owner) return
     let current = true
     void (async () => {
       const items: LibraryExample[] = []
-      for (let page = 1; page <= 10 && current; page++) {
+      for (let page = 1; page <= 1000 && current; page++) {
         const result = await api.library(page)
         items.push(...result.items)
         if (!result.more) break
@@ -89,22 +94,9 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
       collection: item.collection, slug: item.slug, variant: variant?.key ?? 'default',
     })
     setSaved(list => [...list.filter(entry => !(keyOf(entry) === keyOf(result) && entry.variant === result.variant)), result])
+    onSaved?.()
     setMessage('Project copied to your library.')
-  }, [api, owner])
-
-  useEffect(() => {
-    if (!owner || !pendingSave) return
-    setPendingSave(undefined)
-    setBusy(keyOf(pendingSave))
-    setMessage('')
-    void saveToLibrary(pendingSave).catch((error: Error) => setMessage(error.message)).finally(() => setBusy(''))
-  }, [owner, pendingSave, saveToLibrary])
-
-  async function addToLibrary(item: ExampleCard) {
-    if (owner) return saveToLibrary(item)
-    setPendingSave(item)
-    await account.signIn()
-  }
+  }, [api, owner, onSaved])
 
   return <section className={styles.gallery} aria-labelledby="hub-gallery-title">
     <div className={styles.galleryHeading}>
@@ -122,7 +114,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
     {library ? !owner ? <button className="desktop-project-button" type="button" onClick={() => void account.signIn()}>Sign in to open your library</button>
       : <ul className={styles.libraryRows}>{saved.filter(item => matches(item.title)).map(item =>
         <li key={keyOf(item) + '/' + item.variant}>
-          <strong>{item.title}</strong>
+          <strong>{item.title}</strong><small>{item.variant}</small>
           {!canOpen(item)
             ? <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + (item.path ?? '/animations/' + keyOf(item))}>View on Web ↗</a>
             : <button className="desktop-project-button" disabled={!!busy} type="button" onClick={() => void act(keyOf(item), () => onOpen(item))}>Open in Editor</button>}
@@ -143,7 +135,7 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
         {loading ? <p role="status">Loading published examples…</p>
           : visible.length > 0 ? <div className={styles.cards}>
             {visible.slice(firstExample, firstExample + examplesPerPage).map(item => {
-              const savedItem = saved.find(entry => keyOf(entry) === keyOf(item))
+              const savedItem = saved.find(entry => keyOf(entry) === keyOf(item) && entry.variant === 'default')
               return <article className="desktop-surface" key={keyOf(item)}>
                 {/* The main process restricts artwork to official Chorono origins. */}
                 {item.cover ? <img src={item.cover} alt="" width={480} height={270} loading="lazy" />
@@ -152,10 +144,12 @@ export function HubGallery({ library, onOpen }: { library: boolean; onOpen(item:
                 {item.format && <p className={styles.cardFormat}>{item.format}</p>}
                 {item.description && <p className={styles.cardDescription}>{item.description}</p>}
                 <div className={styles.cardActions}>
+                  {onPreview && item.importable && <button className="desktop-project-button" type="button" disabled={!!busy}
+                    data-home-card={keyOf(item)} onClick={() => onPreview(item)}>Preview</button>}
                   {savedItem && canOpen(savedItem)
                     ? <button className="desktop-project-button" type="button" disabled={!!busy} onClick={() => void act(keyOf(item), () => onOpen(savedItem))}>Open in Editor</button>
                     : item.importable && <button className="desktop-project-button" type="button" disabled={!!busy || account.signingIn}
-                        onClick={() => void act(keyOf(item), () => addToLibrary(item))}>Add to my library</button>}
+                        onClick={() => void act(keyOf(item), () => owner ? saveToLibrary(item) : Promise.resolve(account.signIn()))}>{owner ? 'Add to my library' : 'Sign in to save'}</button>}
                   <a className={styles.galleryLink} target="_blank" rel="noreferrer" href={'https://www.chorono.com' + item.path}>View on Web ↗</a>
                 </div>
               </article>

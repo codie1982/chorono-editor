@@ -12,6 +12,7 @@ interface Options {
   sequence?: number
   slotId?: string
   getSessionId?(): string
+  getFolderBase?(sessionId: string): SessionCheckpoint['folderBase']
   onCheckpoint?(metadata: Omit<SessionCheckpoint, 'json' | 'assetUrls'>): void
   storage: (Pick<Storage, 'setItem'> & Partial<Pick<Storage, 'getItem' | 'removeItem'>>) | null
   save(scene: ChronoScene, metadata: Omit<SessionCheckpoint, 'json' | 'assetUrls'>, signal: AbortSignal, history?: HistoryState): Promise<void>
@@ -73,7 +74,8 @@ export class SceneSessionRecovery {
     const repeated = this.metadata.has(scene)
     this.current = scene; this.sequence++
     const sessionId = this.options.getSessionId?.() ?? this.options.id
-    const metadata = { version: this.snapshots.history(scene) ? 2 as const : 1 as const,
+    const folderBase = this.options.getFolderBase?.(sessionId)
+    const metadata = { ...(folderBase && { folderBase }), version: this.snapshots.history(scene) ? 2 as const : 1 as const,
       id: this.options.slotId ? sessionRecordKey(sessionId, this.options.slotId) : this.options.id,
       sessionId, slotId: this.options.slotId, sequence: this.sequence, savedAt: Date.now() }
     this.metadata.set(scene, metadata)

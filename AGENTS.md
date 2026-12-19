@@ -2,8 +2,9 @@
 
 ## Mandatory branch and worktree preflight
 
-- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `codex/v0.6.2/ga4-events`. An ordinary implementation, fix, documentation or refactor request inherits this target.
-- Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. If the current checkout is `main`, detached or another version, locate the existing target worktree and use that directory for all subsequent commands and edits. Do not switch or reset a different worktree, move its local changes, or create another checkout when the target already exists.
+- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `v0.6.3`. An ordinary implementation, fix, documentation or refactor request inherits this target.
+- Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. Use the existing target checkout if present. Never reset another worktree, move its local changes or duplicate a checkout.
+- **Use the primary working directory for v0.6.3. Do not create a linked worktree for this version.** For ordinary development, if the target branch is not checked out and the primary checkout is clean on `main`, run `git switch --no-overwrite-ignore v0.6.3` there. When the version branch is an ancestor of local `main`, run `git merge --ff-only main` to pick up the integrated changes. Preserve any divergent commits. For an authorized local integration, switch the clean primary checkout back to `main` before merging and leave it on `main` afterwards.
 - In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
 - Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.
 - Sync direction is `main` into the active version branch. Version development goes back to `main` only as part of a user-authorized integration/release. An earlier merge or cleanup request does not authorize future development on `main`.
@@ -19,7 +20,7 @@
 
 ## Version branches and release flow
 
-- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z` by default. Work on the target version's branch by default. The explicitly selected v0.6.2 branch is `codex/v0.6.2/ga4-events`.
+- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z` by default. Work on the target version's branch by default. The explicitly selected v0.6.3 branch is `v0.6.3`.
 - Create temporary feature or fix branches from the target version branch when isolation is useful. Merge completed work into that version branch after its checks pass. Use the same version branch as the base for feature PRs.
 - Run the combined regression suite on the integrated version branch and record the acceptance results against its commit. Apply release fixes there and rerun the affected checks on the updated candidate.
 - During an explicitly authorized GitHub release, merge the accepted version branch into GitHub's `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
@@ -125,9 +126,10 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 
 ## Chorono MCP animation authoring
 
-For animation work, prefer the connected Chorono MCP tools so the result stays editable in the browser. Software implementation changes still use the normal repository workflow.
+For animation work, prefer the connected Chorono MCP tools in Chorono Desktop. From v0.6.3 the web editor has no MCP connection. Software implementation changes still use the normal repository workflow.
 
 - Start with `list_sessions`, `get_capabilities` and `chorono://scripting`. With multiple editors, choose a `sessionId` explicitly.
+- Read `get_scene` at the start of every scene request, including style suggestions and follow-ups. Compare stable IDs and fields only across verified reads of the same session and `documentEpoch`. Keep recommendations read-only and preserve manual edits and removals. Follow [the authoring skill](skills/chorono/SKILL.md).
 - Read `get_scene` before every source mutation. Pass its `revision` as `expectedRevision` and one-use `readToken` (five-minute lifetime). An outer `batch_actions` call authorizes all its sub-actions. Dry-run script plans return a new plan-bound `readToken` and revision for `apply_script_plan`. Reuse exact arguments and a stable `requestId` only for a transport retry; on source conflict read again and adapt to the current work.
 - Preserve unrelated objects and animations. Optional `scene.authoring` v1 separates creation, latest field writers and inherited copy content. Missing records mean unknown; actor labels do not grant overwrite permission. Do not write actor flags into animation parameters or replace the editor-managed ledger. Give new objects meaningful names and use their returned ids in subsequent calls.
 - Use explicit timeline ids for multiple animations. `scene.useTimeline(id)` controls Layer.key; Timeline.key always targets that timeline.
@@ -141,4 +143,4 @@ See [docs/tr/mcp.md](docs/tr/mcp.md) for installation, tool coverage and limits.
 
 Canonical distributable skills live in `skills/`; update them alongside MCP API/workflow changes. `packages/cli/skills` is generated by `npm run cli:build`; do not edit it directly. For installer changes, also run `npm run cli:test` and inspect/test the tarball from `npm run cli:pack`. The editor root stays private; publish only the CLI workspace when publication is explicitly requested. See [docs/tr/skills.md](docs/tr/skills.md).
 
-The CLI lifecycle is `chorono setup`, `start`, `doctor`, `stop`. Use `npm run chorono -- ...` from the source checkout. `setup` preserves existing checkouts/client entries; a stale client entry requires review. Never build or reinstall dependencies while its Next server runs. `start --background --json` is suitable for an agent; inspect `doctor --json` before authoring and connect through the browser's MCP control. Do not infer a connected editor merely from a healthy HTTP endpoint.
+The CLI lifecycle is `chorono setup`, `start`, `doctor`, `stop`. Use `npm run chorono -- ...` from the source checkout. `setup` preserves existing checkouts/client entries; a stale client entry requires review. Never build or reinstall dependencies while its Next server runs. `start --background --json` is suitable for an agent; pair explicitly in Electron with **MCP → Connect this editor**, then inspect `doctor --json` and `list_sessions` before authoring. Do not infer a connected editor merely from a healthy HTTP endpoint.

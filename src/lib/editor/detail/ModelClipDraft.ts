@@ -125,7 +125,7 @@ export class ModelClipDraft {
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
     // The draft owns both collections, including removal of their last entry.
-    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, ...previousModel } = this.owner.model3d!
+    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, boxShots: _previousShots, ...previousModel } = this.owner.model3d!
     const model = { ...previousModel, ...draft.layers[0].model3d!,
       ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }

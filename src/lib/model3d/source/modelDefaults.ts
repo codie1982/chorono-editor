@@ -2,6 +2,8 @@ import { assertNativeShapes } from '../modeling/creation/nativeShapeSource'
 import type { Layer } from '../../types'
 import { DEFAULT_TRANSFORM } from '../../defaults'
 import type { Model3DData } from '../types'
+import { boxShotPlan } from '../animation/boxShots'
+import { assertFootContacts } from '../rig/footContacts'
 import { assertModelContent } from '../content/modelContent'
 import { assertModelContentAnimation } from '../animation/ModelContentAnimation'
 import { assertModelingSource } from '../modeling/poly/primitiveSource'
@@ -14,8 +16,7 @@ import { assertModelSimulation } from '../simulation/modelSimulation'
 import { assertModelTextureSets } from '../texture/modelTextureSets'
 import { assertModelRigSkeletons } from '../rig/modelRigSkeletonSource'
 import { assertModelWires } from '../wiring/modelWireSource'
-/** Source box dimensions in composition pixels, independently of GPU surface resolution. */
-export const MAX_MODEL_BOX_SIDE = 4096
+export { MAX_MODEL_BOX_SIDE } from './modelBoxView'
 /** Fresh owned source defaults; camera points at the imported framing center. */
 export function modelDefaults(assetId = ''): Model3DData {
   return { version: 1, assetId, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1,
@@ -34,6 +35,7 @@ export function validateModel(data: Model3DData): void {
   if (data.rigSkeletons !== undefined) assertModelRigSkeletons(data.rigSkeletons)
   if (data.simulation) assertModelSimulation(data.simulation)
   if (data.boxView) assertModelBoxView(data.boxView)
+  if(data.boxShots!==undefined) boxShotPlan(data,data.boxShots)
   if (data.render) assertModelRenderSettings(data.render)
   if (data.renderEnvironment !== undefined) assertModelEnvironment(data.renderEnvironment)
   if (data.realtimeEngine !== undefined && data.realtimeEngine !== 'gpu-webgl2' && data.realtimeEngine !== 'gpu-webgpu-clustered')
@@ -42,6 +44,7 @@ export function validateModel(data: Model3DData): void {
   if (data.version >= 3) {
     if (!data.content) throw new Error('A v3/v4 model requires versioned content.')
     assertModelContent(data.content)
+    for(const i of Object.values(data.content.instances))if(i.rig?.ik.contacts)assertFootContacts(i.rig.ik.contacts,data)
     if (data.content.instances.primary.assetId !== data.assetId) throw new Error('Primary 3D asset mismatch.')
   } else if (data.content) throw new Error('3D content requires source version 3 or 4.')
   if (data.version >= 4) {
