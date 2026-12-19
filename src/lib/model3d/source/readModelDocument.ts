@@ -1,12 +1,14 @@
+import { modelLimits } from '../../resources/modelLimits'
 import { readImageHeader } from '../../asset/metadata/image/readImageHeader'
 
+/** Inline transport stays bounded independently of local desktop imports. */
 export const MAX_MODEL_BYTES = 16 * 1024 ** 2
 /** Parsed metadata only. JSON is borrowed during preparation, not stored in
  * runtime/undo. First slice accepts self-contained glTF 2 and GLB 2; unsupported
  * external resources/codecs fail before invoking native texture decoding. */
 export interface ModelDocument { json: Record<string, any>; binary?: Uint8Array; estimatedBytes: number; warnings: string[] }
 
-/** Decode an embedded resource after the whole encoded input passed the 16 MiB
+/** Decode an embedded resource after the whole encoded input passed the encoded
  * cap. Only base64 binary data is accepted; URLs never trigger hidden fetches. */
 function embedded(uri: unknown): Uint8Array {
   if (typeof uri !== 'string' || !/^data:[^,]*;base64,/.test(uri)) throw new Error('3D import requires embedded resources. Export GLB or embed glTF buffers/textures.')
@@ -45,7 +47,7 @@ export function readProjectModelDocument(buffer:ArrayBuffer):ModelDocument {
 
 /** Share all structural, hierarchy and texture checks between budgets. */
 function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
-  if (!buffer.byteLength || buffer.byteLength > MAX_MODEL_BYTES * (dense ? 4 : 1)) throw new Error(dense ? 'Optimize accepts up to 64 MiB.' : '3D input must be at most 16 MiB.')
+  if (!buffer.byteLength || buffer.byteLength > (dense ? MAX_MODEL_BYTES * 4 : modelLimits.input)) throw new Error(dense ? 'Optimize accepts up to 64 MiB.' : `3D input must be at most ${modelLimits.input / 1024 ** 2} MiB.`)
   const bytes = new Uint8Array(buffer), view = new DataView(buffer)
   let jsonBytes = bytes, binary: Uint8Array | undefined
   if (bytes.length >= 4 && view.getUint32(0, true) === 0x46546c67) {
@@ -96,13 +98,31 @@ function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
     meshInstances += mesh.primitives.length
   }
   if (meshInstances > 2048) throw new Error('3D draw-object count exceeds 2048.')
-  let estimate = buffer.byteLength * 3 + meshInstances * 4096, count = 0
+  // The streamed input is charged separately by BoundedBinaryReader.
+  // Binary GLB geometry stays in typed arrays. Charge two resident copies
+  // (CPU + GPU), including padding and interleaved stride. Sparse, missing or
+  // unsupported descriptors retain the worst-case expansion allowance.
+  const packed = !dense && modelLimits.large && !!binary && json.buffers?.length === 1 && json.buffers[0].uri === undefined
+  let estimate = (packed ? 0 : buffer.byteLength * 3) + meshInstances * 4096, count = 0
   for (const accessor of json.accessors ?? []) {
     if (!Number.isSafeInteger(accessor.count) || accessor.count < 0) throw new Error('Invalid 3D accessor count.')
     count += accessor.count
-    estimate += accessor.count * (dense ? 16 : 16 * 8) // includes expanded/sparse attributes and CPU/GPU copies
+    const width = new Map([['SCALAR', 1], ['VEC2', 2], ['VEC3', 3], ['VEC4', 4], ['MAT4', 16]]).get(accessor.type)
+    const bytes = new Map([[5120, 1], [5121, 1], [5122, 2], [5123, 2], [5125, 4], [5126, 4]]).get(accessor.componentType)
+    const view = packed && json.bufferViews?.[accessor.bufferView]
+    if (!view || accessor.sparse || !width || !bytes) {
+      estimate += accessor.count * (dense ? 16 : 128)
+    } else {
+      const stride = view.byteStride ?? width * bytes
+      const start = accessor.byteOffset ?? 0
+      if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(stride)
+        || stride < width * bytes || stride > 252 || stride % bytes
+        || start + (accessor.count ? stride * (accessor.count - 1) + width * bytes : 0) > view.byteLength)
+        throw new Error('Invalid 3D accessor range.')
+      estimate += 2 * Math.max(view.byteLength, accessor.count * stride)
+    }
   }
-  if (count > (dense ? 8_000_000 : 2_000_000)) throw new Error('3D accessor workload exceeds the first-slice limit.')
+  if (count > (dense ? 8_000_000 : modelLimits.elements)) throw new Error('3D accessor workload exceeds the first-slice limit.')
   const buffers: Uint8Array[] = (json.buffers ?? []).map((entry: any, id: number) => {
     const data = entry.uri ? embedded(entry.uri) : id === 0 ? binary : undefined
     if (!data || !Number.isSafeInteger(entry.byteLength) || entry.byteLength < 0 || data.length < entry.byteLength) throw new Error('Missing or truncated 3D buffer.')
@@ -122,7 +142,7 @@ function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
     estimate += header.width * header.height * 12 // bitmap + GPU + mip policy estimate
   }
   if (dense && estimate > 384 * 1024 ** 2) throw new Error('Optimize working estimate exceeds 384 MiB. Reduce textures separately.')
-  if (!dense && estimate > 96 * 1024 ** 2) throw new Error('3D decoded resource estimate exceeds 96 MiB.')
+  if (!dense && (!Number.isSafeInteger(estimate) || estimate > modelLimits.decoded)) throw new Error(`3D decoded resource estimate exceeds ${modelLimits.decoded / 1024 ** 2} MiB.`)
   const warnings = ['Imported hierarchy, materials and native clips are preserved. The default import shows the rest pose; enable part editing and choose a native clip in Edit content. Bone keys are not copied to the 2D Timeline.']
   return { json, binary, estimatedBytes: Math.max(estimate, 1024), warnings }
 }

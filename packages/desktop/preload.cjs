@@ -2,6 +2,19 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
+const memoryArg = process.argv.find(arg => arg.startsWith('--chorono-model-memory='))
+if (memoryArg) {
+  const [gib, mode] = memoryArg.split('=')[1].split(',')
+  let preference = mode
+  contextBridge.exposeInMainWorld('choronoModelMemory', {
+    gib: Number(gib), mode, preference: () => preference,
+    save: async value => {
+      const saved = await ipcRenderer.invoke('chorono:save-model-memory', value)
+      if (saved) preference = value
+      return saved
+    },
+  })
+}
 contextBridge.exposeInMainWorld('choronoDesktopEnvironment',
   process.argv.includes('--chorono-desktop-production') ? 'production' : 'test')
 contextBridge.exposeInMainWorld('choronoOpenUpdateSite', url => ipcRenderer.invoke('chorono:open-update-site', url))

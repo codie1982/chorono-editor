@@ -1,3 +1,5 @@
+import { modelLimits } from '../../resources/modelLimits'
+import { useEmbeddedModelImages } from './embeddedModelImages'
 import type { Asset } from '../../types'
 import { ResidentResourceCache, type ResourceLease } from '../../resources/residency'
 import { SharedPreparationQueue, editorMediaPreparation, cancelledJobError } from '../../resources/jobs'
@@ -6,7 +8,7 @@ import { BoundedBinaryReader } from '../../resources/io'
 import { assetSourcePool } from '../../asset/sources'
 import type { Model3DResource } from '../types'
 import { projectModelInput, projectModelPattern } from './ProjectModelSource'
-import { MAX_MODEL_BYTES, readModelDocument, readProjectModelDocument } from '../source/readModelDocument'
+import { readModelDocument, readProjectModelDocument } from '../source/readModelDocument'
 export type ModelLease = ResourceLease<Model3DResource>
 
 /** Detached last reservation attempt, in estimated bytes. No scene identifiers,
@@ -35,15 +37,15 @@ export class ModelBudgetError extends RangeError {
  * releasing reservations; late results are disposed rather than published. */
 export class ModelAssetService {
   private admission?: ModelAdmission
-  private readonly cache = new ResidentResourceCache<Model3DResource>({ category: 'derived', label: '3D model', maxBytes: 128 * 1024 ** 2, maxEntries: 8, budget: editorResourceBudget, dispose: resource => resource.dispose() })
+  private readonly cache = new ResidentResourceCache<Model3DResource>({ category: 'derived', label: '3D model', maxBytes: modelLimits.cache, maxEntries: modelLimits.instances, budget: editorResourceBudget, dispose: resource => resource.dispose() })
   // One dense folder model, sharing the global 512 MiB ledger and decoder
   // queue. It cannot increase the ordinary 128 MiB preview allowance.
   private readonly dense = new ResidentResourceCache<Model3DResource>({category:'derived',label:'Project GLB',
     maxBytes:384*1024**2,maxEntries:1,budget:editorResourceBudget,dispose:resource=>resource.dispose()})
   /** Dispatch by verified URI class, never by extension or display name. */
   private cacheFor(url:string) {return projectModelPattern.test(url)?this.dense:this.cache}
-  private readonly reader = new BoundedBinaryReader({ maxBytes: MAX_MODEL_BYTES, budget: editorResourceBudget })
-  private readonly queue = new SharedPreparationQueue<ModelLease>({ concurrency: 1, maxQueued: 32, executor: editorMediaPreparation, label: '3D model preparation', release: lease => lease.release(), discard: (key, lease) => { this.cacheFor(key).invalidate(key, lease.value); lease.release() } })
+  private readonly reader = new BoundedBinaryReader({ maxBytes: modelLimits.input, budget: editorResourceBudget })
+  private readonly queue = new SharedPreparationQueue<ModelLease>({ concurrency: 1, maxQueued: modelLimits.queue, executor: editorMediaPreparation, label: '3D model preparation', release: lease => lease.release(), discard: (key, lease) => { this.cacheFor(key).invalidate(key, lease.value); lease.release() } })
   private backend?: import('../render/ThreeModelBackend').ThreeModelBackend
   /** Acquire a source-specific pin; consumer abort does not cancel other pins.
    * Acquired resources cannot escape their consumer session's lifetime. */
@@ -94,15 +96,18 @@ export class ModelAssetService {
       const digest = await crypto.subtle.digest('SHA-256', input.buffer)
       if (signal.aborted) throw cancelledJobError()
       const revision = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+      if (url.startsWith('/api/model3d/library/') && url !== `/api/model3d/library/${revision}`)
+        throw new Error('Local GLB content differs from its SHA-256 identifier.')
       if(dense && url!=='chorono-model:'+revision)throw Error('Project GLB content changed.')
       ticket = await this.reserve(cache,document.estimatedBytes, signal)
       if (signal.aborted) throw cancelledJobError()
-      const [{ GLTFLoader }, { LoadingManager, Light }, backend] = await Promise.all([
+      const [{ GLTFLoader }, { LoadingManager, Light, Texture }, backend] = await Promise.all([
         import('three/addons/loaders/GLTFLoader.js'), import('three'), import('../render/ThreeModelBackend'),
       ])
       if (signal.aborted) throw cancelledJobError()
       const manager = new LoadingManager()
       let dependencyFailed = false
+      let imageError: unknown
       // GLTFLoader deliberately substitutes missing textures with null. Import
       // must report incomplete source instead of silently changing its look.
       manager.onError = () => { dependencyFailed = true }
@@ -118,6 +123,7 @@ export class ModelAssetService {
       // Observe every dependency so cancellation/failure retains correct ownership.
       loader.register(current => ({ name: 'CHORONO_content', beforeRoot: () => {
         parser = current
+        if (modelLimits.large) useEmbeddedModelImages(current, Texture, signal, reason => { dependencyFailed = true; imageError = reason })
         const original = current.getDependency.bind(current)
         current.getDependency = (type, index) => {
           const result = original(type, index)
@@ -138,6 +144,7 @@ export class ModelAssetService {
       while (pending.size) await Promise.allSettled(Array.from(pending))
       try {
         if (signal.aborted) throw cancelledJobError()
+        if (imageError instanceof Error) throw imageError
         if (dependencyFailed) throw new Error('3D texture or buffer failed to decode. Repair the embedded resource before importing.')
         // Use the explicit first-slice lights; imported cameras remain source-only.
         gltf.scene.traverse(object => { if (object instanceof Light) object.visible = false })

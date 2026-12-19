@@ -1,4 +1,5 @@
 'use client'
+import { modelLimits } from '@/lib/resources/modelLimits'
 import { useFaceExtrude } from './model3d/useFaceExtrude'
 import { meshTransferReason } from '@/lib/model3d/modeling/object-tools/transferMeshElements'
 import { usePolyEditTools } from './model3d/usePolyEditTools'
@@ -2638,7 +2639,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         weightPaint={weightTool}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) + (data.shapes?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
-        canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}
+        canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < modelLimits.instances}
         canAddSceneObject={!stale && (data.sceneObjects?.objects.length ?? 0) < 64}
         onAddCamera={(projection, camera) => {
           const id = `camera_${crypto.randomUUID().replaceAll('-', '')}`
@@ -2665,7 +2666,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           const resource = lookup(assetId)
           if (!resource?.inventory || resource.isExplicitEmptyScene) throw new Error('Choose a prepared 3D model.')
           const base = withModelContent(data, primary.inventory), id = `part_${crypto.randomUUID().replaceAll('-', '')}`
-          if (Object.keys(base.content!.instances).length >= 8) throw new Error('This scene already has eight model slots.')
+          if (Object.keys(base.content!.instances).length >= modelLimits.instances) throw new Error('This scene has reached its model slot limit.')
           const instance = contentInstance(assetId, resource.inventory, draft.scene.assets.find(asset => asset.id === assetId)?.name)
           instance.position.x = primary.isExplicitEmptyScene ? 0 : 1.5
           change({ ...base, content: { ...base.content!, instances: { ...base.content!.instances, [id]: instance } } })

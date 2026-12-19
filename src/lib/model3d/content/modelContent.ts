@@ -1,3 +1,4 @@
+import { modelLimits } from '@/lib/resources/modelLimits'
 import { assertImportedSkinSource } from '../modeling/organic/importedSkinSource'
 import { assertModelCharacterSource } from '../animation/modelCharacterPose'
 import { assertModelFaceSource } from '../face/modelFaceSource'
@@ -38,7 +39,7 @@ export function modelAssetIds(data?: Model3DData): string[] {
 export function assertModelContent(c: ModelContent): void {
   measureJson(c, { maxBytes: 4 * 1024 ** 2, maxChars: 4 * 1024 ** 2, maxNodes: 150000 })
   const entries = Object.entries(c?.instances ?? {})
-  if (c?.version !== 1 || !entries.length || entries.length > 8 || !c.instances.primary) throw new Error('3D content requires 1..8 instances including primary.')
+  if (c?.version !== 1 || !entries.length || entries.length > modelLimits.instances || !c.instances.primary) throw new Error(`3D content requires 1..${modelLimits.instances} instances including primary.`)
   for (const [id, i] of entries) {
     if (!safe.test(id) || !i || typeof i.assetId !== 'string' || !i.assetId || !/^[a-f0-9]{64}$/.test(i.revision) || typeof i.name !== 'string' || i.name.length > 120
       || i.visible !== undefined && typeof i.visible !== 'boolean'

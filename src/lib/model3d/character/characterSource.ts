@@ -1,3 +1,4 @@
+import { modelLimits } from '@/lib/resources/modelLimits'
 import type { ChronoScene, Track } from '../../types'
 import { emptyScene, nextKfId } from '../../defaults'
 import type { Model3DData } from '../types'
@@ -84,8 +85,8 @@ export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId
   const layer = scene.layers[0], model = layer?.model3d, content = model?.content
   const original = content?.instances[instanceId]
   if (!model || !content || !original) throw new Error('Select an imported character to duplicate.')
-  if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= 8)
-    throw new Error('This scene already has eight model slots or contains that instance ID.')
+  if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= modelLimits.instances)
+    throw new Error('This scene has reached its model slot limit or contains that instance ID.')
   const duplicate: ModelContentInstance = { ...structuredClone(original), name: `${original.name.slice(0, 113)} Copy`, frozen: false }
   const copied = structuredClone(characterTextureSets(model, instanceId, newId))
     .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))

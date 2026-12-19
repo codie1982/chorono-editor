@@ -2,6 +2,7 @@
 
 import ScrubInput from '@/components/inputs/ScrubInput'
 import type { DesktopProjectController } from '../useDesktopProjects'
+import { ModelMemorySettings } from './ModelMemorySettings'
 import { SettingsRow } from './SettingsRow'
 
 /** Shows the native project folder and the profile preferences for automatic
@@ -26,6 +27,7 @@ export function SettingsFiles({ projects }: { projects: DesktopProjectController
       }}>Show Project Folder</button>}
     </div>
     {projects.error && <p role="alert">{projects.error}</p>}
+    <ModelMemorySettings />
     <h4>Automatic backup</h4>
     <SettingsRow id="desktop-backup-enabled" label="Back up folder projects">
       <input id="desktop-backup-enabled" type="checkbox" checked={!!backupPreferences?.enabled} disabled={!backupPreferences}

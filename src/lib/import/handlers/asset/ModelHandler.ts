@@ -5,7 +5,8 @@ import { checkImportExecution, type ImportExecution } from '../../resources/Impo
 import { withImportSource } from '../../resources/importSources'
 import { BoundedBinaryReader } from '../../../resources/io'
 import { editorResourceBudget } from '../../../resources/budget'
-import { MAX_MODEL_BYTES, readModelDocument } from '../../../model3d/source/readModelDocument'
+import { modelLimits } from '../../../resources/modelLimits'
+import { readModelDocument } from '../../../model3d/source/readModelDocument'
 import { modelAssetService } from '../../../model3d/resources/ModelAssetService'
 import { newModelLayer } from '../../../model3d/source/modelDefaults'
 import type { Asset } from '../../../types'
@@ -16,12 +17,12 @@ import type { Asset } from '../../../types'
 export class ModelHandler extends BaseImportHandler {
   readonly kind = 'asset' as const
   readonly supportedFormats: ImportFormat[] = ['model/gltf-binary', 'model/gltf+json']
-  private readonly reader = new BoundedBinaryReader({ maxBytes: MAX_MODEL_BYTES, budget: editorResourceBudget })
+  private readonly reader = new BoundedBinaryReader({ maxBytes: modelLimits.input, budget: editorResourceBudget })
   /** Inspect bounded encoded bytes without native/GPU creation. Input leases
    * survive until metadata validation finishes and release on every failure. */
   private async inspect(file: File, execution?: ImportExecution) {
     checkImportExecution(execution)
-    if (file.size > MAX_MODEL_BYTES) throw new Error(`3D models must be at most 16 MiB. This file is ${(file.size / 1024 ** 2).toFixed(1)} MiB. Keep the original and select a smaller self-contained GLB for preview.`)
+    if (file.size > modelLimits.input) throw new Error(`3D models must be at most ${modelLimits.input / 1024 ** 2} MiB. This file is ${(file.size / 1024 ** 2).toFixed(1)} MiB. Keep the original and select a smaller self-contained GLB for preview.`)
     const input = await this.reader.readResponse(new Response(file.stream()), execution)
     try { checkImportExecution(execution); const info = readModelDocument(input.buffer); return { estimatedBytes: info.estimatedBytes, warnings: info.warnings, emptyScene: info.json.scenes?.[info.json.scene ?? 0]?.extras?.choronoEmptyScene === true } } finally { input.release() }
   }

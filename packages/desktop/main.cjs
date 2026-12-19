@@ -5,6 +5,7 @@ const { openAccountWindow } = require('./hub/account-window.cjs')
 const { registerProjects } = require('./project/ipc.cjs')
 const { registerRender } = require('./render/ipc.cjs')
 const { registerGameCheckpoints } = require('./game/checkpointIpc.cjs')
+const { readModelMemory, saveModelMemory } = require('./project/modelMemory.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
 const { DesktopCrashSpool, registerDesktopCrashes } = require('./diagnosticCrashes.cjs')
 const { normalizeUpdateSite } = require('./updateSite.cjs')
@@ -88,9 +89,11 @@ async function launchEditor() {
     app.setAsDefaultProtocolClient(scheme)
   }
   const crashes = installedProduction ? new DesktopCrashSpool(profile) : undefined
+  const { gib, mode } = await readModelMemory(profile)
+  const modelMemory = `${gib},${mode}`
   host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) { crashes?.record('desktop.host-error'); fail(error) }
-  })
+  }, modelMemory)
   host.connect(partition)
   await host.ready()
   if (quitting) return
@@ -104,6 +107,7 @@ async function launchEditor() {
       session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: join(__dirname, 'preload.cjs'),
       additionalArguments: [
+        `--chorono-model-memory=${modelMemory}`,
         installedProduction ? '--chorono-desktop-production' : '--chorono-desktop-test',
         installedProduction && process.env.CHORONO_ANALYTICS_DISABLED !== '1'
           ? '--chorono-analytics-production' : '--chorono-analytics-test',
@@ -127,6 +131,11 @@ async function launchEditor() {
   updateInstalling = updates.isInstalling
   const allowed = url => new URL(url).origin === host.origin
   const contents = editorWindow.webContents
+  ipcMain.handle('chorono:save-model-memory', (event, value) => {
+    const frame = event.senderFrame
+    if (event.sender !== contents || !frame || frame !== contents.mainFrame || !allowed(frame.url)) return false
+    return saveModelMemory(profile, gib, value)
+  })
   ipcMain.handle('chorono:open-update-site', async (event, value) => {
     const frame = event.senderFrame
     const url = normalizeUpdateSite(value)

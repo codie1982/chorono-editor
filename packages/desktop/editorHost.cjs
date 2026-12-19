@@ -25,7 +25,7 @@ function smokeRenderEnvironment(profile, port) {
  * MCP uses private state and a portable-project directory in the app profile.
  * Readiness rejects collisions and has a bounded timeout. Stop is idempotent.
  */
-function startEditorHost(resources, profile, onExit) {
+function startEditorHost(resources, profile, onExit, modelMemory = '0,standard') {
   const token = randomBytes(32).toString('hex')
   const proof = createHash('sha256').update(token).digest('hex')
   const lifetime = new AbortController()
@@ -33,6 +33,7 @@ function startEditorHost(resources, profile, onExit) {
     env: {
       ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP } : {}),
       NODE_ENV: 'production', HOSTNAME: local.hostname, PORT: local.port,
+      CHORONO_MODEL_MEMORY: modelMemory,
       CHORONO_DESKTOP_SESSION: token, CHORONO_DESKTOP_HOST: local.host,
       CHORONO_MCP_ENABLED: '1',
       CHORONO_MCP_STATE_DIR: join(profile, 'mcp'),
