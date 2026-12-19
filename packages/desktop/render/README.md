@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada db92626 sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 60e4ced sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `db92626` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `60e4ced` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -465,7 +465,11 @@ ve [MCP ile Script örnekleri](../../../skills/chorono/references/media-and-outp
 
 ### Diffuse GI v1 ve kontur geçmişi
 
-CPU Toon'da 2 SPP, yarıçapı 1 piksel olan tent filtresi ve pozitif geçmiş ağırlığı birlikte seçildiğinde motor, tek bir opak siluetin boşluğa açıldığı yerde üç ek görünürlük sorgusu yapar. Bu sorgular ışık hesaplamaz. O anki pozun kapladığı alan Clean, alfa, kontur ve dolaylı ışık katmanlarına aynı ölçekte uygulanır. Önceki poz yalnız kesirli mürekkep kapsamını etkiler. Kesişen kenarlar, maske ve yarı saydam yüzeyler bu alan düzeltmesinin dışındadır.
+CPU Toon'da 2 SPP, 1 px yarıçaplı tent filtresi ve pozitif geçmiş ağırlığı birlikte seçildiğinde motor, güncel üçgenin tek ve opak siluetini ekran düzlemine yansıtır. Kenarın iki yanını görünürlük ışınlarıyla doğrular. İki örnek, filtrenin kapladığı yüzey ve çizgi alanını paylaşır. Çizgi içe doğru uzanır. Eski projelerdeki görünümü korumak için pozitif genişlikte etkin bant `(1 + ceil(2 × widthPx)) / 2` pikseldir. Kapalı veya sıfır genişlikli kontur boya eklemez.
+
+Clean, alfa, seçim maskesi ve ışık güncel pozdan gelir. Önceki poz yalnız kesirli mürekkep kapsamını etkiler. Köşe, kesişen yüzey, derinlik ve normal çizgileri, maske veya yarı saydamlık tek bir sınırla açıklanamıyorsa motor önceki eşlenmiş örneklemeyi kullanır. Ek görünürlük sorguları ışık hesaplamaz.
+
+Paketli motoru doğrulamak için `CHORONO_TEST_VIDEO` değişkenini `build/integrated-render` dizinine ayarlayıp `npm test -- src/lib/model3d/render/analyticInk.native.test.ts` çalıştırın. Test, 45° şeridin hareketi ve çekim kesmesi boyunca alanı ve merkezi ölçer. Siyah konturu beyaza çevirirken alfa ile Clean katmanını karşılaştırır.
 
 Eski iki örnekli geçici geçmişi kullanmayın. Yarım kalan çekim kendi başlangıcından yeniden hesaplanır. Bağımsız kareler, sıfır ağırlık ve GPU aynı davranışı korur. Sahne biçimi, MCP ve Script ayarları değişmez. Hareket testi için Render deposunda `node --import tsx scripts/check-gi-motion.ts --paired` çalıştırın.
 
