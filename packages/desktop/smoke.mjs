@@ -10047,6 +10047,7 @@ export async function smoke(exercise) {
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
     if (process.argv.includes('--modeling-interactions')) {
+      const { exerciseModelingInteractions } = await import('./modeling-interactions-smoke.mjs')
       await exerciseModelingInteractions(page, {
         resize: (width, height) => resizeWindow(application, page, width, height),
         createModel: () => createNamedScene(page, 'Modeling interactions'),

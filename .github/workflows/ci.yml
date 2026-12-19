@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
   push:
-    branches: [main, 'codex/editor-v*', 'codex/v*/**']
+    branches: [main, 'v0.6.3', 'codex/editor-v*', 'codex/v*/**']
   workflow_dispatch:
     inputs:
       verify_live_update:
@@ -93,6 +93,10 @@ jobs:
 
       - name: Build MCP server
         run: npm run mcp:build
+      - name: Verify the MCP contract and packaged scenario inventory
+        run: |
+          node scripts/mcp-catalog-check.mjs . artifacts/validation/mcp
+          node scripts/qa/v063-regression.mjs --list
 
       - name: Build editor
         run: time npm run build
