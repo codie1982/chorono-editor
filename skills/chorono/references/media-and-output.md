@@ -672,6 +672,22 @@ scene.render.capabilities({
 })
 ```
 
+For local CPU Toon PNG, add the following complete optional `settings.toonFinish`
+object to the saved settings before preflight. The finish is frozen for each job.
+
+```js
+{ version:1, look:"authored", shadowWidthPx:1.5, outline:true,
+  normalBlend:0, terminator:false, giSamples:8, denoise:0.8,
+  giHistory:0, compactBeauty:false }
+```
+
+Use 1–2 output pixels for the shadow transition. The `studio` look overrides
+face controls and key shadows for this job. Denoising only runs with `gi`.
+Omit `toonGI` when using Diffuse GI. Temporal GI also requires `history`.
+Changing to GPU clears CPU finish and stroke history. The local CPU finish
+is unavailable on Render Server. For explicit face keys use the authored
+directional key ID. The frozen capture resolves it to a native light ID.
+
 After preflight use `scene.render.start` with the same request in a fresh
 script. A cut, including one with the same camera, starts empty history.
 Depth tolerance 0.01 means 1%. Omit history for independent frames. Choose

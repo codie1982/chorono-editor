@@ -23,9 +23,10 @@ standart GLB ve GPU farklarını açıklar.
 sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explorer’da
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
-WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada e89cbdd sürümünün WebGL bağlamını ve temizleme rengini
-uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
+WebGL2 Toon Material ve Ramp şeffaflığı destekler. Motorun `SceneViewport`
+kurucusu yalnızca istenen çekim için alfa bağlamını açar. Çekim sonunda
+zemin ve temizleme rengi geri yüklenir. `transparentToon.mjs` kaynak kodunu
+değiştirmeden paketler. Revizyon eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
 Render yakalamasında sahne kamerası, içe aktarılan modeldeki kameralardan
@@ -165,7 +166,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `e89cbdd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `0e6fdcd` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -527,3 +528,31 @@ These host policies have no timeline, Wire, FX, State Machine or Player
 property. Existing sequence playback provides a lightweight view without
 substituting low-resolution geometry in the final capture. For automation
 use the read-only MCP and QuickJS preflight described in the authoring skill.
+
+## v0.6.3 · Toon çekiminde cihaz ve çıktı seçimi
+
+E10 deneyleri için kullanılan özel parametre dosyaları yalnızca geçmiş
+ölçümlerin parçasıdır. Kaydedilen ayarlar `ModelRenderSettings` içindedir.
+Yerel CPU işinde **3D → Render → Toon finish** açın. Önce **Use scene
+settings** ile bir kare deneyin. Sahneyi kaydedip yeniden açın ve **Render**
+içinde aynı kamerayı ve katmanları seçin. **Export** aşamasında yeni bir
+katman hesaplanmaz. 3D çalışma alanının canlı önizlemesi, CPU çıktısındaki
+yüz gölgesi veya kenar geçmişinin kabul görüntüsü olarak kullanılamaz.
+
+| Seçim | Etkin olduğu yol | Sınır |
+| --- | --- | --- |
+| `toonFinish` v1 | Yerel Desktop CPU Toon, PNG | En az 2 SPP, en çok 4.194.304 piksel. `shadowWidthPx` 1–2. **Soft cel studio** yüz maskesi ve ana ışık gölgesini bu işte değiştirir. |
+| `history` v1 | Sıralı yerel CPU Toon | Kesimlerde sıfırlanır. `giHistory` ayrıca Diffuse GI ve denoise ister. |
+| `gi` v1 | CPU Toon veya PBR | 1–4 sekme. Sunucuda PBR `toonCap` 0,15. `toonGI` ile birlikte gönderilmez. |
+| `toonGI` | CPU Toon, desteklenen WebGL2 profilleri | Sunucu yalnız Eco, Balanced, High kabul eder. Reference yalnız yerel CPU içindir. |
+| Şeffaf zemin | CPU veya uyumlu WebGL2 Toon yakalaması | WebGL bağlamı alfa sağlamazsa CPU seçin. WebGPU profilinde bu seçenek yok. |
+| `pointTracks` v1 | CPU Render Server | Sunucu desteğini önce sorgulayın. Tek bir GLB'de örnekler dünya koordinatında metre ve doğrusal şiddettir. |
+
+**MCP** için `start_model3d_render` ile `checkOnly:true` kullanın. **QuickJS**
+için `scene.render.capabilities` ile başlayın. Her ikisinde de gerçek katman
+ve kamera kimliğini, tam ayarları ve katman listesini verin. Kabul sonrası
+yeni bir çağrıda işi başlatın. Uygulama kuyruk kimliğini ve kareleri proje
+içinde yönetir. Web sürümünde yerel Desktop MCP bağlantısı bulunmaz.
+[Çalışma örneği ve kanal kapsamı](../../../skills/chorono/references/media-and-output.md)
+ile [ayar doğrulaması](../../../src/lib/model3d/renderSettings/toonFinish.ts)
+aynı alan adlarını kullanır.
