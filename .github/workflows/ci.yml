@@ -97,7 +97,7 @@ jobs:
         run: |
           node scripts/mcp-catalog-check.mjs . artifacts/validation/mcp
           node scripts/qa/v063-regression.mjs --list
-          node --test scripts/qa/v063-production-summary.test.mjs
+          node --test scripts/qa/v063-production-summary.test.mjs scripts/qa/ink-crossings.test.mjs
 
       - name: Build editor
         run: time npm run build
