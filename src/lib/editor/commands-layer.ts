@@ -138,45 +138,35 @@ export function makeMoveLayerCmd(
 // index). The caller is responsible for computing where the layer should land —
 // LayerPanel does this off its tree-walked render order.
 
+/** Legacy entry for callers without a scene at construction time. Resolve the
+ * absolute insertion slot against the scene at execution. Each dispatch owns
+ * one command instance. Its inverse belongs to the latest successful move
+ * and is cleared before every retry, including missing layers and rejected
+ * camera parents. Neither execution nor undo mutates its input scene. */
 export function makeMoveLayerToCmd(
-  layerId:     string,
+  layerId: string,
   newParentId: string | undefined,
-  toIndex:     number,
+  toIndex: number,
 ): EditorCommand {
+  let move: EditorCommand | null = null
   return {
     label: 'Move Layer', analyticsCommand: 'move_layer',
-    execute(scene: ChronoScene): ChronoScene {
-      const fromIdx = scene.layers.findIndex(l => l.id === layerId)
-      if (fromIdx < 0) return scene
-      const layer = scene.layers[fromIdx]
-      const without = [...scene.layers.slice(0, fromIdx), ...scene.layers.slice(fromIdx + 1)]
-      // Clamp the destination to the new array length (removing the element
-      // shrinks it; if toIndex was past `fromIdx`, shift down by 1).
-      const adjusted = toIndex > fromIdx ? toIndex - 1 : toIndex
-      const clamped  = Math.max(0, Math.min(without.length, adjusted))
-      const reparented: Layer = { ...layer, parentId: newParentId }
-      const next = [...without.slice(0, clamped), reparented, ...without.slice(clamped)]
-      return { ...scene, layers: next }
+    execute(scene) {
+      move = null
+      const command = makeMoveLayerToCmdWithSnapshot(scene, layerId, newParentId, toIndex)
+      if (!command) return scene
+      const next = command.execute(scene)
+      move = command
+      return next
     },
-    undo(scene: ChronoScene): ChronoScene {
-      // We can't reconstruct the exact prior state from just the params here,
-      // so capture the layer's prior shape at execute-time would be cleaner.
-      // For the common drag-drop case the user can simply Cmd+Z and drag it
-      // back; for stricter undo we'd need a snapshot ref. Keep this minimal.
-      // → Provide a best-effort: remove from current position and restore via
-      //   re-finding the layer by id, then reverting parentId.
-      // (A more rigorous implementation would close over prevLayer + fromIdx
-      //  captured outside execute. We do that below in the factory variant.)
-      return scene
-    },
+    undo: scene => move?.undo(scene) ?? scene,
   }
 }
 
-/**
- * Snapshot-aware variant — captures previous parentId AND array index at
- * call time so undo restores the exact prior state. Prefer this over the
- * stateless `makeMoveLayerToCmd` for production drag-drop interactions.
- */
+/** Capture the source parent and absolute slot before a drag. Return null for
+ * a missing layer and reject parenting a 2.5D camera in either direction.
+ * The insertion index refers to the array before removal. Undo restores the
+ * captured layer and placement without rewriting the surrounding layers. */
 export function makeMoveLayerToCmdWithSnapshot(
   scene:       ChronoScene,
   layerId:     string,
