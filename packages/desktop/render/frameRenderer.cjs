@@ -91,10 +91,11 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
       toonGI = await vendor.bakeToonGI(binary, root, 0, signal)
       signal.throwIfAborted()
     }
-    const assets = await Promise.all(prepared.scene.assets.map(async asset => ({ ...asset, bytes: await vendor.verifyRef(root, asset) })))
+    const assets = prepared.scene.assets
     const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets, toonGI,
       cameraIds: scene.cameraIds, cameraNames: scene.cameraNames, nodeNames: scene.nodeNames }
-    const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]))
+    const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+      asset => vendor.verifyRef(root, asset))
     if(transparentToon&&!backend?.transparentToon)throw Error('GPU transparency unavailable in this runtime. Choose CPU · Embree.')
     vendor.checkPNG(png, settings.width, settings.height)
     await writeFile(frame + '.tmp', png)

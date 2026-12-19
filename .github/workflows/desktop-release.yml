@@ -51,11 +51,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Check out the pinned Render source
-        if: inputs.mode == 'signed' && runner.os == 'macOS'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: codie1982/chorono-render
-          ref: 3bf6206c88ddac64d2cafbfe3119709cd2cd5c90
+          ref: e89cbdd42247a72856e04b575e0cf5d1e329ad68
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: release-render
           persist-credentials: false
@@ -63,20 +62,18 @@ jobs:
         with:
           node-version: '24'
       - name: Prepare the native checkout
-        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: |
           mv release-render "$RUNNER_TEMP/release-render"
           printf 'CHORONO_RENDER_CHECKOUT=%s/release-render\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install editor dependencies
         run: npm ci
       - name: Install Render dependencies
-        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: npm ci --prefix "$CHORONO_RENDER_CHECKOUT"
       - name: Set the requested desktop version
         run: node packages/desktop/updates/prepareRelease.mjs version "$RELEASE_CHANNEL" "$RELEASE_VERSION" "$RELEASE_TARGET"
       - name: Build and test the native renderer
-        if: inputs.mode == 'signed' && runner.os == 'macOS'
         run: |
+          npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
           cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
           ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" -C Release --output-on-failure

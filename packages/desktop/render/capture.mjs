@@ -23,7 +23,7 @@ try {
     }
     viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'), settings.transparentToon === true)
     if (!viewport.gpuAvailable()) throw new Error('Hardware GPU rendering is unavailable.')
-    await viewport.load(source)
+    await viewport.load(source, undefined, id => api.asset(id))
     viewport.setRatio(settings.width, settings.height)
     if (environment) viewport.setHDR(hdr, environment)
     await viewport.setRenderer(settings.renderer, 'image')

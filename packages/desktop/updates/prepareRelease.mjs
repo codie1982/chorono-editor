@@ -35,7 +35,7 @@ if (command === 'version') {
   const { size } = await stat(filename)
   if (size <= 0 || size > 4 * 1024 ** 3) throw new Error('Package size exceeds CMS upload policy.')
   if (command === 'manifest') {
-    if (process.env.CHORONO_REVIEW_RENDER_RUNTIME) throw new Error('Review packages cannot be signed for CMS.')
+    if (process.env.CHORONO_REVIEW_RENDER_RUNTIME || process.env.RELEASE_MODE === 'review') throw new Error('Review packages cannot be signed for CMS.')
     if (platform[3]) verifyMacBundle(join(output, platform[3], 'Chorono Editor.app'))
     await writeManifest(filename, size)
   } else if (process.env.GITHUB_OUTPUT) {

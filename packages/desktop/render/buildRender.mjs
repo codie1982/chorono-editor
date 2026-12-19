@@ -10,7 +10,7 @@ import toolPaths from './toolPaths.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const run = promisify(execFile)
-const renderRevision = '3bf6206'
+import { renderRevision } from './revision.mjs'
 
 /** Bundle pinned Render workers, native executables and the local encoder.
  * Builds consume dependencies compiled on the same OS and CPU as Electron. */
@@ -21,7 +21,7 @@ export async function buildIntegratedRender(editorRoot) {
   const { version } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
   const { stdout: revision } = await run('git', ['rev-parse', 'HEAD'], { cwd: source })
   const { stdout: changes } = await run('git', ['status', '--porcelain'], { cwd: source })
-  if (changes.trim() || !revision.startsWith(renderRevision)) throw new Error(`Use the clean Chorono Render checkout at ${renderRevision}.`)
+  if (changes.trim() || revision.trim() !== renderRevision) throw new Error(`Use the clean Chorono Render checkout at ${renderRevision}.`)
   await rm(output, { recursive: true, force: true })
   await mkdir(output, { recursive: true })
   await build({

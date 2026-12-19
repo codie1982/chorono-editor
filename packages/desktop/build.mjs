@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { Arch, build, Platform } from 'electron-builder'
 import { retainLatestDesktopBuild } from './desktopBuildRetention.mjs'
 import { buildIntegratedRender } from './render/buildRender.mjs'
+import { verifyRenderRevision } from './render/revision.mjs'
 import { verifyRenderBridge } from './render/verifyRuntime.mjs'
 import { prepareStandaloneResources } from './standaloneResources.mjs'
 import { buildUpdateResources } from './updates/buildResources.mjs'
@@ -78,10 +79,11 @@ async function packageInto(output, target = releaseTargets['darwin-arm64'], rele
   })
   const reviewRender = process.env.CHORONO_REVIEW_RENDER_RUNTIME
   const packagedRender = process.env.CHORONO_PACKAGED_RENDER_RUNTIME
-  if (reviewRender && (signed || updateResources.files.length)) throw new Error('Review runtimes cannot produce update-enabled packages.')
+  if ((reviewRender || process.env.RELEASE_MODE === 'review') && (signed || updateResources.files.length)) throw new Error('Review runtimes cannot produce update-enabled packages.')
   if (packagedRender && platform === Platform.MAC) throw new Error('Developer ID packages must build the pinned Render source.')
   const suppliedRender = packagedRender ?? reviewRender
   const render = suppliedRender ? resolve(suppliedRender) : await buildIntegratedRender(root)
+  await verifyRenderRevision(render)
   await verifyRenderBridge(render)
   const server = await prepareStandaloneResources(root)
 
@@ -98,7 +100,11 @@ async function packageInto(output, target = releaseTargets['darwin-arm64'], rele
       // Release builds keep the packager's normal download and verification.
       ...(reviewRender && !release ? { electronDist: join(dirname(require.resolve('electron/package.json')), 'dist') } : {}),
       directories: { output },
-      afterPack: ({ appOutDir, packager }) => verifyRenderBridge(join(packager.getResourcesDir(appOutDir), 'chorono-render')),
+      afterPack: async ({ appOutDir, packager }) => {
+        const runtime = join(packager.getResourcesDir(appOutDir), 'chorono-render')
+        await verifyRenderRevision(runtime)
+        await verifyRenderBridge(runtime)
+      },
       files: [
         { from: join(root, 'src/lib/resources'), to: 'project', filter: ['modelProfiles.cjs'] },
         'main.cjs', 'editorHost.cjs', 'diagnosticCrashes.cjs', 'updateSite.cjs', 'preload.cjs',

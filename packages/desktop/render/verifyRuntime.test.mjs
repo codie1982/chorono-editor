@@ -26,3 +26,18 @@ for (const fixture of ['missing', 'empty', 'directory', 'stale', 'present']) {
     } else await assert.rejects(verifyRenderBridge(root), /renderVendor\.cjs/)
   })
 }
+
+test('desktop targets share the exact renderer revision and reject stale installations', async t => {
+  const { readFile } = await import('node:fs/promises')
+  const { verifyRenderRevision, renderRevision } = await import('./revision.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'render-revision-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = join(root, 'revision.txt')
+  await writeFile(file, renderRevision.slice(0, 7))
+  await assert.rejects(verifyRenderRevision(root), /Rebuild/)
+  await writeFile(file, renderRevision + '\n')
+  await verifyRenderRevision(root)
+  const workflow = await readFile(new URL('../../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8')
+  assert.ok(workflow.includes('ref: ' + renderRevision))
+  assert.doesNotMatch(workflow.slice(workflow.indexOf('Check out the pinned'),workflow.indexOf('Restore the verified')), /if: inputs.mode/)
+})
