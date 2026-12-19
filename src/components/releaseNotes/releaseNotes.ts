@@ -1,11 +1,11 @@
 import { documentationUrl } from '@/components/help/documentation'
 
-/** Manual preview stays available on both platforms. Release owners set
- * published only after verifying both URLs against the published tag. */
+/** Keep the announcement pinned to the matching app version. Verify the
+ * release and Turkish notes links before distributing the production build. */
 const releaseVersion = '0.6.3'
 export const featuredReleaseNotes = {
   version: releaseVersion,
-  published: false,
+  published: true,
   title: 'Work across 2D, 3D and Texture in one folder project',
   url: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/releases/tag/v${releaseVersion}`)),
   turkishUrl: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/blob/v${releaseVersion}/docs/tr/releases/v${releaseVersion}.md`)),

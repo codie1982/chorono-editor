@@ -115,6 +115,13 @@ storybook-static/
 # Documentation Markdown stays local, including documentation README files.
 /docs/**/*.md
 !/docs/tr/plans/v0.6.10-master-plan.md
+!/docs/tr/plans/v0.6.3-editor-home-acceptance.md
+!/docs/tr/plans/v0.6.3-round2-a-acceptance.md
+!/docs/tr/plans/v0.6.3-round2-acceptance.md
+!/docs/tr/plans/v0.6.3-round3-acceptance.md
+!/docs/tr/plans/v0.6.3-round3-mcp-kullanici-testleri.md
+!/docs/tr/model3d-box-view.md
+!/docs/tr/releases/v0.6.3.md
 # Executable documentation examples are required by the MCP regression tests.
 !/docs/en/scripting.md
 !/docs/tr/scripting.md

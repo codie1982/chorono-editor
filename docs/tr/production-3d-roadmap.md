@@ -4,6 +4,59 @@
 ile sunucuda render](server-render.md) seçeneği, SSE ilerlemesi, kare indirme
 ve kullanıcının son işlerine yeniden bağlanma eklendi.
 
+**17 Aralık 2026 · [E1 · Proje düzeni](plans/v0.6.3-round4-acceptance.md#e1).**
+3D proje sahnesinin klasörleri ve kaynakları Project ağacından ve MCP üzerinden yönetilir. Kaldırma önizlemesi 2D kutulardaki ortak model ve doku kullanımlarını gösterir.
+
+**17 Aralık 2026 · [D3 · Ada](plans/v0.6.3-round4-acceptance.md#d3).**
+Ada pilotunda kaynak materyalin dokusu ve Toon bantları düzenlendi. CPU Beauty ve Alpha çıktısı aynı 192 karelik dizide 2D kutuya bağlandı. 27 kanallı mevcut hareket korunuyor. Yeni rig ve hareket üretimi bu aşamaya dahil değil.
+
+**17 Aralık 2026 · [D2 katman çıktısı](plans/v0.6.3-round4-acceptance.md#d2).**
+3D Modeling → Export içinden hazır render, seçili katman veya görünür
+katmanlar seçilir. Delivery bölümünde tek kare, PNG klasörü veya ZIP
+ve video sunulur. MP4 ve MOV için H.264/H.265, WebM için VP9 kullanılabilir.
+Sesli kompozisyon 2D'de teslim edilir. [MCP seçimi](model3d-mcp-render.md).
+
+**17 Aralık 2026 · [D1 kutu dizisi](plans/v0.6.3-round4-acceptance.md#d1).**
+Use Sequence ile kamera sırası ve uyumlu kapsam kanalı 2D kutuya
+bağlanır. [MCP ve QuickJS](model3d-mcp-render.md) aynı doğrulamayı
+kullanır. Canlı önizlemeye dönüş 3D sahnenin etkin kamerasını korur.
+
+**17 Aralık 2026 · [C2 yerel mesh UV](plans/v0.6.3-round4-acceptance.md#c2)
+ve [C3 malzeme çıkışı](plans/v0.6.3-round4-acceptance.md#c3).** Dikiş,
+pin, LSCM ve Relax ile malzeme slotu, grafik ve CPU Toon ayarları
+MCP ve Script'e açıldı. Ada'nın özgün Unlit görünümü korunur.
+Cartoon Film için Material Output ile CPU / Toon seçilir.
+
+**17 Aralık 2026 · [C1 şeffaf CPU çıktısı](plans/v0.6.3-round4-acceptance.md#c1).**
+[Render Layers ve katmanlı Export](plans/v0.6.3-master-plan.md#render-katmanlari)
+ile kamera, kapsam ve temel kanallar iş öncesinde seçilir. Çıktı
+sonradan klip olarak düzenlenebilir. [MCP ve Script](model3d-mcp-render.md)
+aynı kuyruktaki işleri kullanır. İleri motor kanalları E3 kapsamındadır.
+
+**16 Aralık 2026 · [B2 model değişimi](plans/v0.6.3-round4-acceptance.md#b2).**
+[Detay taslağını ayrı kaydetme](item-detail-editor.md), arayüzden ve
+MCP üzerinden aynı kimlikle model yenileme, iptal, bellek reddi ve
+yeniden açılış geçti. 128 MiB sınırında iki Ada modeli arasında geçişin
+en yüksek önbellek tahmini 88,8 MiB oldu. Editor’ın WebGL2 ilk karesi,
+iptali ve yeniden başlatması geçti. Bağımsız CLI düzeltmesinin dağıtımı
+[RES63 altında](plans/v0.6.3-master-plan.md#res63) açık.
+
+**16 Aralık 2026 · [B1 proje ve varlıklar](plans/v0.6.3-round4-acceptance.md#b1).**
+MCP ile bağımsız 3D belge seçimi, açık taslağın korunması ve GLB kaynağının
+kimliği korunarak yenilenmesi paketli Desktop’ta geçti. Ortak dokunun
+malzeme bağı bellek içi sahnede sınandı. Rigli yüzde Toon görünümü C3’te ele alınacak.
+
+**15 Aralık 2026 · v0.6.3.** [3D Preview](model3d-box-view.md) 2D katmanda
+görünüm, kamera ve çıktı seçimini yönetir. Kamera seçimi modelin render
+boyutunu kullanır. Perspektife dönmek kutunun önceki serbest ölçüsünü getirir.
+Gerçek cihaz kontrolleri [üçüncü tur kabul kaydında](plans/v0.6.3-round3-acceptance.md) izlenir.
+
+**14 Aralık 2026 · v0.6.3 masaüstü.** Yeni 3D sahne, açık projenin altına
+eklenir. İlk belge 3D olduğunda boş uyumluluk tuvali 2D galerisinde görünmez.
+GLB ve glTF içe aktarma, editör kaynağını açma işleminden ayrıdır. UV regresyonu
+nokta düzenleyicisiyle atlas seçimini bağımsız olarak denetler.
+[Kabul kaydı](plans/v0.6.3-editor-home-acceptance.md)
+
 **5 Aralık 2026 · IK / Rig ve Animation çalışma alanları.** **IK / Rig**,
 seçili modelde iskelet, ağırlık ve poz/yüz kurulumunu açar. **Animation**,
 sahnenin kliplerini ve kayıtlı rig kontrollerini gösterir.
@@ -116,6 +169,11 @@ kamera/ışık ve özel 3D timeline altyapıları bulundu; bu ana plana eklenmel
 tam ürün kabulü sayılmaz. 3D4/Q0, kod ve tarihli test/görsel kanıtlarını
 eşleyerek 3D0–3D3'ün durumunu ve gereken açıkları kaydeder; var olan
 uygulamalar yeniden yazılmaz.
+
+v0.6.3’te [Window → 3D Preview](model3d-box-view.md) paneli 2D içindeki
+3D katmanın görüntü kaynağını yönetir. Kamera seçiminde render çözünürlüğü,
+medya seçiminde kaynağın piksel ölçüsü kutuyu kilitler. Serbest görünüme
+dönüşte önceki ölçü geri gelir. Kamera ve ışık düzenleme 3D alanda kalır.
 
 25 Kasım kaynak incelemesinde yerel 3D detay editörü, parametrik primitive,
 alt nesne seçimi, gömülü glTF/GLB, temel PBR, özel 3D timeline ve yerel
