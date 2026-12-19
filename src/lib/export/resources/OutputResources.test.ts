@@ -57,3 +57,19 @@ describe('bounded output ownership',()=>{
     expect(()=>owner.own(1,()=>1,()=>{})).toThrow('disposed')
   })
 })
+
+it('cancels the complete pending batch and accepts fresh work after settlement', async () => {
+  const owner = new OutputResources({ concurrency: 1, maxQueued: 1 })
+  const started = gate<void>(), finish = gate<void>(), queued = vi.fn()
+  const first = owner.run(async () => { started.resolve(); await finish.promise })
+  await started.promise
+  const second = owner.run(queued)
+  const settled = Promise.allSettled([first, second])
+  owner.cancelPending()
+  finish.resolve()
+  expect((await settled).map(row => row.status)).toEqual(['rejected', 'rejected'])
+  expect(queued).not.toHaveBeenCalled()
+  const next = await owner.run(async () => 1)
+  next.release()
+  owner.dispose()
+})

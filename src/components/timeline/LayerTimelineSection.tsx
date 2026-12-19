@@ -1,5 +1,5 @@
 'use client'
-import { modifierParameterChannel, modifierParameterChannels } from '@/lib/modifiers/parameterAnimation'
+import { modifierParameterChannel } from '@/lib/modifiers/parameterAnimation'
 import { splinePointTrackLabel } from '@/lib/spline/animation/pointPosition'
 import { handleLayerTreeKey } from '@/components/layerHierarchy/LayerTreeKeyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'

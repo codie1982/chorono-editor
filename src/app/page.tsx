@@ -271,9 +271,6 @@ import { prepareCloneForest } from '@/lib/editor/commands-clone-forest'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { makeBakeRepeaterCmd } from '@/lib/editor/commands-repeater'
 import { defaultCloneAlignOptions } from '@/lib/clone/CloneAlign'
-import {
-  newSplineBoundaryMesh2DLayer,
-} from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
 import { targetsLayer } from '@/lib/timeline/TrackTargetParser'
 // ── Mode system bootstrap ─────────────────────────────────────────────────────
 import '@/lib/modes/bootstrap'
@@ -388,8 +385,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
   const acknowledgeHelperPlacement = useCallback((request: HelperPlacementRequest) =>
     setHelperPlacementRequest(pending => pending === request ? undefined : pending), [])
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>()
-  const [linkPanelTarget, setLinkPanelTarget] = useState<{ layerId: string; document: AbortSignal }>()
-  const acknowledgeLinkPanel = useCallback(() => setLinkPanelTarget(undefined), [])
   const openDesktopSettings = useCallback((section: SettingsSectionId = 'general') => setSettingsSection(section), [])
   const closeDesktopSettings = useCallback(() => setSettingsSection(undefined), [])
   const [desktopMotionPath, setDesktopMotionPath] = useState(true)
@@ -1440,7 +1435,7 @@ function BuilderWorkspace({ session, resuming, onResume }: {
    * dedicated insertion workflow. Native shapes exit runtime Preview/playback
    * without modifying existing source and return true to keep the palette open.
    * Shape gestures own insertion/undo; choosing a tool alone writes no history. */
-  const addLayer = useCallback((kind: string, origin?: { x: number; y: number }, followerId?: string) => {
+  const addLayer = useCallback((kind: string, _origin?: { x: number; y: number }, followerId?: string) => {
     if (editor.isTransactionActive()) return
     if (kind === 'empty3dScene') { void importAnyFile(createEmptyModelFile()); return }
     const helperKind = helperKindForAddItem(kind)
@@ -1544,20 +1539,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       dispatchCommand(plan.command); selectLayer(plan.layerId); splineEdit.clear(); openSplineTools()
     } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Geometry conversion failed') }
   }, [editor, isolatedSelectedIds, selectedLayerId, dispatchCommand, selectLayer, splineEdit.clear, openSplineTools, isPlaying, manualPreview, detail.session])
-
-  /** Create a separate, source-linked Mesh2D from the selected closed spline. */
-  const createMesh2DFromSpline = useCallback(() => {
-    const source = scene.layers.find(layer => layer.id === selectedLayerId)
-    if (source?.type !== 'spline' || !source.spline) return
-    try {
-      const mesh = newSplineBoundaryMesh2DLayer(source)
-      dispatchCommand(makeAddLayerCmd(mesh))
-      selectLayer(mesh.id)
-      toast.success(`Created "${mesh.name}" — source spline was preserved`)
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Spline could not be converted to Mesh2D')
-    }
-  }, [scene.layers, selectedLayerId, dispatchCommand, selectLayer])
 
   /** Bind the picked path and seed only the active timeline's empty channel. */
   const assignMotionPathToLayer = useCallback((targetLayerId: string, pathLayerId: string) => {
@@ -3224,8 +3205,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
     ...(graphicsOpen && !detail.session && !welcome.isOpen && selectedLayer && supportsPivotLink(selectedLayer) ? [{
       id: 'animation' as const, content: <button type="button" className="desktop-project-button" onClick={() => {
         closeDesktopSettings()
-        setLinkPanelTarget({ layerId: selectedLayer.id, document: importDocument })
-        revealSettingsPanel('properties')
+        openRig()
+        setRigSection('bones')
       }}>Open Link &amp; IK for Selection</button>,
     }] : []),
     ...(!welcome.isOpen && !detail.session && desktopMode === 'texture' ? settingsTextureSections(textureViewSettings) : []),

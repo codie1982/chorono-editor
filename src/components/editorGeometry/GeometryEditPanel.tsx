@@ -212,8 +212,6 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
       ? resolveLayerWorldMatrix(layer, scene, props.editTime ?? 0, props.editOverrides)
       : Matrix2D.identity()
   const disabled = !!(props.conversionDisabled || layer.locked || layer.hidden || layer.frozen || layer.instanceOf)
-  const nouns = { point: 'Vertices', edge: 'Edges', face: 'Faces', border: 'Borders', object: 'Objects' }
-  const selectedNoun = nouns[props.editMode?.mode ?? selection?.mode ?? 'face']
   return <section aria-label="Mesh editing" className="space-y-3">
     {props.editMode && <div role="group" aria-label="Mesh selection mode" className="flex flex-wrap gap-1.5">
       {MESH_EDIT_LEVELS.map(({ mode, label, key }) => <EditIconButton key={mode} disabled={disabled}

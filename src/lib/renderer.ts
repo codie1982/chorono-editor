@@ -45,14 +45,6 @@ import type { AssetElementMap } from './asset/visual/AssetElementMap'
 /** Element cache passed in from React (image / video DOM elements keyed by Asset.id). */
 export type { AssetElementMap } from './asset/visual/AssetElementMap'
 
-// ── Colour helpers ────────────────────────────────────────────────────────────
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '').padEnd(6, '0')
-  const n = parseInt(clean, 16)
-  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff]
-}
-
 // ── Gradient builder ──────────────────────────────────────────────────────────
 
 function buildCanvasGradient(

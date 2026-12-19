@@ -150,8 +150,6 @@ function MenuLayer({
     reportHover?.(selfHovered || selfFocused || childHovered)
   }, [selfHovered, selfFocused, childHovered, reportHover])
 
-  const cancelClose = useCallback(() => { /* no-op — kept for API */ }, [])
-  const scheduleClose = useCallback(() => { /* no-op — kept for API */ }, [])
 
   // ── Flip if the menu would clip the viewport edge ────────────────────────
   useEffect(() => {
