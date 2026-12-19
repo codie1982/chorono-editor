@@ -20,10 +20,27 @@
 - Add Mesh2D vertices and connect edges with a specified number of cuts. Edit UV Map and FFD settings below the modifier list.
 - Select a scene camera in 3D Preview to lock the 2D box to render dimensions. Run Quick Render on desktop or reuse a saved frame. Perspective restores the free size.
 - Report `EMPTY_SCENE` for documents with no layers, including helper-only projects. The warning allows saving and exporting.
-
 - Use a transparent 3D render sequence with alpha coverage inside a 2D scene. Adjust Toon materials, render passes and the output layer stack in Desktop.
 - Export PNG sequences or choose MP4 and MOV with H.264 or H.265, or WebM with VP9. Mix a selected audio range and transfer large desktop movies one frame at a time.
 - Use the same delivery profiles with the Desktop MCP server. Script edits remain separate from file output.
+- Search owned Hub projects, assets and Help topics. Respect account changes, cloud deletions, sync quotas and separate usage preferences.
+- Manage 3D scenes, project dependencies and collections. Edit timing, markers, motion blur and reviewed expression bakes.
+- Dock the 2D and 3D export windows independently. Save frames for repair or stream a 2D movie directly to the encoder.
+- Choose render passes before capture, refocus retained depth, send color and masks to Image Editor and deliver separate layer files with a manifest.
+- Paint image and texture masks, edit sprite timing, inspect UVs, bake texture maps and simplify meshes with source and UV checks.
+- Mix character clips, edit skin weights and pose controls, project joints onto 2D layers and exchange character packages through Desktop MCP.
+- Combine five editable 2D film effects with CPU Toon contours, directional face shadows, temporal stabilization, denoised diffuse light and animated point lights. WebGL2 Geometry Toon has a smaller feature set.
+- Submit authenticated CPU render jobs from Web and Desktop, monitor progress and retrieve results from a compatible render server.
+- Adapt desktop model budgets to RAM and available storage. Keep folder-backed models and render sequences with the complete project directory.
+- Organize Desktop MCP discovery across common, motion, model and image tools. Game tools remain out of scope.
+- Save a project copy with folder-backed meshes and sequence frames. Unchanged frame references are checked in batches. Missing or modified files block the save.
+- Keep authored directional light IDs in frozen character poses. Use Rig → Pose to open a character package or duplicate a character.
+- Restore the parent and order when undoing legacy layer moves. Prevent those moves from parenting a 2.5D camera.
+- Preview the upcoming release manually from Help. Automatic announcements stay off until publication.
+
+Desktop and Render Server builds now pin the same Render source. WebGL2 Toon can capture transparent backgrounds through the native viewport. CPU and GPU share a texture budget based on RAM.
+
+Fine contour stability, CPU/GPU lighting differences and dense hand geometry still need visual review. Multi-bounce WebGPU lighting remains experimental. Signed distribution and live account acceptance are pending.
 
 [Türkçe sürüm notları](docs/tr/releases/v0.6.3.md)
 
