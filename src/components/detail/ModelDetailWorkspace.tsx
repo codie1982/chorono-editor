@@ -2358,6 +2358,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       }} />
     {rigTask==='pose' && authoredIk && <FootContacts key={instanceId+authoredIk.tipId} ik={authoredIk}
       props={inspectorData.modeling?.objects??[]} save={editRigIk} timeMs={model.playback.currentTimeMs}/>}
+    {rigTask === 'pose' && <ModelCharacterPackagePanel key={instanceId}
+      name={characterReady ? session.layer.name : undefined}
+      readSource={characterReady ? readCharacterSource : undefined}
+      duplicate={characterReady ? cloneCharacter : undefined}
+      disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />}
     {rigTask === 'pose' && characterPoseControls}
     {poseDriverControls}
   </ModelRigInspector></> : taskInspector[workspace]
