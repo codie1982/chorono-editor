@@ -22,6 +22,29 @@ const RECENT_LIMIT = 40
  * absolute paths from the renderer, and mutations run in order. */
 class ProjectStore {
   #active
+  #mediaCopy = new (require('./mediaCopy.cjs').MediaCopy)()
+
+  /** Media calls run on the same serialized IPC queue as project publication. */
+  beginMediaCopy() { return this.#mediaCopy.begin(this.#active) }
+
+  /** Drop abandoned media if the initiating window disappears. */
+  disposeMediaCopy() { return this.#mediaCopy.dispose() }
+
+  /** Release temporary bytes after cancellation, failure or success. */
+  endMediaCopy(key) { return this.#mediaCopy.end(key) }
+
+  /** Keep decoded media in the broker. Limit each IPC request to 256 hashes
+   * or a single new item. No unvalidated path crosses the renderer boundary. */
+  async prepareMedia(key, copy, kind, hashes, bytes) {
+    if (!Array.isArray(hashes) || !hashes.length || hashes.length > 256 ||
+        (bytes !== undefined && hashes.length !== 1)) throw Error('Invalid project media batch.')
+    for (const digest of hashes) {
+      const adapter = require('./mediaCopy.cjs').mediaAdapter(kind, digest)
+      if (copy !== undefined) await this.#mediaCopy.stage(copy, this.#active, kind, digest, bytes)
+      else if (bytes === undefined) await adapter.read(this.#root(key), digest)
+      else await adapter.write(this.#root(key), digest, bytes)
+    }
+  }
   #authorized = new Map()
   #pending = Promise.resolve()
   #destination
@@ -130,6 +153,7 @@ class ProjectStore {
     try {
       for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
       await ensureModeFolders(root)
+      if (input.copyKey !== undefined) await this.#mediaCopy.publish(input.copyKey, this.#active, root)
       if (hasGameSource(scene)) await ensureGameFolders(root)
       if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
       if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id

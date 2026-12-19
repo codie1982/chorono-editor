@@ -80,7 +80,7 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
       .then(webScene=>({...webScene,playbackRequirements:webPlaybackRequirements(webScene)}))
       :kind==='runtime-json'?await runtimePackageInScope(scene,temporary,signal)
       :kind==='legacy-runtime-json'?legacyRuntimeInScope(scene,temporary,options.runtime)
-      :options.session?await sessionProjectInScope(options.session.history,options.session.sessionId,temporary,signal,options.session.storeFrame,options.session.storeModel):scene
+      :options.session?await sessionProjectInScope(options.session.history,options.session.sessionId,temporary,signal,options.session.storeFrame,options.session.storeModel,options.session.reuseMedia):scene
     const source = kind === 'editor-json' ? withSourceInfo(value, applicationBuildInfo.appVersion, options.session?.start) : value
     const text=outputJson(scope,source,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2,
       ownership:kind==='editor-json'&&options.session?'text':'transport'})

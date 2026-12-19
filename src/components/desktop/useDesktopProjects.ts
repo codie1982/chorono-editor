@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FolderBase } from '@/lib/editor/persistence/recovery/FolderBase'
 import { recoveryTarget, verifyRecoveredProject, unknownBase as recoveredConflict, diskChanged } from './recoveredProject'
 import { useOutputOperation } from '@/components/export/hooks/useOutputOperation'
+import { projectMedia } from './projectMedia'
 import { acquireSceneText } from '@/lib/export/text'
 import { prepareDocument, prepareProject, projectTarget, type DocumentKind, type DocumentRef } from './projectDocuments'
 import { type WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
@@ -234,12 +235,17 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
         return
       }
       const previews = getPreviews()
-      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.() } }, { signal }),
-        async (lease, context) => {
-          const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true, previews })
-          if (!context.isCurrent()) return
-          await open(async () => created, revision, 'created')
-        }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
+      const copyKey = await api.beginMediaCopy?.()
+      try {
+        const writers = projectMedia(api, undefined, copyKey)
+        await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.(), ...writers } }, { signal }),
+          async (lease, context) => {
+            if (!context.isCurrent() || revision !== getRevision()) return
+            const created = await api.create({ name, custom, copyKey, scene: lease.value.text, preserveComposition: true, previews })
+            if (!context.isCurrent()) return
+            await open(async () => created, revision, 'created')
+          }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
+      } finally { if (copyKey) await api.endMediaCopy?.(copyKey) }
     })
   }
 
@@ -257,9 +263,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     let saved = false
     await run(async () => {
       const previews = getPreviews()
-      const storeModel = api.writeProjectModel?.bind(api,project.key)
-      const storeFrame = api.writeSequenceFrame?.bind(api,project.key)
-      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.(), storeFrame, storeModel } }, { signal }),
+      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.(), ...projectMedia(api, project.key) } }, { signal }),
         async (lease, context) => {
           const result = await api.save(project.key, lease.value.text, expectedDiskRevision, checkpoint, previews)
           if (active.current?.key !== project.key || diskRevision.current !== expectedDiskRevision) return
@@ -311,40 +315,43 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       if (!live()) return
       const history = getHistory()
       const staged = pushHistory(history, command.execute(history.present))
-      const output = await acquireSceneText(staged.present, 'editor-json', {
-        session: { history: staged, sessionId, start: { kind: 'image', id: assetId } },
-      }, { signal: documentSignal })
+      const copyKey = project ? undefined : await api.beginMediaCopy?.()
       try {
-        if (!live()) return
-        if (project && token) {
-          const result = await api.save(project.key, output.value.text, token, false, getPreviews())
-          if (!result.ok) {
-            if (result.code === 'REVISION_CONFLICT') setDiskConflict('The project changed on disk. Your image remains open.')
-            throw new Error('Could not save the image. Check the folder and project revision.')
+        const output = await acquireSceneText(staged.present, 'editor-json', {
+          session: { history: staged, sessionId, ...projectMedia(api, project?.key, copyKey), start: { kind: 'image', id: assetId } },
+        }, { signal: documentSignal })
+        try {
+          if (!live()) return
+          if (project && token) {
+            const result = await api.save(project.key, output.value.text, token, false, getPreviews())
+            if (!result.ok) {
+              if (result.code === 'REVISION_CONFLICT') setDiskConflict('The project changed on disk. Your image remains open.')
+              throw new Error('Could not save the image. Check the folder and project revision.')
+            }
+            if (!live()) return
+            diskRevision.current = result.diskRevision
+            if (result.durable === false) toast.warning('Image written. Folder synchronization could not be confirmed.')
+            else if (result.mirrorsSaved === false) toast.warning('Project saved. Some derived files could not be updated.')
+          } else {
+            const created = await api.create({ name, copyKey, scene: output.value.text, custom: true, preserveComposition: true })
+            if (!live()) return
+            await api.activate(created.project.key)
+            if (!live()) return
+            adoptIdentity(created.project.id)
+            active.current = created.project
+            diskRevision.current = created.diskRevision
+            setProject(created.project)
+            void refreshRecent().catch(error => setError(error.message))
           }
-          if (!live()) return
-          diskRevision.current = result.diskRevision
-          if (result.durable === false) toast.warning('Image written. Folder synchronization could not be confirmed.')
-          else if (result.mirrorsSaved === false) toast.warning('Project saved. Some derived files could not be updated.')
-        } else {
-          const created = await api.create({ name, scene: output.value.text, custom: true, preserveComposition: true })
-          if (!live()) return
-          await api.activate(created.project.key)
-          if (!live()) return
-          adoptIdentity(created.project.id)
-          active.current = created.project
-          diskRevision.current = created.diskRevision
-          setProject(created.project)
-          void refreshRecent().catch(error => setError(error.message))
-        }
-        publish()
-        if (active.current && diskRevision.current) bindFolder(active.current, diskRevision.current, getRevision())
-        saved = true
-        setDiskConflict(null)
-        setSavedRevision(getRevision())
-        backups.manualSaveSucceeded()
-        void refreshTree().catch(error => setError(error.message))
-      } finally { output.release() }
+          publish()
+          if (active.current && diskRevision.current) bindFolder(active.current, diskRevision.current, getRevision())
+          saved = true
+          setDiskConflict(null)
+          setSavedRevision(getRevision())
+          backups.manualSaveSucceeded()
+          void refreshTree().catch(error => setError(error.message))
+        } finally { output.release() }
+      } finally { if (copyKey) await api.endMediaCopy?.(copyKey) }
     })
     return saved
   }

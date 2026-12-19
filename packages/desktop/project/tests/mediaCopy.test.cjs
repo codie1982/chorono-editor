@@ -1,0 +1,60 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs/promises')
+const { join } = require('node:path')
+const { tmpdir } = require('node:os')
+const { createHash } = require('node:crypto')
+const { ProjectStore } = require('../store.cjs')
+
+/** Use isolated project and profile roots, without any application state. */
+async function setup(t) {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'project-media-test-')))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const store = new ProjectStore(root, root)
+  const scene = JSON.stringify({ composition: { id: 'scene' }, layers: [], timelines: [], assets: [] })
+  const settings = { name: 'Source', custom: false, scene }
+  const { project } = await store.create(settings)
+  store.activate(project.key)
+  const copyKey = await store.beginMediaCopy()
+  t.after(() => store.endMediaCopy(copyKey))
+  return { store, project, copyKey, input: { ...settings, name: 'Copy', copyKey } }
+}
+
+const model = Buffer.alloc(32)
+model.write('glTF')
+model.writeUInt32LE(2, 4)
+model.writeUInt32LE(model.length, 8)
+const frame = Buffer.alloc(40)
+frame.set([137, 80, 78, 71, 13, 10, 26, 10])
+const digest = data => createHash('sha256').update(data).digest('hex')
+
+test('copy borrows history media, stages new bytes and remains readable without its source', async t => {
+  const { store, project, copyKey, input } = await setup(t)
+  await store.prepareMedia(project.key, undefined, 'model', [digest(model)], model)
+  await store.prepareMedia(undefined, copyKey, 'model', [digest(model)])
+  await store.prepareMedia(undefined, copyKey, 'frame', [digest(frame)], frame)
+  const copied = await store.create(input)
+  await store.endMediaCopy(copyKey)
+  await fs.rename(project.folder, project.folder + '-offline')
+  const opened = await store.openRecent(copied.project.key)
+  store.activate(opened.project.key)
+  assert.deepEqual(Buffer.from(await store.readSequenceFrame(digest(frame))), frame)
+  assert.deepEqual(Buffer.from(await store.readProjectModel(digest(model))), model)
+  await assert.rejects(store.prepareMedia(project.key, undefined, 'model', [digest(model)]))
+  await assert.rejects(store.create(input), /expired/)
+})
+
+test('damage, missing dependency, invalid identifier and cancellation cannot publish a copy', async t => {
+  const { store, project, copyKey, input } = await setup(t)
+  await assert.rejects(store.prepareMedia(undefined, copyKey, 'frame', ['../bad']))
+  await assert.rejects(store.prepareMedia(undefined, copyKey, 'frame', Array(257).fill(digest(frame))))
+  await store.prepareMedia(undefined, copyKey, 'frame', [digest(frame)])
+  await assert.rejects(store.create(input))
+  await store.prepareMedia(project.key, undefined, 'frame', [digest(frame)], frame)
+  await fs.writeFile(join(project.folder, 'assets/render-sequences', digest(frame) + '.png'), Buffer.alloc(40))
+  await assert.rejects(store.create(input), /Damaged/)
+  await assert.rejects(store.prepareMedia(project.key, undefined, 'frame', [digest(frame)]), /Damaged/)
+  await store.endMediaCopy(copyKey)
+  await assert.rejects(store.create(input), /expired/)
+  await assert.rejects(fs.stat(join(project.folder, '..', 'Copy')), { code: 'ENOENT' })
+})

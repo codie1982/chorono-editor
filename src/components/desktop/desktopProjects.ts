@@ -69,7 +69,10 @@ export interface DesktopProjects {
   resetDefaultFolder(): Promise<void>
   onOpenSettings(callback: () => void): () => void
   chooseDestination(): Promise<string | null>
-  create(input: { name: string; scene: string; custom: boolean; preserveComposition?: boolean; previews?: ViewportPreviews }): Promise<OpenedDesktopProject>
+  beginMediaCopy?(): Promise<string>
+  endMediaCopy?(key: string): Promise<void>
+  prepareMedia?(key: string | undefined, copy: string | undefined, kind: 'frame' | 'model', hashes: string[], bytes?: Uint8Array): Promise<void>
+  create(input: { copyKey?: string; name: string; scene: string; custom: boolean; preserveComposition?: boolean; previews?: ViewportPreviews }): Promise<OpenedDesktopProject>
   open(): Promise<OpenedDesktopProject | null>
   compareSource(key: string): Promise<{ id: string; diskRevision: string; title: string; layers: number; assets: number; timelines: number }>
   openRecent(key: string): Promise<OpenedDesktopProject>

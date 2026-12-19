@@ -8,7 +8,7 @@ import type { OutputScope } from '../../export/resources'
 import type { ChronoScene } from '../../types'
 import { validSessionId } from './sessionIdentity'
 import { folderModels, type StoreModel } from '../../model3d/resources/folderModels'
-import { folderSequences, type StoreFrame } from '../../model3d/render/boxSequence/folder'
+import { folderSequences, reuseBatches, type ReuseMedia, type StoreFrame } from '../../model3d/render/boxSequence/folder'
 import { limitHistory } from '../history/historyBudget'
 
 /** Portable workspace preparation inside an admitted output job. Local media
@@ -17,18 +17,22 @@ import { limitHistory } from '../history/historyBudget'
  * do not explode its DAG. Source, IDs, key payloads and ledger are unmodified.
  * Indexed render sequences use the editor file budget. Caller pins all history assets.
  */
-export async function sessionProjectInScope(history: HistoryState, sessionId: string, scope: OutputScope, signal?: AbortSignal, store?:StoreFrame, storeModel?: StoreModel): Promise<SessionProject> {
+export async function sessionProjectInScope(history: HistoryState, sessionId: string, scope: OutputScope, signal?: AbortSignal, store?:StoreFrame, storeModel?: StoreModel, reuse?: ReuseMedia): Promise<SessionProject> {
   if (!validSessionId(sessionId)) throw new Error('Invalid project session ID.')
   scope.own(Math.max(4096, Math.min(64 * 1024 ** 2, limitHistory(history).estimatedBytes * 4)), () => null)
   const assets = historyAssets(history), current = new HistorySourceView().get(history.present)
-  const folder=store ? await folderSequences(assets,store,signal??new AbortController().signal) : new Map<string,string>()
+  const folder=store ? await folderSequences(assets,store,signal??new AbortController().signal,reuse) : new Map<string,string>()
   // External frames are already verified. Only portable assets enter the
   // bounded encoder. Use the same immutable URI throughout Undo and Redo.
   if (storeModel) {
     const models = await folderModels(assets, storeModel, scope.budget, signal)
     models.forEach((uri, source) => folder.set(source, uri))
   }
-  if(store || storeModel)for(const a of assets)if(a.type==='model3d' && /^chorono-model:[a-f0-9]{64}$/.test(a.url))folder.set(a.url,a.url)
+  if (storeModel) {
+    const existing = assets.filter(a => a.type === 'model3d' && /^chorono-model:[a-f0-9]{64}$/.test(a.url))
+    if (reuse) await reuseBatches(reuse, 'model', existing.map(a => a.url.slice('chorono-model:'.length)), signal)
+    for (const asset of existing) folder.set(asset.url, asset.url)
+  }
   const embedded=assets.filter(asset=>!folder.has(asset.url))
   const mediaScene = { ...current, layers: [], timelines: [], authoring: undefined, assets:embedded }
   const portable = await portableSceneInScope(mediaScene, scope, signal, globalThis.fetch, 'editor')

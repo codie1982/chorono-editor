@@ -85,6 +85,9 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
       onAssetsChanged?.(key)
     },
     readVersion: (key, relative) => store.readVersion(key, relative),
+    beginMediaCopy: () => store.beginMediaCopy(),
+    endMediaCopy: key => store.endMediaCopy(key),
+    prepareMedia: (key, copy, kind, hashes, bytes) => store.prepareMedia(key, copy, kind, hashes, bytes),
     writeSequenceFrame: (key,digest,bytes) => store.writeSequenceFrame(key,digest,bytes),
     writeProjectModel: (key, digest, bytes) => store.writeProjectModel(key, digest, bytes),
     readProjectModel: digest => store.readProjectModel(digest),
@@ -119,6 +122,7 @@ function registerProjects({ window, origin, profile, documents, onCreated, onAss
   window.once('closed', () => {
     partition.removeListener('will-download', projectDownload)
     ipcMain.removeHandler('chorono:projects')
+    void store.run(() => store.disposeMediaCopy()).catch(() => {})
   })
   return store
 }

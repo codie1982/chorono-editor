@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOutputOperation } from '@/components/export/hooks/useOutputOperation'
 import { historyScenes, type HistoryState } from '@/lib/editor/history'
+import { projectMedia } from './projectMedia'
 import { acquireSceneText } from '@/lib/export/text'
 import type { DesktopProjects, ProjectBackupPreferences, ProjectBackupStatus } from './desktopProjects'
 
@@ -142,7 +143,7 @@ export function useProjectAutomaticBackups(input: BackupInput) {
       setStatus(previous => ({ ...previous, state: 'saving', message: undefined }))
       let stale = false
       try {
-        await run(signal => acquireSceneText(history.present, 'editor-json', { session: { sessionId, history } }, { signal }),
+        await run(signal => acquireSceneText(history.present, 'editor-json', { session: { sessionId, history, ...projectMedia(api, projectKey) } }, { signal }),
           async (lease, context) => {
             if (!current() || !context.isCurrent() || !latest.current.canCapture() || getRevision() !== revision || !needsBackup(revision)) {
               stale = true
