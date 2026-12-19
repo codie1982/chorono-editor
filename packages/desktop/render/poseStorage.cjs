@@ -40,7 +40,7 @@ class PoseStorage {
 
   /** Copy the IPC input before yielding. Only project CPU jobs admit a larger
    * pose. Return the original, complete GLB hash for normal replay validation. */
-  async put(directory, name, input, dense, signal) {
+  async put(directory, name, input, dense, signal, available = Infinity) {
     signal.throwIfAborted()
     const limit = dense ? profile().folderInput : ordinaryLimit
     if (!(input instanceof Uint8Array) || input.length < 20 || input.length > limit)
@@ -65,6 +65,7 @@ class PoseStorage {
     let cost = data.length
     for (const chunk of missing.values()) cost += chunk.length
     if (this.#bytes + cost > this.#limit) throw Error('The captured sources exceed the available storage budget.')
+    if (cost > available) throw Error('Insufficient disk space after reserving queued frames.')
     await requireSpace(directory, cost)
     for (const [key, chunk] of missing) {
       signal.throwIfAborted()

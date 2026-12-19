@@ -11,7 +11,8 @@ const { refocus, focusBitmap } = require('./focus.cjs')
 const { retainRawBeauty, bakeSettings, aoSettings, isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
 const { PoseStorage, poseFile, materializePose } = require('./poseStorage.cjs')
-const { measure, requireSpace } = require('../project/capacity.cjs')
+const { RenderAdmission } = require('./admission.cjs')
+const { requireSpace } = require('../project/capacity.cjs')
 const { waitForMemory } = require('../project/pressure.cjs')
 
 /** Conservative uncompressed frame estimate including requested channels. */
@@ -30,6 +31,7 @@ class RenderJobs {
   get busy() { return this.#active.size > 0 }
   #queue = Promise.resolve()
   #removing = new Set()
+  #admission = new RenderAdmission()
 
   constructor(vendor, runtime, onSaved = () => {}) {
     this.vendor = vendor
@@ -37,16 +39,25 @@ class RenderJobs {
     this.onSaved = onSaved
   }
 
-  /** Include remaining frames of active jobs. Counting another volume's
-   * queue too is conservative and avoids exposing project locations. */
-  async capacity(root, folder) {
-    let pending = 0
-    for (const { state } of this.#active.values())
-      pending += outputBytes(state, state.frameCount - state.frames.length)
-    return measure(root, folder, pending)
+  /** Compute remaining work and keep the volume identifier inside main. */
+  #budget(root, folder) {
+    return this.#admission.capacity(root, folder, this.#active,
+      state => outputBytes(state, state.frameCount - state.frames.length))
   }
 
-  async begin(root, request, environmentFile, project) {
+  /** Only publish the user-facing ceilings. */
+  async capacity(root, folder) {
+    const { device, ...limits } = await this.#budget(root, folder)
+    return limits
+  }
+
+  /** The active job becomes visible before the next budget calculation. */
+  begin(root, request, environmentFile, project) {
+    return this.#admission.run(() => this.#begin(root, request, environmentFile, project))
+  }
+
+  /** Validate and persist one job while holding the admission queue. */
+  async #begin(root, request, environmentFile, project) {
     if (this.#active.size >= MAX_ACTIVE_JOBS) throw new Error('The render queue is full.')
     const { settings, renderer, frameCount, fps, startMs, revision, environment, target, cameraId, range, shots } = request ?? {}
     this.vendor.assertModelRenderSettings(settings)
@@ -84,7 +95,7 @@ class RenderJobs {
     const ao = aoSettings(passes, request.ao)
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
-    const limits = await this.capacity(root, !!project)
+    const limits = await this.#budget(root, !!project)
     if (this.#active.size >= MAX_ACTIVE_JOBS) throw Error('The render queue is full.')
     if (outputBytes({settings, frameCount, passes}) > limits.maxOutputBytes)
       throw new Error(limits.maxOutputBytes === MAX_OUTPUT_BYTES ? 'Estimated frame data exceeds 4 GiB. Reduce the range or resolution.'
@@ -101,7 +112,7 @@ class RenderJobs {
       cameraName: isLabel(request.cameraName) ? request.cameraName : undefined,
       shots: shots?.map(({ cameraId, cameraName, firstFrame, lastFrame, frameCount }) => ({ cameraId, cameraName, firstFrame, lastFrame, frameCount })),
       sourceHashes: [], frames: [], warnings: [] }
-    const active = { root, directory, state, next: 0, poses: new PoseStorage(limits.maxSourceBytes), controller: new AbortController(), writing: false }
+    const active = { root, volume: limits.device, directory, state, next: 0, poses: new PoseStorage(limits.maxSourceBytes), controller: new AbortController(), writing: false }
     this.#active.set(id, active)
     try {
       await mkdir(directory, { mode: 0o700 })
@@ -126,7 +137,10 @@ class RenderJobs {
     job.writing = true
     try {
       const dense = job.state.projectOutput && job.state.settings.renderer === 'cpu-embree'
-      const hash = await job.poses.put(job.directory, this.vendor.frameName(index, 'glb'), source, dense, job.controller.signal)
+      const hash = await this.#admission.run(async () => {
+        const limits = await this.capacity(root, job.state.projectOutput)
+        return job.poses.put(job.directory, this.vendor.frameName(index, 'glb'), source, dense, job.controller.signal, limits.maxSourceBytes)
+      })
       job.controller.signal.throwIfAborted()
       job.state.sourceHashes.push(hash)
       job.next++
@@ -195,12 +209,22 @@ class RenderJobs {
     }
   }
 
-  async retry(root, id) {
+  /** A retry must reacquire capacity for the outstanding frames. */
+  retry(root, id) {
+    return this.#admission.run(() => this.#retry(root, id))
+  }
+
+  /** Recheck persisted sources and reserve only unfinished outputs. */
+  async #retry(root, id) {
     if (this.#active.size >= MAX_ACTIVE_JOBS || this.#active.has(id) || this.#removing.has(id)) throw new Error('This job is active or the queue is full.')
     const job = await this.#read(root, id)
     if (!['interrupted', 'failed', 'cancelled'].includes(job.state.state)) throw new Error('This job cannot be resumed.')
     for (let i = 0; i < job.state.frameCount; i++) poseFile(job.directory, this.vendor.frameName(i, 'glb'))
     if (this.#active.has(id) || this.#removing.has(id)) throw new Error('This render job is busy.')
+    const budget = await this.#budget(root, job.state.projectOutput)
+    if (outputBytes(job.state, job.state.frameCount - job.state.frames.length) > budget.maxOutputBytes)
+      throw Error('Insufficient storage to resume this render.')
+    job.volume = budget.device
     job.controller = new AbortController()
     this.#active.set(id, job)
     await this.#enqueue(job)

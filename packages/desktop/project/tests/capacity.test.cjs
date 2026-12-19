@@ -36,3 +36,19 @@ test('frame boundary pauses resume, cancel or leave a retryable failure', async 
   await assert.rejects(waitForMemory(controller.signal, () => 'critical', async () => {}), /retry/)
   await assert.rejects(waitForMemory(controller.signal, () => 'critical', async () => controller.abort()), /abort/i)
 })
+
+test('parallel admissions serialize per broker, count one disk, and recover from rejection', async () => {
+  const { RenderAdmission } = require('../../render/admission.cjs')
+  const queue = new RenderAdmission(async path => path === 'secondary' ? 2 : 1,
+    async (_, __, held) => ({ maxOutputBytes: 90 - held }))
+  const active = new Map()
+  const admit = (root, bytes) => queue.run(async () => {
+    const limits = await queue.capacity(root, true, active, state => state)
+    if (limits.maxOutputBytes < bytes) throw Error('capacity')
+    active.set(root, { volume: limits.device, state: bytes })
+  })
+  const results = await Promise.allSettled([admit('a', 50), admit('b', 50), admit('secondary', 90)])
+  assert.deepEqual(results.map(item => item.status), ['fulfilled','rejected','fulfilled'])
+  active.delete('a')
+  await admit('b', 50)
+})
