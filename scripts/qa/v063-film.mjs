@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { build } from 'esbuild'
 
-const root = resolve('build/qa-v063-e7')
-await mkdir(root, { recursive: true })
+const root = await mkdtemp(resolve('build/qa-v063-e7-'))
+console.log('Evidence', root)
 const { outputFiles } = await build({ stdin: { contents: `
   export { filmBatch, filmPlugins } from './src/lib/effects/film/filmPass'
   export { defaultEffectFor } from './src/lib/effects/defaultPluginEffect'

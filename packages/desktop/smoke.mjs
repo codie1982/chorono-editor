@@ -9912,6 +9912,25 @@ export async function smoke(exercise) {
       return
     }
 
+    if (process.argv.includes('--modeling-interactions')) {
+      // Creating an additional viewport requires an adopted folder. Opening
+      // the generic JSON fixture below would detach that project.
+      await beginFolder({ application, page, profile }, 'Modeling interactions')
+      await openGraphicsCanvas(page)
+      const { exerciseModelingInteractions } = await import('./modeling-interactions-smoke.mjs')
+      await exerciseModelingInteractions(page, {
+        resize: (width, height) => resizeWindow(application, page, width, height),
+        createModel: () => createNamedScene(page, 'Modeling interactions'),
+        addBox: async () => { await chooseCommand(page, 'Create', 'Box'); await finishNumericPrimitive(page) },
+        execute: (menu, command) => chooseCommand(page, menu, command),
+        openToolWindow: async action => {
+          const [child] = await Promise.all([application.waitForEvent('window'), action()])
+          return child
+        },
+        screenshot: process.argv.includes('--screenshot') ? (name, target = page) => target.screenshot({ path: join(desktopOutput, name) }) : undefined,
+      })
+      return
+    }
     if (process.argv.includes('--manual-rig')) {
       await exerciseManualRig(application, page, profile)
       return
@@ -10046,21 +10065,6 @@ export async function smoke(exercise) {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
-    if (process.argv.includes('--modeling-interactions')) {
-      const { exerciseModelingInteractions } = await import('./modeling-interactions-smoke.mjs')
-      await exerciseModelingInteractions(page, {
-        resize: (width, height) => resizeWindow(application, page, width, height),
-        createModel: () => createNamedScene(page, 'Modeling interactions'),
-        addBox: async () => { await chooseCommand(page, 'Create', 'Box'); await finishNumericPrimitive(page) },
-        execute: (menu, command) => chooseCommand(page, menu, command),
-        openToolWindow: async action => {
-          const [child] = await Promise.all([application.waitForEvent('window'), action()])
-          return child
-        },
-        screenshot: process.argv.includes('--screenshot') ? (name, target = page) => target.screenshot({ path: join(desktopOutput, name) }) : undefined,
-      })
-      return
-    }
     if (process.argv.includes('--viewport-helpers')) {
       await exerciseViewportHelpers(application, page, profile, desktopOutput, process.argv.includes('--screenshot'))
       return

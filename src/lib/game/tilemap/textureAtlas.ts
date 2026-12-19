@@ -65,8 +65,7 @@ async function textureRasterUrl(asset: Asset, signal?: AbortSignal): Promise<str
 export async function acquireGameTextureAtlas(asset: Asset, kind: GameTileAtlasKind, previous?: GameTileAtlasV1,
   signal?: AbortSignal): Promise<GameTileAtlasV1> {
   signal?.throwIfAborted()
-  const issue = textureAtlasIssue(asset)
-  if (issue || !asset.editableImage) throw new Error(issue)
+  if (!canUseTextureAtlas(asset)) throw new Error(textureAtlasIssue(asset))
   const { frames, fps } = asset.editableImage
   const { width, height, columns, rows } = imageSheetLayout(asset.editableImage)
   const previousSource = previous?.texture

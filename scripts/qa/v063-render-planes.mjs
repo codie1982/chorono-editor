@@ -11,9 +11,9 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { RenderJobs } from '../../packages/desktop/render/jobs.cjs'
 
 const require = createRequire(import.meta.url)
-const vendor = require(resolve('build/integrated-render/renderVendor.cjs'))
 const root = await mkdtemp(resolve('build/qa-v063-planes-'))
-const runtime = resolve(process.argv[2] ?? 'build/integrated-render')
+const runtime = resolve(process.argv[2] ?? process.env.CHORONO_TEST_VIDEO ?? 'build/integrated-render')
+const vendor = require(join(runtime, 'renderVendor.cjs'))
 const target = { mode: 'visible', instanceId: '@primitive', nodeId: 'rear', name: 'Rear' }
 const settings = { device: 'cpu', shader: 'toon', antiAliasing: 'standard', width: 128, height: 128,
   format: 'png', samples: 8, threads: 2, pbrProfile: 'balanced', pbrExposure: -.35, pbrAmbient: .5,
