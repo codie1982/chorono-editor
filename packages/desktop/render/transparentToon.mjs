@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
-/** The pinned 3afa74b viewport hardcodes an opaque context and clear color.
+/** The pinned db92626 viewport hardcodes an opaque context and clear color.
  * Add an optional constructor flag only to the isolated Desktop capture bundle.
  * Leave live viewports, materials, outlines, AA and the external checkout alone.
  * Remove this adapter when the donor exposes transparent capture natively.

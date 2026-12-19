@@ -19,11 +19,12 @@ import type { DesktopRenderJob } from '@/components/desktop/desktopRender'
 import { submitQuickRender, type QuickRenderHost } from './quickModelRender'
 
 /** Optional real desktop queue acceptance. Requires the packaged Render
- * runtime. The isolated temporary directory preserves its PNG and job JSON
+ * runtime. Use CHORONO_TEST_VIDEO to test the same isolated build as video
+ * delivery. The temporary directory preserves its PNG and job JSON
  * for visual inspection without touching an editor project or user profile. */
 it.runIf(process.env.CHORONO_VERIFY_QUICK_RENDER === '1')('renders an actual 100 × 100 camera still through native Embree', async () => {
   const require = createRequire(import.meta.url)
-  const runtime = resolve('build/integrated-render')
+  const runtime = resolve(process.env.CHORONO_TEST_VIDEO || 'build/integrated-render')
   const root = await realpath(await mkdtemp(join(tmpdir(), 'chorono-quick-render-')))
   const { RenderJobs } = require(resolve('packages/desktop/render/jobs.cjs'))
   const queue = new RenderJobs(require(join(runtime, 'renderVendor.cjs')), runtime)
