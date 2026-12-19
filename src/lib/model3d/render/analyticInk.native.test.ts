@@ -45,7 +45,7 @@ it.runIf(!!process.env.CHORONO_TEST_VIDEO)('keeps diagonal Toon coverage when ed
   const output = await mkdtemp(join(tmpdir(), 'chorono-ink-'))
   try {
     let moved: Buffer | undefined
-    for (const [index, offset] of [0, .375, .375].entries()) {
+    for (const [index, offset] of Array.from([0, .375, .375].entries())) {
       const temporary = await mkdtemp(join(output, 'pose-'))
       const source = join(temporary, 'strip.glb')
       await writeFile(source, strip(offset, height))

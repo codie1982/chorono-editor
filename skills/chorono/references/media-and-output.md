@@ -620,6 +620,16 @@ frames for clients without these plug-ins.
 
 ### Directional face shadows, temporal ink and indirect light
 
+For an imported slot in the material workspace, follow the slot and open
+Face Shadow SDF → Edit masks → Find UV islands. Choose an island or the
+minimum head weight, then preview protection. Gold cells lose face shading,
+including any shared with the selected island. Gray protection is retained.
+Use protection limits the draft brush. Apply masks commits the change.
+Cancel preview or cancel the mask draft to discard it. The UV analysis is
+local to the Editor. MCP and Script can read or replace the resulting
+version 1 protection mask through the material API. They cannot open the
+interactive picker or infer a character's anatomical regions.
+
 Use `get_model3d_material` or `scene.material.read` to inspect the current
 slot first. In a surface edit set `toon.family` to `celToon`. Preserve the
 other fields. Use `toon.face:null` to disable face shading. A four-texel

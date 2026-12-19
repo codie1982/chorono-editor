@@ -1,3 +1,4 @@
+import type { FaceUvSource } from '@/lib/model3d/material/faceUvProtection'
 import { FaceShadowFields } from './FaceShadowFields'
 import { ToonRegionFields } from './ToonRegionFields'
 import { cartoonFilm, defaultEdges, toonViews, type ToonSurface } from '@/lib/model3d/material/toonSurface'
@@ -5,7 +6,7 @@ import { ModelNumber } from '../ModelNumber'
 
 /** Static slot output controls. Changing family retains dormant ramp and PBR
  * fields as well as every connection. Render Settings owns the scene shader. */
-export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:(next:ToonSurface|undefined)=>void}) {
+export function ToonSurfaceFields({value,onChange,uvSource}:{uvSource?:FaceUvSource,value?:ToonSurface,onChange:(next:ToonSurface|undefined)=>void}) {
   const t = value??cartoonFilm
   const update = (patch:Partial<ToonSurface>)=>onChange({...t,...patch})
   const edges=t.edges??defaultEdges
@@ -71,7 +72,7 @@ export function ToonSurfaceFields({value,onChange}:{value?:ToonSurface,onChange:
         </select>
       </label>
       {t.view && t.view!=='composite' && <p role="status">Output includes this diagnostic view. Choose Composite for the finished film.</p>}
-      {t.family==='celToon'&&<FaceShadowFields value={t.face} onChange={face=>update({face})}/>}
+      {t.family==='celToon'&&<FaceShadowFields uvSource={uvSource} value={t.face} onChange={face=>update({face})}/>}
       <ToonRegionFields region={t.region} onChange={region=>update({region})}/>
       <details><summary>Render and GLB support</summary>
         <p>CPU Toon supports UV0 and UV1, linear mask data and two shaded colors. Base color is sRGB. Normal maps use linear data. Green direction is converted once during GLB capture.</p>

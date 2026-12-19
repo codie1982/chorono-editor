@@ -1,6 +1,7 @@
 'use client'
 import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
+import type { FaceUvSource } from '@/lib/model3d/material/faceUvProtection'
 import { ToonSurfaceFields } from './material/ToonSurfaceFields'
 import { ModelMaterialPresets } from './material/ModelMaterialPresets'
 import { ModelNumber } from './ModelNumber'
@@ -14,7 +15,8 @@ export type MaterialParameterSources = Partial<Record<keyof ModelMaterial, { nam
  * surface contract. The owner performs the actual source edit and Undo step;
  * this component never retains model or GPU state. Imported texture indices
  * remain bound to the exact asset revision and UVs supplied by glTF. */
-export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures, sources }: {
+export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures, sources, uvSource }: {
+  uvSource?: FaceUvSource
   title: string
   surface: PbrSurface & Partial<Pick<ModelMaterial, 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap'>>
   onChange(patch: Partial<ModelMaterial>): void
@@ -55,7 +57,7 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
       <span className="min-w-0"><strong className="block truncate text-sm font-medium text-slate-100">{title}</strong>
         <span className="text-[11px] text-slate-400">Metallic / roughness PBR</span></span>
     </div>
-    <ToonSurfaceFields value={surface.toon} onChange={toon=>onChange({toon})} />
+    <ToonSurfaceFields uvSource={uvSource} value={surface.toon} onChange={toon=>onChange({toon})} />
     <ModelMaterialPresets key={keyRoot} surface={surface} onChange={onChange} />
     <details open className="rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2">
       <summary className="cursor-pointer py-1 font-medium text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Surface</summary>

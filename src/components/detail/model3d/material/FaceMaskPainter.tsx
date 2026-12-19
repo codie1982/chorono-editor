@@ -7,7 +7,7 @@ import { ModelNumber } from '../ModelNumber'
 
 /** An isolated Image Editor document for the selected mask. The weak cache holds
  * only packed bits for reachable undo states. The material owns Apply/Cancel. */
-export function FaceMaskPainter({size,mask,area,onChange}:{size:number;mask:string;area?:string;onChange:(bits:string)=>void}) {
+export function FaceMaskPainter({size,mask,area,onChange,restricted}:{restricted?:boolean;size:number;mask:string;area?:string;onChange:(bits:string)=>void}) {
   const [store]=useState(()=>new ImageDocumentStore(newImageDocument(size,size,'Face shadow mask')))
   const snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot)
   const history=useRef(new WeakMap<ImageDocumentSnapshot,string>())
@@ -67,7 +67,7 @@ export function FaceMaskPainter({size,mask,area,onChange}:{size:number;mask:stri
     const stroke:ImageStroke={id:imageId(),kind:'stroke',size:brush,opacity:1,hardness:1,flow:1,
       mode:erase?'erase':'paint',color:'#ffffff',points:gesture.points}
     try {
-      const bits=paintFaceMask(size,mask,stroke,lock?area:undefined)
+      const bits=paintFaceMask(size,mask,stroke,restricted||lock?area:undefined)
       history.current.set(snapshot,mask)
       store.edit({kind:'operation',operation:stroke,id:doc.layers[0].id,frame:doc.frames[0],mask:false})
       history.current.set(store.getSnapshot(),bits)
@@ -111,7 +111,7 @@ export function FaceMaskPainter({size,mask,area,onChange}:{size:number;mask:stri
       <button type="button" className="min-h-8 px-1 disabled:opacity-50" disabled={!store.canUndo} onClick={()=>restore(true)}>Undo stroke</button>
       <button type="button" className="min-h-8 px-1 disabled:opacity-50" disabled={!store.canRedo} onClick={()=>restore(false)}>Redo</button>
     </div>
-    {area&&<label><input type="checkbox" checked={lock} onChange={e=>setLock(e.target.checked)}/> Limit to starting face island</label>}
+    {area&&!restricted&&<label><input type="checkbox" checked={lock} onChange={e=>setLock(e.target.checked)}/> Limit to starting face island</label>}
     {error&&<p role="alert">{error}</p>}
   </div>
 }

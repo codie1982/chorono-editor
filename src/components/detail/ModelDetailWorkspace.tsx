@@ -2120,7 +2120,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
         </button>)}
     </ModelTextureInspector>
+  const faceBinding = materialEditor.followSlot && materialEditor.material?.kind === 'imported' ? materialEditor.material : undefined
+  const faceInstance = faceBinding && inspectorData.content?.instances[faceBinding.instanceId]
+  const readFaceUv = materialPreviewSource?.readFaceUvTriangles
   const materialEditorProps = {
+    uvSource: faceBinding && faceInstance && readFaceUv ? {
+      revision: draft.getCommittedScene(),
+      read: (headId: string, signal: AbortSignal) => readFaceUv(faceInstance, faceBinding.id, headId, signal),
+    } : undefined,
     target: materialTarget, stack: materialStack, drawTexture: materialPreviewSource?.drawTexturePreview,
     cameraMemory: materialGraphCameras.current,
     baseColorImageName: materialEditor.followSlot ? projectTextures.find(asset => asset.id === explicitModelBaseColorImage(textureSet))?.name : undefined,

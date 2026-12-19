@@ -1,16 +1,20 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import type { FaceUvSource } from '@/lib/model3d/material/faceUvProtection'
+import { FaceUvProtection } from './FaceUvProtection'
 import { FaceMaskPainter } from './FaceMaskPainter'
 import { ModelNumber } from '../ModelNumber'
 import { addFaceDirection, newToonFace, packFaceMask, validToonFace, type ToonFace } from '@/lib/model3d/material/toonFace'
 
 /** Keep mask drafts private until Apply. Stale image reads never write to another slot. */
-export function FaceShadowFields({value,onChange}:{value?:ToonFace|null;onChange:(face:ToonFace|null)=>void}){
+export function FaceShadowFields({value,onChange,uvSource}:{uvSource?:FaceUvSource;value?:ToonFace|null;onChange:(face:ToonFace|null)=>void}){
   const [draft,setDraft]=useState<ToonFace|null>(null)
   const [size,setSize]=useState(128)
   const [message,setMessage]=useState('')
   const [selected,select]=useState(-2)
   const [generation,setGeneration]=useState(0)
+  const [island,setIsland]=useState<string>()
+  useEffect(()=>{setIsland(undefined)},[value,uvSource?.revision,!!draft,draft?.headId])
   const ticket=useRef(0)
   useEffect(()=>{setDraft(null);setMessage('');select(-2);return ()=>{ticket.current++}},[value])
   const mask=draft && (selected===-2?draft.faceMask:selected===-1?draft.protectMask:draft.directions[selected]?.mask)
@@ -86,8 +90,12 @@ export function FaceShadowFields({value,onChange}:{value?:ToonFace|null;onChange
           {direction&&<button className={button} type="button" disabled={draft.directions.length<=3}
             onClick={()=>{update({directions:draft.directions.filter((_,i)=>i!==selected)});select(-2)}}>Remove direction</button>}
         </div>
+        {uvSource && <FaceUvProtection source={uvSource} face={draft} onApply={(protectMask,area)=>{
+          update({protectMask});select(-1);setIsland(area);setGeneration(n=>n+1)
+        }}/>}
+        {island && <p>Brush limited to active UV cells. Apply masks to save protection.</p>}
         {mask && <FaceMaskPainter key={generation+'-'+selected} size={draft.size} mask={mask}
-          area={selected===-2?undefined:draft.faceMask} onChange={applyBits}/>}
+          restricted={!!island} area={island??(selected===-2?undefined:draft.faceMask)} onChange={applyBits}/>}
         <p>White marks the active mask. Blue shows the face area. A vertical key light uses the original Toon bands.</p>
         <label>Replace with {draft.size} × {draft.size} grayscale PNG
           <input type="file" className="w-full py-2" accept="image/png" onChange={e=>{

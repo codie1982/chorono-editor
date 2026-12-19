@@ -71,7 +71,7 @@ async function configureTools(archive, extracted) {
   await Promise.all(Object.values(paths).map(path => access(path)))
   if (mode === 'review' || !target.startsWith('mac-')) {
     const revision = (await readFile(join(root, 'revision.txt'), 'utf8')).trim()
-    if (revision !== '60e4cedfdcea007fc0d2ccb974b5f6a8ed028da7')
+    if (revision !== '9d5c8c7617a69d00b7c00417532515634ada8923')
       throw new Error('The previous package does not contain the pinned Render revision.')
     const runtimeVariable = mode === 'review' ? 'CHORONO_REVIEW_RENDER_RUNTIME' : 'CHORONO_PACKAGED_RENDER_RUNTIME'
     await appendFile(process.env.GITHUB_ENV, runtimeVariable + '=' + root + '\n')

@@ -9,6 +9,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import { DEFAULT_VIEWPORT_GRAPHICS, type ModelInspection, type ModelResourceLookup, type ModelViewportGraphics } from '../inspection/types'
 import { MAX_MODEL_BOX_SIDE, validateModelPlacement } from '../source/modelDefaults'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
+import { readFaceUvTriangles } from '../resources/readFaceUvTriangles'
 import { readModelUvLayouts, readModelUvMesh } from '../resources/readModelUvLayouts'
 import { ModelComposition } from './ModelComposition'
 import { sceneShadowsEnabled } from '../source/modelSceneObjects'
@@ -152,6 +153,13 @@ export class ThreeModelBackend {
         const guide = mesh && importedRigTopology(mesh.geometry, true)?.mesh
         const bind = mesh && importedRigTopology(mesh.geometry)?.mesh
         return guide && bind ? { guide, bind } : undefined
+      },
+      readFaceUvTriangles: async (instance, materialId, headId, signal) => {
+        if (disposed) throw Error('3D resource lease has expired.')
+        if(instance.revision!==source.inventory.revision) throw Error('The model revision changed. Reload the selected slot.')
+        const triangles = await readFaceUvTriangles(root, instance, materialId, headId, signal)
+        if (disposed) throw Error('3D resource lease has expired.')
+        return triangles
       },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),

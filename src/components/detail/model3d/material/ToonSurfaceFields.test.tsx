@@ -1,3 +1,6 @@
+import type { FaceUvSource } from '@/lib/model3d/material/faceUvProtection'
+import { newToonFace } from '@/lib/model3d/material/toonFace'
+import { FaceShadowFields } from './FaceShadowFields'
 import { useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create } from 'react-test-renderer'
@@ -9,6 +12,32 @@ import { ModelNumber } from '../ModelNumber'
 import { ModelRenderPanel } from '../ModelRenderPanel'
 import { RenderMaterialLink } from './RenderMaterialLink'
 import { ToonSurfaceFields } from './ToonSurfaceFields'
+
+
+it('previews UV conflict protection privately, cancels it and applies only on confirmation',async()=>{
+  const face=newToonFace(4), edits:unknown[]=[]
+  const source:FaceUvSource={revision:{},read:async()=>[
+    {id:'a',island:'a',head:.9,points:[[0,0],[.85,0],[0,.85]]},
+    {id:'b',island:'b',head:0,points:[[.45,0],[1,0],[1,1]]},
+  ]}
+  let view!: ReturnType<typeof create>
+  act(()=>{view=create(<FaceShadowFields value={face} uvSource={source} onChange={value=>edits.push(value)}/>)})
+  const click=async(label:string)=>act(async()=>{await view.root.findByProps({children:label}).props.onClick()})
+  try{
+    await click('Edit masks')
+    await click('Find UV islands')
+    await click('Preview protection')
+    await click('Cancel preview')
+    expect(edits).toHaveLength(0)
+    await click('Find UV islands')
+    await click('Preview protection')
+    await click('Use protection')
+    expect(edits).toHaveLength(0)
+    await click('Apply masks')
+    expect(edits).toEqual([{...face,protectMask:expect.stringMatching(/[1-9a-f]/)}])
+    expect(face.protectMask).toBe('0000')
+  } finally {act(()=>view.unmount())}
+})
 
 it('preserves the ramp across family changes and restores the film preset with the shared number controls', () => {
   function Panel() {

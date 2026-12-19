@@ -7,6 +7,7 @@ import { materialGraphForEditing, MATERIAL_TEXTURE_PORTS, SURFACE_PORTS, type Ma
 import type { Model3DResource } from '@/lib/model3d/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
+import type { FaceUvSource } from '@/lib/model3d/material/faceUvProtection'
 import { ModelMaterialPanel, type MaterialParameterSources } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
@@ -21,7 +22,8 @@ import styles from './ModelMaterialNodes.module.css'
 export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
 /** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, stack, cameraMemory, baseColorImageName, onEditTexture, area = 'graph', focusPort }: {
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, stack, cameraMemory, baseColorImageName, onEditTexture, area = 'graph', focusPort, uvSource }: {
+  uvSource?: FaceUvSource
   target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
   disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
   cameraMemory: Map<string, MaterialGraphCamera>; onAdd: AddMaterialNode; stack?: ModelTextureStackBinding
@@ -97,7 +99,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   return <aside aria-label="Material node settings" className={styles.settings}>
       <fieldset disabled={disabled}>
         {(showOutput || showBase) && <>
-          <ModelMaterialPanel title={showBase ? 'Base Material' : 'Material Output'} surface={target.surface}
+          <ModelMaterialPanel key={target.keyRoot} uvSource={uvSource} title={showBase ? 'Base Material' : 'Material Output'} surface={target.surface}
             textures={target.textures} sources={showOutput ? sources : undefined} keyRoot={target.keyRoot} onChange={onChange} />
           {!!target.surface.stack?.length && <ModelLegacyMaterialLayers stack={target.surface.stack} onChange={stack => onChange({ stack })} />}
         </>}

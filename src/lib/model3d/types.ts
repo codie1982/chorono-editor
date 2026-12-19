@@ -63,6 +63,9 @@ export interface Model3DResource {
    * Returns source dimensions for supported images. No image or texture ownership transfers. */
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
   /** Read bounded copies of the selected glTF node's UV sets in source UV coordinates. */
+  /** Detached, unsampled UV0 triangles of all users of an imported material. */
+  readFaceUvTriangles?(instance: import('./content/types').ModelContentInstance, materialId: string,
+    headId: string, signal: AbortSignal): Promise<readonly import('./material/faceUvProtection').FaceUvTriangle[]>
   readUvLayouts?(nodeId: string): readonly import('./inspection/modelUvLayout').ModelUvLayout[]
   /** Read one revision-scoped mesh UV editor snapshot. The renderer keeps
    * ownership of original attributes and applies only the supplied UV edits. */

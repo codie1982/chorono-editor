@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 60e4ced sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 9d5c8c7 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `60e4ced` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `9d5c8c7` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -467,7 +467,7 @@ ve [MCP ile Script örnekleri](../../../skills/chorono/references/media-and-outp
 
 CPU Toon'da 2 SPP, 1 px yarıçaplı tent filtresi ve pozitif geçmiş ağırlığı birlikte seçildiğinde motor, güncel üçgenin tek ve opak siluetini ekran düzlemine yansıtır. Kenarın iki yanını görünürlük ışınlarıyla doğrular. İki örnek, filtrenin kapladığı yüzey ve çizgi alanını paylaşır. Çizgi içe doğru uzanır. Eski projelerdeki görünümü korumak için pozitif genişlikte etkin bant `(1 + ceil(2 × widthPx)) / 2` pikseldir. Kapalı veya sıfır genişlikli kontur boya eklemez.
 
-Clean, alfa, seçim maskesi ve ışık güncel pozdan gelir. Önceki poz yalnız kesirli mürekkep kapsamını etkiler. Köşe, kesişen yüzey, derinlik ve normal çizgileri, maske veya yarı saydamlık tek bir sınırla açıklanamıyorsa motor önceki eşlenmiş örneklemeyi kullanır. Ek görünürlük sorguları ışık hesaplamaz.
+Clean, alfa, seçim maskesi ve ışık güncel pozdan gelir. Önceki poz yalnız kesirli mürekkep kapsamını etkiler. Eğri veya köşe için motor doğrulanmış yerel doğru parçalarını arar. Aynı sahibin iç çizgisini 4×4 tent alanıyla birleştirir. Birden fazla sahip, kesmeli maske veya yarı saydam yüzey ayrıştırılamıyorsa önceki eşlenmiş örneklemeyi kullanır. Ek görünürlük sorguları ışık hesaplamaz.
 
 Paketli motoru doğrulamak için `CHORONO_TEST_VIDEO` değişkenini `build/integrated-render` dizinine ayarlayıp `npm test -- src/lib/model3d/render/analyticInk.native.test.ts` çalıştırın. Test, 45° şeridin hareketi ve çekim kesmesi boyunca alanı ve merkezi ölçer. Siyah konturu beyaza çevirirken alfa ile Clean katmanını karşılaştırır.
 
@@ -478,6 +478,12 @@ Eski iki örnekli geçici geçmişi kullanmayın. Yarım kalan çekim kendi baş
 `passes.cjs` seçim ve ham boyutun, `dataPlanes.cjs` hazırlama ve okumanın, `channelDelivery.cjs` dışa aktarmanın sahibidir. Doğrusal, alfa ile önceden çarpılmış RGB32F Direct Beauty + Applied Diffuse GI, ton eşleme öncesi Beauty verir. Raw kanalını tekrar eklemeyin. Görünür kapsam, ortalama sekme derinliği ve Toon yüz gölgesi tek kanallı F32'dir. 2 SPP'de pozitif kontur geçmişi eşlenmiş örnekler kullanır. Geçmiş renk veya dolaylı ışık birikimi saklamaz.
 
 Masaüstü derlemesinde yerel projects ve .chorono dizinleri Next dosya izleme kapsamı dışındadır. Paket hazırlayıcı aynı sınırı bağımsız olarak uygular. Kullanıcı sahneleri dağıtılan uygulamayla taşınmaz.
+
+#### Yüz maskesini UV0 ile koruma
+
+Material çalışma alanında içe aktarılan slotu izleyin. Face Shadow SDF altında Edit masks ve Find UV islands ile bağlı yüzleri tarayın. Baş kemiği varsa tüm köşelerde istenen ağırlığı geçen üçgenleri veya tek bir UV adasını seçin. Saç ve yüz aynı eklemi kullanabilir. Preview protection içinde turkuaz etkin alanı, altın yeni korumayı, gri eski korumayı gösterir. Aynı hücreyi paylaşan iki bölge birlikte korunur. Kullanılabilir yüz hücresi kalmazsa uygulama engellenir. Katlanmış yüzlerin yönü her adanın kendi baskın yönüne göre ölçülür. Tümüyle aynalanmış ada bu yüzden katlanmış sayılmaz. Çakışma ayrıntısı aynı adadaki çiftlerle farklı adalardaki çiftleri ayırır. Pack adaları bütün olarak taşır. İç katlanmaları yeniden açtıktan sonra dokuyu ve maskeleri yeni UV'ye aktarmak gerekir. Use protection taslağın fırçasını sınırlar. Apply masks belgeye tek düzenleme yazar. Cancel, belgeyi değiştirmeden taslağı bırakır.
+
+Araç, yüklenmiş modelin UV0 üçgenlerini ve gerçek materyal bağlarını salt okunur inceler. Ayrı indeksler kaynatılmaz. Geçerli tek kare UV, en fazla 65.536 üçgen, 8.388.608 hücre adayı ve 524.288 olası örtüşme çifti gerekir. Yeniden yazılmış UV veya skin verisi desteklenmez. Seçici ve analiz verisi yalnız Editor oturumuna aittir. Timeline, FX, Wire, State Machine, Player ve dışa aktarımda ayrı bir analiz işlemi yoktur. MCP, Script ve CPU render mevcut v1 yüz maskesini kullanır. Yeni oynatma biçimi gerekmez.
 
 #### Paketli GI doğrulaması
 
