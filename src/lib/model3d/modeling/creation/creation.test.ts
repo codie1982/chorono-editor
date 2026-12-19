@@ -107,8 +107,8 @@ describe('native mouse creation source', () => {
     const targets = modelSceneDeletionTargets(source, [{ instanceId: SHAPE_SELECTION_INSTANCE, nodeId: 'copied' }])
     expect(removeModelSceneObjects(source, targets).shapes!.objects.map(o => o.id)).toEqual(['created'])
   })
-  it('snapshots each native Shape into Extrude and Sweep with closed topology and UVs', () => {
-    for (const kind of ['rectangle', 'circle', 'ellipse'] as const) for (const generator of ['splineExtrude', 'sweep'] as const) {
+  describe.each(['rectangle', 'circle', 'ellipse'] as const)('native %s profile', kind => {
+    it.each(['splineExtrude', 'sweep'] as const)('snapshots into %s with closed topology and UVs', generator => {
       let source = commitCreation(base, inventory, draft(kind))
       source = commitCreation(source, inventory, { ...draft('box'), id: 'box' })
       source = editPolyModifierStack(source, 'box', { kind: 'add', id: 'generator', type: generator })
@@ -117,7 +117,7 @@ describe('native mouse creation source', () => {
       expect(meshBorderEdges(stage)).toHaveLength(0)
       expect(stage.faces.length).toBeGreaterThan(4)
       validateModel(source)
-    }
+    })
   })
   it('creates structurally without changing existing private keys or source fallbacks', () => {
     const layer = newModelLayer('model', 'asset')
