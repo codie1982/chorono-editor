@@ -37,6 +37,8 @@
 - Keep authored directional light IDs in frozen character poses. Use Rig → Pose to open a character package or duplicate a character.
 - Restore the parent and order when undoing legacy layer moves. Prevent those moves from parenting a 2.5D camera.
 - Preview the upcoming release manually from Help. Automatic announcements stay off until publication.
+- Include the remote media folder when synchronizing verified render frames from a project without a local Other folder. Restore the native frame path on a reviewed download.
+- Use local WebGL2 Linear Toon for per-slot ramps, cast and receive permissions, directional face masks, paint and regional ink. Use CPU for diagnostic views and Diffuse GI planes.
 
 Desktop and Render Server builds now pin the same Render source. WebGL2 Toon can capture transparent backgrounds through the native viewport. CPU and GPU share a texture budget based on RAM.
 
