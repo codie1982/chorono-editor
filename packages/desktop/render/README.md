@@ -559,3 +559,25 @@ içinde yönetir. Web sürümünde yerel Desktop MCP bağlantısı bulunmaz.
 [Çalışma örneği ve kanal kapsamı](../../../skills/chorono/references/media-and-output.md)
 ile [ayar doğrulaması](../../../src/lib/model3d/renderSettings/toonFinish.ts)
 aynı alan adlarını kullanır.
+
+## 30 saniyelik karakter ve kodlama kabulü
+
+Masaüstü test çalışma zamanı `CHORONO_TEST_VIDEO` içinde hazır olmalı. Yeni bir klasör seçin. İlk klibinde tek iskelet bağlaması bulunan, güvenilen ve tüm verisi içinde olan bir GLB kullanın. Kaynak model ve elde edilen kareler yerel kalır.
+
+```sh
+export CHORONO_TEST_VIDEO="$PWD/build/integrated-render"
+capture=artifacts/rig-acceptance
+node scripts/qa/v063-prepare-rig.mjs /path/to/animated.glb "$capture"
+node scripts/qa/v063-animated-sequence.mjs "$capture" --poses
+"$CHORONO_TEST_VIDEO/native/chorono-render" render "$capture/package" "$capture/job.json" "$capture/frames"
+node scripts/qa/v063-animated-sequence.mjs "$capture"
+node scripts/qa/v063-uhd-encode.mjs "$capture"
+```
+
+Her komutun başarıyla bitmesini bekleyin. İlk adımda aktarıcının verdiği uyarıları inceleyin. Windows’ta yerel yürütücü `chorono-render.exe` adını taşır. Video denetimi için `ffprobe` komutunu PATH üzerinden çağırabilmek gerekir.
+
+Hazırlık, kaynak klip süresini 30 saniyeye böler ve oynatma hızını bu orana ayarlar. Döngü kullanılmaz. 24 fps’de 720 ayrı örnek alınır. İlk denetim Three.js ile kemik matrislerinin bileşenlerini 10⁻⁶ hassasiyetinde karşılaştırır. Tekrarlanan poz, bekleme içeren geçerli bir klipte de bu özel deneyi durdurur. Poz denetimi yalnızca kaynak örneklemesini sınar.
+
+Render aşaması iki işçide CPU Toon, 2 SPP ve 320×180 kullanır. İkinci denetim RGBA32F tamponlarının boyutunu, sonlu değerlerini, görünürlüğü, farklı içerik özetlerini ve PNG boyutlarını denetler. Poz denetimi veya benzersiz dosya özeti tek başına hareketin görsel kalitesini doğrulamaz.
+
+Video aşaması PNG’leri akışta 3840×2160’a büyütür ve Desktop’ın doğrudan kodlama yolunu kullanır. Kaynak PNG’ler kalır. Ek kare dizisi yazılmaz. Ölçülen süre, okuma ve büyütmeden MP4 kapanışına kadar geçen süredir. Sonraki bağımsız denetim H.264, kare boyutu, kare sayısı, hız ve süreyi kontrol eder. Bu süreyi 4K geometri renderı tahmininde kullanmayın.

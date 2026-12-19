@@ -3,26 +3,8 @@
  * between distal surface centroids, independent of camera and layer placement.
  * This proxy cannot certify absence of finger intersections. */
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { loadRig as load } from './v063-rig.mjs'
 import { Vector3 } from 'three'
-
-/** Read a disposable texture-free copy. Keep all joint and vertex attributes. */
-async function load(path) {
-  const bytes = new Uint8Array(await readFile(path))
-  const json = bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))
-  const doc = JSON.parse(new TextDecoder().decode(json))
-  for (const key of ['images', 'textures', 'materials', 'animations']) delete doc[key]
-  for (const mesh of doc.meshes) for (const primitive of mesh.primitives) delete primitive.material
-  json.fill(32)
-  json.set(new TextEncoder().encode(JSON.stringify(doc)))
-  const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '')
-  const mesh = scene.getObjectByProperty('type', 'SkinnedMesh')
-  assert(mesh)
-  const bones = new Map(mesh.skeleton.bones.map(bone => [bone.name, bone]))
-  assert.equal(bones.size, mesh.skeleton.bones.length)
-  return { mesh, bones, scene }
-}
 
 /** Compare in mesh coordinates, weighting distal samples by skin influence.
  * Negative UV area counts mirrored triangles and is not itself a defect. */
