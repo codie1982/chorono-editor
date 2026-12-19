@@ -2,6 +2,7 @@ import type { EditorRequest } from '@/lib/editor/account/webAccount'
 
 export type Format = 'png' | 'sequence' | 'mp4'
 export type Settings = {
+  gi?: import('../../renderSettings/giPreferences').DiffuseGI
   toonGI?: { quality: 'eco' | 'balanced' | 'high'; strength: number }
   project: string; width: number; height: number; shader: 'pbr' | 'toon'; samples: number
   antiAliasing: 'standard' | 'high'; frames: number; fps: number; format: Format
@@ -87,6 +88,15 @@ export class RenderClient {
     const response = await this.send(path, options, signal)
     if (!response.ok) { await response.body?.cancel(); throw new RenderError(response.status) }
     return response
+  }
+  /** Probe the authenticated host before capturing any bytes for a new method. */
+  async requireDiffuse(settings: Settings, signal: AbortSignal) {
+    if (!settings.gi) return
+    const caps = await (await this.request('/capabilities', signal)).json()
+    if (caps?.engine !== 'cpu-embree' || caps.diffuseGI?.version !== 1 ||
+        !Array.isArray(caps.diffuseGI.shaders) || !caps.diffuseGI.shaders.includes(settings.shader) ||
+        !Array.isArray(caps.diffuseGI.bounces) || !caps.diffuseGI.bounces.includes(settings.gi.bounces))
+      throw Error('This server does not support the selected Diffuse GI method. Use local CPU or disable GI.')
   }
   async jobs(signal: AbortSignal): Promise<Job[]> { return (await this.request('/jobs', signal)).json() }
   async read(id: string, signal: AbortSignal): Promise<Job> { return (await this.request('/jobs/' + id, signal)).json() }

@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { FaceMaskPainter } from './FaceMaskPainter'
 import { ModelNumber } from '../ModelNumber'
 import { addFaceDirection, newToonFace, packFaceMask, validToonFace, type ToonFace } from '@/lib/model3d/material/toonFace'
 
@@ -9,22 +10,18 @@ export function FaceShadowFields({value,onChange}:{value?:ToonFace|null;onChange
   const [size,setSize]=useState(128)
   const [message,setMessage]=useState('')
   const [selected,select]=useState(-2)
-  const canvas=useRef<HTMLCanvasElement>(null)
+  const [generation,setGeneration]=useState(0)
   const ticket=useRef(0)
   useEffect(()=>{setDraft(null);setMessage('');select(-2);return ()=>{ticket.current++}},[value])
   const mask=draft && (selected===-2?draft.faceMask:selected===-1?draft.protectMask:draft.directions[selected]?.mask)
-  useEffect(()=>{
-    const context=canvas.current?.getContext('2d')
-    if(!context||!draft||!mask)return
-    const img=context.createImageData(draft.size,draft.size)
-    for(let i=0;i<mask.length*4;i++){
-      const v=parseInt(mask[i>>2],16)&(8>>(i%4))?255:0
-      img.data.set([v,v,v,255],i*4)
-    }
-    context.putImageData(img,0,0)
-  },[draft,mask])
   const button="min-h-8 rounded border border-slate-600 px-2 hover:bg-slate-700 focus-visible:outline-sky-300 disabled:opacity-50"
   const update=(next:Partial<ToonFace>)=>{ticket.current++;if(draft)setDraft({...draft,...next});setMessage('')}
+  /** Write only the selected UV plane. The slot is unchanged until Apply masks. */
+  function applyBits(bits:string){
+    if (!draft) return
+    update(selected===-2?{faceMask:bits}:selected===-1?{protectMask:bits}:
+      {directions:draft.directions.map((d,i)=>i===selected?{...d,mask:bits}:d)})
+  }
   /** Read normalized grayscale data only. Reject wrong dimensions without overwriting a mask. */
   async function load(file:File){
     if(!draft)return
@@ -41,8 +38,8 @@ export function FaceShadowFields({value,onChange}:{value?:ToonFace|null;onChange
         ctx.drawImage(image,0,0)
         const rgba=ctx.getImageData(0,0,draft.size,draft.size).data
         const bits=packFaceMask(draft.size,(x,y)=>{const i=4*(x+y*draft.size);return rgba[i]>=128&&rgba[i+3]>=128})
-        update(selected===-2?{faceMask:bits}:selected===-1?{protectMask:bits}:
-          {directions:draft.directions.map((d,i)=>i===selected?{...d,mask:bits}:d)})
+        setGeneration(n=>n+1)
+        applyBits(bits)
       } finally {image.close()}
     }catch(e){if(current===ticket.current)setMessage(e instanceof Error?e.message:'Cannot read mask')}
   }
@@ -89,8 +86,9 @@ export function FaceShadowFields({value,onChange}:{value?:ToonFace|null;onChange
           {direction&&<button className={button} type="button" disabled={draft.directions.length<=3}
             onClick={()=>{update({directions:draft.directions.filter((_,i)=>i!==selected)});select(-2)}}>Remove direction</button>}
         </div>
-        <canvas className="mx-auto max-w-full border border-slate-500" aria-label="Selected UV mask" role="img" ref={canvas}
-          width={draft.size} height={draft.size} style={{width:128}}/>
+        {mask && <FaceMaskPainter key={generation+'-'+selected} size={draft.size} mask={mask}
+          area={selected===-2?undefined:draft.faceMask} onChange={applyBits}/>}
+        <p>White marks the active mask. Blue shows the face area. A vertical key light uses the original Toon bands.</p>
         <label>Replace with {draft.size} × {draft.size} grayscale PNG
           <input type="file" className="w-full py-2" accept="image/png" onChange={e=>{
             const file=e.target.files?.[0];e.target.value='';if(file)void load(file)}}/>

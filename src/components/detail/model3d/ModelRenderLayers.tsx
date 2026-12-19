@@ -6,10 +6,11 @@ import styles from './ModelRenderWorkspace.module.css'
 
 /** Choose channels for a future job. A changed engine never silently discards
  * a selection. An incompatible box remains enabled solely to clear it. */
-export function ModelRenderLayers({ passes, onChange, cpu, indirect, shader, ao, onAo, focus, onFocus, transparentToon = false, isolated = false, visibleTarget, frames = 1, pixels }: {
+export function ModelRenderLayers({ passes, onChange, cpu, indirect, diffuse, shader, ao, onAo, focus, onFocus, transparentToon = false, isolated = false, visibleTarget, frames = 1, pixels }: {
   passes: readonly RenderPass[]
   onChange(passes: RenderPass[]): void
   cpu: boolean
+  diffuse?: boolean
   indirect?: boolean
   shader?: string
   focus?: RenderFocus
@@ -22,19 +23,22 @@ export function ModelRenderLayers({ passes, onChange, cpu, indirect, shader, ao,
   frames?: number
   pixels: number
 }) {
-  const available = supportedPasses(cpu, isolated, transparentToon, !!visibleTarget, shader)
+  const available = supportedPasses(cpu, isolated, transparentToon, !!visibleTarget, shader, diffuse)
   return <details className={styles.group}>
     <summary>Render Layers <small>{passes.map(pass => passNames[pass]).join(' + ')}</small></summary>
     <div className={styles.fields}>
-      {[...supportedPasses(true, true, false, true, 'pbr'), 'clean' as const, 'outline' as const,'indirectDiffuse' as const].map(pass => {
+      {[...supportedPasses(true, true, false, true, 'pbr', true), 'clean' as const, 'outline' as const,'faceShadow' as const,'indirectDiffuse' as const].map(pass => {
         const checked = passes.includes(pass)
+        const diffuseChannel = ['directBeautyLinear','diffuseGiRaw','diffuseGiApplied','giEligibleCoverage','giDepthMean'].includes(pass)
+        if (diffuseChannel && !diffuse && !checked) return null
         return <label key={pass} className={styles.check}>
           <input type="checkbox" checked={checked} disabled={pass === 'beauty' || !checked && (!available.includes(pass)||pass==='indirectDiffuse'&&!indirect)}
             onChange={event => onChange(event.target.checked ? [...passes, pass] : passes.filter(item => item !== pass))} />
           {passNames[pass]} · {pass === 'beauty' ? 'RGBA' : pass === 'alpha' ? 'Transparent' : pass === 'mask' ? 'Selected model only'
             : !cpu ? 'CPU only' : pass === 'visibleMask' ? visibleTarget ?? 'Select a model in full scene'
+            : diffuseChannel ? !diffuse ? 'Enable Diffuse GI' : pass === 'giEligibleCoverage' || pass === 'giDepthMean' ? 'float32' : 'Linear RGB32F'
             : pass === 'indirectDiffuse' ? indirect?'Before gain · RGB32F':'Enable CPU Toon GI'
-            : pass === 'clean' ? 'Toon · without ink' : pass === 'outline' ? 'Toon · ink only'
+            : pass === 'faceShadow' ? 'Toon · SDF shadow weight' : pass === 'clean' ? 'Toon · without ink' : pass === 'outline' ? 'Toon · ink only'
             : pass === 'dof' ? 'Baked color · RGBA32F' : pass === 'ao' ? 'Accessibility · float32'
             : pass === 'specular' ? 'PBR · direct light' : pass === 'reflection' ? 'PBR · environment only'
             : pass === 'depth' ? 'Camera Z · float32' : pass === 'normal' ? 'World XYZ · float32' : 'uint32'}

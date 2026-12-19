@@ -71,6 +71,7 @@ export function useServerRender() {
     setProgress(undefined); setPreview(undefined); setOutput(undefined)
     try {
       const settings = 'job' in input ? input.job.settings : input.settings
+      if ('settings' in input && settings.gi) await client.requireDiffuse(settings, signal)
       const picker = (window as Window & DirectoryPicker).showDirectoryPicker
       const root = !hub && settings.format === 'sequence' && picker
         ? await picker.call(window,{ mode:'readwrite' }) : undefined

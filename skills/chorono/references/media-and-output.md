@@ -674,3 +674,39 @@ or high with strength 0.1–12 and omit the reference object. WebGL2 Toon
 supports probes with ramp and geometry. It cannot deliver this raw pass.
 Live viewport, Player and ordinary GLB viewers cannot reproduce the final
 CPU shading. Deliver rendered frames where exact appearance matters.
+
+### Desktop CPU Diffuse GI and face diagnostics
+
+Use the current camera and complete settings for the selected layer. Leave out
+the editor-only giPreferences and any toonGI block when requesting Diffuse.
+Inspect the effective profile and supported passes before starting a job.
+Use a separate dry run and plan application for each QuickJS operation.
+
+```js
+const { giPreferences, toonGI, history, ...base } = savedSettings
+const request = {
+  layerId, cameraId, timeMs: 0, frameCount: 8, fps: 24, background: "transparent",
+  settings: { ...base, device: "cpu", shader: "toon", format: "png", samples: 8,
+    gi: { version: 1, enabled: true, bounces: 2, intensity: 1,
+          colorBleed: 1, toonCap: 0.15, seed: 42 } },
+  passes: ["beauty", "directBeautyLinear", "diffuseGiRaw", "diffuseGiApplied",
+           "giEligibleCoverage", "giDepthMean", "faceShadow"]
+}
+scene.render.capabilities(request)
+```
+
+Use `start_model3d_render` with `checkOnly:true` for the same check over MCP.
+Then use `scene.render.start` or submit without checkOnly. Poll the same job.
+Direct plus applied gives linear premultiplied Beauty. Never add raw GI to
+Beauty. Inspect native float planes separately. The gain is 0–3, color bleed
+0–1, Toon luminance cap 0–2, path length 1–4 and seed an unsigned 32-bit
+integer. The indirect path uses the camera sample count. For CPU PBR omit
+faceShadow and use the canonical cap 0.15. The face plane is zero outside
+the affected mask. Use CPU Cel Toon with UV0 and an active directional key.
+GPU Diffuse, nonzero blended surfaces, live playback of final CPU shading
+and keyframing the job options are unsupported. Keep Probe and Reference
+requests on toonGI. A server needs an explicit matching capability before upload.
+
+In Material Output, edit the face masks as a draft. Brush, Eraser, Undo stroke
+and Redo act on that mask. The optional island lock follows four-connected
+white texels of the face region. Apply publishes the draft. Cancel discards it.

@@ -2,7 +2,9 @@ import { renderPasses, supportedPasses, deliveredPasses } from '../../../../pack
 export { renderPasses, supportedPasses, deliveredPasses }
 export { inkSettings, isColorPlane, focusSettings, bakeSettings, aoSettings, isDataPass, supportsTransparentToon, estimatedFrameBytes, MAX_OUTPUT_BYTES } from '../../../../packages/desktop/render/passes.cjs'
 export type RenderPass = ReturnType<typeof renderPasses>[number]
-export const passNames = { beauty: 'Beauty', alpha: 'Alpha', mask: 'Mask',
+export const passNames = {
+  faceShadow:'Face shadow SDF', directBeautyLinear:'Direct Beauty', diffuseGiRaw:'Raw diffuse GI', diffuseGiApplied:'Applied diffuse GI',
+  giEligibleCoverage:'GI coverage', giDepthMean:'Mean bounce depth', beauty: 'Beauty', alpha: 'Alpha', mask: 'Mask',
   objectId: 'Object ID', materialId: 'Material ID', visibleMask: 'Visible Mask', depth: 'Depth / Z', normal: 'Normal', ao: 'AO', indirectDiffuse:'Indirect Diffuse', specular: 'Specular', reflection: 'Reflection', dof: 'Depth of Field', clean:'Clean', outline:'Outline' } as const
 export type DataPass = Exclude<RenderPass, 'beauty' | 'alpha' | 'mask'>
 

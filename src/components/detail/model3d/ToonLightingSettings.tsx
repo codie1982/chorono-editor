@@ -6,7 +6,8 @@ import { ModelNumber } from './ModelNumber'
 import styles from './ModelRenderWorkspace.module.css'
 
 /** Probe presets preserve their authored strength. Only the reference model accepts ray settings. */
-export function ToonLightingSettings({ device, value = defaultToonGI, integrated, server, onChange }: {
+export function ToonLightingSettings({ device, value = defaultToonGI, integrated, server, embedded, onChange }: {
+  embedded?: boolean
   server?: boolean
   integrated?: boolean
   device: 'cpu' | 'gpu'
@@ -17,7 +18,7 @@ export function ToonLightingSettings({ device, value = defaultToonGI, integrated
   const params=value.reference??defaultReferenceGI
   const update=(patch:Partial<ReferenceGI>)=>onChange({...value,reference:{...params,...patch}})
   return <section className={styles.group} aria-label="Toon lighting">
-    <div className={styles.fields}>
+    {!embedded && <div className={styles.fields}>
       <label className={styles.check}>
         <input type="checkbox" checked={value.enabled} aria-controls={id} aria-describedby={id + '-help'}
           onChange={event => onChange({ ...value, enabled: event.target.checked })} />
@@ -26,10 +27,10 @@ export function ToonLightingSettings({ device, value = defaultToonGI, integrated
       <p id={id + '-help'} className={styles.hint}>{device === 'gpu'
           ? 'WebGL2 Toon · The CPU calculates one light bounce per frame. The GPU applies the reflected color.'
           : 'CPU Toon · One bounce of light softens shadows and adds reflected color.'}</p>
-    </div>
+    </div>}
     <div id={id} hidden={!value.enabled}>
       {value.enabled && <div className={styles.fields}>
-        <label className={styles.field}>GI quality
+        {!(embedded && reference) && <label className={styles.field}>GI quality
           <select value={value.quality} onChange={event => {
             const quality=event.target.value as ToonGISettings['quality']
             onChange({enabled:true,quality,strength:quality==='reference'?Math.min(4,value.strength):Math.max(.1,value.strength)})
@@ -37,9 +38,9 @@ export function ToonLightingSettings({ device, value = defaultToonGI, integrated
             <option value="eco">Eco</option>
             <option value="balanced">Balanced</option>
             <option value="high">High</option>
-            {device==='cpu'&&(!server || reference)&&<option value="reference" disabled={server}>Reference · {server ? 'local CPU' : 'single bounce'}</option>}
+            {device==='cpu'&&!embedded&&(!server || reference)&&<option value="reference" disabled={server}>Reference · {server ? 'local CPU' : 'single bounce'}</option>}
           </select>
-        </label>
+        </label>}
         {server && reference ? <p role="alert" className={styles.warning}>
           Reference is available locally. Choose a server preset or turn GI off. Local settings will stay unchanged.
         </p> : <>

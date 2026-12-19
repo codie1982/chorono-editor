@@ -36,6 +36,19 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     await expect(app.call('start_model3d_render',{...ink,settings:gpu.settings})).rejects.toThrow(/CPU/)
     expect((await app.call('start_model3d_render',ink)).supportedPasses).not.toContain('indirectDiffuse')
     const history={version:1,method:'ink-coverage',weight:.6,relativeDepth:.01,normalDegrees:20}
+    const gi={version:1,enabled:true,bounces:3,intensity:.7,seed:9,colorBleed:.5,toonCap:.11}
+    const planes=['beauty','faceShadow','directBeautyLinear','diffuseGiRaw','diffuseGiApplied','giEligibleCoverage','giDepthMean']
+    const diffuse={...ink,passes:planes,settings:{...ink.settings,samples:8,history,gi}}
+    const expected={passes:planes,shaderReport:{effective:{profile:'toon-diffuse-gi-v1',gi}}}
+    expect(await app.call('start_model3d_render',diffuse)).toMatchObject(expected)
+    const planGI=await app.call('run_script',{code:'scene.render.capabilities('+JSON.stringify(diffuse)+')',dryRun:true})
+    expect(await app.call('apply_script_plan',{planId:planGI.planId,expectedRevision:planGI.revision,readToken:planGI.readToken})).toMatchObject(expected)
+    const physical={...diffuse,settings:{...ink.settings,shader:'pbr',gi},passes:planes.filter(p=>p!=='faceShadow')}
+    expect(await app.call('start_model3d_render',physical)).toMatchObject({
+      shaderReport:{requested:{gi},effective:{profile:'pbr-diffuse-gi-v1',gi:{...gi,toonCap:.15}}}})
+    await expect(app.call('start_model3d_render',{...physical,passes:planes})).rejects.toThrow()
+    await expect(app.call('start_model3d_render',{...diffuse,settings:ink.settings})).rejects.toThrow()
+    await expect(app.call('start_model3d_render',{...diffuse,settings:{...ink.settings,gi:{...gi,seed:-1}}})).rejects.toThrow()
     const reference={samples:8,seed:42,maxDistance:10,saturation:1,shadowMix:.5}
     const toonGI={enabled:true,quality:'reference',strength:0,reference}
     const bounce={...ink,passes:['beauty','indirectDiffuse'],settings:{...ink.settings,samples:8,history,toonGI}}

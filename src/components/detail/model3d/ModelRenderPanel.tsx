@@ -10,7 +10,8 @@ import { defaultModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvir
 import { RenderMaterialLink, type RenderSlotSelection } from './material/RenderMaterialLink'
 import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
 import { InkHistoryFields } from './InkHistoryFields'
-import { ToonLightingSettings } from './ToonLightingSettings'
+import { IndirectLightingFields } from './IndirectLightingFields'
+import { changeRenderDevice } from '@/lib/model3d/renderSettings/giPreferences'
 import { ModelNumber } from './ModelNumber'
 import { ServerRenderPanel } from './ServerRenderPanel'
 import { ModelRenderProduction, renderEngineLabels, type ModelRenderCapture, type ModelRenderProductionSource } from './ModelRenderProduction'
@@ -59,8 +60,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   const set = (patch: Partial<ModelRenderSettings>) => {
     const next={...local,...patch}
     if(!next.history||next.device!=='cpu'||next.shader!=='toon')delete next.history
-    if(next.device!=='cpu'&&next.toonGI?.quality==='reference')next.toonGI={enabled:false,quality:'balanced',strength:1}
-    onChange({...data,render:next})
+    onChange({...data,render:changeRenderDevice(next)})
   }
   const checkConnection = useCallback(() => {
     setServiceState('checking')
@@ -161,8 +161,8 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated && !remote} />
     </div>
   </section>
-    {!remote && supportsToonGI(value, renderer) &&
-      <ToonLightingSettings integrated={integrated} device={value.device} value={value.toonGI} onChange={toonGI => set({ toonGI })} />}
+    {!remote && (supportsToonGI(value, renderer) || (integrated && value.device === 'cpu') || !!value.gi) &&
+      <IndirectLightingFields integrated={integrated} settings={value} onChange={render => onChange({...data,render})} />}
   </>
   const settings = <>
     {integrated && !remote && value.device==='cpu' && value.shader==='toon' &&
@@ -221,7 +221,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
     {remote ? null : production ? <ModelRenderProduction source={production} settings={value} environment={data.renderEnvironment}
       onBackground={background => {
         const device = background === 'transparent' ? 'cpu' : 'gpu'
-        onChange({ ...data, render: { ...value, device },
+        onChange({ ...data, render: changeRenderDevice({ ...value, device }),
           renderEnvironment: { ...(data.renderEnvironment ?? defaultModelEnvironment()), visible: background === 'hdri' } })
       }}
       onEnvironment={renderEnvironment => onChange({ ...data, renderEnvironment })} disabled={disabled} blocker={blocker} cameraBlocker={cameraBlocker} cameras={cameras}

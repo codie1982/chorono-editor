@@ -305,6 +305,14 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
           required:['version','method','weight','relativeDepth','normalDegrees'],properties:{
             version:{description:'Temporal ink settings version.',const:1},method:{description:'Reproject contour coverage between successive frames.',const:'ink-coverage'},weight:{description:'Maximum fraction of prior coverage retained.',type:'number',minimum:0,maximum:.95},
             relativeDepth:{description:'Relative depth tolerance for accepting history.',type:'number',minimum:0,maximum:.1},normalDegrees:{description:'Maximum surface normal angle difference in degrees.',type:'number',minimum:0,maximum:90}}},
+        gi: { type:'object', description:'CPU Diffuse GI v1. One path per camera sample. Omit when using toonGI.', additionalProperties:false,
+          required:['version','enabled','bounces','intensity','colorBleed','toonCap','seed'], properties:{
+            version:{const:1,description:'Diffuse contract version.'},enabled:{const:true,description:'Enable CPU diffuse transport.'},
+            bounces:{type:'integer',minimum:1,maximum:4,description:'Maximum diffuse path length.'},
+            intensity:{type:'number',minimum:0,maximum:3,description:'Linear fill gain.'},
+            colorBleed:{type:'number',minimum:0,maximum:1,description:'Reflected saturation.'},
+            toonCap:{type:'number',minimum:0,maximum:2,description:'Toon luminance limit. Use 0.15 for PBR.'},
+            seed:{type:'integer',minimum:0,maximum:4294967295,description:'Indirect path seed, independent of camera AA.'} } },
         toonGI: { type: 'object', description: 'One diffuse bounce on CPU Toon or WebGL2 Toon (ramp v3 or geometry v4). WebGL2 uses CPU probes for each frame.', additionalProperties: false,
           required: ['enabled', 'quality', 'strength'], properties: { enabled: { type: 'boolean', description: 'Enable indirect light for supported Toon output profiles.' },
             quality: { type: 'string', enum: ['eco', 'balanced', 'high','reference'], description: 'Eco, Balanced or High for probes. Reference uses CPU Toon only.' },

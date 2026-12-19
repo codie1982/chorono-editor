@@ -129,10 +129,10 @@ async function samplePlane(job, index, pass, x, y, vendor) {
   }
   if (require('./passes.cjs').isColorPlane(pass)) return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
   if (pass === 'ao') return { value: bytes.readFloatLE(offset), unit: 'accessibility' }
-  if (pass === 'indirectDiffuse' || pass === 'specular' || pass === 'reflection')
+  if (planeBytes(pass) === 12 && pass !== 'normal')
     return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGB' }
   if (pass === 'normal') return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'world XYZ' }
-  return { value: bytes.readFloatLE(offset), unit: pass === 'depth' ? 'camera Z (scene units)' : 'coverage' }
+  return { value: bytes.readFloatLE(offset), unit: pass === 'giDepthMean' ? 'mean bounces' : pass === 'depth' ? 'camera Z (scene units)' : 'coverage' }
 }
 
 /** Convert to premultiplied BGRA for Electron only. Depth is white near,
@@ -152,7 +152,7 @@ function previewPlane(bytes, pass, coverage = false) {
         bitmap[p+1] = byte(.5 + y * .5)
         bitmap[p+2] = byte(.5 + x * .5)
       }
-    } else if (pass === 'indirectDiffuse' || pass === 'specular' || pass === 'reflection') {
+    } else if (planeBytes(pass) === 12 && pass !== 'normal') {
       for (let c = 0; c < 3; c++) {
         const v = Math.max(0, bytes.readFloatLE(p * 3 + c * 4))
         bitmap[p + 2 - c] = byte(Math.pow(v / (1 + v), 1 / 2.2))
@@ -161,7 +161,7 @@ function previewPlane(bytes, pass, coverage = false) {
       bitmap.writeUInt32LE((bytes.readUInt32LE(p) & 0xffffff) + 0xff000000, p)
     } else {
       const v = bytes.readFloatLE(p)
-      const gray = byte(pass === 'depth' && v ? 1 / (1 + v) : v)
+      const gray = byte(pass === 'giDepthMean' ? v / 4 : pass === 'depth' && v ? 1 / (1 + v) : v)
       bitmap[p] = bitmap[p+1] = bitmap[p+2] = gray
       if (coverage) bitmap[p+3] = gray
     }

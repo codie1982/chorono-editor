@@ -9,11 +9,11 @@ function supportsTransparentToon(settings,renderer) {
 /**
  * Single source of truth for data plane storage. The JS frontend and IPC
  * admit only these names. PNG-derived coverage consumes no extra disk.
- * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'indirectDiffuse'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
+ * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'faceShadow'|'indirectDiffuse'|'directBeautyLinear'|'diffuseGiRaw'|'diffuseGiApplied'|'giEligibleCoverage'|'giDepthMean'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
  * @typedef {'beauty'|'alpha'|'mask'|DataPass} RenderPass
  */
 const planeFormats = {
-  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', indirectDiffuse:'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
+  objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', faceShadow:'f32', indirectDiffuse:'f32', directBeautyLinear:'f32', diffuseGiRaw:'f32', diffuseGiApplied:'f32', giEligibleCoverage:'f32', giDepthMean:'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
 }
 
 /** @param {unknown} pass @returns {pass is DataPass} */
@@ -35,12 +35,12 @@ function inkSettings(value) {
 }
 
 /** @param {string} pass */
-function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','indirectDiffuse','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
+function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','indirectDiffuse','directBeautyLinear','diffuseGiRaw','diffuseGiApplied','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
 
 /** @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader]
  * @returns {RenderPass[]} */
-function supportedPasses(cpu, isolated, transparentToon = false, visible = false, shader = 'toon') {
+function supportedPasses(cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false) {
   /** @type {RenderPass[]} */
   const passes = ['beauty']
   if (cpu || transparentToon) {
@@ -52,8 +52,9 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
     if (visible) passes.push('visibleMask')
     passes.push('depth', 'normal', 'ao')
     passes.push('dof')
-    if (shader === 'toon') passes.push('clean','outline','indirectDiffuse')
+    if (shader === 'toon') passes.push('clean','outline','indirectDiffuse','faceShadow')
     if (shader === 'pbr') passes.push('specular', 'reflection')
+    if (diffuse) passes.push('directBeautyLinear','diffuseGiRaw','diffuseGiApplied','giEligibleCoverage','giDepthMean')
   }
   return passes
 }
@@ -63,8 +64,8 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
  * @param {readonly string[] | undefined} values
  * @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader] */
-function renderPasses(values, cpu, isolated, transparentToon = false, visible = false, shader = 'toon') {
-  const available = supportedPasses(cpu, isolated, transparentToon, visible, shader)
+function renderPasses(values, cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false) {
+  const available = supportedPasses(cpu, isolated, transparentToon, visible, shader, diffuse)
   if (values === undefined && !visible) return available.slice(0, 1)
   if (!Array.isArray(values) || values[0] !== 'beauty' || values.length > available.length ||
       new Set(values).size !== values.length || values.some(value => !available.includes(value)) ||
@@ -74,14 +75,14 @@ function renderPasses(values, cpu, isolated, transparentToon = false, visible = 
 }
 
 /** v1 and pre-manifest PNGs never imply native data.
- * @param {{ settings: { device: string, renderer?:string, shader?:string, toonProfile?:string }, transparentToon?:boolean, target?: { mode: string }, passVersion?: number, passes?: readonly string[] }} job */
+ * @param {{ settings: { device: string, renderer?:string, shader?:string, toonProfile?:string, gi?:object }, transparentToon?:boolean, target?: { mode: string }, passVersion?: number, passes?: readonly string[] }} job */
 function deliveredPasses(job) {
   const cpu = job.settings.device === 'cpu'
   if (job.transparentToon && !supportsTransparentToon(job.settings,job.settings.renderer)) throw Error('Unsupported GPU transparency manifest.')
   if (job.passVersion !== undefined && (!job.passes || job.passVersion !== (job.passes.some(isDataPass) ? 2 : 1)))
     throw new Error('Unknown or incomplete render layer manifest.')
   if (job.passes === undefined) return supportedPasses(cpu, false).filter(pass => !isDataPass(pass))
-  return renderPasses(job.passes, cpu, job.target?.mode === 'only', job.transparentToon, job.target?.mode === 'visible', job.settings.shader)
+  return renderPasses(job.passes, cpu, job.target?.mode === 'only', job.transparentToon, job.target?.mode === 'visible', job.settings.shader, !!job.settings.gi)
 }
 
 /** Estimate raw raster bytes before compression, excluding metadata.

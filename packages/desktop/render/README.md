@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 0c8a44c sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada 3afa74b sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `0c8a44c` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `3afa74b` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -462,3 +462,21 @@ Uzun sekans için Beauty seçin ve ham kanalları kısa çekimlerde deneyin.
 
 [Materyal hazırlama](../../../src/lib/model3d/material/WORKFLOW.md#yüz-gölgesi-ve-kontur-profili)
 ve [MCP ile Script örnekleri](../../../skills/chorono/references/media-and-output.md#directional-face-shadows-temporal-ink-and-indirect-light).
+
+### Diffuse GI v1 ve kontur geçmişi
+
+`ModelRenderSettings.gi` yalnız etkin CPU yöntemidir. `giPreferences` sahnede kalan pasif tercihlerdir. `frameRenderer.cjs` bu tercihleri ayıklar, PBR için toonCap değerini 0,15 yapar ve hazırlanan işte sürümle birlikte diğer tüm alanları doğrular. Eksik yetenek sessizce doğrudan aydınlatmaya dönmez. Bir kamera örneğinin en fazla dört dolaylı sekmesi vardır. İptal ve yeniden başlatma mevcut kare veya çekim sınırını kullanır.
+
+`passes.cjs` seçim ve ham boyutun, `dataPlanes.cjs` hazırlama ve okumanın, `channelDelivery.cjs` dışa aktarmanın sahibidir. Doğrusal, alfa ile önceden çarpılmış RGB32F Direct Beauty + Applied Diffuse GI, ton eşleme öncesi Beauty verir. Raw kanalını tekrar eklemeyin. Görünür kapsam, ortalama sekme derinliği ve Toon yüz gölgesi tek kanallı F32'dir. 2 SPP'de pozitif kontur geçmişi eşlenmiş örnekler kullanır. Geçmiş renk veya dolaylı ışık birikimi saklamaz.
+
+Masaüstü derlemesinde yerel projects ve .chorono dizinleri Next dosya izleme kapsamı dışındadır. Paket hazırlayıcı aynı sınırı bağımsız olarak uygular. Kullanıcı sahneleri dağıtılan uygulamayla taşınmaz.
+
+#### Paketli GI doğrulaması
+
+MCP sunucusunu `npm run mcp:build` ile derleyin. Yerel arm64 test paketinin ana dizinini `CHORONO_DESKTOP_OUTPUT_ROOT` ile belirtin. Örneğin depo kökünde aşağıdaki komut, ayrı bir geçici profilde çalışır.
+
+```sh
+CHORONO_DESKTOP_OUTPUT_ROOT="$PWD/build/desktop" node scripts/qa/v063-gi.mjs /path/to/Ada-Linked.chorono.json /tmp/ada-gi-evidence
+```
+
+Çıktı klasörü yeni olmalı. Girdi, etkin Diffuse GI, birden fazla kamera çekimi, görünür bir eklem takipçisi ve birincil örneğin `m0` malzemesinde UV yüz maskesi taşıyan taşınabilir Ada sahnesidir. 86. karede karakter görünür olmalı. Betik sahneyi özel profile kopyalar, kaydetme ve açma sonrası çekimleri ve eklem bağını kontrol eder. QuickJS ön denetimi, geçersiz GPU işi, CPU Toon ve PBR kanalları ile Beauty klibini sınar. Ayrı bir kopyada yön maskelerini tümüyle gölgeye alarak tanı kanalının boş bir PNG ile geçmesini önler. Kaynak dosyanın özeti işlem sonunda aynı kalmalıdır.

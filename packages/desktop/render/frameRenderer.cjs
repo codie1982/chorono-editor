@@ -29,11 +29,16 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
   }
   if (settings.device==='gpu' && settings.shader==='toon' && settings.toonProfile==='geometry' && !options.toonProfile)
     throw Error('Geometry contours require an updated Chorono Render engine.')
+  delete options.giPreferences
+  if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
   if (settings.device==='cpu' && settings.shader==='toon')
     await bindToonMaterials(join(temporary,'source',scene.id),signal)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
+  if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
+      !require('node:util').isDeepStrictEqual(prepared.job.quality.gi, options.gi)))
+    throw Error('Diffuse GI v1 was not preserved by the local Render engine.')
   if (options.toonGI?.enabled && !prepared.job.quality.toonGI)
     throw Error('Indirect lighting requires an updated Chorono Render engine.')
   signal.throwIfAborted()

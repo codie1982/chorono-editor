@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { IndirectLightingFields } from './IndirectLightingFields'
+import { defaultDiffuseGI, type DiffuseGI } from '@/lib/model3d/renderSettings/giPreferences'
 import { ToonLightingSettings } from './ToonLightingSettings'
 import { activeToonGI, type ModelRenderSettings, type ToonGISettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { maxFrames, type Prepare } from '@/lib/model3d/render/server/capture'
@@ -26,8 +28,10 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
   const {width,height,shader,antiAliasing,samples} = settings
   // Start from the scene preference. Remote overrides belong only to this panel.
   const [override,setOverride] = useState<ToonGISettings>()
+  const [diffuseOverride,setDiffuse] = useState<DiffuseGI | null>()
+  const diffuse = diffuseOverride === undefined ? settings.gi : diffuseOverride
   const lighting = override ?? settings.toonGI
-  const gi = activeToonGI({ ...settings, device:'cpu', toonGI:lighting }, 'cpu-embree')
+  const gi = diffuse ? undefined : activeToonGI({ ...settings, device:'cpu', toonGI:lighting }, 'cpu-embree')
   const still = format === 'png'
   const startMs = still ? timeMs : start
   const limit = maxFrames(width,height)
@@ -43,6 +47,7 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
   const submit = () => {
     if (!prepare || reason || disabled || gi?.quality === 'reference') return
     void render.run({prepare,startMs,settings:{project:project.trim().slice(0,160) || 'Chorono', width,height,shader,
+      ...(diffuse && {gi:shader === 'pbr' ? {...diffuse,toonCap:.15} : diffuse}),
       ...(gi && {toonGI:{quality:gi.quality,strength:gi.strength}}),
       samples,antiAliasing,frames,fps,format,...(format === 'mp4' && {videoQuality:quality})}})
   }
@@ -97,7 +102,14 @@ export function ServerRenderPanel({settings,prepare,project,timeMs,durationMs,di
           </div>
         </section>
         {children}
-        {shader === 'toon' && <ToonLightingSettings server device="cpu" value={lighting} onChange={setOverride} />}
+        {diffuse ? <IndirectLightingFields settings={{...settings,device:'cpu',gi:diffuse}} integrated server
+          onChange={next=>{
+            setDiffuse(next.gi ?? null)
+            if (!next.gi) setOverride(next.toonGI ?? {enabled:false,quality:'balanced',strength:1})
+          }}/> : <>
+          {shader === 'toon' && <ToonLightingSettings server device="cpu" value={lighting} onChange={setOverride} />}
+          <button type="button" className={styles.button} onClick={()=>setDiffuse(settings.gi ?? {...defaultDiffuseGI})}>Use Diffuse GI</button>
+        </>}
       </fieldset>
       {render.connected && <details className={styles.group}>
         <summary>Recent server jobs <small>{render.jobs.length}</small></summary>

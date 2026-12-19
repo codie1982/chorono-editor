@@ -1,6 +1,10 @@
+import { assertDiffuseGI, type DiffuseGI, type GIPreferences } from './giPreferences'
+
 /** Serializable Chorono Render request. The GPU PBR lighting and anti-aliasing
  * values also drive the live WebGL renderer in the editor and web player. */
 export interface ModelRenderSettings {
+  gi?: DiffuseGI
+  giPreferences?: GIPreferences
   history?: InkHistorySettings
   toonGI?: ToonGISettings
   device: 'cpu' | 'gpu'
@@ -92,6 +96,24 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
   const keys = value && typeof value === 'object' ? Object.keys(value) : []
   const integer = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi
   const number = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi
+  if (keys.includes('gi')) {
+    exact.push('gi')
+    assertDiffuseGI(value.gi)
+    if (value.device !== 'cpu' || value.toonGI?.enabled) throw Error('Diffuse GI requires CPU and a single active GI method.')
+  }
+  if (keys.includes('giPreferences')) {
+    exact.push('giPreferences')
+    const prefs = value.giPreferences
+    if (!prefs || prefs.version !== 1 || !['probe', 'reference', 'diffuse'].includes(prefs.selected) ||
+        Object.keys(prefs).some(key => !['version','selected','probe','reference','diffuse'].includes(key)))
+      throw Error('Invalid GI preferences.')
+    if ('diffuse' in prefs) assertDiffuseGI(prefs.diffuse)
+    for (const key of ['probe', 'reference'] as const) if (key in prefs) {
+      const saved = prefs[key]
+      if (!saved || (key === 'reference') !== (saved.quality === 'reference')) throw Error('Invalid saved GI method.')
+      assertModelRenderSettings({ ...defaultModelRenderSettings(), device: 'cpu', shader: 'toon', toonGI: saved })
+    }
+  }
   if (keys.includes('history')) {
     exact.push('history')
     const v=value.history
@@ -138,6 +160,12 @@ export function modelRenderCliArgs(value: ModelRenderSettings): string[] {
     '--pbr-exposure', String(value.pbrExposure), '--pbr-ambient', String(value.pbrAmbient),
     '--pbr-directional', String(value.pbrDirectional), '--pbr-environment', String(value.pbrEnvironment))
   else args.push('--toon-profile', value.toonProfile)
+  if (value.gi) {
+    const g = value.gi
+    args.push('--gi','diffuse-v1','--gi-bounces',String(g.bounces),'--gi-intensity',String(g.intensity),
+      '--gi-color-bleed',String(g.colorBleed),'--gi-seed',String(g.seed))
+    if (value.shader === 'toon') args.push('--gi-toon-cap',String(g.toonCap))
+  }
   const gi = activeToonGI(value)
   if (gi) args.push('--gi-quality', gi.quality, '--gi-strength', String(gi.strength))
   return args
