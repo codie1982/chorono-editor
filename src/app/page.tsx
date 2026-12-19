@@ -80,7 +80,7 @@ import ProjectMenu, { type ProjectMenuProps } from '@/components/TopToolbar/Proj
 import type { CompositionExportFormat } from '@/components/TopToolbar/exportMenuItems'
 import { SessionOutputProvider, useSessionIdentity } from '@/components/editorSession/SessionOutputContext'
 import { createChoronoDemo } from '@/lib/editor/demo/createChoronoDemo'
-import { readSessionProject } from '@/lib/editor/session/SessionProject'
+import { prepareProjectAdoption } from '@/lib/editor/session/projectAdoption'
 import { EditorSessionBoundary } from '@/components/editorSession/EditorSessionBoundary'
 import { LocalRecoveryStatus } from '@/components/editorSession/LocalRecoveryStatus'
 import { useSceneSessionRecovery } from './hooks/useSceneSessionRecovery'
@@ -287,7 +287,7 @@ import { mcpPhysicsBakeJobs } from '@/lib/mcp/bake/MCPPhysicsBakeJobManager'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
 import { projectModelUsage } from '@/lib/editor/session/ProjectModelUsage'
 import { projectAssetUsage } from '@/lib/editor/session/ProjectAssetUsage'
-import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead, withProjectReimportedAssets } from '@/lib/editor/session/Project2DWorkspace'
+import { INITIAL_2D_SCENE_ID, project2DPlayhead, withProjectReimportedAssets } from '@/lib/editor/session/Project2DWorkspace'
 import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
 import { importedCompositionSource } from '@/lib/editor/session/External2DComposition'
 import { applyGameAnimationEdit, applyGameAnimationSourceEdit, type GameAnimationAuthoringEdit } from '@/lib/game/animation/animationAuthoring'
@@ -2159,17 +2159,12 @@ function BuilderWorkspace({ session, resuming, onResume }: {
 
   /** Replace the current scene through the shared history and identity boundary. */
   const adoptProjectScene = useCallback((parsed: ChronoScene, id?: string, target?: ProjectOpenTarget) => {
-    const loaded = readSessionProject(parsed)
-    const history = target?.kind === '2d' && target.sceneId
-      ? activateProject2DScene(loaded.history, target.sceneId, { playhead: project2DPlayhead(loaded.history) })
-      : loaded.history
-    if (target?.kind === '3d' && target.sceneId && !history.present.projectModelScenes?.some(item => item.id === target.sceneId))
-      throw new Error('The selected 3D viewport is no longer in this project.')
+    const { history, sessionId, timelineId } = prepareProjectAdoption(parsed, target)
     previews.reset()
-    sessionIdentity.adopt(id ?? loaded.sessionId ?? crypto.randomUUID())
+    sessionIdentity.adopt(id ?? sessionId ?? crypto.randomUUID())
     editor.resetHistory(history)
     selectLayer(null)
-    setSelectedTl(project2DPlayhead(history).timelineId)
+    setSelectedTl(timelineId)
   }, [editor.resetHistory, sessionIdentity.adopt, selectLayer, previews.reset])
 
   const updates = useDesktopUpdates(applicationBuildInfo.appVersion)

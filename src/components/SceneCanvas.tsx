@@ -8,7 +8,7 @@ import { hasSpatial25D } from '@/lib/depth25d/SpatialFrame'
 import { modifierEditsInputSpline } from '@/lib/modifiers/ModifierStackService'
 import { transformAxisFrame, type TransformSpace } from '@/lib/canvas/math/transformAxes'
 import { booleanOwner } from '@/lib/editor/boolean/operationPlan'
-import { projectBooleanOperations } from '@/lib/booleanOperations/projectOperations'
+import { useCanvasInspection } from './canvas/hooks/useCanvasInspection'
 import { useEditorDisplayAvailable } from '@/components/editorDisplay/useEditorDisplay'
 import { JointLinkControls } from './canvas/model3d/JointLinkControls'
 import { projectJointLinks } from '@/lib/model3d/animation/jointLink'
@@ -23,7 +23,7 @@ import { createPortal } from 'react-dom'
 import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { AnimatableValue, Asset, ChronoScene, Layer, BezierPath, Timeline } from '@/lib/types'
 import type { TimelineGhostSettings } from '@/lib/types/editor'
-import { projectFrameFonts, projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
+import { projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
 import { materializeRenderScene } from '@/lib/render/materializeOverrides'
 import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 import { hitTestLayer, hitTestLayersAt, type AssetElementMap } from '@/lib/renderer'
@@ -573,20 +573,9 @@ export default function SceneCanvas({
   const viewportProjection = editor.viewportProjection ?? (scene.composition.depth25d?.enabled?'perspective':'flat2d')
   const inspectionScene = useMemo(()=>depth25DInspectionScene(displayScene,viewportProjection),[displayScene,viewportProjection])
   const spatialView = hasSpatial25D(inspectionScene)
-  // Picking and handles need the same projected XY as the canvas. Keep the
-  // renderer on the original overrides so offsets are applied only once.
-  const linkedPreview = useMemo(() => {
-    if (hideEditorUI || !inspectionScene.layers.some(layer => layer.modelJoint)) return
-    const frame = prepareRenderFrame(inspectionScene, timeMs, overrides)
-    return projectJointLinks(frame.scene, timeMs, frame.overrides, modelResourceLookup(assets))
-  }, [inspectionScene, timeMs, overrides, assets, hideEditorUI])
-  const geometryScene = useMemo(() => {
-    const visible = linkedPreview ? { ...inspectionScene, layers: inspectionScene.layers.map((layer, i) =>
-      layer.modelJoint && linkedPreview.scene.layers[i]?.hidden ? { ...layer, hidden: true } : layer) } : inspectionScene
-    return projectFrameFonts(projectBooleanOperations(visible), assets.fonts)
-  }, [inspectionScene, assets, linkedPreview])
-  const pickingOverrides = linkedPreview?.overrides ?? overrides
-  const geometryOverrides = useMemo(() => pickingOverrides && projectFrameFontOverrides(scene, pickingOverrides, assets.fonts), [scene, pickingOverrides, assets])
+  const { linkedPreview, geometryScene, geometryOverrides } = useCanvasInspection(
+    scene, inspectionScene, timeMs, overrides, assets, hideEditorUI,
+  )
   const meshFrameQuery = useMemo(() => ({ meshDeformations: assets.meshDeformations, particleFrames: assets.particleFrames }), [assets])
   const geometrySceneRef = useRef(geometryScene)
   useEffect(() => { geometrySceneRef.current = geometryScene }, [geometryScene])
