@@ -5,7 +5,7 @@ workspace=$1
 node_binary=$2
 channel=$3
 case "$channel" in
-  stable) version=0.6.1 ;;
+  stable) version=0.6.2 ;;
   beta) version=0.6.1-beta.1 ;;
   *) echo "Expected a stable or beta update check." >&2; exit 2 ;;
 esac

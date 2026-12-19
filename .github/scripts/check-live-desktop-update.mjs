@@ -14,7 +14,7 @@ const windows = process.platform === 'win32'
 const channel = process.argv[3]
 assert.ok(channel === 'stable' || channel === 'beta', 'Expected a stable or beta update check.')
 const [bootstrapVersion, expectedVersion] = channel === 'stable'
-  ? ['0.6.1', '0.6.2']
+  ? ['0.6.2', '0.6.3']
   : windows ? ['0.6.1-beta.3', '0.6.1-beta.4'] : ['0.6.1-beta.1', '0.6.1-beta.2']
 const run = promisify(execFile)
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-live-update-')))

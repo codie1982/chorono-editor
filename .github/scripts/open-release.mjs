@@ -3,7 +3,7 @@ import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { _electron } from 'playwright'
-const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-062-')))
+const profile = await realpath(await mkdtemp(join(tmpdir(), 'chorono-063-')))
 const app = await _electron.launch({
   executablePath:resolve(process.argv[2]), timeout:90_000,
   args:['--user-data-dir='+profile,...(process.platform==='linux'?['--no-sandbox']:[])],
@@ -11,14 +11,14 @@ const app = await _electron.launch({
 })
 try {
   const page = await app.firstWindow({timeout:60_000})
-  assert.deepEqual(await app.evaluate(({app})=>[app.isPackaged,app.getVersion(),process.arch]),[true,'0.6.2','x64'])
+  assert.deepEqual(await app.evaluate(({app})=>[app.isPackaged,app.getVersion(),process.arch]),[true,'0.6.3','x64'])
   await page.waitForFunction(()=>window.choronoDesktop===true)
   await page.locator('nav[aria-label="Editor mode"]').waitFor({timeout:60_000})
-  await page.getByText('My library',{exact:true}).first().waitFor({state:'attached',timeout:60_000})
+  await page.getByText('Open editor',{exact:true}).first().waitFor({state:'attached',timeout:60_000})
   await page.getByText('Recent projects',{exact:true}).first().waitFor({state:'attached',timeout:60_000})
-  await page.waitForFunction(()=>document.querySelector('.desktop-header-version')?.textContent==='v0.6.2')
+  await page.waitForFunction(()=>document.querySelector('.desktop-header-version')?.textContent==='v0.6.3')
   const state=await page.evaluate(()=>window.choronoUpdates.status())
-  assert.equal(state.version,'0.6.2')
+  assert.equal(state.version,'0.6.3')
   assert.notEqual(state.phase,'disabled')
   assert.equal((await fetch(new URL(page.url()).origin)).status,403)
   console.log('Verified the packaged Editor version, Home tabs, preload, private host and updater on '+process.platform)
