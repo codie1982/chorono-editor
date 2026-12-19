@@ -1,3 +1,4 @@
+import { imageFrameTicks } from '../../asset/imageDocument/timing'
 import { imageSheetLayout } from '../../asset/imageDocument/output'
 import type { LayeredImageDocument } from '../../asset/imageDocument/types'
 import { assetSourcePool } from '../../asset/sources'
@@ -8,11 +9,28 @@ import { isGameSourceId } from '../sourceValidation'
 import { GAME_TILE_ATLAS_MAX_BYTES, GAME_TILE_ATLAS_MAX_SIDE, type GameTileAtlasKind, type GameTileAtlasV1 } from './types'
 import { assertGameTileAtlas, GAME_TILE_IMAGE_MIMES } from './validation'
 
+/** Check eligibility before allocating a repeated sheet. Return an actionable
+ * reason in the picker and reuse it when importing or refreshing a tile set. */
+export function textureAtlasIssue(asset: Asset | undefined): string | undefined {
+  const doc = asset?.editableImage
+  if (asset?.type !== 'spriteSheet' || !isGameSourceId(asset.id) || !doc || doc.frames.length < 2)
+    return 'Apply a multi-frame Sprite in Texture Edit first.'
+  if (doc.frames.some(frame => imageFrameTicks(doc, frame) !== 1))
+    return 'Tile atlases require one tick per sprite frame.'
+  try {
+    const { width, height } = imageSheetLayout(doc)
+    if (asset.width === width && asset.height === height && width <= GAME_TILE_ATLAS_MAX_SIDE && height <= GAME_TILE_ATLAS_MAX_SIDE)
+      return undefined
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+  }
+  return 'Apply a Texture Edit atlas within 4096 pixels per side with its original layout.'
+}
+
 /** Editable Sprite assets carry the saved drawing and ordered frames. A raw
  * Sprite Sheet imported into 2D only has its grid in the layer using it. */
 export function canUseTextureAtlas(asset: Asset | undefined): asset is Asset & { editableImage: LayeredImageDocument } {
-  return asset?.type === 'spriteSheet' && isGameSourceId(asset.id) && !!asset.editableImage
-    && asset.editableImage.frames.length > 1
+  return !textureAtlasIssue(asset)
 }
 
 /** Pin the committed Texture output while converting its local Blob to the
@@ -47,13 +65,10 @@ async function textureRasterUrl(asset: Asset, signal?: AbortSignal): Promise<str
 export async function acquireGameTextureAtlas(asset: Asset, kind: GameTileAtlasKind, previous?: GameTileAtlasV1,
   signal?: AbortSignal): Promise<GameTileAtlasV1> {
   signal?.throwIfAborted()
-  if (!canUseTextureAtlas(asset)) throw new Error('Apply a multi-frame Sprite in Texture Edit first.')
+  const issue = textureAtlasIssue(asset)
+  if (issue || !asset.editableImage) throw new Error(issue)
   const { frames, fps } = asset.editableImage
-  const { width, height, columns, rows, frameCount } = imageSheetLayout(asset.editableImage)
-  if (frames.length !== frameCount) throw Error('Tile atlases require one tick per sprite frame.')
-  if (asset.width !== width || asset.height !== height || width > GAME_TILE_ATLAS_MAX_SIDE || height > GAME_TILE_ATLAS_MAX_SIDE) {
-    throw new Error('Apply a Texture Edit atlas within 4096 pixels per side with its original layout.')
-  }
+  const { width, height, columns, rows } = imageSheetLayout(asset.editableImage)
   const previousSource = previous?.texture
   if (previous && (!previousSource || previousSource.assetId !== asset.id || previous.kind !== kind || previous.columns !== columns
     || previous.rows !== rows || previous.asset.width !== width || previous.asset.height !== height
