@@ -608,3 +608,19 @@ describe('3D5–3D6 assemblies and typed controls', () => {
     expect(editorResourceBudget.getSnapshot().chargedBytes).toBe(before)
   })
 })
+
+it('retains higher-tier content without preparing excess poses on Standard', () => {
+  const d = data(), content = d.content!
+  const world = new ModelComposition(source, () => undefined)
+  try {
+    for (let count = 2; count <= 49; count++) {
+      content.instances['item' + count] = structuredClone(content.instances.primary)
+      if (![8,9,24,25,48,49].includes(count)) continue
+      const copy = JSON.parse(JSON.stringify(content))
+      if (count > 48) expect(() => assertModelContent(copy)).toThrow(/48/)
+      else expect(() => assertModelContent(copy)).not.toThrow()
+      if (count > 8) expect(() => world.configure(d, 100, 100)).toThrow(/profile supports 8/)
+      expect(content).toEqual(copy)
+    }
+  } finally { world.dispose() }
+})

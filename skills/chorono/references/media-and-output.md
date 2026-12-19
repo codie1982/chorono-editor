@@ -729,3 +729,12 @@ as settings. Pressure is normal, elevated or critical. At critical pressure
 Desktop waits between frames for up to one minute. Free memory before retrying
 the saved job. Older hosts can omit capacity. Copy an entire project folder
 to preserve hash-addressed GLBs and PNGs.
+
+### Model instance capacity
+
+Use `get_scene.modelCapacity` in the paired session or `scene.model.limits()`
+in QuickJS. The result contains `storedInstances`, `activeInstances` and
+`profile`. A scene stores up to 48 instances across profiles. Standard,
+Medium and Studio evaluate up to 8, 24 and 48 respectively. Above the
+active limit, preserve the project and switch profiles before rendering.
+Other GLB, texture and memory limits still apply.

@@ -20,4 +20,4 @@ function limitsFor(gib, mode) {
     folderInput: Math.max(64, p.input) * MiB, folderDecoded: Math.max(384, p.decoded) * MiB })
 }
 
-module.exports = { limitsFor }
+module.exports = { limitsFor, storedModelInstances: profiles.studio.instances }

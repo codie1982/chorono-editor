@@ -18,6 +18,7 @@ describe('Desktop project documents', () => {
       owner.update('main', { kind: 'model3d', targetId: 'old' })
       await expect(editor.rawCall('select_project_document', args)).rejects.toMatchObject({ code: 'SOURCE_DRAFT_ACTIVE', currentRevision: revision })
       const snapshot = await editor.rawCall('get_scene')
+      expect(snapshot.modelCapacity).toMatchObject({ storedInstances: 48, activeInstances: 8 })
       expect(snapshot.readToken).toBeUndefined()
       expect(snapshot.sourceDocument.draft.targetId).toBe('old')
       owner.update('main', null)

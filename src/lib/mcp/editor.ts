@@ -1,3 +1,4 @@
+import { modelCapacity } from '../resources/modelLimits'
 import { PARTICLE_TOOLS } from './particles/tools'
 import { executeParticleTool } from './particles/executeParticleTool'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from './rig2d/tools'
@@ -185,7 +186,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
   const boundParticleRequest = !!job.sourceAuthorization && (method === 'inspect_particle_simulation' || method === 'measure_particle_geometry' || method === 'control_particle_capture')
   if (isSourceMutation(method) || boundParticleRequest) ensureWritable()
   return assetSourcePool.withAssets(before.assets, async () => {
-    const snapshot = (): Snapshot => ({ scene: before, revision, documentEpoch, transactionActive,
+    const snapshot = (): Snapshot => ({ modelCapacity, scene: before, revision, documentEpoch, transactionActive,
       ...(host.getSourceDocument && { sourceDocument: host.getSourceDocument() }),
       selectedTimelineId: host.selectedTimelineId, currentTimeMs: host.currentTimeMs, selected })
     const commit = (next: ChronoScene, label: string, hints: AuthoringHints = {}, viewportProjection?: Depth25DView,

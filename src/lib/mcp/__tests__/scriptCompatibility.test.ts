@@ -95,3 +95,8 @@ describe('Script Console / QuickJS feature compatibility', () => {
     expect(host.scene).toEqual(before); expect(host.writes).toBe(writes)
   })
 })
+
+it('reads the capacity of the paired editor without changing the scene', async () => {
+  const result = await runSafeScript('scene.log(JSON.stringify(scene.model.limits()))', emptyScene())
+  expect(JSON.parse(result.logs[0])).toEqual({ storedInstances: 48, activeInstances: 8, profile: 'standard' })
+})

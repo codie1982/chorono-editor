@@ -12,7 +12,7 @@ declare global {
   interface Window { choronoModelMemory?: DesktopMemory }
 }
 
-import { limitsFor } from './modelProfiles.cjs'
+import { limitsFor, storedModelInstances } from './modelProfiles.cjs'
 export { limitsFor }
 
 function startupLimits() {
@@ -25,3 +25,15 @@ function startupLimits() {
 }
 
 export const modelLimits = startupLimits()
+
+/** Expose effective counts without disclosing host RAM or changing the document. */
+export const modelCapacity = Object.freeze({
+  storedInstances: storedModelInstances, activeInstances: modelLimits.instances, profile: modelLimits.tier,
+})
+
+/** Serialized content is portable across tiers. Refuse expensive evaluation
+ * on smaller hosts before preparing instance poses, preserving source and Undo. */
+export function requireModelCapacity(count: number) {
+  if (count > modelCapacity.activeInstances)
+    throw Error(`This scene needs ${count} models. The ${modelCapacity.profile} profile supports ${modelCapacity.activeInstances}. Choose a higher memory profile and restart to render.`)
+}

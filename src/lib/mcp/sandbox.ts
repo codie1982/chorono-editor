@@ -1,3 +1,4 @@
+import { modelCapacity } from '../resources/modelLimits'
 import { SPLINE_SCRIPT_SURFACE } from '../script/api/splineSurface'
 import { rigBoneScriptMethods } from '../script/api/rig2d'
 import { commandAuthoringHints } from '../editor/authoring/AuthoringCommand'
@@ -116,6 +117,7 @@ const facade = `
       discard: request => call('scene.image.discard', request),
     }),
     model: Object.freeze({
+      limits: () => call('scene.model.limits'),
       exchange: request => call('scene.model.exchange', request),
       mesh: request => call('scene.model.mesh', request),
       object: request => call('scene.model.object', request),
@@ -250,6 +252,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
         if (value === handle) value = null
       } else if (op === 'scene.layers') value = api.layers.map(l => l.id)
       else if (op === 'scene.timelines') value = api.timelines
+      else if (op === 'scene.model.limits') value = modelCapacity
       else if (op === 'scene.snapshot') value = api.snapshot()
       else if (op.startsWith('scene.') && sceneCollections.has(op.slice(6))) value = api[op.slice(6) as 'assets']
       else if (op === 'scene.addStateMachine') {

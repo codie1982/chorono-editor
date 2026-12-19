@@ -21,6 +21,7 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
+import { requireModelCapacity } from '@/lib/resources/modelLimits'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { bakeNativeRestUvwTexture, type NativeRestUvwBakePlan } from './nativeRestUvwBake'
 import { NATIVE_REST_UVW_ATTRIBUTE } from './nativeRestUvwMaterial'
@@ -101,6 +102,7 @@ export class ModelComposition {
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
+    requireModelCapacity(data.content ? Object.keys(data.content.instances).length : 1)
     this.particles.configure(lookup?.simulationFrames)
     const editView = inspection?.display === 'realtime' ? undefined : inspection
     const isolation = inspection?.isolated
