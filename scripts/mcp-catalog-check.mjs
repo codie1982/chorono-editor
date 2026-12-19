@@ -1,6 +1,6 @@
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import Ajv from 'ajv'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -9,6 +9,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 // no connected scene, file export, user token or broker HTTP request is used.
 const [directory = '.', target = 'artifacts/validation/mcp-model3d-20261114'] = process.argv.slice(2)
 const root = path.resolve(directory), output = path.resolve(target)
+// Reviewed inventory, independent of the running server and its ordering.
+const expected = JSON.parse(await readFile(new URL('./mcp-catalog-v063.json', import.meta.url), 'utf8'))
 const report = { profiles: {}, aliases: 0 }
 await mkdir(output, { recursive: true })
 
@@ -49,6 +51,12 @@ async function inspectRoutes(call, tools, full, profile) {
     rows.push({ ...item, inputSchemaBytes: Buffer.byteLength(JSON.stringify(detail.tool.inputSchema)) })
   }
   assert.equal(new Set(rows.map(r => r.implementationName)).size, full.tools.length)
+  const actual = Object.fromEntries(rows.map(r => [r.implementationName, [
+    r.domain, r.category, r.access, r.target, r.callableInBatch, r.advertisedName, r.route,
+  ]]))
+  const routes = Object.fromEntries(Object.entries(expected).map(([name, record]) =>
+    [name, profile === 'standard' ? record : [...record.slice(0, 5), name, 'direct']]))
+  assert.deepEqual(actual, routes, 'Review changed MCP names, grants, routes and aliases')
   const count = route => rows.filter(r => r.route === route).length
   await writeFile(path.join(output, `${profile}-routes.json`), JSON.stringify(rows, null, 2) + '\n')
   return { direct: count('direct'), batchOnly: count('batch_actions'), legacyOnly: count('legacy'),
@@ -84,7 +92,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 196 : 204)
+    assert.equal(tools.length, profile === 'standard' ? 204 : 212)
     assert.match(tools.find(tool => tool.name === 'list_sessions').description, /Chorono Desktop/)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
@@ -131,7 +139,7 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 204); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 212); assert.equal(typeof full.scripting, 'string')
     const routes = await inspectRoutes(call, tools, full, profile)
     const scripting = (await client.readResource({ uri: 'chorono://scripting' })).contents[0].text
     assert.equal(scripting, full.scripting)
@@ -147,6 +155,7 @@ async function inspect(profile) {
 }
 await inspect('standard'); await inspect('legacy')
 assert(report.profiles.standard.jsonBytes < report.profiles.legacy.jsonBytes)
+assert.equal(report.aliases, 9)
 report.passed = true
 await writeFile(path.join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n')
 console.log(JSON.stringify(report))

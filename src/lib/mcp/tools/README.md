@@ -8,10 +8,10 @@ and profile configuration; `ToolCatalogIndex` owns immutable metadata, not scene
 state. It is composed once after `bootstrapMCPActions` from existing native
 ActionRegistry definitions and transport/file extras.
 
-The 0.6.3 E2 catalog has 196 standard entries, 204 implementations and nine
+The 0.6.3 catalog has 204 standard entries, 212 implementations and nine
 aliases. Both profiles can call every implementation. Run
 `node scripts/mcp-catalog-check.mjs . artifacts/catalog` after `npm run mcp:build`
-to generate the current schema and route inventories for both profiles.
+to verify both profiles against the reviewed `scripts/mcp-catalog-v063.json` snapshot. Its fields are domain, category, access, target, batch support, standard advertised name and route. Review changed rows explicitly when adding a tool. Legacy exposes every implementation directly.
 
 The per-domain manifests under `modules/` assign each implementation exactly
 once. `ToolModules` validates membership at catalog creation. Aliases inherit
