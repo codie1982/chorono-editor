@@ -138,6 +138,7 @@ export class SnapEngine {
   /** Point acquisition prefers the nearest complete spline anchor or helper
    * point/curve within the CSS-pixel radius, then falls back to per-axis
    * targets. Exact ties preserve complete vertex or fixed helper anchors.
+   * Disabled snapping preserves the cursor even with an equal-size resize origin.
    * Rectangle movement retains its old bounds-only contract. No cursor warp. */
   resolvePoint(point: Vec2, context: CanvasSnapContext): SnapResult {
     const radius = this.radiusWorld(context.zoom)
@@ -191,7 +192,7 @@ export class SnapEngine {
         partId: vertex.pointId, distancePx: distance, vertex } }
     if (single) return noSnap(point)
     const result = this.snapRect({ ...point, width: 0, height: 0 }, context)
-    if (precision?.spacing && context.origin) {
+    if (this.settings.enabled && precision?.spacing && context.origin) {
       const { origin } = context
       const sizes = constructionTargets({ ...origin, width: Math.abs(point.x - origin.x), height: Math.abs(point.y - origin.y) },
         context.otherLayers, origin, radius)

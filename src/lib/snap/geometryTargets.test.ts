@@ -3,7 +3,7 @@ import { emptyScene, newRectLayer } from '../defaults'
 import { geometryHits, pathFraction, type GeometryKind, type GeometrySource } from './geometryTargets'
 import { prepareSceneSnapContext } from './prepareSceneSnapContext'
 import { SnapEngine } from './SnapEngine'
-import { DEFAULT_SNAP_PREFERENCES } from './SnapPreferences'
+import { DEFAULT_SNAP_PREFERENCES, snapProfile } from './SnapPreferences'
 import { constructionTargets, snapPolar } from './constructionTargets'
 
 const p = (x: number, y: number) => ({ x, y })
@@ -75,4 +75,17 @@ it('finds order-independent equal gaps, mirrored position, equal size and indepe
   expect(engine.snapScale(1.034)).toBeCloseTo(1.05)
   expect(engine.resolvePoint(p(5, 1), { canvasWidth: 200, canvasHeight: 200, otherLayers: [],
     geometry: { sources: [segment('edge', 0, 0, 10, 0)], kinds: ['midpoint'] } }).candidate?.label).toBe('Midpoint')
+})
+
+it.each(['Animation', 'Technical Drawing'] as const)('respects the master switch for equal-size resizing in %s', profile => {
+  const settings = { ...snapProfile(profile, DEFAULT_SNAP_PREFERENCES), grid: { sizePx: 10 } }
+  const engine = new SnapEngine(settings)
+  const context = { canvasWidth: 400, canvasHeight: 400, origin: p(100, 100),
+    otherLayers: [{ id: 'reference', x: 250, y: 250, width: 20, height: 30 }] }
+  const cursor = p(121, 69)
+  expect(engine.resolvePoint(cursor, context)).toMatchObject({ point: p(120, 70), snapped: true })
+  engine.setSettings({ ...settings, enabled: false })
+  expect(engine.resolvePoint(cursor, context)).toMatchObject({
+    point: p(121, 69), delta: p(0, 0), snapped: false, guides: [],
+  })
 })
