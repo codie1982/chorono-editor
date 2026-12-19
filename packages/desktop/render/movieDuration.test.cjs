@@ -52,3 +52,28 @@ for(const fps of [24,30])test('verify ten minutes at '+fps+' fps with actual ste
     console.log({fps,width,height,frames:+video.nb_read_frames,videoSec:video.duration,audioSec:audio.duration,
       sampleRate,audioFrames:result.audioFrames,movieBytes:result.movieBytes})
   })
+
+/** One second of UHD at 24 fps tests the real RGBA pipe independently of
+ * long-duration audio. Each write completes before reusing the source buffer. */
+test('encode and probe a 3840 × 2160 stream', {
+  skip: !process.env.CHORONO_TEST_LONG_MOVIE, timeout: 180000,
+}, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'chorono-uhd-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const runtime = resolve(process.env.CHORONO_TEST_VIDEO || 'build/integrated-render')
+  const width = 3840, height = 2160, fps = 24
+  const movie = await beginMovieFile({runtime, profile}, {
+    version: 2, method: 'direct', destination: 'exports', format: 'mp4',
+    width, height, frameCount: fps, startTimeMs: 0, durationMs: 1000, fps,
+  }, new AbortController().signal)
+  t.after(() => movie.dispose())
+  const frame = Buffer.alloc(width * height * 4)
+  for (let i = 0; i < fps; i++) {
+    frame.fill(Buffer.from([i * 10, 10, 255 - i * 10, 255]))
+    await movie.put(i, frame, i * 1000 / fps)
+  }
+  const output = await movie.finish()
+  const [video] = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames',
+    '-show_streams', '-of', 'json', output.path])).streams
+  assert.deepEqual([video.width, video.height, +video.nb_read_frames, +video.duration], [width, height, fps, 1])
+})
