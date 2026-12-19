@@ -160,6 +160,11 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       </label> : choice('Render engine', 'device', [['gpu', 'GPU · WebGL2'], ['cpu', 'CPU · Embree']], value.device)}
       {clustered ? <p className={styles.hint}>PBR · Standard AA. Requires opaque front-sided materials with standard UV coordinates.</p>
         : choice('Shader', 'shader', [['pbr', 'PBR'], ['toon', 'Toon']], value.shader)}
+      {!remote && value.shader === 'toon' && <p className={styles.hint} role="note">
+        {value.device === 'gpu'
+          ? 'WebGL2 uses its own lighting and outlines. Choose CPU · Embree for Face Shadow SDF, Diffuse GI and stroke stabilization.'
+          : 'Switching to GPU clears CPU finish and stroke history. Save the scene first to keep those settings.'}
+      </p>}
       <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated && !remote} />
     </div>
   </section>

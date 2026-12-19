@@ -82,6 +82,20 @@ async function material(source,id,t,ctx) {
     doubleSided:source.doubleSided??false}
 }
 
+/** Match the pinned companion's punctual node order for frozen editor GLBs.
+ * Authored IDs are stable across reordered lights. Never select a lamp by its
+ * display name or silently substitute a different directional key. */
+function faceKey(doc,scene,keyId) {
+  if(keyId==='@key')return keyId
+  const lights=doc.nodes.filter(node=>node.extensions?.KHR_lights_punctual?.light!=null)
+  const hits=lights.flatMap((node,i)=>node.extras?.choronoLight?.id===keyId?[i]:[])
+  if(!hits.length)return keyId // legacy native IDs are validated by the engine
+  const key=scene.lights.find(light=>light.id==='source-light-'+hits[0])
+  if(hits.length!==1||lights.length!==scene.lights.length||key?.kind!=='directional'||key.role!=='key')
+    throw Error('Face Shadow requires one exported directional key light.')
+  return key.id
+}
+
 /** Bind slots on the private per-frame source snapshot, before the pinned
  * companion validates it and hashes the job. Its occurrence IDs use the root,
  * GLB hash and JSON pointers (contracts/index.ts), never material names.
@@ -102,7 +116,7 @@ async function bindToonMaterials(root,signal,look) {
     const key=JSON.stringify([primitive.material,headId])
     if (!ids.has(key)) {
       const id = 'slot_'+primitive.material+(t.face?'_'+ids.size:'')
-      scene.materials.push(await material(source,id,t.face?{...t,face:{...t.face,headId}}:t,ctx))
+      scene.materials.push(await material(source,id,t.face?{...t,face:{...t.face,headId,keyId:look==='studio'?'@key':faceKey(doc,scene,t.face.keyId)}}:t,ctx))
       ids.set(key,id)
     }
     node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(key),outline:null})
@@ -112,4 +126,4 @@ async function bindToonMaterials(root,signal,look) {
   if (assigned) await writeFile(path,JSON.stringify(record),{signal})
   return assigned
 }
-module.exports = { bindToonMaterials, stops }
+module.exports = { bindToonMaterials, stops, faceKey }

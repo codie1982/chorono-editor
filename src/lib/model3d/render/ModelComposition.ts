@@ -406,12 +406,7 @@ export class ModelComposition {
         if (renderParticleFrames) light.userData.choronoLight = { version: 1, castShadow: light.castShadow }
         exportScene.add(light)
       }
-      const authored = this.sceneObjects.exportLights()
-      // Keep non-standard render settings on our own temporary punctual nodes.
-      // A portable GLB or borrowed light on a user model is never modified.
-      if (renderParticleFrames) authored.traverse(node => {
-        if ('isLight' in node && node.isLight) node.userData.choronoLight = { version: 1, castShadow: node.castShadow }
-      })
+      const authored = this.sceneObjects.exportLights(!!renderParticleFrames)
       exportScene.add(authored)
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
       const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true, animations: [], includeCustomExtensions: false })

@@ -57,7 +57,7 @@ it('freezes animated bone sockets and glow opacity into independent punctual lig
       const bytes = await prepareModelRenderGlb(scene, layer.id, time, data.render!, undefined, camera, 24, undefined, bindings)
       const gltf = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
       const point = gltf.scene.getObjectByProperty('type', 'PointLight') as import('three').PointLight
-      expect(point.userData.choronoLight).toEqual({version:1,castShadow:true})
+      expect(point.userData.choronoLight).toEqual({version:1,castShadow:true,id:'lamp'})
       return { intensity:point.intensity, position:point.position.toArray() }
     }
     const middle = await sample(500)
