@@ -40,7 +40,7 @@
 - Include the remote media folder when synchronizing verified render frames from a project without a local Other folder. Restore the native frame path on a reviewed download.
 - Use local WebGL2 Linear Toon for per-slot ramps, cast and receive permissions, directional face masks, paint and regional ink. Use CPU for diagnostic views and Diffuse GI planes.
 
-Desktop and Render Server builds now pin the same Render source. WebGL2 Toon can capture transparent backgrounds through the native viewport. CPU and GPU share a texture budget based on RAM.
+Desktop builds use the tested Render source with a Windows SDK header fix. WebGL2 Toon can capture transparent backgrounds through the native viewport. CPU and GPU share a texture budget based on RAM.
 
 Fine contour stability, CPU/GPU lighting differences and dense hand geometry still need visual review. Multi-bounce WebGPU lighting remains experimental.
 
