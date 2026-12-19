@@ -73,6 +73,12 @@ since consecutive page requests do not represent one database snapshot.
 
 Creating a project records its native manifest UUID in the local Hub queue. After sign-in, the queue sends folders and asset bytes to the owner-scoped Server project. Opening an existing local project and choosing Refresh Hub can enroll it explicitly. The Server stores metadata and small files in MongoDB and larger files in a private GridFS bucket. Native transfers support files up to 64 MiB under the existing project quota. Deploy the Desktop Hub upload route with an ingress limit of at least 64 MiB. Hub Web downloads larger files in independently authenticated 2 MiB parts.
 
+A verified `assets/render-sequences/<sha256>.png` travels as
+`assets/other/chorono-frame-<sha256>.png`. The upload inventory includes
+the transport folder even when it does not exist on the local disk.
+Folder deletion history still applies. A reviewed download restores the
+original digest-bound path. The Editor checks the bytes before installing.
+
 Project → Add from Hub reviews one asset or a saved example. Refresh Hub and the
 periodic queue compare metadata and maintain existing upload links. They never
 retrieve asset bodies for comparison, including legacy files without a checksum.

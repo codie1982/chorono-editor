@@ -71,6 +71,11 @@ async function snapshot(root, previous = new Map()) {
     })
     if (present?.isDirectory()) await walk(prefix)
   }
+  // A project containing only managed frames has no physical assets/other.
+  // Include its transport parent in the regular folder sync so new Hub
+  // projects can accept the frames. Folder deletion history still applies.
+  if (!directories.includes('assets/other') && [...files.keys()].some(path => localMediaPath(path) !== path))
+    directories.push('assets/other')
   return { directories, files, ignored }
 }
 

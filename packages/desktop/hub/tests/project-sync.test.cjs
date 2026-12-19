@@ -65,6 +65,13 @@ async function fixture(t) {
         })
       }
       const doc = cloud.get(id)
+      if (part === 'folders' && method === 'PATCH') {
+        const { revision, folders } = JSON.parse(options.body)
+        assert.equal(revision, doc.revision)
+        for (const path of folders) doc.folders.push({ path, system: false })
+        doc.revision++
+        return reply(doc)
+      }
       if (!part) return reply(doc)
       if (assetId) return new Response(blobs.get(assetId))
       if (part !== 'assets') return fail(400, 'Unexpected request')
@@ -105,7 +112,7 @@ async function fixture(t) {
     cards.push({ id, key, root, available: true, name: 'Example' })
     const filename = name => join(root, 'assets/raw', name)
     if (content) await io.writeFile(filename('one'), content)
-    return { id, key, filename, save, doc: () => cloud.get(id), refresh: () => hub.sync.refresh(key, true) }
+    return { id, key, root, filename, save, doc: () => cloud.get(id), refresh: () => hub.sync.refresh(key, true) }
   }
   restart()
   t.after(async () => { hub.sync.stop(); await io.rm(profile, { recursive: true, force: true }) })
@@ -118,6 +125,7 @@ async function fixture(t) {
     await downloads.approve(plan.token, [file.id])
   }
   return Object.assign(hub, { receive, calls, project, publish, restart, states,
+    copyTo: root => createDownloads({ account, sync: hub.sync, chooseFolder: async () => root }),
     uploads: () => calls.filter(call => call.method === 'PUT' && call.route.endsWith('/assets')) })
 }
 
@@ -408,4 +416,46 @@ test('oversized local assets block the upload before registration and can be cor
   assert.equal(h.calls.some(call => call.method === 'PUT'), false)
   await io.writeFile(p.filename('one'), 'abc')
   assert.equal((await p.refresh()).status, 'synced')
+})
+
+test('a reviewed model and render frame reach a clean second folder only for the original account', async t => {
+  const h = await fixture(t)
+  const p = await h.project()
+  const target = await io.realpath(await io.mkdtemp(join(tmpdir(), 'chorono-hub-copy-')))
+  t.after(() => io.rm(target, { recursive: true, force: true }))
+  const model = Buffer.from('skinned model bytes')
+  const png = Buffer.from('rendered frame bytes')
+  const frame = 'assets/render-sequences/' + hash(png) + '.png'
+  const mesh = 'assets/models/' + hash(model) + '.glb'
+  const transport = 'assets/other/chorono-frame-' + hash(png) + '.png'
+  for (const [path, data] of [[mesh, model], [frame, png]]) {
+    await io.mkdir(join(p.root, path, '..'), { recursive: true })
+    await io.writeFile(join(p.root, path), data)
+  }
+  h.limit = model.length + png.length - 1
+  assert.equal((await p.refresh()).status, 'pending')
+  assert.equal(h.uploads().length, 0)
+  h.limit++
+  const result = await p.refresh()
+  assert.equal(result.status, 'synced', result.message)
+  assert.deepEqual(result.localOnly, [])
+  assert.deepEqual(p.doc().assets.map(a => a.path).sort(), [mesh, transport].sort())
+  h.restart()
+  const downloads = h.copyTo(target)
+  const owner = h.owner
+  const stale = await downloads.review(owner, p.id)
+  assert.equal(stale.files.length, 2)
+  h.owner = randomUUID()
+  await assert.rejects(downloads.approve(stale.token, stale.files.map(file => file.id)))
+  assert.deepEqual(await io.readdir(target), [])
+  h.owner = owner
+  const current = await downloads.review(owner, p.id)
+  await downloads.approve(current.token, current.files.map(file => file.id))
+  for (const [path, data] of [[mesh, model], [frame, png]]) {
+    assert.equal(hash(await io.readFile(join(target, path))), hash(data))
+    assert.deepEqual(await io.readFile(join(p.root, path)), data)
+  }
+  await assert.rejects(io.stat(join(target, transport)), { code: 'ENOENT' })
+  assert.equal((await downloads.review(owner, p.id)).files.length, 0)
+  assert.equal(h.uploads().length, 0)
 })
