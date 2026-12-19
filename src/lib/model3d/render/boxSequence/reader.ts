@@ -30,6 +30,10 @@ export async function sequencePng(asset:Asset,index:number,signal:AbortSignal) {
     const block=asset.url.slice(start+4*Math.floor(offset/3),start+4*Math.ceil(end/3))
     const text=atob(block).slice(offset%3,offset%3+length)
     data=Uint8Array.from(text,c=>c.charCodeAt(0))
+  } else if (/^chorono-sequence:[a-f0-9]{64}$/.test(asset.url)) {
+    const project=(globalThis as {choronoProjects?:{readSequenceFrame?(hash:string):Promise<Uint8Array>}}).choronoProjects
+    if(!project?.readSequenceFrame)throw Error('Open the Desktop project folder to read this sequence.')
+    data=new Uint8Array(await project.readSequenceFrame(entry.sha256))
   } else if (asset.url.startsWith('blob:')) {
     const response=await fetch(asset.url,{signal,headers:{Range:'bytes='+offset+'-'+(end-1)}})
     if (response.status!==206 || Number(response.headers.get('content-length'))!==length) {

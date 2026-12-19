@@ -24,7 +24,7 @@ sahneyi, seçili modeli veya seçili model hariç sahneyi yakalar. Scene Explore
 bir primitive veya içe aktarılmış model seç. Modeli şeffaf çekmek için **Selected
 model · transparent** ve **CPU · Embree** ya da **Transparent · GPU Toon** kullan.
 WebGL2 Toon Material ve Ramp şeffaflığı destekler. `transparentToon.mjs` yalnız
-paketli yakalamada 9d5c8c7 sürümünün WebGL bağlamını ve temizleme rengini
+paketli yakalamada caa1479 sürümünün WebGL bağlamını ve temizleme rengini
 uyarlar. Kaynak eşleşmezse derleme durur. Eski bir pakette CPU seçin. Kamera ve ışıklar aynı kaynaktan örneklenir. Çıktı
 filtresi yakalama kopyasına uygulanır ve sahnedeki nesne kaynakları yerinde kalır.
 
@@ -165,7 +165,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `9d5c8c7` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, `chorono-render` deposunun temiz `caa1479` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.

@@ -1,8 +1,25 @@
+import { validateLodUv } from './lod/uvGuard'
 import { reduceColorMaps } from './textureBudget'
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js'
 import { inspectOptimizeSource, readModelDocument } from '../../source/readModelDocument'
 import { encodeDerived, gather, stream, type Stream } from './binary'
 import { optimizeReport, targetTriangles, type OptimizeTarget } from './target'
+
+/** Synchronous acceptance hook. All typed arrays are borrowed until the
+ * callback returns, before any vertex streams of this primitive are remapped.
+ * Return false only after marking the offending source vertices in the
+ * supplied retry mask. A throw rejects the whole private result. */
+export interface OptimizeCandidate {
+  readonly primitive: number
+  readonly source: Uint32Array
+  readonly result: Uint32Array
+  readonly positions: Float32Array
+  readonly attributes: Readonly<Record<string,number>>
+  readonly streams: readonly Stream[]
+  readonly morph: boolean
+  readonly skins: readonly { readonly joints: readonly number[]; readonly inverseBindMatrices?: number }[]
+  readonly nodes: number
+}
 
 /** Reject invalid indices, zero area, repeated directed edges and non-manifold
  * results. Packed edge IDs remain exact below the 8M accessor limit. */
@@ -49,8 +66,12 @@ function compact(ids: Uint32Array, vertexCount: number, rows: Stream[], index: S
 /** Worker-only, version 1. Retained vertices are in bind space. Each LOD
  * reads the same immutable source. No URI resolver or scene resources.
  * Independent primitives preserve material boundaries with LockBorder.
- * Unsupported shared accessor domains fail before publishing any output. */
-export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget & {limitColor?:boolean}, expectedDigest?: string) {
+ * Unsupported shared accessor domains fail before publishing any output.
+ * Validate new UV triangles for ordinary M14 imports as well as LOD jobs.
+ * Planar channels with no UV area carry no island orientation. Preserve
+ * such data channels for legacy imports. A LOD still requires valid UVs. */
+export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget & {limitColor?:boolean}, expectedDigest?: string,
+  inspect?: (candidate: OptimizeCandidate, retry?: Uint8Array) => boolean) {
   const {json:doc,binary,estimatedBytes} = inspectOptimizeSource(buffer)
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),x=>x.toString(16).padStart(2,'0')).join('')
   if (expectedDigest && digest !== expectedDigest) throw Error('Needs Rebind: original GLB digest changed.')
@@ -64,7 +85,7 @@ export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget 
     occupied.add(sampler.output)
   }
   const parts = doc.meshes.flatMap((m: any)=>m.primitives) as Record<string,any>[]
-  let before=0, after=0, vertices=0, error=0
+  let before=0, after=0, vertices=0, error=0, profileRetries=0
   for (const p of parts) {
     const idx=streams[p.indices]
     if ((p.mode??4)!==4 || p.extensions || !idx || idx.width!==1 || ![5121,5123,5125].includes(idx.a.componentType) || idx.a.count%3)
@@ -78,7 +99,8 @@ export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget 
   const target=targetTriangles(settings,before)
   if (!before || target<parts.length) throw Error('Keep at least one triangle per primitive.')
   await MeshoptSimplifier.ready
-  for (const p of parts) {
+  for (let primitive=0; primitive<parts.length; primitive++) {
+    const p=parts[primitive]
     const index=streams[p.indices], ids=Uint32Array.from(index.data)
     const attr=p.attributes, position=streams[attr.POSITION], n=position?.a.count
     const rows=[attr,...p.targets??[]].flatMap(group=>(Object.values(group) as number[]).map(id=>streams[id]))
@@ -110,6 +132,13 @@ export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget 
       values.push(row)
       weights.push(...Array(row.width).fill(key==='NORMAL'?.06:.62))
     }
+    const uvChannels = new Map<string,Float32Array>()
+    if (!inspect) for (const [key,id] of Object.entries(attr)) {
+      if (!key.startsWith('TEXCOORD_')) continue
+      const uv=streams[id as number]
+      if (!(uv.data instanceof Float32Array) || uv.width!==2) throw Error('Expected packed float UV data.')
+      uvChannels.set(key,uv.data)
+    }
     const stride=weights.length, attributes=new Float32Array(n*stride)
     let offset=0
     for (const row of values) {
@@ -134,10 +163,23 @@ export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget 
       if(max){locks[peak]=1;hasAnchors=true}
     }
     let result:Uint32Array=ids, metric=0
-    if (requested!==ids.length/3) for (let pass=0;pass<4;pass++) {
-      ;[result,metric]=MeshoptSimplifier.simplifyWithAttributes(
-        ids,position.data,3,attributes,stride,weights,pass||hasAnchors?locks:null,requested*3,settings.error,['RegularizeLight','LockBorder'])
-      if (checkTriangles(result,position.data,pass<3?locks:undefined)) break
+    // Stop after a bounded number of source-based attempts. Only grow the
+    // lock set around newly offending corners, never weld across a UV seam.
+    const attempts = ids.length > 300000 ? 10 : 4
+    for (let pass=0;pass<attempts;pass++) {
+      const simplify = requested!==ids.length/3, retry = simplify && pass<attempts-1 ? locks : undefined
+      if (simplify) {
+        ;[result,metric]=MeshoptSimplifier.simplifyWithAttributes(
+          ids,position.data,3,attributes,stride,weights,pass||hasAnchors?locks:null,requested*3,settings.error,['RegularizeLight','LockBorder'])
+      }
+      const valid = !simplify || checkTriangles(result,position.data,retry)
+      if (valid) {
+        if (!inspect ? validateLodUv(ids,result,n,uvChannels,retry,true) : inspect({primitive, source:ids, result, positions:position.data, attributes:attr, streams,
+          morph:!!p.targets?.length, nodes:doc.nodes?.length ?? 0,
+          skins:bindings.map((node:{ skin:number })=>doc.skins[node.skin])},retry)) break
+        profileRetries++
+      }
+      if (!retry) throw Error('LOD candidate did not pass validation.')
       const previous=locks.slice()
       for(let i=0;i<ids.length;i+=3) if(previous[ids[i]] || previous[ids[i+1]] || previous[ids[i+2]])
         locks[ids[i]]=locks[ids[i+1]]=locks[ids[i+2]]=1
@@ -146,7 +188,10 @@ export async function optimizeGlb(buffer: ArrayBuffer, settings: OptimizeTarget 
     after+=result.length/3
     vertices+=compact(result,n,rows,index)
   }
-  const report={...optimizeReport(before,after,target,error,estimatedBytes),vertices,prunedWeight:0}
+  // A profile retry changes the index buffer for otherwise identical
+  // M14 settings. Record this in the GLB as well as the transient manifest.
+  const report={...optimizeReport(before,after,target,error,estimatedBytes),vertices,prunedWeight:0,
+    ...(profileRetries && {profileVersion:1,profileRetries})}
   doc.asset.extras={...doc.asset.extras,choronoOptimize:{version:1,algorithm:'meshopt-1.1',digest,settings,report}}
   const images=settings.limitColor?await reduceColorMaps(doc,binary!):undefined
   const bytes=target===before && !images?.size ? buffer : encodeDerived(doc,binary!,streams,images)

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { fakeEditor } from './support/fakeEditor'
+import { defaultToonFinish } from '../../model3d/renderSettings/toonFinish'
 import { defaultModelRenderSettings } from '../../model3d/renderSettings/modelRenderSettings'
 import { modelBoxScene } from '../../model3d/__tests__/modelBoxScene'
 import { emptyComposition, placeRenderLayers } from '../../model3d/render/renderOutputEdit'
@@ -145,6 +146,13 @@ it('rejects incompatible operation fields and excessive CPU requests during pref
   try {
     const args = { layerId: 'box', checkOnly: true, frameCount: 60, fps: 24 }
     await expect(app.call('start_model3d_render', args)).rejects.toThrow(/4 GiB/)
+    const compact = { ...args, settings: { ...defaultModelRenderSettings(), device: 'cpu', shader: 'toon',
+      samples: 4, width: 2048, height: 2048, toonFinish: { ...defaultToonFinish, compactBeauty: true } } }
+    const budget = { estimatedUncompressedBytes: 60 * 2048 * 2048 * 4 }
+    expect(await app.call('start_model3d_render', compact)).toMatchObject(budget)
+    const preview = await app.call('run_script', { code: 'scene.render.capabilities(' + JSON.stringify(compact) + ')', dryRun: true })
+    expect(await app.call('apply_script_plan', { planId: preview.planId, expectedRevision: preview.revision, readToken: preview.readToken })).toMatchObject(budget)
+    await expect(app.call('start_model3d_render', { ...compact, passes: ['beauty', 'depth'] })).rejects.toThrow(/4 GiB/)
     const jobId = '00112233-4455-6677-8899-aabbccddeeff'
     await expect(app.call('apply_model3d_render', { jobId, operation: 'use_render', opacity: 0.5 })).rejects.toThrow(/Incompatible/)
     await expect(app.call('apply_model3d_render',{jobId,operation:'use_sequence',index:1})).rejects.toThrow(/Incompatible/)

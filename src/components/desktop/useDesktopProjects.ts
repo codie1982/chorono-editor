@@ -257,7 +257,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     let saved = false
     await run(async () => {
       const previews = getPreviews()
-      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.() } }, { signal }),
+      const storeFrame = api.writeSequenceFrame?.bind(api,project.key)
+      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory(), start: getStart?.(), storeFrame } }, { signal }),
         async (lease, context) => {
           const result = await api.save(project.key, lease.value.text, expectedDiskRevision, checkpoint, previews)
           if (active.current?.key !== project.key || diskRevision.current !== expectedDiskRevision) return

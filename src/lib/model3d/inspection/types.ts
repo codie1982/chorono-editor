@@ -117,6 +117,10 @@ export interface ModelInspector {
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
   /** Read the visible imported node's pose without configuring the viewport or drawing. */
   importedPositionFrame?(data: Model3DData, selection: ModelSelection, resources?: ModelResourceLookup): ModelImportedPositionFrame | undefined
+  /** Borrow the evaluated model resources for one synchronous pose. Results
+   * are detached world metres in binding order, independent of camera clipping. */
+  jointSockets?(data: Model3DData, links: readonly import('../animation/jointLink').JointLink[],
+    resources?: ModelResourceLookup): readonly { position: ModelVector; visible: boolean }[]
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
   projectJoint?(data:Model3DData,link:import('../animation/jointLink').JointLink,width:number,height:number,resources?:ModelResourceLookup):{x:number;y:number;visible:boolean}
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection

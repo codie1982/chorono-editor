@@ -6,10 +6,11 @@ import styles from './ModelRenderWorkspace.module.css'
 
 /** Choose channels for a future job. A changed engine never silently discards
  * a selection. An incompatible box remains enabled solely to clear it. */
-export function ModelRenderLayers({ passes, onChange, cpu, indirect, diffuse, shader, ao, onAo, focus, onFocus, transparentToon = false, isolated = false, visibleTarget, frames = 1, pixels }: {
+export function ModelRenderLayers({ compactBeauty, passes, onChange, cpu, indirect, diffuse, shader, ao, onAo, focus, onFocus, transparentToon = false, isolated = false, visibleTarget, frames = 1, pixels }: {
   passes: readonly RenderPass[]
   onChange(passes: RenderPass[]): void
   cpu: boolean
+  compactBeauty?: boolean
   diffuse?: boolean
   indirect?: boolean
   shader?: string
@@ -56,7 +57,8 @@ export function ModelRenderLayers({ passes, onChange, cpu, indirect, diffuse, sh
       </>}
       {(passes.includes('specular') || passes.includes('reflection')) && <p className={styles.hint}>Linear RGB contributions already included in Beauty. Reflection uses ambient light only.</p>}
       {passes.some(pass => !available.includes(pass)) && <p role="alert">Clear unavailable layers or choose a compatible engine and model scope.</p>}
-      <p className={styles.hint}>{frames} {frames === 1 ? 'frame' : 'frames'} · Estimated frame data {(estimatedFrameBytes(pixels, frames, cpu, passes) / 1048576).toFixed(1)} MiB</p>
+      <p className={styles.hint}>{frames} {frames === 1 ? 'frame' : 'frames'} · Estimated frame data {(estimatedFrameBytes(pixels, frames, cpu, passes, compactBeauty) / 1048576).toFixed(1)} MiB</p>
+      {compactBeauty && cpu && <p className={styles.hint}>{passes.some(isDataPass) ? 'Data layers require linear RAW.' : 'Compact Beauty saves PNG with coverage. Linear RAW will be unavailable.'}</p>}
       {passes.some(isDataPass) && <p className={styles.hint}>Raw data stays with the render job. ID, Depth and Normal sample the pixel center. Visible Mask follows the selected model through occlusion.</p>}
       <p className={styles.hint}>Alpha and isolated masks share the transparent image. They add no render pass or extra frame files.</p>
     </div>

@@ -121,3 +121,29 @@ it('archives only actual PNG channels from a full-scene CPU data job', async () 
     expect(packed.asset.metadata?.modelSequence?.passes).toEqual(['beauty','alpha'])
   } finally { packed.release() }
 })
+
+it('stores each unique project PNG once and validates it again on seek',async()=>{
+  const {folderSequences}=await import('./folder')
+  const packed=await packSequence('ada',job,async()=>png,()=>{})
+  const signal=new AbortController().signal
+  const stored=new Map<string,Uint8Array>()
+  let writes=0
+  try {
+    // Node Blob URLs ignore byte ranges. Use the portable source path for
+    // this transfer test. Desktop uses ranged reads on Chromium Blob URLs.
+    const source={...packed.asset,url:'data:application/octet-stream;base64,'+
+      Buffer.concat(Array.from({length:job.frameCount},()=>png)).toString('base64')}
+    const urls=await folderSequences([source],async(k,v)=>{writes++;stored.set(k,v)},signal)
+    expect(writes).toBe(1)
+    const asset={...packed.asset,url:urls.get(source.url)!}
+    expect(asset.url).toMatch(/^chorono-sequence:[0-9a-f]{64}$/)
+    const {vi}=await import('vitest')
+    try {
+      vi.stubGlobal('choronoProjects',{readSequenceFrame:(digest:string)=>stored.get(digest)})
+      expect((await sequencePng(asset,191,signal)).size).toBe(png.length)
+      const bytes=Array.from(stored.values())[0]
+      bytes[bytes.length-1]^=1
+      await expect(sequencePng(asset,3,signal)).rejects.toThrow('Damaged')
+    }finally{vi.unstubAllGlobals()}
+  }finally{packed.release()}
+})

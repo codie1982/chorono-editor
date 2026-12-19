@@ -2,6 +2,7 @@ const { execFile } = require('node:child_process')
 const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { promisify } = require('node:util')
+const { retainRawBeauty } = require('./passes.cjs')
 const { refocus } = require('./focus.cjs')
 const { preparePlanes, storePlanes } = require('./dataPlanes.cjs')
 const { bindToonMaterials } = require('./toonMaterials.cjs')
@@ -11,8 +12,10 @@ const { nativeTool } = require('./toolPaths.cjs')
 const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
- * RGBA32F and PNG. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory }) {
+ * RGBA32F and PNG. Compact Beauty keeps the linear buffer in scratch only. GPU uses the donor viewport and produces PNG. */
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory, processing }) {
+  if (settings.toonFinish) processing = vendor.toonProcessing(settings)
+  if (processing && settings.device !== 'cpu') throw Error('Native processing requires CPU rendering.')
   const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
@@ -24,17 +27,18 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     pbrProfile: profile, pbrLighting: vendor.resolvePbrLighting(profile, {
       exposureEV: settings.pbrExposure, ambientScale: settings.pbrAmbient,
       directionalScale: settings.pbrDirectional, environmentIntensity: settings.pbrEnvironment,
-    }), toonProfile: { geometry: vendor.GEOMETRY_TOON_PROFILE, ramp: vendor.RAMP_TOON_PROFILE, material: vendor.MATERIAL_TOON_PROFILE, legacy: vendor.LEGACY_TOON_PROFILE }[settings.toonProfile],
+    }), toonProfile: { linear: vendor.MATCH_TOON_PROFILE, geometry: vendor.GEOMETRY_TOON_PROFILE, ramp: vendor.RAMP_TOON_PROFILE, material: vendor.MATERIAL_TOON_PROFILE, legacy: vendor.LEGACY_TOON_PROFILE }[settings.toonProfile],
     environment: lighting, acceptWarnings: true,
   }
   if (settings.device==='gpu' && settings.shader==='toon' && settings.toonProfile==='geometry' && !options.toonProfile)
     throw Error('Geometry contours require an updated Chorono Render engine.')
+  delete options.toonFinish
   delete options.giPreferences
   if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
   if (settings.device==='cpu' && settings.shader==='toon')
-    await bindToonMaterials(join(temporary,'source',scene.id),signal)
+    await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
   if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
       !require('node:util').isDeepStrictEqual(prepared.job.quality.gi, options.gi)))
@@ -57,7 +61,7 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     await writeFile(job, JSON.stringify(prepared.job))
     if(settings.history && !history)throw Error('Stabilization requires an ordered CPU Toon job.')
     if(history && !history.spec.cut)await rename(history.file,join(root,'previous.ink'))
-    const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao, history?.spec)
+    const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao, history?.spec, processing)
     const args = plan ? ['render-data', root, job, nativeOutput, plan.request] : ['render', root, job, nativeOutput]
     await run(binary, args, { signal, timeout: 15 * 60_000, maxBuffer: 16 * 1024 ** 2 })
     if(history)await rename(join(nativeOutput,'next.ink'),history.file)
@@ -70,8 +74,10 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
       await writeFile(join(nativeOutput, 'dof.f32'), focused, { signal })
     }
     planes = await storePlanes(plan, nativeOutput, output, index, vendor, settings)
-    raw = join(output, vendor.frameName(index, 'rgba32f'))
-    await rename(join(nativeOutput, vendor.frameName(0, 'rgba32f')), raw)
+    if (retainRawBeauty(true, passes, settings.toonFinish?.compactBeauty)) {
+      raw = join(output, vendor.frameName(index, 'rgba32f'))
+      await rename(join(nativeOutput, vendor.frameName(0, 'rgba32f')), raw)
+    }
     await rename(png, frame)
   } else {
     // Each Editor capture freezes one pose at package frame zero. Release

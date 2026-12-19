@@ -18,3 +18,19 @@ test('MAT63 preserves ordered artist stops and rejects inverted bands',()=>{
   assert.deepEqual(stops(t).map(s=>s.position),[0,.25,.35,.82,1])
   assert.throws(()=>stops({...t,stops:[.9,.8]}))
 })
+
+test('soft cel studio leaves point lights and texture bindings intact',()=>{
+  const {softCelStudio}=require('./softCelStudio.cjs')
+  const point={kind:'point',role:'fill',intensity:1,castShadow:true}
+  const key={kind:'directional',role:'key',intensity:3,castShadow:true}
+  const m={id:'toon',family:'celToon',baseMap:{assetId:'tex'},outline:{enabled:true,widthPx:1}}
+  const scene={lights:[key,point],materials:[m]}
+  assert.throws(()=>softCelStudio(scene,new Set()),/Cel Toon/)
+  softCelStudio(scene,new Set(['toon']))
+  assert.equal(key.intensity,.31)
+  assert.equal(key.castShadow,false)
+  assert.deepEqual(point,{kind:'point',role:'fill',intensity:1,castShadow:true})
+  assert.deepEqual(m.baseMap,{assetId:'tex'})
+  assert.equal(m.toonControls.edges.normalDegrees,65)
+  assert.equal(m.ramp.stops[1].position,.37)
+})

@@ -98,6 +98,11 @@ export class RenderClient {
         !Array.isArray(caps.diffuseGI.bounces) || !caps.diffuseGI.bounces.includes(settings.gi.bounces))
       throw Error('This server does not support the selected Diffuse GI method. Use local CPU or disable GI.')
   }
+  /** Never send moving lights to a worker that would silently freeze them. */
+  async supportsPointTracks(signal: AbortSignal) {
+    const caps = await (await this.request('/capabilities', signal)).json()
+    return caps?.engine === 'cpu-embree' && caps.pointTracks?.version === 1
+  }
   async jobs(signal: AbortSignal): Promise<Job[]> { return (await this.request('/jobs', signal)).json() }
   async read(id: string, signal: AbortSignal): Promise<Job> { return (await this.request('/jobs/' + id, signal)).json() }
   async cancel(id: string, signal: AbortSignal) { await this.request('/jobs/' + id + '/cancel', signal, { method:'POST' }) }

@@ -1,3 +1,4 @@
+import { assertToonFinish, type ToonFinish } from './toonFinish'
 import { assertDiffuseGI, type DiffuseGI, type GIPreferences } from './giPreferences'
 
 /** Serializable Chorono Render request. The GPU PBR lighting and anti-aliasing
@@ -6,6 +7,7 @@ export interface ModelRenderSettings {
   gi?: DiffuseGI
   giPreferences?: GIPreferences
   history?: InkHistorySettings
+  toonFinish?: ToonFinish
   toonGI?: ToonGISettings
   device: 'cpu' | 'gpu'
   shader: 'pbr' | 'toon'
@@ -20,7 +22,7 @@ export interface ModelRenderSettings {
   pbrAmbient: number
   pbrDirectional: number
   pbrEnvironment: number
-  toonProfile: 'geometry' | 'ramp' | 'material' | 'legacy'
+  toonProfile: 'linear' | 'geometry' | 'ramp' | 'material' | 'legacy'
 }
 
 export type InkHistorySettings = {version:1;method:'ink-coverage';weight:number;relativeDepth:number;normalDegrees:number}
@@ -37,7 +39,7 @@ export function supportsToonGI({ device, shader, toonProfile }: ModelRenderSetti
   if (shader !== 'toon') return false
   if (device === 'cpu') return renderer === undefined || renderer === 'cpu-embree'
   return device === 'gpu' && (renderer === undefined || renderer === 'gpu-webgl2') &&
-    (toonProfile === 'ramp' || toonProfile === 'geometry')
+    (toonProfile === 'linear' || toonProfile === 'ramp' || toonProfile === 'geometry')
 }
 
 /** Summarize active GI for CLI presets. The native Desktop worker also receives reference parameters. */
@@ -114,6 +116,10 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
       assertModelRenderSettings({ ...defaultModelRenderSettings(), device: 'cpu', shader: 'toon', toonGI: saved })
     }
   }
+  if (keys.includes('toonFinish')) {
+    exact.push('toonFinish')
+    assertToonFinish(value)
+  }
   if (keys.includes('history')) {
     exact.push('history')
     const v=value.history
@@ -142,7 +148,7 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
     || !['balanced', 'legacy'].includes(value.pbrProfile)
     || !number(value.pbrExposure, -6, 6)
     || ![value.pbrAmbient, value.pbrDirectional, value.pbrEnvironment].every(n => number(n, 0, 4))
-    || !['geometry', 'ramp', 'material', 'legacy'].includes(value.toonProfile)) throw new Error('Invalid 3D render settings.')
+    || !['linear', 'geometry', 'ramp', 'material', 'legacy'].includes(value.toonProfile)) throw new Error('Invalid 3D render settings.')
 }
 
 /** Fixed-option CLI argument mapping. Inapplicable settings are omitted rather
@@ -152,6 +158,7 @@ export function modelRenderCliArgs(value: ModelRenderSettings): string[] {
   assertModelRenderSettings(value)
   if(activeToonGI(value) && value.toonGI?.quality==='reference' && (value.toonGI.reference||value.toonGI.strength<.1))
     throw Error('Custom reference controls require Desktop CPU Toon.')
+  if(value.toonFinish)throw Error('Toon finish requires local Desktop rendering.')
   if(value.history)throw Error('Contour stabilization requires a Desktop frame sequence.')
   const args = ['--device', value.device, '--shader', value.shader, '--size', `${value.width}x${value.height}`,
     '--format', value.format, '--anti-aliasing', value.antiAliasing, '--accept-warnings']

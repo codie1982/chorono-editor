@@ -10,7 +10,7 @@ const signal = new AbortController().signal
 const frame = new Uint8Array([137,80,78,71,13,10,26,10])
 
 /** A moving, self-contained mesh and a real output camera for the CPU smoke. */
-function sample(x:number) {
+function sample(x:number, power?:number) {
   const doc = triangleDocument()
   const bytes = new Float32Array([-1,-1,0,1,-1,0,0,1,0])
   doc.buffers = [{byteLength:bytes.byteLength}]
@@ -18,6 +18,13 @@ function sample(x:number) {
   doc.nodes.push({camera:0,translation:[0,0,5],name:'Chorono Output'})
   doc.cameras = [{type:'perspective',perspective:{yfov:0.8,znear:0.01,zfar:100}}]
   doc.scenes[0].nodes.push(1)
+  if (power !== undefined) {
+    doc.nodes.push({ translation:[power,0,2], extras:{choronoLight:{version:1}},
+      extensions:{KHR_lights_punctual:{light:0}} })
+    doc.scenes[0].nodes.push(2)
+    doc.extensions = {KHR_lights_punctual:{lights:[{type:'point',intensity:power}]}}
+    doc.extensionsUsed = ['KHR_lights_punctual']
+  }
   return new Uint8Array(binaryModelBytes(doc,new Uint8Array(bytes.buffer)))
 }
 
@@ -32,6 +39,21 @@ describe('server CPU render',() => {
     expect(release).toHaveBeenCalledOnce()
     expect(maxFrames(1920,1080)).toBe(86)
     expect(maxFrames(32,32)).toBe(1800)
+  })
+
+  it('captures point-only animation at frame centres after worker negotiation', async () => {
+    const release = vi.fn()
+    const prepare = async () => ({release, capture:async (t:number) => sample(0,Math.round(t*12/1000))})
+    await expect(captureScene(prepare,settings,0,signal,vi.fn())).rejects.toThrow('pointTracks')
+    const caps = vi.fn(async () => true)
+    const glb = await captureScene(prepare,settings,0,signal,vi.fn(),caps)
+    const {json} = readModelDocument(glb.buffer)
+    expect(json.extras.choronoPointTracks).toEqual({version:1,fps:12,
+      tracks:[{index:0,rows:[[0,0,2,0],[1,0,2,1],[2,0,2,2]]}]})
+    expect(json.nodes[2].translation).toEqual([0,0,2])
+    expect(json.animations).toBeUndefined()
+    expect(caps).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledTimes(2)
   })
 
   it('releases assets and rejects unsupported changing geometry',async () => {

@@ -3,7 +3,7 @@
  * @param {string|undefined} renderer */
 function supportsTransparentToon(settings,renderer) {
   return renderer==='gpu-webgl2'&&settings.device==='gpu'&&settings.shader==='toon'&&
-    ['geometry','material','ramp'].includes(settings.toonProfile)
+    ['linear','geometry','material','ramp'].includes(settings.toonProfile)
 }
 
 /**
@@ -85,11 +85,22 @@ function deliveredPasses(job) {
   return renderPasses(job.passes, cpu, job.target?.mode === 'only', job.transparentToon, job.target?.mode === 'visible', job.settings.shader, !!job.settings.gi)
 }
 
-/** Estimate raw raster bytes before compression, excluding metadata.
+/**
+ * Alpha and isolated coverage live in Beauty PNG. Preserve the linear
+ * source for refocus and every data-pass job, independent of the preference.
+ * @param {boolean} cpu @param {readonly string[]} passes @param {boolean} [compactBeauty]
+ */
+function retainRawBeauty(cpu, passes, compactBeauty = false) {
+  return cpu && (!compactBeauty || passes.some(isDataPass))
+}
+
+/** Estimate retained raster bytes before compression, excluding metadata
+ * and the single temporary CPU frame used while writing Beauty PNG.
  * @param {number} pixels @param {number} frames @param {boolean} cpu
- * @param {readonly string[]} [passes] */
-function estimatedFrameBytes(pixels, frames, cpu, passes = []) {
-  return pixels * frames * passes.reduce((bytes, pass) => bytes + planeBytes(pass), cpu ? 20 : 4)
+ * @param {readonly string[]} [passes] @param {boolean} [compactBeauty] */
+function estimatedFrameBytes(pixels, frames, cpu, passes = [], compactBeauty = false) {
+  const raw = retainRawBeauty(cpu, passes, compactBeauty)
+  return pixels * frames * passes.reduce((bytes, pass) => bytes + planeBytes(pass), raw ? 20 : 4)
 }
 
 /** Resolve optional settings once for capture, recall, recovery and the MCP preflight.
@@ -125,5 +136,5 @@ function bakeSettings(passes, value) {
 }
 
 const MAX_OUTPUT_BYTES = 4 * 1024 ** 3
-module.exports = { isColorPlane, inkSettings, focusSettings, bakeSettings, aoSettings, supportsTransparentToon, supportedPasses, renderPasses, deliveredPasses, estimatedFrameBytes,
+module.exports = { retainRawBeauty, isColorPlane, inkSettings, focusSettings, bakeSettings, aoSettings, supportsTransparentToon, supportedPasses, renderPasses, deliveredPasses, estimatedFrameBytes,
   isDataPass, planeFormats, planeBytes, MAX_OUTPUT_BYTES }

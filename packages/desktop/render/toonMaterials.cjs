@@ -86,7 +86,7 @@ async function material(source,id,t,ctx) {
  * companion validates it and hashes the job. Its occurrence IDs use the root,
  * GLB hash and JSON pointers (contracts/index.ts), never material names.
  * Older GLBs and PBR passes keep the unmodified import path. */
-async function bindToonMaterials(root,signal) {
+async function bindToonMaterials(root,signal,look) {
   const path = join(root,'source-record.json')
   const record = JSON.parse(await readFile(path,{signal,encoding:'utf8'}))
   const scene = record.layer.scene
@@ -108,6 +108,7 @@ async function bindToonMaterials(root,signal) {
     node.materialOverrides.push({primitiveOccurrenceId,materialId:ids.get(key),outline:null})
     assigned++
   }
+  if (look==='studio') require('./softCelStudio.cjs').softCelStudio(scene,new Set(ids.values()))
   if (assigned) await writeFile(path,JSON.stringify(record),{signal})
   return assigned
 }

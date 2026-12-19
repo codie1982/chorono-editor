@@ -422,6 +422,28 @@ class ProjectStore {
   /** Read an environment from the active project or the unsaved draft store. */
   renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
 
+  /** Read a self-contained high-detail asset from the adopted folder.
+   * The digest is verified at the broker and again by the decoder. */
+  async readProjectModel(digest) {
+    if(!this.#active || typeof digest!=='string' || !/^[a-f0-9]{64}$/.test(digest))
+      throw Error('Open the model project before reading its media.')
+    const data=await readBounded(projectPath(this.#active.folder,'assets/models/'+digest+'.glb'),SCENE_LIMIT)
+    if(data.length<20 || data.readUInt32LE(0)!==0x46546c67 || sourceRevision(data)!==digest)
+      throw Error('Missing or damaged project model.')
+    return new Uint8Array(data)
+  }
+
+  /** Bind writes to the active key so a project switch cannot redirect an in-flight save. */
+  writeSequenceFrame(key,digest,bytes) {
+    return require('./sequenceMedia.cjs').writeSequenceFrame(this.#root(key),digest,bytes)
+  }
+
+  /** Resolve hash-only references inside the currently adopted project. */
+  readSequenceFrame(digest) {
+    if(!this.#active)throw Error('Open the project folder to read the render sequence.')
+    return require('./sequenceMedia.cjs').readSequenceFrame(this.#active.folder,digest)
+  }
+
   /** Read an owned project asset. Consumers such as thumbnail cards can lower
    * the byte budget without increasing the broker's project-wide asset limit. */
   async readAsset(key, relative, maxBytes = SCENE_LIMIT) {

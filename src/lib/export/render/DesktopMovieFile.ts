@@ -120,7 +120,7 @@ export async function movieFileInScope(host:DesktopMovieFile,scene:ChronoScene,o
     const issues=await renderSequenceFrames(scene,{...opts,format:'png'},plan,scope,async(i,blob,frame)=>{
       const bytes=await frame.prepare(blob.size,()=>blob.arrayBuffer(),value=>value.byteLength,()=>{},'derived',signal)
       await put(i,new Uint8Array(bytes.value))
-    },signal,report,{resume,replay:scene.layers.some(l=>!!l.effects||l.type==='particleEmitter'||l.type==='video'),
+    },signal,report,{resume,target:{width,height},replay:scene.layers.some(l=>!!l.effects||l.type==='particleEmitter'||l.type==='video'),
       raw:method==='direct'?put:undefined})
     const composeMs=performance.now()-composeStart
     opts.onFinishing?.()

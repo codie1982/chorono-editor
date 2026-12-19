@@ -5,7 +5,8 @@ import { editorResourceBudget } from '../../resources/budget'
 import { BoundedBinaryReader } from '../../resources/io'
 import { assetSourcePool } from '../../asset/sources'
 import type { Model3DResource } from '../types'
-import { MAX_MODEL_BYTES, readModelDocument } from '../source/readModelDocument'
+import { projectModelInput, projectModelPattern } from './ProjectModelSource'
+import { MAX_MODEL_BYTES, readModelDocument, readProjectModelDocument } from '../source/readModelDocument'
 export type ModelLease = ResourceLease<Model3DResource>
 
 /** Detached last reservation attempt, in estimated bytes. No scene identifiers,
@@ -35,40 +36,46 @@ export class ModelBudgetError extends RangeError {
 export class ModelAssetService {
   private admission?: ModelAdmission
   private readonly cache = new ResidentResourceCache<Model3DResource>({ category: 'derived', label: '3D model', maxBytes: 128 * 1024 ** 2, maxEntries: 8, budget: editorResourceBudget, dispose: resource => resource.dispose() })
+  // One dense folder model, sharing the global 512 MiB ledger and decoder
+  // queue. It cannot increase the ordinary 128 MiB preview allowance.
+  private readonly dense = new ResidentResourceCache<Model3DResource>({category:'derived',label:'Project GLB',
+    maxBytes:384*1024**2,maxEntries:1,budget:editorResourceBudget,dispose:resource=>resource.dispose()})
+  /** Dispatch by verified URI class, never by extension or display name. */
+  private cacheFor(url:string) {return projectModelPattern.test(url)?this.dense:this.cache}
   private readonly reader = new BoundedBinaryReader({ maxBytes: MAX_MODEL_BYTES, budget: editorResourceBudget })
-  private readonly queue = new SharedPreparationQueue<ModelLease>({ concurrency: 1, maxQueued: 32, executor: editorMediaPreparation, label: '3D model preparation', release: lease => lease.release(), discard: (key, lease) => { this.cache.invalidate(key, lease.value); lease.release() } })
+  private readonly queue = new SharedPreparationQueue<ModelLease>({ concurrency: 1, maxQueued: 32, executor: editorMediaPreparation, label: '3D model preparation', release: lease => lease.release(), discard: (key, lease) => { this.cacheFor(key).invalidate(key, lease.value); lease.release() } })
   private backend?: import('../render/ThreeModelBackend').ThreeModelBackend
   /** Acquire a source-specific pin; consumer abort does not cancel other pins.
    * Acquired resources cannot escape their consumer session's lifetime. */
   async acquire(asset: Asset, options: { signal?: AbortSignal } = {}): Promise<ModelLease> {
     if (asset.type !== 'model3d' || !asset.url) throw new Error('Missing 3D model asset.')
     if (options.signal?.aborted) throw cancelledJobError()
-    const cached = this.cache.acquire(asset.url)
+    const cached = this.cacheFor(asset.url).acquire(asset.url)
     if (cached) return cached
     return this.queue.request(asset.url, signal => this.prepare(asset.url, signal), lease => lease.retain(), options.signal,
       () => { const pin = assetSourcePool.retainUrls([asset.url]); return () => pin.release() })
   }
   /** Readiness inventory only; no decoded objects are exposed to diagnostics. */
-  getSnapshot() { return { residency: this.cache.getSnapshot(), preparation: this.queue.getSnapshot(),
+  getSnapshot() { return { residency: this.cache.getSnapshot(), projectModel:this.dense.getSnapshot(), preparation: this.queue.getSnapshot(),
     admission: this.admission && { ...this.admission } } }
   /** Clear only unused cache data; active consumer pins remain valid. */
-  clearIdle(): void { this.cache.clearIdle() }
+  clearIdle(): void { this.cache.clearIdle(); this.dense.clearIdle() }
   /** One serialized producer owns each attempt. Wait at most 300 ms for a
    * departing view. Cancellation during that handoff never acquires a second
    * ticket. Native work cancelled upstream still occupies the queue until it
-   * settles. Reclaim only idle entries and never enlarge the 128 MiB budget. */
-  private async reserve(estimatedBytes: number, signal: AbortSignal) {
-    const first = this.cache.tryReserve(estimatedBytes)
-    const { chargedBytes, protectedBytes, maxBytes, entries, maxEntries } = this.cache.getSnapshot()
+   * settles. Reclaim only idle entries and never enlarge the selected profile budget. */
+  private async reserve(cache:ResidentResourceCache<Model3DResource>,estimatedBytes: number, signal: AbortSignal) {
+    const first = cache.tryReserve(estimatedBytes)
+    const { chargedBytes, protectedBytes, maxBytes, entries, maxEntries } = cache.getSnapshot()
     const localPressure = protectedBytes + estimatedBytes > maxBytes || entries >= maxEntries
     const info: ModelAdmission = { estimatedBytes, chargedBytes, protectedBytes,
       reason: first ? null : localPressure ? 'model-budget' : 'shared-budget', retry: first ? 'none' : 'waiting' }
     this.admission = info
     if (first) return first
-    await this.cache.waitForUnpin(estimatedBytes, 300, signal)
+    await cache.waitForUnpin(estimatedBytes, 300, signal)
     if (signal.aborted) { info.retry = 'cancelled'; throw cancelledJobError() }
-    this.cache.clearIdle()
-    const second = this.cache.tryReserve(estimatedBytes)
+    cache.clearIdle()
+    const second = cache.tryReserve(estimatedBytes)
     info.retry = second ? 'accepted' : 'refused'
     if (!second) throw new ModelBudgetError(info, maxBytes)
     return second
@@ -77,15 +84,18 @@ export class ModelAssetService {
   /** Prepare bounded source, validate workload, then transfer parsed ownership.
    * The loader's own URI resolution is restricted to embedded data/blob images. */
   private async prepare(url: string, signal: AbortSignal): Promise<ModelLease> {
-    const input = await this.reader.readResponse(await fetch(url, { signal }), { signal })
+    const cache=this.cacheFor(url)
+    const dense=cache===this.dense
+    const input = dense ? await projectModelInput(url,signal) : await this.reader.readResponse(await fetch(url, { signal }), { signal })
     const textureUrls = new Set<string>()
     let resource: Model3DResource | undefined, ticket: ReturnType<typeof this.cache.reserve> | undefined
     try {
-      const document = readModelDocument(input.buffer)
+      const document = dense ? readProjectModelDocument(input.buffer) : readModelDocument(input.buffer)
       const digest = await crypto.subtle.digest('SHA-256', input.buffer)
       if (signal.aborted) throw cancelledJobError()
       const revision = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
-      ticket = await this.reserve(document.estimatedBytes, signal)
+      if(dense && url!=='chorono-model:'+revision)throw Error('Project GLB content changed.')
+      ticket = await this.reserve(cache,document.estimatedBytes, signal)
       if (signal.aborted) throw cancelledJobError()
       const [{ GLTFLoader }, { LoadingManager, Light }, backend] = await Promise.all([
         import('three/addons/loaders/GLTFLoader.js'), import('three'), import('../render/ThreeModelBackend'),
@@ -134,13 +144,13 @@ export class ModelAssetService {
         this.backend ??= new backend.ThreeModelBackend()
         resource = this.backend.adopt(gltf.scene, gltf.scenes, document.estimatedBytes, Array.from(parser?.associations.keys() ?? []), { clips: gltf.animations, parser, revision })
       } catch (error) { backend.disposeModelTrees(gltf.scenes, Array.from(parser?.associations.keys() ?? [])); throw error }
-      const lease = this.cache.admit(url, resource, resource.bytes, ticket, url)
+      const lease = cache.admit(url, resource, resource.bytes, ticket, url)
       resource = undefined; ticket = undefined
       return lease
     } finally {
       textureUrls.forEach(value => URL.revokeObjectURL(value))
       input.release()
-      if (resource && ticket) this.cache.discard(resource, ticket, url)
+      if (resource && ticket) cache.discard(resource, ticket, url)
       else ticket?.release()
     }
   }

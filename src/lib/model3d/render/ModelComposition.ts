@@ -208,16 +208,24 @@ export class ModelComposition {
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
   }
-  /** Project one bind-revision joint socket from glTF node-local XYZ to
-   * y-down box pixels. Reject stale IDs before reading a replacement node. */
-  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
+  /** Resolve a socket in the configured pose, before camera projection. The
+   * detached world position includes scene placement, instance and bone scale.
+   * Stale bindings fail even if a replacement happens to reuse the node ID. */
+  jointWorld(link:import('../animation/jointLink').JointLink){
     const entry=this.poses.get(link.instanceId)
     const node=entry?.pose.getNode(link.jointId)
     if(!entry||entry.source.inventory.revision!==link.assetRevision||node?.type!=='Bone')
       throw Error('Rebind the missing or changed 3D joint.')
     const {x,y,z}=link.socket
-    const point=node.localToWorld(new Vector3(x,y,z)).project(this.camera)
-    const visible=visibleInHierarchy(node)&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
+    const point=node.localToWorld(new Vector3(x,y,z))
+    return { position: { x:point.x, y:point.y, z:point.z }, visible:visibleInHierarchy(node) }
+  }
+  /** Project the same socket as a 3D attachment into y-down box pixels.
+   * Camera clipping affects the projected artwork only. */
+  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
+    const socket=this.jointWorld(link)
+    const point=new Vector3().copy(socket.position).project(this.camera)
+    const visible=socket.visible&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
     return {x:(point.x+1)*width/2,y:(1-point.y)*height/2,visible}
   }
 
@@ -392,8 +400,17 @@ export class ModelComposition {
       // Both desktop render backends use the first camera in a captured GLB.
       if (renderParticleFrames) exportScene.add(camera, placement)
       else exportScene.add(placement, camera)
-      if (this.key.intensity > 0) exportScene.add(light)
-      exportScene.add(this.sceneObjects.exportLights())
+      if (this.key.intensity > 0) {
+        if (renderParticleFrames) light.userData.choronoLight = { version: 1, castShadow: light.castShadow }
+        exportScene.add(light)
+      }
+      const authored = this.sceneObjects.exportLights()
+      // Keep non-standard render settings on our own temporary punctual nodes.
+      // A portable GLB or borrowed light on a user model is never modified.
+      if (renderParticleFrames) authored.traverse(node => {
+        if ('isLight' in node && node.isLight) node.userData.choronoLight = { version: 1, castShadow: node.castShadow }
+      })
+      exportScene.add(authored)
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
       const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true, animations: [], includeCustomExtensions: false })
       if (!(result instanceof ArrayBuffer)) throw new Error('3D output exporter did not return a binary GLB.')

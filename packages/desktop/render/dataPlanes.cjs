@@ -54,9 +54,14 @@ function bindPlanes(primitives, passes, target, history = false) {
 
 /** Prepare an explicit, per-frame CLI request. No data files or second GLB
  * read for legacy jobs. Native writes only the planes selected here. */
-async function preparePlanes(root, scene, selected, target, signal, ao, history) {
+async function preparePlanes(root, scene, selected, target, signal, ao, history, processing) {
   const passes = selected.filter(isDataPass)
-  if (!passes.length && !history) return
+  if (!passes.length && !history && !processing) return
+  // The engine validates the option values before allocating buffers. Never
+  // let processing override plane names, object mappings or history ownership.
+  if (processing && (!Object.keys(processing).length ||
+    Object.keys(processing).some(key => !['giDenoiser','toonAA'].includes(key))))
+    throw Error('Unsupported native processing option.')
   const needsIds = !!history || passes.some(pass => identityPass(pass) || pass === 'visibleMask')
   const { bindings, identities } = needsIds
     ? bindPlanes((await captureBindings(root, scene, signal)).primitives, passes, target, !!history)
@@ -64,7 +69,7 @@ async function preparePlanes(root, scene, selected, target, signal, ao, history)
   const native = passes.filter(pass => pass !== 'dof')
   if (passes.includes('dof') && !native.includes('depth')) native.push('depth')
   const request = join(root, 'passes.json')
-  await writeFile(request, JSON.stringify({ version: 1, passes: native, bindings, ao, history }), { signal })
+  await writeFile(request, JSON.stringify({ version: 1, passes: native, bindings, ao, history, ...processing }), { signal })
   return { request, passes, identities }
 }
 

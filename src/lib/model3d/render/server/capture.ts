@@ -1,3 +1,4 @@
+import { pointSamples, PointTrackCapture } from './pointTracks'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { digest, type Settings } from './client'
 
@@ -8,7 +9,7 @@ export type Capture = {
 export type Prepare = (startMs: number, fps: number, frames: number, signal: AbortSignal) => Promise<Capture>
 
 type Node = { matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[]; camera?: number
-  mesh?: number; weights?: number[]; extensions?: { KHR_lights_punctual?: unknown } }
+  mesh?: number; weights?: number[]; extensions?: { KHR_lights_punctual?: { light:number } } }
 type Path = 'translation' | 'rotation' | 'scale' | 'weights'
 type Track = { node: number; path: Path; values: number[]; size: number }
 type Document = {
@@ -72,11 +73,13 @@ function animation(doc: Document, binary: Uint8Array, tracks: Track[], count: nu
     return doc.accessors.push({ bufferView, componentType:5126, type:width === 1 ? 'SCALAR' : 'VEC' + width,
       count:data.length / width, ...(time && { min:[0], max:[data[data.length-1]] }) }) - 1
   }
-  const times = Float32Array.from({ length:count },(_,i) => Math.max(0,i - 0.5) / fps)
-  const input = accessor(times,1,true)
-  doc.animations = [{ name:'Chorono Render', channels:tracks.map(({node,path},sampler) => ({ sampler,target:{node,path} })),
-    samplers:tracks.map(track => ({ input, interpolation:'STEP',
-      output:accessor(new Float32Array(track.values),track.path === 'weights' ? 1 : track.size) })) }]
+  if (tracks.length) {
+    const times = Float32Array.from({ length:count },(_,i) => Math.max(0,i - 0.5) / fps)
+    const input = accessor(times,1,true)
+    doc.animations = [{ name:'Chorono Render', channels:tracks.map(({node,path},sampler) => ({ sampler,target:{node,path} })),
+      samplers:tracks.map(track => ({ input, interpolation:'STEP',
+        output:accessor(new Float32Array(track.values),track.path === 'weights' ? 1 : track.size) })) }]
+  }
   doc.buffers[0].byteLength = length
   const json = new TextEncoder().encode(JSON.stringify(doc))
   const padded = Math.ceil(json.length / 4) * 4
@@ -94,10 +97,10 @@ function animation(doc: Document, binary: Uint8Array, tracks: Track[], count: nu
 }
 
 /** Lease one editor revision. Evaluate at exact millisecond times and store
- * only changes. Refuse changing geometry, projection, lights or materials
+ * only changes. Refuse changing geometry, projection, unsupported lights or materials
  * instead of rendering an incorrect repeated frame. Always release the lease. */
 export async function captureScene(prepare: Prepare, settings: Settings, startMs: number, signal: AbortSignal,
-  report: (completed: number) => void) {
+  report: (completed: number) => void, supportsPointTracks?: () => Promise<boolean>) {
   const { width,height,frames,fps } = settings
   const capture = await prepare(startMs,fps,frames,signal)
   try {
@@ -111,15 +114,20 @@ export async function captureScene(prepare: Prepare, settings: Settings, startMs
     const first = await take(0)
     if (frames === 1) return first
     const { doc,binary } = split(first)
-    const basis = pose(doc)
+    const signatureDoc = structuredClone(doc)
+    const points = new PointTrackCapture(pointSamples(signatureDoc))
+    const basis = pose(signatureDoc)
+    pose(doc)
     const hash = await digest(binary)
     const tracks = new Map<string,Track>()
     let size = binary.length
     for (let i = 1; i < frames; i++) {
       const frame = split(await take(i))
+      const point = pointSamples(frame.doc)
       const sample = pose(frame.doc)
       if (sample.signature !== basis.signature || await digest(frame.binary) !== hash)
         throw Error('Server animation needs fixed geometry, materials, camera and lights. Use local render for this sequence.')
+      points.append(point)
       for (const [key,value] of Array.from(sample.values)) {
         const initial = basis.values.get(key)!
         let track = tracks.get(key)
@@ -136,7 +144,9 @@ export async function captureScene(prepare: Prepare, settings: Settings, startMs
       }
     }
     signal.throwIfAborted()
-    return tracks.size ? animation(doc,binary,Array.from(tracks.values()),frames,fps) : first
+    const animatedLights = points.changed && points.finish(doc, fps, await supportsPointTracks?.() === true)
+    signal.throwIfAborted()
+    return tracks.size || animatedLights ? animation(doc,binary,Array.from(tracks.values()),frames,fps) : first
   } finally { capture.release() }
 }
 

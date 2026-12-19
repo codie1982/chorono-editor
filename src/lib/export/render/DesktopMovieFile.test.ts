@@ -3,6 +3,7 @@ import { emptyScene } from '../../defaults'
 import { OutputResources } from '../resources'
 import { movieFileInScope,movieSourceKey,sampleMovie,type MovieOptions,type DesktopMovieFile } from './DesktopMovieFile'
 
+const targets=vi.hoisted(()=>vi.fn())
 const render=vi.hoisted(()=>vi.fn())
 vi.mock('../raster/renderRasterFrame',()=>({
   renderRasterFrame:async (_scene:unknown,opts:MovieOptions&{timeMs:number})=>{
@@ -12,6 +13,7 @@ vi.mock('../raster/renderRasterFrame',()=>({
   withRasterSurface:async (_scene:unknown,opts:{timeMs:number},_scope:unknown,_signal:unknown,_media:unknown,
     _source:unknown,accept:(canvas:unknown,warnings:string[])=>unknown)=>{
     render(opts.timeMs)
+    targets(_source)
     return accept({width:32,height:32,getContext:()=>({getImageData:()=>({data:new Uint8ClampedArray(4096)})})},[])
   }
 }))
@@ -33,6 +35,15 @@ function setup(method:MovieOptions['method'],resume=0) {
 }
 
 describe('desktop movie output',()=>{
+  it('forwards sub-native delivery sizes to the raster surface',async()=>{
+    const {options,owner,run,scene}=setup('direct')
+    scene.composition.width=scene.composition.height=64
+    options.scale=.5
+    const output=await run()
+    expect(targets).toHaveBeenLastCalledWith(expect.objectContaining({target:{width:32,height:32}}))
+    output.release()
+    owner.dispose()
+  })
   it('transmits exact full RGBA frames, awaiting a slow sink and cancelling on failure',async()=>{
     const {host,run,owner}=setup('direct')
     let resolve!:()=>void

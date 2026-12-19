@@ -79,7 +79,8 @@ export function useServerRender() {
       if ('job' in input) id = input.job.jobId
       else {
         const scene = await captureScene(input.prepare, settings, input.startMs,signal,
-          n => setStatus('Preparing frame ' + n + ' / ' + settings.frames))
+          n => setStatus('Preparing frame ' + n + ' / ' + settings.frames),
+          () => client.supportsPointTracks(signal))
         signal.throwIfAborted()
         setStatus('Uploading scene…')
         id = await client.submit(settings,scene,signal,setJobId)

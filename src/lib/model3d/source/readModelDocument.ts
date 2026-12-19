@@ -28,6 +28,21 @@ export function inspectOptimizeSource(buffer: ArrayBuffer): ModelDocument {
   return inspectDocument(buffer, true)
 }
 
+/** Desktop project GLB only. Keep the regular 16 MiB admission unchanged.
+ * The dense resource ticket covers one binary with no sparse expansion,
+ * morph targets or compression extensions. All normal import checks apply.
+ * Refuse formats whose peak decoded size cannot use this estimate. */
+export function readProjectModelDocument(buffer:ArrayBuffer):ModelDocument {
+  const result=inspectDocument(buffer,true)
+  const {json}=result
+  if(json.accessors?.some((a:Record<string,unknown>)=>a.sparse || a.bufferView===undefined) ||
+    json.meshes?.some((m:{primitives:Record<string,unknown>[]})=>m.primitives.some(p=>p.targets || p.extensions)) ||
+    json.bufferViews?.some((v:Record<string,unknown>)=>v.extensions) ||
+    json.nodes?.some((n:Record<string,unknown>)=>n.extensions))
+    throw Error('High-detail project models require direct, uncompressed geometry and skeletal animation.')
+  return result
+}
+
 /** Share all structural, hierarchy and texture checks between budgets. */
 function inspectDocument(buffer: ArrayBuffer, dense: boolean): ModelDocument {
   if (!buffer.byteLength || buffer.byteLength > MAX_MODEL_BYTES * (dense ? 4 : 1)) throw new Error(dense ? 'Optimize accepts up to 64 MiB.' : '3D input must be at most 16 MiB.')

@@ -9,6 +9,7 @@ import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
 import { RenderMaterialLink, type RenderSlotSelection } from './material/RenderMaterialLink'
 import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
+import { ToonFinishFields } from './ToonFinishFields'
 import { InkHistoryFields } from './InkHistoryFields'
 import { IndirectLightingFields } from './IndirectLightingFields'
 import { changeRenderDevice } from '@/lib/model3d/renderSettings/giPreferences'
@@ -59,6 +60,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
    * renderer so changing a remote field never switches the local GPU to CPU. */
   const set = (patch: Partial<ModelRenderSettings>) => {
     const next={...local,...patch}
+    if(!next.toonFinish)delete next.toonFinish
     if(!next.history||next.device!=='cpu'||next.shader!=='toon')delete next.history
     onChange({...data,render:changeRenderDevice(next)})
   }
@@ -166,7 +168,10 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
   </>
   const settings = <>
     {integrated && !remote && value.device==='cpu' && value.shader==='toon' &&
-      <InkHistoryFields value={value} onChange={history=>set({history})}/>}
+      <>
+        <ToonFinishFields value={value} onChange={toonFinish=>set({toonFinish})}/>
+        <InkHistoryFields value={value} onChange={history=>set({history})}/>
+      </>}
     <details className={styles.group}>
       <summary>Quality <small>{value.device === 'cpu' ? `${value.samples} samples` : value.antiAliasing === 'high' ? 'High AA' : 'Standard AA'}</small></summary>
       <div className={styles.fields}>
@@ -179,7 +184,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
           ? 'CPU · Material Output controls the ramp per slot. Unassigned lit surfaces use Soft Toon. GPU profiles are inactive.'
           : 'CPU service · GLB materials only. Slot ramps require Desktop CPU. GPU profiles are inactive.'}</p>}
         {value.device === 'gpu' && value.shader === 'toon' && choice('Toon profile', 'toonProfile',
-          [['geometry', 'Geometry contours · v4'], ['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
+          [['linear', 'Linear lighting · v5'], ['geometry', 'Geometry contours · v4'], ['ramp', 'Color ramp · v3'], ['material', 'Material contours · v2'], ['legacy', 'Legacy contours · v1']], value.toonProfile)}
         {value.device === 'gpu' && value.shader === 'toon' && value.toonProfile === 'geometry' &&
           <p className={styles.hint}>Edit silhouette, depth and crease in Material Output. Requires WebGL2 float targets. Use CPU for blended surfaces and painted regions.</p>}
       </div>

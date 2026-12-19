@@ -66,6 +66,10 @@ export async function embedAssetSourcesInScope(assets:Asset[],scope:OutputScope,
   const fetchSource=fetcher.bind(globalThis)
   for(const asset of assets){
     scope.check(signal)
+    if(asset.type==='model3d' && asset.url.startsWith('chorono-model:'))
+      throw Error('This high-detail model belongs to a Desktop project. Copy the project folder with its media.')
+    if(asset.type==='modelRenderSequence' && asset.url.startsWith('chorono-sequence:'))
+      throw Error('This render sequence belongs to a Desktop project. Copy the project folder with its media.')
     const expected=editorSequence&&asset.type==='modelRenderSequence'?sequenceSize(asset):undefined
     if(!asset.url.startsWith('blob:')&&(!includeRemote||asset.url.startsWith('data:')))continue
     const temporary=scope.child()

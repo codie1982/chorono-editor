@@ -508,7 +508,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi)
             .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
           passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
-          estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes),
+          estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes, settings.toonFinish?.compactBeauty),
           derivedFrom: { alpha: 'beauty.a', mask: 'isolated beauty.a' }, addedFrameFiles: (request.passes?.filter(isDataPass).length ?? 0) +
             Number(request.passes?.some(pass => pass === 'objectId' || pass === 'materialId') ?? false) }
         return submitDesktopRender(host, host.render, before, args.layerId, request, signal)

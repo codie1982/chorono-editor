@@ -54,6 +54,10 @@ export function chooseGI(current: ModelRenderSettings, selected: GIChoice, enabl
 /** Keep archived CPU settings when explicitly moving to GPU. Only a formerly
  * selected probe can be restored automatically, otherwise lighting stays off. */
 export function changeRenderDevice(value: ModelRenderSettings): ModelRenderSettings {
+  if ((value.device !== 'cpu' || value.shader !== 'toon') && value.toonFinish) {
+    value = { ...value }
+    delete value.toonFinish
+  }
   if (value.device === 'gpu' && value.history) {
     value = { ...value }
     delete value.history

@@ -95,7 +95,7 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   const cpu = device==='cpu'
   const unsupported:string[] = []
   const slot=surface?.family==='celToon'||surface?.family==='softToon'
-  const geometry=toon && !cpu && toonProfile==='geometry'
+  const geometry=toon && !cpu && (toonProfile==='geometry'||toonProfile==='linear')
   if(surface?.edges && !cpu && !geometry) unsupported.push('Per-slot edges require CPU Toon or GPU Geometry v4.')
   if(surface?.face && (!toon || !cpu)) unsupported.push('Face Shadow requires CPU Cel Toon with UV0 and a directional key.')
   if(surface?.region && !cpu) unsupported.push('Painted regions, palette and diagnostic views require CPU Toon.')

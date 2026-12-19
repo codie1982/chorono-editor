@@ -39,7 +39,7 @@ function resolveTarget(model: Model3DData, target: NonNullable<RenderOptions['ta
 /** Use the native queue budget even for checkOnly and before GLB capture. */
 function withinBudget(request: DesktopRenderRequest) {
   const { width, height, device } = request.settings
-  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu', request.passes) > MAX_OUTPUT_BYTES)
+  if (estimatedFrameBytes(width * height, request.frameCount, device === 'cpu', request.passes, request.settings.toonFinish?.compactBeauty) > MAX_OUTPUT_BYTES)
     throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
   return request
 }

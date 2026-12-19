@@ -66,9 +66,12 @@ export function acquireSequence(scene:ChronoScene,_assets:AssetElementMap,opts:S
 export async function renderSequenceFrames(scene: ChronoScene, opts: SequenceExportOptions, plan: SequenceFramePlan,
   scope: OutputScope, consume: (index: number, image: Blob, frame: OutputScope) => Promise<void>,
   signal?: AbortSignal, onProgress?: SequenceProgress,
-  delivery?: { resume: number; replay: boolean; raw?: (i:number,bytes:Uint8Array)=>Promise<void> }): Promise<string[]> {
+  delivery?: { resume: number; replay: boolean; target?: {width:number;height:number}; raw?: (i:number,bytes:Uint8Array)=>Promise<void> }): Promise<string[]> {
   const media = new VisualMediaSession()
   const buffer = new SequenceFrameBuffer(scope, opts.onDelivered)
+  // Movie delivery can be smaller than the logical scene. Use the exact
+  // encoder dimensions on replay, PNG and direct RGBA paths alike.
+  const target = delivery?.target
   media.start()
   let warnings: string[] = []
   try {
@@ -81,14 +84,14 @@ export async function renderSequenceFrames(scene: ChronoScene, opts: SequenceExp
       const timeMs = sequenceFrameTimeMs(plan, i)
       if (i < resume) {
         const frame = scope.child()
-        try { await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{},async()=>{}) }
+        try { await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{target},async()=>{}) }
         finally { frame.dispose() }
         continue
       }
       await buffer.deliver(i, timeMs, async frame => {
         if (delivery?.raw) {
           const put = delivery.raw
-          await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{surfaces:buffer},async(canvas,issues)=>{
+          await withRasterSurface(scene,{...opts,timeMs},frame,signal,media,{surfaces:buffer,target},async(canvas,issues)=>{
             if (i===first) warnings=issues
             const {width,height} = canvas
             const pixels=frame.own(width*height*4,()=>canvas.getContext('2d')!.getImageData(0,0,width,height).data)
@@ -96,7 +99,7 @@ export async function renderSequenceFrames(scene: ChronoScene, opts: SequenceExp
           })
           return
         }
-        const result = await renderRasterFrame(scene, { ...opts, timeMs }, frame, signal, media, { surfaces: buffer })
+        const result = await renderRasterFrame(scene, { ...opts, timeMs }, frame, signal, media, { surfaces: buffer, target })
         if (i === first) warnings = result.warnings
         await consume(i, result.blob, frame)
       }, signal)

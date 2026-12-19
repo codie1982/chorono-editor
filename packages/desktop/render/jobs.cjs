@@ -8,10 +8,9 @@ const { renderFrame } = require('./frameRenderer.cjs')
 
 const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
 const { refocus, focusBitmap } = require('./focus.cjs')
-const { bakeSettings, aoSettings, isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
+const { retainRawBeauty, bakeSettings, aoSettings, isDataPass, supportsTransparentToon, renderPasses, deliveredPasses, estimatedFrameBytes, MAX_OUTPUT_BYTES } = require('./passes.cjs')
 const manifest = 'render.json'
-const MAX_FRAME_SOURCE = 16 * 1024 ** 2
-const MAX_SOURCE_BYTES = 2 * 1024 ** 3
+const { PoseStorage, poseFile, materializePose } = require('./poseStorage.cjs')
 const MAX_ACTIVE_JOBS = 8
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -67,7 +66,7 @@ class RenderJobs {
     if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
     const focus = bakeSettings(passes, request.focus)
     const ao = aoSettings(passes, request.ao)
-    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes) > MAX_OUTPUT_BYTES)
+    if (estimatedFrameBytes(settings.width * settings.height, frameCount, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > MAX_OUTPUT_BYTES)
       throw new Error('Estimated frame data exceeds 4 GiB. Reduce the range or resolution.')
     const id = randomUUID()
     if (project) await ensureProjectDirectory(root, 'temporary')
@@ -83,7 +82,7 @@ class RenderJobs {
       cameraName: isLabel(request.cameraName) ? request.cameraName : undefined,
       shots: shots?.map(({ cameraId, cameraName, firstFrame, lastFrame, frameCount }) => ({ cameraId, cameraName, firstFrame, lastFrame, frameCount })),
       sourceHashes: [], frames: [], warnings: [] }
-    const active = { root, directory, state, next: 0, bytes: 0, controller: new AbortController(), writing: false }
+    const active = { root, directory, state, next: 0, poses: new PoseStorage(), controller: new AbortController(), writing: false }
     this.#active.set(id, active)
     try {
       await mkdir(directory, { mode: 0o700 })
@@ -103,18 +102,15 @@ class RenderJobs {
   /** Accept exactly one pose at a time to bound IPC memory and reject reordering. */
   async put(root, id, index, source) {
     const job = this.#owned(root, id)
-    const bytes = source instanceof Uint8Array ? Buffer.from(source) : null
-    if (job.state.state !== 'preparing' || job.writing || index !== job.next || index >= job.state.frameCount ||
-        !bytes || bytes.length < 20 || bytes.length > MAX_FRAME_SOURCE || bytes.toString('ascii', 0, 4) !== 'glTF' ||
-        bytes.readUInt32LE(8) !== bytes.length) throw new Error('Expected the next self-contained GLB pose, up to 16 MiB.')
-    if (job.bytes + bytes.length > MAX_SOURCE_BYTES) throw new Error('The captured sources exceed 2 GiB.')
+    if (job.state.state !== 'preparing' || job.writing || index !== job.next || index >= job.state.frameCount)
+      throw Error('Expected the next self-contained GLB pose.')
     job.writing = true
     try {
-      await writeAtomic(this.#source(job, index), bytes)
+      const dense = job.state.projectOutput && job.state.settings.renderer === 'cpu-embree'
+      const hash = await job.poses.put(job.directory, this.vendor.frameName(index, 'glb'), source, dense, job.controller.signal)
       job.controller.signal.throwIfAborted()
-      job.state.sourceHashes.push(createHash('sha256').update(bytes).digest('hex'))
+      job.state.sourceHashes.push(hash)
       job.next++
-      job.bytes += bytes.length
     } finally { job.writing = false }
   }
 
@@ -184,7 +180,7 @@ class RenderJobs {
     if (this.#active.size >= MAX_ACTIVE_JOBS || this.#active.has(id) || this.#removing.has(id)) throw new Error('This job is active or the queue is full.')
     const job = await this.#read(root, id)
     if (!['interrupted', 'failed', 'cancelled'].includes(job.state.state)) throw new Error('This job cannot be resumed.')
-    for (let i = 0; i < job.state.frameCount; i++) projectPath(job.directory, this.vendor.frameName(i, 'glb'))
+    for (let i = 0; i < job.state.frameCount; i++) poseFile(job.directory, this.vendor.frameName(i, 'glb'))
     if (this.#active.has(id) || this.#removing.has(id)) throw new Error('This render job is busy.')
     job.controller = new AbortController()
     this.#active.set(id, job)
@@ -308,7 +304,6 @@ class RenderJobs {
     for (const job of this.#active.values()) job.controller.abort(new Error('The application is closing.'))
   }
 
-  #source(job, index) { return join(job.directory, this.vendor.frameName(index, 'glb')) }
   #save(job) { return writeAtomic(join(job.directory, manifest), JSON.stringify(job.state)) }
 
   #owned(root, id) {
@@ -360,7 +355,8 @@ class RenderJobs {
         signal.throwIfAborted()
         try {
           await this.artifact(job, verified)
-          if (state.settings.device === 'cpu') await this.artifact(job, verified, true)
+          if (retainRawBeauty(state.settings.device === 'cpu', planes, state.settings.toonFinish?.compactBeauty))
+            await this.artifact(job, verified, true)
           for (const pass of planes) await readPlane(job, verified, pass, this.vendor)
           if (planes.some(identityPass)) await readPlane(job, verified, 'identities', this.vendor)
         } catch { break }
@@ -372,7 +368,7 @@ class RenderJobs {
         signal.throwIfAborted()
         const temporary = await mkdtemp(join(directory, '.frame-'))
         try {
-          const source = projectPath(directory, this.vendor.frameName(index, 'glb'))
+          const source = await materializePose(directory, this.vendor.frameName(index, 'glb'), temporary, signal)
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,

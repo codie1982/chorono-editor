@@ -60,6 +60,9 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   importAssetFiles: (key, destination, files) => ipcRenderer.invoke('chorono:projects', 'importAssetFiles', key,
     destination, files.map(file => webUtils.getPathForFile(file))),
   readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
+  writeSequenceFrame: (key,digest,bytes) => ipcRenderer.invoke('chorono:projects','writeSequenceFrame',key,digest,bytes),
+  readProjectModel: digest => ipcRenderer.invoke('chorono:projects','readProjectModel',digest),
+  readSequenceFrame: digest => ipcRenderer.invoke('chorono:projects','readSequenceFrame',digest),
   readAsset: (key, path, maxBytes) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path, maxBytes),
   reveal: (key, path) => ipcRenderer.invoke('chorono:projects', 'reveal', key, path),
   onFilesChanged: callback => {
