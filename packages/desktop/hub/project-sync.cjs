@@ -154,6 +154,12 @@ function createProjectSync({ profile, account, projects, changed = () => {} }) {
     }
     const prior = baselines.get(key)
     const local = await snapshot(root, prior?.files)
+    if (local.ignored.length) {
+      check()
+      baselines.delete(key)
+      return { status: 'pending', ignored: local.ignored,
+        message: 'Check file sizes and media integrity. No files were uploaded. Keep a copy of the full project folder.' }
+    }
     local.scenes = await scanScenes(root, prior?.scenes)
     check()
     if (prior && summary.revision === prior.revision && !record.moves.length && prior.fingerprint === fingerprint(local)) {

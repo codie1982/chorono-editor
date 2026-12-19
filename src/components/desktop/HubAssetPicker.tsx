@@ -100,7 +100,10 @@ function AccountAssets({ account, projectKey, folder }: {
         <summary>Kept locally after removal or move in Hub ({sync.localOnly.length})</summary>
         <ul className={styles.ownedAssets}>{sync.localOnly.map(path => <li key={path}>{path}</li>)}</ul>
       </details> : null}
-      {sync.ignored?.length ? ` ${sync.ignored.length} file(s) exceed the sync limits.` : ''}
+      {sync.ignored?.length ? <details>
+        <summary>Files to review before syncing ({sync.ignored.length})</summary>
+        <ul className={styles.ownedAssets}>{sync.ignored.map(path => <li key={path}>{path}</li>)}</ul>
+      </details> : null}
     </div>}
     {owner && (request
       ? <DownloadDialog request={request} owner={owner} items={transfers} close={() => setRequest(undefined)} />

@@ -1,7 +1,7 @@
 const { posix } = require('node:path')
 const { lstat, statfs } = require('node:fs/promises')
 const { projectPath, ensureProjectDirectory } = require('../project/files.cjs')
-const { assetPath, hash, limit, readLocal } = require('./sync-files.cjs')
+const { localMediaPath, assetPath, hash, limit, readLocal } = require('./sync-files.cjs')
 
 /** Capture the account generation before any asynchronous work, even a disk read.
  * Reauthentication with the same profile still invalidates the previous operation. */
@@ -32,7 +32,7 @@ function direction(asset, current, known) {
  * Do not follow symlinks, even while inspecting a destination that does not yet exist. */
 async function localHash(root, relative) {
   if (!assetPath(relative)) throw Error('Choose a valid asset destination.')
-  const parts = relative.split('/')
+  const parts = localMediaPath(relative).split('/')
   for (let i = 1; i <= parts.length; i++) {
     const target = projectPath(root, parts.slice(0, i).join('/'), true)
     const info = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error })
@@ -55,7 +55,7 @@ function copyPath(path, asset) {
 
 /** Create missing parent directories only after approval, rechecking the session at every level. */
 async function prepareFolders(root, relative, check) {
-  const parts = relative.split('/')
+  const parts = localMediaPath(relative).split('/')
   for (let i = 1; i < parts.length; i++) {
     check()
     await ensureProjectDirectory(root, parts.slice(0, i).join('/'))

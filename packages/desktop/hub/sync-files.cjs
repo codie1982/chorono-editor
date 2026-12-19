@@ -3,6 +3,19 @@ const { join } = require('node:path')
 const { readdir, lstat } = require('node:fs/promises')
 const { ensureProjectDirectory, projectPath, readBounded, writeAtomic } = require('../project/files.cjs')
 
+const { mediaDigest } = require('../project/managedMedia.cjs')
+
+/** Hub's existing writable group is other. Reserve an exact, digest-bound
+ * transport name and restore the editor's native path on download. */
+function localMediaPath(relative) {
+  return relative.replace(/^assets\/other\/chorono-frame-([a-f0-9]{64})\.png$/, 'assets/render-sequences/$1.png')
+}
+
+/** Only canonical frame addresses enter the transport namespace. */
+function hubMediaPath(relative) {
+  return relative.replace(/^assets\/render-sequences\/([a-f0-9]{64})\.png$/, 'assets/other/chorono-frame-$1.png')
+}
+
 const limit = 64 * 1024 ** 2
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const folders = /^(?:assets\/(?:raw|2d|3d|image|images|audio|videos|models|fonts|textures|other)(?:\/|$)|game(?:\/|$))/
@@ -27,22 +40,28 @@ async function snapshot(root, previous = new Map()) {
     const directory = projectPath(root, prefix)
     for (const item of await readdir(directory, { withFileTypes: true })) {
       if (++visited > 2500) throw new Error('The project contains too many entries to synchronize.')
-      const relative = prefix + '/' + item.name
+      const physical = prefix + '/' + item.name
+      if (physical === 'assets/render-sequences' && item.isDirectory()) { await walk(physical); continue }
+      if (localMediaPath(physical) !== physical) { ignored.push(physical); continue }
+      const relative = hubMediaPath(physical)
+      if (physical !== relative && !item.isFile()) { ignored.push(physical); continue }
       if (!assetPath(relative)) continue
       if (item.isDirectory()) {
         directories.push(relative)
         await walk(relative)
       } else if (item.isFile()) {
         if (managed.test(relative) && !/^assets\/scenes\/3d\/[a-f0-9]{24}\/(?:models|textures|images)\//i.test(relative)) continue
-        const filename = projectPath(root, relative)
+        const filename = projectPath(root, physical)
         const stats = await lstat(filename, { bigint: true })
-        if (!stats.isFile() || stats.size < 1 || stats.size > limit) { ignored.push(relative); continue }
+        if (!stats.isFile() || stats.size < 1 || stats.size > limit) { ignored.push(physical); continue }
         // In-memory only. Always re-read the bytes before upload or overwrite.
         const stamp = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join('/')
         const cached = previous.get(relative)
         if (cached?.stamp === stamp) { files.set(relative, cached); continue }
         const bytes = await readBounded(filename, limit)
-        files.set(relative, { hash: hash(bytes), size: bytes.length, stamp })
+        const digest = hash(bytes)
+        if (mediaDigest(physical) && mediaDigest(physical) !== digest) { ignored.push(physical); continue }
+        files.set(relative, { hash: digest, size: bytes.length, stamp })
       }
     }
   }
@@ -58,8 +77,10 @@ async function snapshot(root, previous = new Map()) {
 /** Verify the content again after scanning, then read it from the authorized root. */
 async function readLocal(root, relative, expected) {
   if (!assetPath(relative)) throw new Error('Invalid asset path.')
-  const bytes = await readBounded(projectPath(root, relative), limit)
-  if (expected && hash(bytes) !== expected) throw new Error('The local asset changed. Try again.')
+  const physical = localMediaPath(relative)
+  const bytes = await readBounded(projectPath(root, physical), limit)
+  const digest = hash(bytes)
+  if ((mediaDigest(physical) && mediaDigest(physical) !== digest) || (expected && digest !== expected)) throw new Error('The local asset changed. Try again.')
   return bytes
 }
 
@@ -67,9 +88,12 @@ async function readLocal(root, relative, expected) {
 async function installRemote(root, relative, bytes, expected, expectedRemote, checkAccount) {
   if (!assetPath(relative) || !Buffer.isBuffer(bytes) || bytes.length > limit ||
       expectedRemote && hash(bytes) !== expectedRemote) throw new Error('The downloaded asset failed verification.')
-  const folder = relative.slice(0, relative.lastIndexOf('/'))
+  const physical = localMediaPath(relative)
+  const address = mediaDigest(physical)
+  if (address && (address !== hash(bytes) || expected)) throw Error('Cannot replace immutable project media.')
+  const folder = physical.slice(0, physical.lastIndexOf('/'))
   await ensureProjectDirectory(root, folder)
-  const target = projectPath(root, relative, true)
+  const target = projectPath(root, physical, true)
   const published = await writeAtomic(target, bytes, {
     exclusive: !expected,
     canPublish: async () => {
@@ -84,4 +108,4 @@ async function installRemote(root, relative, bytes, expected, expectedRemote, ch
   if (!published) throw new Error('The local asset changed before download could finish.')
   return hash(bytes)
 }
-module.exports = { assetPath, hash, installRemote, limit, readLocal, snapshot }
+module.exports = { localMediaPath, assetPath, hash, installRemote, limit, readLocal, snapshot }

@@ -397,3 +397,15 @@ test('inactive present documents count, undo and a corrupt source never replace 
   assert.equal((await p.refresh()).status, 'pending')
   assert.deepEqual(p.doc().sceneModes, ['2d'])
 })
+
+test('oversized local assets block the upload before registration and can be corrected', async t => {
+  const h = await fixture(t)
+  const p = await h.project('abc')
+  await io.truncate(p.filename('one'), 64 * 1024 ** 2 + 1)
+  const status = await p.refresh()
+  assert.equal(status.status, 'pending')
+  assert.deepEqual(status.ignored, ['assets/raw/one'])
+  assert.equal(h.calls.some(call => call.method === 'PUT'), false)
+  await io.writeFile(p.filename('one'), 'abc')
+  assert.equal((await p.refresh()).status, 'synced')
+})
