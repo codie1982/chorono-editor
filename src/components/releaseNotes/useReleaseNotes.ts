@@ -17,7 +17,7 @@ export function useReleaseNotes(welcomeReady: boolean, welcomeOpen: boolean) {
     // React Strict Mode can replay mount effects; claim the announcement once.
     attempted.current = true
     let show = false
-    try { show = !isDesktopEditor() && claimReleaseNotesDisplay(window.localStorage, applicationBuildInfo.appVersion, featuredReleaseNotes.version) }
+    try { show = !isDesktopEditor() && claimReleaseNotesDisplay(window.localStorage, applicationBuildInfo.appVersion, featuredReleaseNotes.version, featuredReleaseNotes.published) }
     catch { /* No durable storage: skip automatic display. */ }
     setOpen(show)
     setReady(true)

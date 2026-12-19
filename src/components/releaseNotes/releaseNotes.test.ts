@@ -17,3 +17,12 @@ describe('release notes first display', () => {
     expect(claimReleaseNotesDisplay(storage, '0.4.0', '0.4.0')).toBe(false)
   })
 })
+
+it('keeps the browser announcement available for release after a preview', () => {
+  let marker = '0.6.2'
+  const store = { getItem: () => marker, setItem: (_: string, value: string) => { marker = value } }
+  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', false)).toBe(false)
+  expect(marker).toBe('0.6.2')
+  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', true)).toBe(true)
+  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', true)).toBe(false)
+})
