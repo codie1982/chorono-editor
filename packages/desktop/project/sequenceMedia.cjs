@@ -42,4 +42,33 @@ async function writeSequenceFrame(root,digest,bytes) {
   }
   await readSequenceFrame(root,digest)
 }
-module.exports={readSequenceFrame,writeSequenceFrame}
+/** Save-only verification memo. Never cache bytes, reads, exports or copies.
+ * A batch is serialized with project activation. Identity and change time
+ * protect against replacement and rewrites that restore mtime. */
+class VerifiedFrames {
+  #known=new Map()
+
+  /** Drop all hints when the active project changes. */
+  clear(){ this.#known.clear() }
+
+  /** Revalidate the full path, including symlink checks, even on a hit. */
+  async #stamp(root,digest) {
+    const stat=await require('node:fs/promises').lstat(mediaPath(root,digest),{bigint:true})
+    if(!stat.isFile()) throw Error('Invalid sequence frame.')
+    return [root,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('|')
+  }
+
+  /** Count payload bytes re-read for diagnostics. Files changed during
+   * verification cannot authorize publication of this revision. */
+  async check(root,digest) {
+    const stamp=await this.#stamp(root,digest)
+    if(this.#known.get(digest)===stamp) return 0
+    this.#known.delete(digest)
+    const bytes=await readSequenceFrame(root,digest)
+    if(stamp!==await this.#stamp(root,digest)) throw Error('Sequence frame changed during save.')
+    if(this.#known.size>=4096) this.#known.delete(this.#known.keys().next().value)
+    this.#known.set(digest,stamp)
+    return bytes.length
+  }
+}
+module.exports={readSequenceFrame,writeSequenceFrame,VerifiedFrames}

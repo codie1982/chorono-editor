@@ -13,7 +13,10 @@ export async function reuseBatches(reuse: ReuseMedia, kind: 'model' | 'frame', h
   }
 }
 
-export type StoreFrame = (digest:string, bytes:Uint8Array)=>Promise<void>
+export type StoreFrame = ((digest:string, bytes:Uint8Array)=>Promise<void>) & {
+  /** Only a hint. The broker checks availability again before publication. */
+  stored?: (digest: string) => boolean
+}
 
 /** Stage immutable PNGs from current and historical sequences before a folder
  * revision is published. Retain one frame in flight, and never alter the
@@ -29,7 +32,7 @@ export async function folderSequences(assets:Asset[],store:StoreFrame,signal:Abo
       const entry=m.entries[index]
       signal.throwIfAborted()
       if(seen.has(entry.sha256))continue
-      if (reuse && /^chorono-sequence:[a-f0-9]{64}$/.test(asset.url)) {
+      if (reuse && (store.stored?.(entry.sha256) || /^chorono-sequence:[a-f0-9]{64}$/.test(asset.url))) {
         existing.push(entry.sha256)
         seen.add(entry.sha256)
         continue

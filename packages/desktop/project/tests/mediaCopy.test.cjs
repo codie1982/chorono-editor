@@ -78,3 +78,23 @@ test('generated media cannot move, change names or be shadowed by user files', a
   assert.deepEqual(Buffer.from(await store.readProjectModel(digest(model))), model)
   assert.deepEqual(Buffer.from(await store.readSequenceFrame(digest(frame))), frame)
 })
+
+test('unchanged reference saves skip payload reads, same-size damage and removal invalidate reuse', async t => {
+  const { store, project } = await setup(t)
+  const hash = digest(frame)
+  const target = join(project.folder, 'assets/render-sequences', hash + '.png')
+  const memo = new (require('../sequenceMedia.cjs').VerifiedFrames)()
+  const check = () => store.prepareMedia(project.key, undefined, 'frame', [hash])
+  await store.prepareMedia(project.key, undefined, 'frame', [hash], frame)
+  await check()
+  assert.equal(await memo.check(project.folder, hash), frame.length)
+  assert.equal(await memo.check(project.folder, hash), 0)
+  const stat = await fs.stat(target)
+  const bad = Buffer.from(frame)
+  bad[39]++
+  await fs.writeFile(target, bad)
+  await fs.utimes(target, stat.atime, stat.mtime)
+  await assert.rejects(check(), /Damaged/)
+  await fs.unlink(target)
+  await assert.rejects(check())
+})

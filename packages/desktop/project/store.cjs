@@ -22,6 +22,7 @@ const RECENT_LIMIT = 40
  * absolute paths from the renderer, and mutations run in order. */
 class ProjectStore {
   #active
+  #verifiedFrames = new (require('./sequenceMedia.cjs').VerifiedFrames)()
   #mediaCopy = new (require('./mediaCopy.cjs').MediaCopy)()
 
   /** Media calls run on the same serialized IPC queue as project publication. */
@@ -41,6 +42,7 @@ class ProjectStore {
     for (const digest of hashes) {
       const adapter = require('./mediaCopy.cjs').mediaAdapter(kind, digest)
       if (copy !== undefined) await this.#mediaCopy.stage(copy, this.#active, kind, digest, bytes)
+      else if (kind === 'frame' && bytes === undefined) await this.#verifiedFrames.check(this.#root(key),digest)
       else if (bytes === undefined) await adapter.read(this.#root(key), digest)
       else await adapter.write(this.#root(key), digest, bytes)
     }
@@ -306,6 +308,7 @@ class ProjectStore {
 
   /** Bind native output only after the renderer has adopted a valid scene. */
   activate(key) {
+    if(this.#active?.key!==key) this.#verifiedFrames.clear()
     if (key === null) { this.#active = undefined; return }
     const project = this.#authorized.get(key)
     if (!project) throw new Error('Open the project before activating it.')
