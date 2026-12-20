@@ -25,11 +25,22 @@ scene.frame_start, scene.frame_end = 0, 191
 bpy.ops.import_scene.gltf(filepath=str(source), bone_heuristic='BLENDER', merge_vertices=False)
 rig, = [o for o in scene.objects if o.type == 'ARMATURE']
 print('Objects', [(o.name, o.type) for o in scene.objects])
-mesh, = [o for o in scene.objects if o.type == 'MESH' and o.find_armature() == rig]
-assert len(rig.data.bones) == 69 and len(mesh.data.vertices) == 20616
+meshes = [o for o in scene.objects if o.type == 'MESH' and o.find_armature() == rig]
+geometry = report.get('geometry')
+mesh, = [o for o in meshes if not geometry or o.name == 'Ada']
+assert len(rig.data.bones) == 69
+if geometry:
+    assert len(meshes) == 1 + len(geometry['parts'])
+    for part in geometry['parts']:
+        obj = bpy.data.objects[part['name']]
+        assert obj in meshes and len(obj.data.polygons) == part['triangles']
+        if part['roles']:
+            assert list(obj.data.shape_keys.key_blocks.keys())[1:] == part['roles']
+else:
+    assert len(mesh.data.vertices) == 20616
 assert mesh.find_armature() == rig
 assert rig.animation_data and rig.animation_data.action
-assert len(mesh.data.uv_layers) == 1 and len(mesh.data.polygons) == 26000
+assert len(mesh.data.uv_layers) == 1 and len(mesh.data.polygons) == (geometry['bodyTriangles'] if geometry else 26000)
 bpy.ops.object.select_all(action='DESELECT')
 bpy.context.view_layer.objects.active = rig
 rig.select_set(True)
@@ -61,9 +72,11 @@ for i, name in enumerate(names):
     bone = rig.data.bones[name]
     assert max(abs(a-b) for ra, rb in zip(bone.matrix_local, bind[name]) for a,b in zip(ra,rb)) < 1e-5
     bone.color.palette = ('THEME09', 'THEME04', 'THEME03')[i]
-    group = mesh.vertex_groups[name]
-    count = sum(any(g.group == group.index and g.weight > 0 for g in v.groups) for v in mesh.data.vertices)
-    assert count == report['mapping'][i]['weightedRows']
+    count = sum(any(g.group == obj.vertex_groups[name].index and g.weight > 0 for g in v.groups)
+                for obj in meshes if name in obj.vertex_groups for v in obj.data.vertices)
+    # Blender strips orphan rows, including unused sphere poles. Compare
+    # the actual retained count measured on the indexed glTF primitives.
+    assert count == report['mapping'][i].get('indexedRows', report['mapping'][i]['weightedRows']), (name, count)
     print(name, 'weighted rows', count)
 for image in bpy.data.images:
     if image.type == 'IMAGE' and image.has_data and not image.packed_file:
@@ -94,5 +107,10 @@ bpy.ops.wm.open_mainfile(filepath=str(output), load_ui=False)
 reopened, = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
 assert all(reopened.data.bones.get(name) for name in names)
 assert reopened.animation_data.action
+if geometry:
+    for part in geometry['parts']:
+        if part['roles']:
+            keys = bpy.data.objects[part['name']].data.shape_keys.key_blocks
+            assert list(keys.keys())[1:] == part['roles']
 assert any(i.packed_file and i.size[0] == 2048 for i in bpy.data.images)
 print('Verified packed texture, three face joints and body action after reopen.')

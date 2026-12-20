@@ -44,7 +44,7 @@ await smoke(async ctx => {
     const character = () => call('get_model3d_character', address)
     const loaded = await character()
     assert.equal(loaded.assetRevision, report.revision)
-    assert.deepEqual(loaded.roles, ['jawOpen', 'eyeLookX', 'eyeLookY'])
+    assert.deepEqual(loaded.roles, ['jawOpen', 'eyeLookX', 'eyeLookY', ...Object.keys(report.binding.morphs)])
     assert.equal(loaded.bones.length, 69)
     for (const { nodeId } of report.mapping)
       assert.equal(loaded.bones.find(bone => bone.id === nodeId).parentId, 'n2')
@@ -101,7 +101,9 @@ await smoke(async ctx => {
         revision: report.revision, saved: digest(bytes) }, null, 2), { flag: 'wx' })
       return
     }
-    for (const [name, values] of [['jaw', { jawOpen: 1 }], ['gaze', { eyeLookX: 1, eyeLookY: .6 }]]) {
+    const poses = [['jaw', { jawOpen: 1 }], ['gaze', { eyeLookX: 1, eyeLookY: .6 }]]
+    if (report.geometry) poses.push(['blink', { 'eyeBlink.L': 1 }], ['round', { 'viseme.O': 1 }])
+    for (const [name, values] of poses) {
       await write('edit_model3d_character', { ...address, assetRevision: report.revision, edit: { kind: 'pose', values } })
       const current = (await character()).face.values
       for (const [key, value] of Object.entries(values)) assert.equal(current[key], value)

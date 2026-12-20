@@ -17,3 +17,7 @@
 .bindingFields select { min-width:0; max-width:100%; }
 .rotationFields { display:grid; min-width:0; gap:4px; }
 .faceError { color:#fecaca; }
+.testButtons { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(84px,100%),1fr)); gap:4px; }
+.testButtons button { min-width:0; white-space:normal; padding:5px; }
+.testButtons button:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
+.testButtons button:disabled { opacity:.45; }

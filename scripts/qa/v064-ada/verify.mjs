@@ -3,7 +3,7 @@ import { AnimationMixer, Vector3 } from 'three'
 
 /** Compare actual skinned positions after GLTFLoader and an absolute seek.
  * The copy retains the original animation. No geometry is baked into it. */
-function rig(source) {
+export function rig(source) {
   const nodes = new Map()
   source.root.traverse(node => nodes.set(node.userData.choronoNode, node))
   const mesh = nodes.get('n66')

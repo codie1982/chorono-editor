@@ -6,6 +6,7 @@ import { useState } from 'react'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
 import { FACE_MORPH_CHANNELS, faceChannelRange, hasFaceBinding, neutralFaceValues,
   type FaceAxis, type FaceChannel, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
+import { ModelFaceTools } from './ModelFaceTools'
 import { ModelNumber } from '../ModelNumber'
 import { detailButton } from '../../DetailWorkspaceShell'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -16,8 +17,8 @@ const defaultVertical: FaceRotation = { axis: 'x', degrees: 20 }
 const axisOptions = ['x', 'y', 'z'] as const
 const defaultFace: ModelFaceSettings = { morphs: {}, values: neutralFaceValues() }
 
-/** Configure imported bindings in a disclosure and keep the mapped seven-
- * channel controls within reach. All writes enter the host's preview/Undo path. */
+/** Configure imported bindings in a disclosure and keep the mapped face
+ * controls within reach. All writes enter the host's preview/Undo path. */
 export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear }: {
   nodes: readonly ModelNodeInfo[]; test?: ModelFaceSettings; saved?: ModelFaceSource
   onTest(value: ModelFaceSettings): void; onSave(value: ModelFaceSettings | null): void; onClear(): void
@@ -81,6 +82,7 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
         })}
       </div>
     </details>
+    <ModelFaceTools nodes={nodes} face={value} edit={edit} />
     {error && <p role="alert" className={rigStyles.faceError}>{error}</p>}
     {mapped.length ? mapped.map(channel => {
       const number = value.values[channel]

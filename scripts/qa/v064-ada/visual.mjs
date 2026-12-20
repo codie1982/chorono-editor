@@ -21,8 +21,8 @@ try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: result.outputFiles[0].text })
   await page.evaluate(([source, report]) => window.loadRig(source, report), [bytes.toString('base64'), report])
-  for (const type of ['poses', 'weights']) {
-    const image = await page.evaluate(name => window.board(name), type)
+  for (const type of report.geometry ? ['views', 'controls'] : ['poses', 'weights']) {
+    const image = await page.evaluate(name => (window.geometry ?? window.board)(name), type)
     await writeFile(join(destination, type + '.png'), Buffer.from(image.split(',')[1], 'base64'), { flag: 'wx' })
     console.log(type)
   }

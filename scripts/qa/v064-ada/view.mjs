@@ -86,6 +86,24 @@ window.loadRig = async (data, report) => {
     }
     ctx.restore()
   }
+  const smile = { 'mouthSmile.L': .75, 'mouthSmile.R': .75, 'viseme.AA': .8, jawOpen: .65 }
+  if (report.geometry) window.geometry = mode => {
+    const views = mode === 'views'
+    start(1296, 964)
+    label('ADA    /    64-03', 32, 52, 24, gold, 700)
+    label(views ? 'Yüz geometrisi' : 'Yüz kontrolleri', 1264, 54, 35, white, 600, 'right')
+    const angles = [0, .73, Math.PI/2]
+    const poses = views
+      ? ['Önden', 'Üç çeyrek', 'Profil'].flatMap((name,i) => [[name, {}, i], [name+' · hareket', { ...smile, 'eyeBlink.L': 1 }, i+3]])
+      : [['Nötr', {}, 0],['Sol göz', { 'eyeBlink.L': 1 }, 1],['Bakış ve gülümseme', { ...smile, eyeLookX: .8 }, 2],
+          ['AA', { jawOpen: 1, 'viseme.AA': 1 },3],['O', { jawOpen: .45, 'viseme.O': 1 },4],['MBP', { 'viseme.MBP': 1 },5]]
+    for (const [name, pose, i] of poses) {
+      const x = 32 + (i%3)*416, y = 87 + Math.floor(i/3)*436
+      draw(x,y,400,368,pose,false,views ? angles[i%3] : 0,views ? .465 : .355)
+      label(name,x+4,y+406,25,white,600)
+    }
+    return canvas.toDataURL('image/png')
+  }
   window.board = mode => {
     const weights = mode === 'weights'
     start(1600, weights ? 950 : 1176)
@@ -124,6 +142,17 @@ window.loadRig = async (data, report) => {
     const jawOpen = up(.35, .95) - up(1.25, 1.85)
     const eyeLookX = -up(2, 2.45) + 2 * up(2.85, 3.5) - up(4.15, 4.7)
     const eyeLookY = up(3.45, 3.85) - up(4.1, 4.65)
+    if (report.geometry) {
+      const blinkL = up(1.6,1.8)-up(2.1,2.3), blinkR = up(3.7,3.86)-up(3.92,4.08)
+      const grin = up(.05,.8)-up(1.85,2.65), round = up(2.65,3.1)-up(3.5,3.92)
+      label('ADA    /    64-03',46,69,29,gold,700)
+      label('Yüz hareketleri',1034,69,35,white,600,'right')
+      draw(46,110,988,842,{ jawOpen: .7*jawOpen+.4*round, eyeLookX, eyeLookY,
+        'mouthSmile.L': grin, 'mouthSmile.R': grin, 'viseme.AA': .85*jawOpen, 'viseme.O': round,
+        'eyeBlink.L': blinkL+blinkR, 'eyeBlink.R': blinkR }, false, .55*Math.sin(2*Math.PI*t/5), .56)
+      label('Göz kapakları   /   Bakış   /   Çene ve dudaklar',540,1026,30,muted,500,'center')
+      return canvas.toDataURL('image/png')
+    }
     label('ADA    /    64-02', 46, 69, 29, gold, 700)
     label(t < 1.96 ? 'Çene hareketi' : 'Bakış hareketi', 1034, 69, 36, white, 600, 'right')
     draw(46, 110, 988, 802, { jawOpen, eyeLookX, eyeLookY }, false, 0, .48)

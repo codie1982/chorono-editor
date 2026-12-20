@@ -232,6 +232,7 @@ import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScop
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
+import { ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
 import { ModelFaceInventory } from './model3d/rig/ModelFaceInventory'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
@@ -2351,8 +2352,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </fieldset>}
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
       faceInventory={selectedResource?.inventory && !selectedResource.isExplicitEmptyScene &&
-        <ModelFaceInventory data={model.authoredModel} inventory={selectedResource.inventory} instanceId={instanceId}
-          timeMs={model.playback.currentTimeMs} />}
+        <>
+          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} revision={selectedResource.inventory.revision}
+            readSource={characterReady ? readCharacterSource : undefined}
+            disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />
+          <ModelFaceInventory data={model.authoredModel} inventory={selectedResource.inventory} instanceId={instanceId}
+            timeMs={model.playback.currentTimeMs} />
+        </>}
       joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change}
       onSaveIk={editRigIk} onTestFace={testFace} onSaveFace={editFace} disabled={stale}
       onPreview={update => {

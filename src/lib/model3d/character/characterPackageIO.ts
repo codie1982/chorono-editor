@@ -91,7 +91,7 @@ function assertEditableCharacterInventory(model: Model3DData, inventory?: ModelI
 function fileStem(name: string): string { return name.trim().replace(/[\\/:*?"<>|]/g, '-').slice(0, 100) || 'Character' }
 
 /** Reserve both UTF-8 output and Blob ownership; only the Blob leaves scope. */
-function characterDownload(scope: OutputScope, temporary: OutputScope, data: unknown, filename: string): TextDownloadResult {
+export function characterDownload(scope: OutputScope, temporary: OutputScope, data: unknown, filename: string): TextDownloadResult {
   const limit = MAX_CHARACTER_PACKAGE_BYTES
   const text = outputJson(temporary, data, { maxBytes: limit, maxChars: limit }).value
   const blob = scope.own(Math.max(1, utf8ByteLength(text, limit)), () => new Blob([text], { type: 'application/json' })).value

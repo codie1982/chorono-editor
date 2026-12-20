@@ -76,7 +76,16 @@ deformed mesh. Native Skin authoring is a desktop editor workflow.
 
 ### Face Controls on imported models
 
-In the native Animation UI, open **Pose / Face → Face Rig → Face bindings**.
+In 3D Modeling, open **IK / Rig → Pose / Face → Face Rig** and select
+the character. **Match named targets** previews unique, unassigned morphs.
+Review **Face bindings** for ambiguous names. The Eyes and Mouth buttons
+preview one region at a time. A test replaces the previous values in its
+own region. Cancel the preview to discard it.
+For the calibrated Ada 64-02 asset, **Face geometry** creates a separate
+editable 3D project with eyelids, globes, lip shapes, teeth and tongue.
+Open the copy to work with these targets. This conversion is UI-only.
+MCP and SceneAPI can inspect and pose the resulting mapped character using
+the existing character commands.
 Map jaw and eye bones or map blink and smile controls to the imported
 mesh's morph targets. Adjust the mapped sliders and choose **Save face
 rig**, then **Apply & return** to publish the change. Neutral previews
