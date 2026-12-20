@@ -12,7 +12,7 @@ import { SCRIPT_AUTHORING_CAPABILITIES } from '../script/validation/Script2DScop
 import { SPLINE_EDITING_CAPABILITIES } from './spline/capabilities'
 import Ajv from 'ajv'
 import { actionRegistry } from '../ai/ActionRegistry'
-import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
+import { INSPECT_MODEL_FACE, INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import { bootstrapMCPActions } from './actions'
 import { EXTRA_TOOLS } from './extraTools'
 import { withBridgeParameters, withNativeToolContract } from './toolContext'
@@ -25,7 +25,7 @@ import type { ToolCatalogProfile } from './tools/ToolCatalogPolicy'
 import { assertSourceFields, isSourceMutation, SOURCE_EDITING_CAPABILITIES } from './source/ToolSourcePolicy'
 import { nativeToolArguments } from './source/NativeArguments'
 
-const scriptAuthoring = { hostMethods:{model:['exchange','mesh','object','stack','animation','editAnimation','rig','editRig','ik','setIk','character','editCharacter','package'],texture:['read','edit'],image:['open','read','edit','apply','discard'],uv:['read','edit'],material:['read','edit']},  ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, rigBoneMethods: rigBoneScriptMethods, geometry2d: geometryScriptOperations }
+const scriptAuthoring = { hostMethods:{model:['exchange','mesh','object','stack','animation','editAnimation','rig','editRig','ik','setIk','face','character','editCharacter','package'],texture:['read','edit'],image:['open','read','edit','apply','discard'],uv:['read','edit'],material:['read','edit']},  ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, rigBoneMethods: rigBoneScriptMethods, geometry2d: geometryScriptOperations }
 
 export const SCRIPT_HELP = `Chorono SceneAPI ${MCP_VERSION}. The outer run_script call requires expectedRevision/readToken from get_scene. A dry run returns a NEW plan-bound readToken and revision for apply_script_plan; never rerun code to commit a plan. These authorization fields are not SceneAPI methods or scene data.
 Scripts are synchronous authoring operations; they create editable layers/tracks rather than running every playback frame.
@@ -71,6 +71,7 @@ CPU Toon surface edits accept ordered stops, keyGain, fillGain, castShadow, rece
 scene.uv.read and scene.uv.edit accept get_model3d_uv and edit_model3d_uv arguments. Supply the current fingerprint for an edit. Configure UDIM tile and policy, preview pack or request qualityResolution for overlap and local density.
 scene.texture.read/edit mirror get_model3d_texture and edit_model3d_texture. Read an assignment with inspect:true for face IDs and bake sources. Preview layers per tile with port. startBake returns a jobId. Read it, then applyBake or cancelBake. A script requests one host operation.
 scene.image.open/read/edit/apply/discard take the matching image document tool arguments. Request one host operation per script. Private drafts have draftId and draftRevision. Use stroke/flood, color effects, copyCel/moveCel, setFps and setFrameDuration (ticks). Only apply publishes. Dry runs return pendingOperation.
+scene.model.face({ownerId,instanceId,timeMs:0}) requests inspect_model3d_face for sampled roles, writers and target diagnostics at a scene time in ms. Pass offset:nextOffset and the same assetRevision to page through node, morph and primitive rows. Read the result from the host response.
 scene.model.animation/editAnimation sample and mix private clips. scene.model.rig/editRig inspect bends and set_weights. scene.model.ik/setIk edit foot contacts. scene.model.character/editCharacter inspect and author facial roles, driver poses, joint followers and camera cuts. scene.model.package verifies a character export. Use one operation per script.
 scene.model.stack({layerId,objectId,edit:{kind:'add',type:'optimize',id}}) edits a native stack. Read optimizations with scene.model.mesh. Use scene.model.mesh({ownerId,objectId,domain:'edges'}) for logical components. Pass measure:{fingerprint:measurementToken,space:'world',unit:'cm',edgeId} for a length. scene.model.object({ownerId,edit}) shares edit_model3d_object including rename, remove and independent mirror. scene.model.exchange({ownerId,timeMs:0}) inspects GLB losses. Set write:true to save a verified embedded pose in exports. Each is a single Desktop host request.
 For Desktop CPU Toon PNG with at least two samples, optional settings.toonFinish accepts {version:1,look:"authored",shadowWidthPx:1.5,outline:true,normalBlend:0,terminator:false,giSamples:8,denoise:0.8,giHistory:0,compactBeauty:false}. The studio look overrides Cel Toon bands and lighting for the job only. Compact Beauty retains PNG without RAW unless data layers are selected. Diffuse filtering requires settings.gi. GI variance history also requires settings.history. WebGL2 toonProfile linear selects v5 lighting.
@@ -189,7 +190,8 @@ async function describeCapabilities(catalog: ToolCatalogIndex, profile: ToolCata
       mesh: ['get_model3d_mesh', 'edit_model3d_object', 'edit_model3d_poly', 'edit_model3d_modifier_stack', 'transfer_model3d_mesh', 'duplicate_model3d_objects', 'array_model3d_objects'],
       animation: ['get_model3d_animation', 'edit_model3d_animation'], time: 'clip-local milliseconds',
       character:['get_model3d_character','edit_model3d_character','export_model3d_character'],
-      rig: ['get_model3d_native_rig', 'edit_model3d_native_rig', INSPECT_MODEL_IK, SET_MODEL_IK],
+      rig: ['get_model3d_native_rig', 'edit_model3d_native_rig', INSPECT_MODEL_FACE, INSPECT_MODEL_IK, SET_MODEL_IK],
+      faceInspection: { tool: INSPECT_MODEL_FACE, sceneApi: 'scene.model.face', time: 'scene milliseconds' },
       wire: ['get_model3d_wires', 'edit_model3d_wire'], render: 'start_model3d_render', renderOutput: 'apply_model3d_render', renderList:'list_model3d_render_jobs', renderLayers:'export_model3d_layers', exchange:'export_model3d_glb',
       uv:['get_model3d_uv','edit_model3d_uv'],material:['get_model3d_material','edit_model3d_material'],
       sceneApi: 'QuickJS dispatches one validated scene.model, scene.uv, scene.material or scene.render host request per script.',

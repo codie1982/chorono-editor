@@ -24,7 +24,8 @@ import { modelClipCommand, type ModelClipDraft } from '@/lib/editor/detail'
  * bounded history/transaction owner. Seeks do not change source or main time.
  * Every source preview/commit validates the private draft before publication;
  * Motion edits either key the selected clip or offset existing position keys.
- * Rest and setup edits use the static source.
+ * Rest and setup edits use the static source. The authored model retains the
+ * draft's active clip for read-only inspection, even during a static rig test.
  */
 export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateReturn, options: {
   simulationPlayback?: boolean; inMotion?: boolean; staticSetup?: boolean
@@ -61,7 +62,8 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
     if (!timeline || timeline.id === toId || !draft.scene.timelines.some(clip => clip.id === toId)) return
     handlePause(); handleSeek(0); setFade({ fromId: timeline.id, toId, overlapMs })
   }
-  const dirty = useMemo(() => JSON.stringify(content.model(draft.scene)) !== JSON.stringify(content.owner.model3d), [content, draft.scene])
+  const authoredModel = useMemo(() => content.model(draft.scene), [content, draft.scene])
+  const dirty = useMemo(() => JSON.stringify(authoredModel) !== JSON.stringify(content.owner.model3d), [content, authoredModel])
 
   const previewScene = useMemo(() => ({ ...draft.scene, timelines: timeline && !staticSetup ? [timeline] : [] }), [draft.scene, timeline, staticSetup])
   const frame = useMemo(() => {
@@ -131,5 +133,5 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
   const change = (label: string, transform: (scene: ChronoScene) => ChronoScene) => editor.dispatchCommand({ label, execute: transform, undo: () => draft.scene })
   return { editor, timeline, context, selectedKeys, setSelectedKeys, error, setError, autoKey, setAutoKey, dopeClipboard, keyClipboard,
     select: (id: string | null) => { endCrossfade(); select(id) }, crossfade, startCrossfade, endCrossfade,
-    playback, durationMs, previewScene, overrides: frame.overrides, previewLayer: frame.layer, sampleAt, updateLayer, commandForLayer, change, dirty }
+    playback, durationMs, authoredModel, previewScene, overrides: frame.overrides, previewLayer: frame.layer, sampleAt, updateLayer, commandForLayer, change, dirty }
 }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyScene } from '../../defaults'
-import { animatedModelBytes } from '../../model3d/__tests__/animatedModel'
+import { animatedModelBytes, facialModelBytes } from '../../model3d/__tests__/animatedModel'
 import { modelAssetService } from '../../model3d/resources/ModelAssetService'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
 import { fakeEditor } from './support/fakeEditor'
@@ -13,12 +13,12 @@ beforeEach(() => vi.stubGlobal('ProgressEvent', class extends Event {
 }))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); modelAssetService.clearIdle() })
 
-/** Each owner shares the same real self-contained glTF. Editing one must leave
- * the other owner's authoring source and the 2D layer transform intact. */
-function rigEditor() {
+/** Expose the same self-contained glTF through two independent source owners.
+ * Only the boxed owner uses the supplied scene start time in milliseconds. */
+function rigEditor(source = animatedModelBytes(true), startMs = 0) {
   const editor = fakeEditor()
-  const layer = newModelLayer('box', 'rigAsset')
-  const bytes = Buffer.from(animatedModelBytes(true)).toString('base64')
+  const layer = { ...newModelLayer('box', 'rigAsset'), startMs }
+  const bytes = Buffer.from(source).toString('base64')
   editor.replaceDocument({
     ...emptyScene(),
     assets: [{ id: 'rigAsset', name: 'Character', type: 'model3d', url: `data:model/gltf+json;base64,${bytes}` }],
@@ -32,6 +32,62 @@ const ik = { tipId: 'n4', targetOffset: { x: -.35, y: 0, z: .3 },
   poleOffset: { x: 0, y: 0, z: 1 }, influence: .8 }
 const primary = { ownerId: 'box', instanceId: 'primary' }
 const project = { ...primary, ownerId: 'projectModel' }
+
+describe('read-only face inspection', () => {
+  it('pages the decoded inventory and samples the addressed layer at scene time in MCP and QuickJS', async () => {
+    const editor = rigEditor(facialModelBytes(), 250)
+    try {
+      const first = await editor.rawCall('inspect_model3d_face', { ...project, limit: 1 })
+      expect(first).toMatchObject({ ...project, revision: 0, nextOffset: 1, boneCount: 5, morphCount: 4 })
+      const { assetRevision, nextOffset: offset } = first
+      const page = await editor.rawCall('inspect_model3d_face', { ...project, offset, assetRevision })
+      expect(page).toMatchObject({ roles: first.roles, offset, nextOffset: null, revision: 0 })
+      await expect(editor.rawCall('inspect_model3d_face', { ...project, offset, assetRevision: '0'.repeat(64) }))
+        .rejects.toThrow(/revision/i)
+      await expect(editor.rawCall('inspect_model3d_face', { ...project, instanceId: 'absent' }))
+        .rejects.toThrow(/instance/i)
+      expect(editor.historyLength()).toBe(0)
+      const morphs = Object.fromEntries(['eyeBlink.L', 'eyeBlink.R', 'mouthSmile.L', 'mouthSmile.R']
+        .map((role, index) => [role, { nodeId: 'n0', index }]))
+      await editor.call('edit_model3d_character', { ...primary, assetRevision, edit: {
+        kind: 'bind_face', jaw: { nodeId: 'n1', axis: 'x', degrees: 25 }, morphs,
+        eyes: { leftId: 'n2', rightId: 'n3', horizontal: { axis: 'y', degrees: 30 }, vertical: { axis: 'x', degrees: 20 } },
+      } })
+      await editor.call('edit_model3d_animation', { ownerId: 'box', edit: { operation: 'create_clip', clipId: 'smile', durationMs: 1000 } })
+      await editor.call('edit_model3d_animation', { ownerId: 'box', edit: { operation: 'upsert_keys', clipId: 'smile',
+        property: 'model3d.content.instances.primary.face.values.mouthSmile.L',
+        keys: [{ timeMs: 0, value: 0 }, { timeMs: 1000, value: 1 }] } })
+      const input = { ...primary, timeMs: 750 }
+      const scene = structuredClone(editor.host.editor.getScene())
+      const read = await editor.rawCall('inspect_model3d_face', input)
+      expect(read.roles.filter((role: { status: string }) => role.status === 'ready')).toHaveLength(7)
+      expect(read.roles).toContainEqual(expect.objectContaining({ role: 'mouthSmile.L', writer: 'clip', value: .5 }))
+      expect(read.roles).toContainEqual(expect.objectContaining({ role: 'jawOpen', writer: 'base', value: 0 }))
+      const scripted = await editor.call('run_script', { code: 'scene.model.face(' + JSON.stringify(input) + ')' })
+      expect(scripted).toMatchObject({ ...read, commandCount: 0 })
+      expect((await editor.rawCall('inspect_model3d_face', project)).roles).toEqual(first.roles)
+      expect(editor.historyLength()).toBe(3)
+      expect(editor.host.editor.getScene()).toEqual(scene)
+    } finally { await editor.close() }
+  })
+
+  it('rejects a stale read when the scene changes while the inventory is loading', async () => {
+    const editor = rigEditor()
+    try {
+      const acquire = modelAssetService.acquire.bind(modelAssetService)
+      vi.spyOn(modelAssetService, 'acquire').mockImplementationOnce(async (...args) => {
+        const lease = await acquire(...args)
+        editor.host.editor.dispatchCommand({
+          label: 'Other edit', execute: s => ({ ...s, layers: s.layers.map(l => ({ ...l, opacity: .5 })) }), undo: s => s,
+        })
+        return lease
+      })
+      await expect(editor.rawCall('inspect_model3d_face', primary)).rejects.toMatchObject({ code: 'SOURCE_REVISION_CONFLICT' })
+      expect(editor.historyLength()).toBe(1)
+      expect(editor.host.editor.getScene().layers[0].opacity).toBe(.5)
+    } finally { await editor.close() }
+  })
+})
 
 describe('authored 3D IK through the editor bridge', () => {
   it('discovers real bone ids and commits, restores and removes one targeted rig', async () => {

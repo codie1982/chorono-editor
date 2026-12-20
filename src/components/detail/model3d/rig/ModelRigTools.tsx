@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ModelNodeInfo, ModelVector } from '@/lib/model3d/content/types'
 import { modelFaceJointIds, type ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { ModelFaceControls } from './ModelFaceControls'
@@ -20,10 +20,11 @@ const zero = { x: 0, y: 0, z: 0 }
 type PreviewEdit = (change: (current: ModelRigPreview) => ModelRigPreview) => void
 
 /** Show the current Animation task's controls. Pose changes stay in the test
- * viewport. Skeleton wiring edits use the shared source command and Undo. */
-export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, onSaveIk, onTestFace, onSaveFace, disabled }: {
+ * viewport, separate from the host's read-only face inventory. Skeleton
+ * wiring edits use the shared source command and Undo. */
+export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, onSaveIk, onTestFace, onSaveFace, faceInventory, disabled }: {
   task: 'skeleton' | 'pose'; tool: RigTool; onTool(next: RigTool): void; data: Model3DData; instanceId: string; nodes: readonly ModelNodeInfo[]
-  joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit; onReset(): void
+  joint?: ModelNodeInfo; preview?: ModelRigPreview; faceInventory?: ReactNode; onPreview: PreviewEdit; onReset(): void
   eligibleTargets: ReadonlySet<string>; onChange(next: Model3DData): void; onSaveIk(next: ModelIkSettings | null): void
   onTestFace(next: ModelFaceSettings): void; onSaveFace(next: ModelFaceSettings | null): void; disabled: boolean
 }) {
@@ -47,6 +48,7 @@ export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joi
     <div className={rigStyles.previewBar}><span>Test pose</span>
       <button type="button" className={detailButton} disabled={!canReset} onClick={onReset}>Reset test pose</button>
     </div>
+    {tool === 'face' && faceInventory}
     <fieldset disabled={disabled} className="grid min-w-0 gap-3">
       {tool === 'motion' && (joint && faceJoints.includes(joint.id)
         ? <p className={styles.muted}>Adjust this joint in Face Rig.</p>

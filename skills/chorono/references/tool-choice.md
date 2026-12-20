@@ -281,6 +281,21 @@ and publish a single Undo. Resolve external object bindings first.
 
 ### Character animation
 
+For a face check, use `inspect_model3d_face({ownerId,instanceId:"primary",timeMs:750})`
+or the single QuickJS host request `scene.model.face({ownerId:"box",instanceId:"primary",timeMs:750})`.
+Substitute the exact source layer or project scene ID from a fresh read. Time is
+scene milliseconds (0–3600000, default 0). Check `localTimeMs`, `clipId`,
+`nativeClipId` and `nativeTimeMs` before comparing. The seven core roles
+and three optional visemes return exact targets, ranges, sampled normalized
+values, writer, lock and next step. An unassigned bone is not proof of a jaw.
+A partial gaze maps only one eye. A native clip can own all weights on a mesh.
+Treat stale, missing, unbound or locked targets as diagnostics, never guess by name.
+
+Use `nextOffset` as `offset` with the same `assetRevision` until null.
+`limit` counts node, morph and primitive rows (1–100, default 40). Merge
+continued node groups by node ID. Restart if the document epoch, scene
+revision, owner, instance or asset changes. A read does not authorize a write.
+
 1. Read the current scene, then `get_model3d_character({ownerId, instanceId:"primary"})`. Check roles, bones, morphs, diagnostic and assetRevision. Never guess a jaw from a body bone. Copy the revision for `edit_model3d_character`. Supply a new readToken and expectedRevision for every source edit.
 2. The edit kind may be bind_face, pose, save_pose, apply_pose, neutral, clear_face, driver or clear_driver. Use distinct available targets for eyeBlink.L/R, mouthSmile.L/R and optional viseme.AA, viseme.O, viseme.MBP. Supply exact bound role names as a save_pose mask. Driver rotations use {kind:"quaternion",x,y,z,w} with unit norm. Inspect driverAngle in degrees.
 3. Use `get_model3d_animation` for crossfade or mix samples in ms. `edit_model3d_animation` supports mixdown to a new clip, dope_time, note and remove_note. Later strips win within their keyed masks. Choose one root owner. Compare the start, overlap and end. Preserve the source clips.

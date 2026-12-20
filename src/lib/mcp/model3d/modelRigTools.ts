@@ -1,6 +1,7 @@
 import { extra } from '../tools/extraTool'
 
 export const INSPECT_MODEL_IK = 'inspect_model3d_ik'
+export const INSPECT_MODEL_FACE = 'inspect_model3d_face'
 export const SET_MODEL_IK = 'set_model3d_ik'
 
 const owner = {
@@ -11,7 +12,26 @@ const coordinate = { type: 'number', minimum: -10, maximum: 10 }
 const offset = { type: 'object', additionalProperties: false, required: ['x', 'y', 'z'],
   properties: { x: coordinate, y: coordinate, z: coordinate } }
 
-export const MODEL_IK_TOOLS = [
+const face = extra(INSPECT_MODEL_FACE,
+  'Read imported facial targets, binding diagnostics, sampled role values and active writers. This does not bind or edit a face. Use nextOffset with the same assetRevision to continue the inventory.',
+  {
+    ...owner,
+    timeMs: { type: 'number', minimum: 0, maximum: 3_600_000, default: 0,
+      description: 'Scene time in milliseconds. A source layer starts at its own startMs. Defaults to zero.' },
+    offset: { type: 'integer', minimum: 0, maximum: 3_600_000, default: 0,
+      description: 'Zero-based inventory row offset from nextOffset. Omit on the first page.' },
+    limit: { type: 'integer', minimum: 1, maximum: 100, default: 40,
+      description: 'Maximum rows across nodes, morphs and primitives. Roles are independent of pagination.' },
+    assetRevision: { type: 'string', pattern: '^[a-f0-9]{64}$',
+      description: 'SHA-256 of the decoded model. Required for offsets above zero. A different revision rejects the read.' },
+  }, ['ownerId', 'instanceId'], true)
+face.inputSchema.allOf = [{
+  if: { required: ['offset'], properties: { offset: { minimum: 1 } } },
+  then: { required: ['assetRevision'] },
+}]
+
+export const MODEL_RIG_TOOLS = [
+  face,
   extra(INSPECT_MODEL_IK, 'Read eligible imported IK chains, saved IK and the authored poseDriver record (or null). Source fields are returned without sampling a frame. Teach a driver with edit_model3d_character or in IK / Rig → Pose / Face. Choose an eligible tip by id and copy assetRevision before editing IK.', owner,
     ['ownerId', 'instanceId'], true),
   extra(SET_MODEL_IK, 'Replace or remove the saved two-bone IK on one imported instance. Use inspect_model3d_ik for its exact asset revision and eligible tip IDs, then fetch get_scene for write authority. This is a static control edit with one Undo.', {

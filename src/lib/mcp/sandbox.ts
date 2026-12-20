@@ -127,6 +127,7 @@ const facade = `
       editRig: request => call('scene.model.editRig', request),
       ik: request => call('scene.model.ik', request),
       setIk: request => call('scene.model.setIk', request),
+      face: request => call('scene.model.face', request),
       character: request => call('scene.model.character', request),
       editCharacter: request => call('scene.model.editCharacter', request),
       package: request => call('scene.model.package', request),

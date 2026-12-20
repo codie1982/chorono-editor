@@ -246,6 +246,15 @@ MCP QuickJS içinde betik başına tek masaüstü işlemi gönderilir. Yanıt d�
 | `scene.image.open/read/edit/apply/discard` | open/get/edit/apply/discard_image_document |
 | `scene.uv.read/edit` | get/edit_model3d_uv |
 | `scene.material.read/edit` | get/edit_model3d_material |
+| `scene.model.face` | inspect_model3d_face (salt okunur) |
+
+Destekleyen Desktop sürümünde gerçek kaynak katmanı veya proje sahnesi kimliğiyle
+`scene.model.face({ownerId:"box",instanceId:"primary",timeMs:750})` çağırın.
+Süre sahne saatinde 0–3.600.000 ms aralığındadır ve varsayılanı 0'dır. Her
+rolün hedefini, durumunu, değer kaynağını ve normalize değerini okuyun.
+`nextOffset` boş değilse aynı `assetRevision` ile bir sonraki isteğin
+`offset` alanına aktarın. Sayfa başına 1–100 envanter satırı alınabilir,
+varsayılan 40'tır. Her sayfada roller tam döner. Sahneye poz yazılmaz.
 
 Örneğin `scene.image.open({name:"Mürekkep",width:256,height:256})` sonucundan draftId, draftRevision ve ilk katmanın kimliğini alın. İkinci betikte bu değerlerle `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` kullanın. Son revizyonla `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})` çağırın. Her betikte gerçek kimlikleri yeniden verin. Açık taslağı kullanmayacaksanız discard ile bırakın. Sınırlar [MCP kılavuzunda](mcp.md) açıklanmıştır.
 

@@ -97,7 +97,11 @@ For the versioned SI particle simulation profile, discover `particleSimulation` 
 
 Discover `image/document`, `image/surface`, `3d/uv` and `3d/material` with the domain and category filters. Use scene.image for pixel and sprite drafts, scene.uv for native packing, and scene.texture for assignment-owned layers, strokes and mesh bake jobs. Read the job diagnostics before applying. The private image draft, native 3D rest mesh and scene layer have different IDs and histories. Read [media and output](references/media-and-output.md) for their lifetimes and CPU Toon limits. For audio and state machines, discover `motion2d/audio` and `motion2d/interaction`. Use one source read per write, or a single authorized batch of compatible actions. Normalize a clip separately. Check live events through `control_runtime` and `get_runtime`.
 
-### Character animation in 0.6.3
+### Character animation
+
+When the connected catalog includes `inspect_model3d_face`, use it for
+read-only face diagnosis, sampled values and channel ownership. Follow the
+[inventory workflow](references/tool-choice.md#character-animation).
 
 Inspect `get_model3d_character` before binding a face, attaching a 2D
 layer or teaching a pose. Keep the exact assetRevision. An unrigged face

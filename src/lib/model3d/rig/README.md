@@ -139,6 +139,25 @@ records budgets and the packaged arm check.
 
 ## Imported Face Controls
 
+Open **Pose → Face Rig → Face inventory** for a read-only report of the
+authored draft at the playhead. A temporary test pose stays out of this view.
+Desktop MCP `inspect_model3d_face` and QuickJS `scene.model.face` inspect the
+saved source at scene time. The [shared inspector](../face/inspectModelFace.ts)
+samples the existing frame evaluator. Clip time accounts for the layer start
+and loop. `clipIds` lists all private clips with that channel. Only the active
+writer supplies the sampled value. The normalized control value is distinct
+from a final bone matrix or a native glTF mixer weight.
+
+Use `{ownerId:"box",instanceId:"primary",timeMs:750,limit:40}` with a real
+source ID. `assetRevision` plus node, mesh and primitive IDs scope the topology
+summary to decoded bytes. The primitive ID denotes the imported material slot.
+Morph indices are local to their owning node. `savedNodeCount` counts authored
+pose records, not the number of bones. Unbound means possible targets exist
+without an explicit mapping. A partial gaze has one eye. A missing target,
+stale binding, or conflicting channel owner never selects a replacement.
+The inventory is derived, never serialized or added to history. It creates
+no additional Timeline, FX, Wire, state-machine or playback properties.
+
 In Animation → Pose / Face → Face Rig, map Jaw bone and zero, one or two
 eye bones, or choose a supported morph. For example, bind Smile left target
 to the imported Smile index, move Smile left to 50% and select Save face rig.

@@ -52,8 +52,9 @@ import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJso
 import { exportComposition } from './output/exportComposition'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
-import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
-import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
+import { editModelIk, inspectModelIk, withModelInventory } from './model3d/modelRigAuthoring'
+import { inspectModelFace } from '../model3d/face/inspectModelFace'
+import { INSPECT_MODEL_FACE, INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import { applyRenderOutput, readOutputEdits } from './model3d/renderOutput'
 import { coverageThumbnail } from '../model3d/render/coveragePreview'
 import { isDataPass, estimatedFrameBytes, supportedPasses, deliveredPasses } from '../model3d/render/renderPasses'
@@ -166,7 +167,8 @@ export async function executeEditorJob(job:BridgeJob,host:MCPHost,signal?:AbortS
 
 /** Native command/output dispatch inside an already admitted job. Output steps
  * share its scope; never recursively submit to the same bounded output queue.
- * Mutation semantics, revision checks and serialized protocol remain unchanged. */
+ * Face reads borrow the addressed inventory and discard results if the owner
+ * document or revision changes during decode. No history entry is created. */
 export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, scope:OutputScope,signal?: AbortSignal): Promise<any> {
   await bootstrapMCPActions()
   const { method: requestedMethod, args } = job
@@ -434,10 +436,29 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (!command) return {revision,changed:false}
       return commit(command.execute(before),command.label,commandAuthoringHints(command))
     }
-    if (method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
+    if (method === INSPECT_MODEL_FACE || method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
       const documentSignal = editor.getDocumentSignal()
       const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
       const address = { ownerId: args.ownerId, instanceId: args.instanceId }
+      if (method === INSPECT_MODEL_FACE) {
+        if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+        // A QuickJS request was prepared against its outer script's snapshot.
+        // The direct read has no source authorization and samples this snapshot.
+        if (job.sourceAuthorization) assertEditorSourceAuthorization(job.sourceAuthorization, {
+          documentEpoch, revision, transactionActive, sourceDocument: host.getSourceDocument?.(),
+        })
+        const result = await withModelInventory(before, address, loadSignal, ({ data, layer }, inventory) =>
+          inspectModelFace(data, inventory, address.instanceId, {
+            frame: layer ? { scene: before, ownerId: layer.id } : undefined,
+            startMs: layer?.startMs ?? 0, layerLocked: !!layer?.locked, timeMs: args.timeMs,
+            offset: args.offset, limit: args.limit, assetRevision: args.assetRevision,
+          }))
+        loadSignal.throwIfAborted()
+        if (editorDocumentEpoch(editor) !== documentEpoch) throw new SourceAccessError('SOURCE_DOCUMENT_CHANGED')
+        if (editor.getRevision() !== revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+        if (editor.isTransactionActive()) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+        return { revision, documentEpoch, ownerId: address.ownerId, ...result }
+      }
       if (method === INSPECT_MODEL_IK) return { revision, ...await inspectModelIk(before, address, loadSignal) }
       const next = await editModelIk(before, { ...address, assetRevision: args.assetRevision, ik: args.ik }, loadSignal)
       ensureWritable()
