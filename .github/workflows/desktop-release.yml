@@ -52,6 +52,12 @@ jobs:
           persist-credentials: false
       - name: Check out the pinned Render source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        # The generated contract records the adapter's exact source bytes.
+        # Preserve repository line endings on Windows as well as Unix.
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
         with:
           repository: codie1982/chorono-render
           ref: ce9c547850155c169c82538b86416a59a97c9e36
@@ -63,6 +69,7 @@ jobs:
           node-version: '24'
       - name: Prepare the native checkout
         run: |
+          git -C release-render config --local core.autocrlf false
           mv release-render "$RUNNER_TEMP/release-render"
           printf 'CHORONO_RENDER_CHECKOUT=%s/release-render\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install editor dependencies
@@ -74,6 +81,7 @@ jobs:
       - name: Build and test the native renderer
         run: |
           npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
+          git -C "$CHORONO_RENDER_CHECKOUT" diff --exit-code --stat HEAD
           cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
           cmake --install "$CHORONO_RENDER_CHECKOUT/build" --config Release --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
