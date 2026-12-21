@@ -91,6 +91,7 @@ export class RenderClient {
   }
   /** Probe the authenticated host before capturing any bytes for a new method. */
   async requireDiffuse(settings: Settings, signal: AbortSignal) {
+    if ('transport' in settings) throw Error('Transport v2 requires local Desktop CPU PBR.')
     if (!settings.gi) return
     const caps = await (await this.request('/capabilities', signal)).json()
     if (caps?.engine !== 'cpu-embree' || caps.diffuseGI?.version !== 1 ||
@@ -110,6 +111,7 @@ export class RenderClient {
   /** Only create a queue entry once its immutable GLB has arrived. Cancel
    * incomplete drafts on failure. A lost submit response can be recovered in Jobs. */
   async submit(settings: Settings, scene: Uint8Array<ArrayBuffer>, signal: AbortSignal, onCreated: (id: string) => void) {
+    if ('transport' in settings) throw Error('Transport v2 requires local Desktop CPU PBR.')
     if (scene.length > 256 * 1024 ** 2) throw Error('The scene exceeds 256 MiB.')
     const caps = await (await this.request('/capabilities', signal)).json()
     const budget = caps?.resourceBudget

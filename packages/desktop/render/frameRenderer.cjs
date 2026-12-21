@@ -20,7 +20,9 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
   const profile = settings.pbrProfile === 'legacy' ? vendor.LEGACY_PBR_PROFILE : vendor.CURRENT_PBR_PROFILE
-  const lighting = environment ? vendor.deriveLighting(hdr, environment) : undefined
+  const hdrTransport = settings.transport && await require('./transport.cjs').prepareTransport(
+    join(temporary,'source',scene.id),scene.scene,settings.transport,environment ?? vendor.defaultEnvironment(),hdr,signal)
+  const lighting = environment && !hdrTransport ? vendor.deriveLighting(hdr, environment) : undefined
   const renderer = settings.renderer
   const options = { ...settings, renderer, rendererVersion: vendor.RENDERER_VERSIONS[renderer], renderMode: 'image',
     style: settings.shader === 'pbr' ? 'standard' : 'toon', spp: settings.samples, startFrame: 0, frameCount: 1, fps,
@@ -36,12 +38,15 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     throw Error('Linear Toon slots require an updated Chorono Render engine.')
   delete options.toonFinish
   delete options.giPreferences
+  delete options.transport
+  if (hdrTransport) options.hdrTransport = hdrTransport
   if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
   if (usesToonSlots(settings))
     await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
+  if (hdrTransport) require('./transport.cjs').verifyTransport(prepared.job.quality,hdrTransport)
   if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
       !require('node:util').isDeepStrictEqual(prepared.job.quality.gi, options.gi)))
     throw Error('Diffuse GI v1 was not preserved by the local Render engine.')

@@ -179,6 +179,23 @@ const request = { layerId, cameraId, timeMs: 500, settings,
 4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` for delivered Beauty, baked DOF or coverage. Coverage clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. Supply maskJobId and maskClipId for an owned mask. A visibleMask clip can mask the same job. Alpha and isolated mask require a different job. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
 5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, list, status, outputs, preview, composition, export, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
 
+### Desktop CPU transport
+
+With a current local runtime, choose CPU, PBR, transparent background and PNG. Use the complete settings object for the project. Remove enabled Toon GI, legacy GI, history and Toon finish before setting `settings.transport`. An example profile follows.
+
+```js
+settings.transport = {
+  version: 2, maxBounces: 2, environmentSamples: 2, lightSamples: 1,
+  denoise: 0.8, guides: 'prefilter', sobol: false, adaptive: false
+}
+```
+
+Check `start_model3d_render` with `checkOnly:true` or `scene.render.capabilities(request)` first. Look for `capacity.transport.version === 2` and for `capacity.transport.oidn` when denoise is positive. Submit through the same MCP tool or `scene.render.start(request)`. The saved HDR asset and authored lights drive the job. Without an HDR the world is black. No derived sun or studio sky is added. A scene with no emitters can look black.
+
+Use 0–4 additional bounces, 1–64 samples for each light count, denoise 0–1, and guides `prefilter`, `preview` or `none`. Denoising is spatial and can change small highlights. Sobol and adaptive sampling are independent opt-ins. Adaptive sampling discards four pilot rays per pixel and can use up to four times the selected SPP. Optional `contact:{instanceId,nodeId,slotId,strength}` goes inside transport and requires one visible imported primitive with an occlusion texture. Use existing source IDs and strength 0–1. Binding is verified on the frozen pose.
+
+Request `beauty` first. Additional v2 channels are `primary`, `directD`, `directG`, `indirectD`, `indirectG`, `contactDelta`, `denoiseDelta`, `rawBeauty` and `sampleAO`. Use `ao:{radius:1,samples:16}` for sampled accessibility. Raw Beauty includes the contact correction. Add only the signed denoise correction to its premultiplied linear RGB to reconstruct the filtered image. The v1 specular and reflection passes are unavailable in this profile. Inspect original data with the layer export and pixel requests. The live viewport, Player, GPU and server do not evaluate this profile. Render settings have no Timeline, FX, State Machine or Wire Parameters channels.
+
 ### Original layer files
 
 `list_model3d_render_jobs({})` and `scene.render.list({})` return live handles owned by this client and editor for the active document. Check the latest `outputRevision` on the completed job. Each example below is a separate QuickJS host request. Replace identifiers with values from that read.

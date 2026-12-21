@@ -48,8 +48,11 @@ class RenderJobs {
   /** Only publish the user-facing ceilings. */
   async capacity(root, folder) {
     const { device, ...limits } = await this.#budget(root, folder)
-    return limits
+    this.#transport ??= require('./transport.cjs').transportCapabilities(this.runtime)
+    return { ...limits, transport: await this.#transport }
   }
+
+  #transport
 
   /** The active job becomes visible before the next budget calculation. */
   begin(root, request, environmentFile, project) {
@@ -62,6 +65,9 @@ class RenderJobs {
     const { settings, renderer, frameCount, fps, startMs, revision, environment, target, cameraId, range, shots } = request ?? {}
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })
+    if (settings.transport && (renderer !== 'cpu-embree' || environment?.visible))
+      throw Error('Transport v2 needs CPU Embree and a transparent Desktop background.')
+    await require('./transport.cjs').checkTransport(this.runtime, settings.transport)
     this.vendor.frameRate(fps)
     const isLabel = value => typeof value === 'string' && value.length > 0 && value.length <= 512
     if (cameraId !== undefined && !isLabel(cameraId)) throw new Error('Invalid render camera.')
@@ -89,7 +95,7 @@ class RenderJobs {
       throw Error('Choose transparent GPU Toon or CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
-    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader, !!settings.gi)
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader, !!settings.gi, !!settings.transport)
     if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
     const focus = bakeSettings(passes, request.focus)
     const ao = aoSettings(passes, request.ao)

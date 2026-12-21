@@ -42,6 +42,26 @@ test('data previews preserve raw values and keep mask opacity separate', () => {
   assert.deepEqual([...previewPlane(mask, 'visibleMask')], [128,128,128,255])
 })
 
+test('transport layers keep signed float data, exact byte budgets and their own profile', () => {
+  const { aoSettings, deliveredPasses } = require('./passes.cjs')
+  const passes = ['beauty','directD','indirectG','contactDelta','denoiseDelta','rawBeauty','sampleAO']
+  assert.deepEqual(renderPasses(passes, true, false, false, false, 'pbr', false, true), passes)
+  const settings = { device: 'cpu', shader: 'pbr', transport: { version: 2 } }
+  assert.deepEqual(deliveredPasses({ settings, passes, passVersion: 2 }), passes)
+  assert.throws(() => renderPasses(passes, true, false, false, false, 'pbr'))
+  assert.throws(() => renderPasses(['beauty','reflection'], true, false, false, false, 'pbr', false, true))
+  assert.equal(estimatedFrameBytes(9, 3, true, passes), 9 * 3 * (20 + 16 + 4 * 12 + 4))
+  assert.deepEqual(aoSettings(passes), { radius: 1, samples: 16 })
+  assert.throws(() => aoSettings(passes, { radius: 0, samples: 16 }))
+  const delta = Buffer.alloc(12)
+  delta.writeFloatLE(-.05, 0)
+  delta.writeFloatLE(.05, 8)
+  const before = Buffer.from(delta)
+  for (const pass of ['contactDelta','denoiseDelta'])
+    assert.deepEqual([...previewPlane(delta, pass)], [191,128,64,255])
+  assert.deepEqual(delta, before)
+})
+
 test('charge only the requested planes, never derived alpha or isolated mask', () => {
   const all = renderPasses(['beauty','alpha','visibleMask','depth','normal','objectId','materialId'], true, false, false, true)
   assert.equal(estimatedFrameBytes(1280 * 720, 192, true, all), 48 * 1280 * 720 * 192)

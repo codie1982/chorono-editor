@@ -68,7 +68,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
 }) {
   const env = environment ?? defaultModelEnvironment()
   const [folderKey, sceneId] = source.scope
-  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string}>()
+  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string; transport?: {version:2;oidn:boolean} | null}>()
   useEffect(() => {
     let active = true
     const update = async () => {
@@ -147,12 +147,15 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const count = cameraSequence ? sequencePlan.frameCount : sequence ? source.recall ? rangeEnd ?? maxFrames : Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const rangeError = sequence && (source.durationMs <= 0 || startMs >= source.durationMs || count > maxFrames)
     ? 'Set a frame range within the current animation.' : ''
-  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader, !!settings.gi)
+  const available = supportedPasses(settings.device === 'cpu', renderScope === 'only', transparentToon, visible, settings.shader, !!settings.gi, !!settings.transport)
   const passError = passes.includes('indirectDiffuse') && !settings.toonGI?.enabled ? 'Enable Toon GI or clear Indirect Diffuse in Render Layers.'
     : passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
     : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > (capacity?.maxOutputBytes ?? MAX_OUTPUT_BYTES)
       ? 'Estimated frame data exceeds the storage budget. Free space or reduce the range, channels or resolution.' : ''
-  const renderBlocker = blocker || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
+  const qualityError = !settings.transport || !capacity ? '' : !capacity.transport
+    ? 'This local renderer lacks Transport v2. Update the runtime or turn off HDRI + Specular GI.'
+    : settings.transport.denoise > 0 && !capacity.transport.oidn ? 'Full-frame denoise requires an OIDN build. Turn it off or update the runtime.' : ''
+  const renderBlocker = blocker || qualityError || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
   /** Upload poses individually, then hand the immutable job to the queue.
@@ -176,7 +179,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       capture = await source.prepareCapture(shotOutput ? toMs(first) : startMs, fps,
         shotOutput ? last - first + 1 : count, controller.signal, target)
       controller.signal.throwIfAborted()
-      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, focus: passes.includes('dof') ? focus : undefined, ao: passes.includes('ao') ? ao : undefined, frameCount: count,
+      id = await api.begin(...source.scope, { settings, transparentToon, renderer, fps, passes, focus: passes.includes('dof') ? focus : undefined, ao: passes.includes('ao') || passes.includes('sampleAO') ? ao : undefined, frameCount: count,
         modelSourceHash: capture.modelSourceHash,
         revision: source.revision, startMs: shotOutput ? toMs(shotOutput[0].firstFrame) : startMs,
         cameraId: cameraSequence ? undefined : cameraId, target, range, shots: shotOutput,
@@ -311,7 +314,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
             disabled={!!sequencePlan.error || !!disabled || busy} visible={source.previewVisible} onPreview={source.onSequencePreview} />}
         </div>
       </section>
-      <ModelRenderLayers compactBeauty={settings.toonFinish?.compactBeauty} diffuse={!!settings.gi} indirect={settings.toonGI?.enabled} focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
+      <ModelRenderLayers transport={!!settings.transport} compactBeauty={settings.toonFinish?.compactBeauty} diffuse={!!settings.gi} indirect={settings.toonGI?.enabled} focus={focus} onFocus={setFocus} ao={ao} onAo={setAo} shader={settings.shader} transparentToon={transparentToon} passes={passes} onChange={setPasses} cpu={settings.device === 'cpu'}
         isolated={renderScope === 'only'} visibleTarget={visible ? source.selectedModel?.name : undefined} pixels={settings.width * settings.height} frames={count} />
       {capacity && <p className={styles.hint}>Output budget · {(capacity.maxOutputBytes / 1024 ** 3).toFixed(2)} GiB
         {capacity.pressure === 'critical' && ' · Low memory. Waiting between frames.'}</p>}
@@ -331,16 +334,16 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
           {env.hdrHash && <>
             <ModelNumber label="HDRI rotation (°)" value={env.rotationDegrees} min={0} max={360} step={1} onChange={rotationDegrees => set({ rotationDegrees })} />
             <ModelNumber label="HDRI strength" value={env.strength} min={0} max={10} onChange={strength => set({ strength })} />
-            <p className={styles.hint}>Use Background in Render scope to show the HDRI.</p>
+            <p className={styles.hint}>{settings.transport ? 'The HDRI illuminates surfaces. Desktop CPU keeps the background transparent.' : 'Use Background in Render scope to show the HDRI.'}</p>
           </>}
-          <label className={styles.split}>Sky color
+          {!settings.transport && <><label className={styles.split}>Sky color
             <input type="color" value={`#${env.skyColor.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`}
               onChange={event => {
                 const color = parseInt(event.target.value.slice(1), 16)
                 set({ skyColor: [(color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] })
               }} />
           </label>
-          <ModelNumber label="Sky strength" value={env.skyStrength} min={0} max={10} onChange={skyStrength => set({ skyStrength })} />
+          <ModelNumber label="Sky strength" value={env.skyStrength} min={0} max={10} onChange={skyStrength => set({ skyStrength })} /></>}
         </div>
       </details>
     </fieldset>

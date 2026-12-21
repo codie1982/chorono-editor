@@ -2753,6 +2753,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
           selectedMaterial={renderMaterial && activeSlot ? {
+            contactTarget: activeImportedSlot && selectedNode && instance
+              ? { instanceId, nodeId: selectedNode.id, slotId: activeSlot.id } : undefined,
             name: renderMaterial.title, slotId: activeSlot.id, surface: renderMaterial.surface.toon,
             blocked: materialBlocked || paintingTexture || manualRigPending || previewActive,
             openOutput: () => {

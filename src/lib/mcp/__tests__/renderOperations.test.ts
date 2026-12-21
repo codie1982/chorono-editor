@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { fakeEditor } from './support/fakeEditor'
+import { defaultTransport } from '../../model3d/renderSettings/transport'
 import { defaultToonFinish } from '../../model3d/renderSettings/toonFinish'
 import { defaultModelRenderSettings } from '../../model3d/renderSettings/modelRenderSettings'
 import { modelBoxScene } from '../../model3d/__tests__/modelBoxScene'
@@ -23,6 +24,20 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     expect(await app.call('run_script',{code:'scene.render.list()',dryRun:true})).toMatchObject({pendingRender:{name:'list_model3d_render_jobs'}})
     const input = { layerId: 'box', cameraId: 'cameraB', timeMs: 0, background: 'transparent',
       passes: ['beauty','alpha','mask'], target: { mode: 'only', instanceId: 'primary' } }
+    const transport = {...defaultTransport,denoise:.8,adaptive:true}
+    const quality = {...input,settings:{...defaultModelRenderSettings(),device:'cpu',transport},
+      passes:['beauty','directG','indirectD','denoiseDelta','rawBeauty','sampleAO'],checkOnly:true}
+    await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/Transport v2/)
+    const budget = {maxOutputBytes:4*1024**3,maxSourceBytes:2*1024**3,pressure:'normal',transport:{version:2,oidn:true}}
+    const withoutFilter = {...budget,transport:{...budget.transport,oidn:false}}
+    capacity.mockResolvedValueOnce(withoutFilter)
+    await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/OIDN/)
+    capacity.mockResolvedValueOnce(budget)
+    const report = {passes:quality.passes,shaderReport:{effective:{profile:'pbr-transport-v2',transport}}}
+    expect(await app.call('start_model3d_render',quality)).toMatchObject(report)
+    capacity.mockResolvedValueOnce(budget)
+    const probe = await app.call('run_script',{code:'scene.render.capabilities('+JSON.stringify(quality)+')',dryRun:true})
+    expect(await app.call('apply_script_plan',{planId:probe.planId,expectedRevision:probe.revision,readToken:probe.readToken})).toMatchObject(report)
     const gpu = {...input,settings:{...defaultModelRenderSettings(),device:'gpu',shader:'toon',toonProfile:'material'}}
     expect(await app.call('start_model3d_render',{...gpu,checkOnly:true})).toMatchObject({supportedPasses:input.passes})
     await expect(app.call('start_model3d_render',{...gpu,settings:{...gpu.settings,shader:'pbr'},checkOnly:true})).rejects.toThrow(/CPU/)

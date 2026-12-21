@@ -1,5 +1,17 @@
 # Masaüstü 3D Import, Render ve Export
 
+### Yerel CPU PBR · v0.6.4
+
+1. **3D Modeling → Render → Local → CPU · Embree → PBR** altında **HDRI + Specular GI** seçin. HDRI ekleyin veya sahne ışığı kullanın. HDRI bulunmazsa ortam siyahtır. Ortam aydınlatması şeffaf arka planda da çalışır. Vekil güneş ve stüdyo göğü devre dışıdır.
+2. Ek yüzey sayısı 0–4, HDRI ve dikdörtgen ışık örnekleri 1–64 aralığındadır. Başlangıç değerleri 2, 2 ve 1. Sobol örneklemesi ve dört bağımsız ön örnekle kamera bütçesini en çok dört katına çıkaran **Adaptive sampling** ayrı seçeneklerdir.
+3. **Full-frame denoise · OIDN** için yerel motorun 2.5.0 CPU desteği gerekir. Kuvvet 0–1, açılışta 0,8. Ön filtrelenmiş albedo ve normal, hızlı rehber ve yalnız renk modları vardır. Filtre hareket geçmişi kullanmaz. Küçük parlak noktalar değişebilir. **Render Layers → Raw Beauty** ile karşılaştırma karesini saklayın.
+4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
+5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
+
+`settings.transport` sahneye kaydedilir. Eski projeler alan yokken aynı şekilde çalışır. Seçenekler render işi boyunca sabittir. Timeline, FX, Wire Parameters, State Machine ve canlı Player'da ışık hesaplaması eklenmedi. Uygulanmış PNG ve sekanslar mevcut oynatma yolunu izler. GPU, Toon, eski GI ve sunucu için bu profil kullanılamaz. Eski motorda veya eksik filtrede açık hata döner. [MCP ve Script örneği](../../../skills/chorono/references/media-and-output.md#desktop-cpu-transport) yerel yetenek sorgusunu ve girişleri gösterir.
+
+Masaüstü derlemesi [sabitlenen Render kaynağını](revision.mjs) ve onun `build/install` dizinini kullanır. OIDN için motoru `-DCHORONO_OIDN_ROOT=/mutlak/yol/sdk` ile derleyip kurun. `transport-capabilities` çıktısında `oidn` değeri `2.5.0` olmalıdır. Bağımlılık ve lisanslar masaüstü paketine kopyalanır. `CHORONO_TEST_TRANSPORT=/mutlak/yol/runtime npx vitest run src/lib/model3d/render/transport.native.test.ts` gerçek işçi, HDRI, malzeme bağlama, CPU motoru ve ham kanal denetimini çalıştırır.
+
 **3D Modeling → File → Import → 3D Model or Scene…** içe aktarmayı başlatır. Masaüstü dosya seçicisinden gelen kaynak, Chorono Render dönüştürücüsünde hazırlanır ve editörün mevcut 3D import komutuna girer. Uygun formatlar kurulu paket tarafından bildirilir. BLEND/ZIP seçimleri ve dönüşüm uyarıları içe aktarma sırasında görünür.
 
 **3D Modeling → File → Import → Optimize and Import GLB…** tek dosyalı
@@ -18,7 +30,7 @@ Kontur eşikleri ve bölgesel mürekkep için WebGL2 kayan noktalı hedef gereki
 Yarı saydam konturlarda, tanı görünümlerinde ve Diffuse GI kanallarında CPU kullanın. [Hedef desteği](../../../src/lib/model3d/material/WORKFLOW.md)
 standart GLB ve GPU farklarını açıklar.
 
-**3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. CPU, Chorono Render’ın ortam aydınlatması yaklaşımını kullanır. GPU, HDR ortamını ve istenirse arka planı kullanır.
+**3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. Eski CPU profilinde ortamdan türetilen aydınlatma korunur. GPU, HDR ortamını ve istenirse arka planı kullanır.
 
 **Render View** içinde **Scene View** kamera ve kadraj hazırlığına, **Render Queue** işlere ve hesaplanan karelere erişim sağlar. **Render engine** ilk ayardır. Clustered WebGPU ve Chorono Geometry, PBR ve Standard AA kullanır. **Camera and frame** bölümündeki Image, Film ve Social kartları temel boyutu seçer. Çarpanlar temel boyuta uygulanır. Kenar başına 32–2048 px dışındaki sonuçlar devre dışı görünür. Genişlik ve yükseklik değişince Safe Frame sahne görünümünü yeni oranda çerçeveler.
 

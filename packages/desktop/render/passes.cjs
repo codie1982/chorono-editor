@@ -9,10 +9,11 @@ function supportsTransparentToon(settings,renderer) {
 /**
  * Single source of truth for data plane storage. The JS frontend and IPC
  * admit only these names. PNG-derived coverage consumes no extra disk.
- * @typedef {'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'faceShadow'|'indirectDiffuse'|'directBeautyLinear'|'diffuseGiRaw'|'diffuseGiApplied'|'giEligibleCoverage'|'giDepthMean'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
+ * @typedef {'primary'|'directD'|'directG'|'indirectD'|'indirectG'|'contactDelta'|'denoiseDelta'|'rawBeauty'|'sampleAO'|'objectId'|'materialId'|'visibleMask'|'depth'|'normal'|'ao'|'faceShadow'|'indirectDiffuse'|'directBeautyLinear'|'diffuseGiRaw'|'diffuseGiApplied'|'giEligibleCoverage'|'giDepthMean'|'specular'|'reflection'|'dof'|'clean'|'outline'} DataPass
  * @typedef {'beauty'|'alpha'|'mask'|DataPass} RenderPass
  */
 const planeFormats = {
+  primary:'f32', directD:'f32', directG:'f32', indirectD:'f32', indirectG:'f32', contactDelta:'f32', denoiseDelta:'f32', rawBeauty:'f32', sampleAO:'f32',
   objectId: 'u32', materialId: 'u32', visibleMask: 'f32', depth: 'f32', normal: 'f32', ao: 'f32', faceShadow:'f32', indirectDiffuse:'f32', directBeautyLinear:'f32', diffuseGiRaw:'f32', diffuseGiApplied:'f32', giEligibleCoverage:'f32', giDepthMean:'f32', specular: 'f32', reflection: 'f32', dof: 'f32', clean: 'f32', outline: 'f32',
 }
 
@@ -22,7 +23,7 @@ function isDataPass(pass) {
 }
 
 /** @param {string} pass */
-function isColorPlane(pass) { return pass === 'dof' || pass === 'clean' || pass === 'outline' }
+function isColorPlane(pass) { return pass === 'rawBeauty' || pass === 'dof' || pass === 'clean' || pass === 'outline' }
 
 /** Validate post-render ink before updating a clip or touching frame data.
  * @param {{opacity:number,color?:string}} value */
@@ -35,12 +36,12 @@ function inkSettings(value) {
 }
 
 /** @param {string} pass */
-function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['normal','indirectDiffuse','directBeautyLinear','diffuseGiRaw','diffuseGiApplied','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
+function planeBytes(pass) { return isColorPlane(pass) ? 16 : isDataPass(pass) ? ['primary','directD','directG','indirectD','indirectG','contactDelta','denoiseDelta','normal','indirectDiffuse','directBeautyLinear','diffuseGiRaw','diffuseGiApplied','specular','reflection'].includes(pass) ? 12 : 4 : 0 }
 
 /** @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader]
  * @returns {RenderPass[]} */
-function supportedPasses(cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false) {
+function supportedPasses(cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false, transport = false) {
   /** @type {RenderPass[]} */
   const passes = ['beauty']
   if (cpu || transparentToon) {
@@ -53,7 +54,8 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
     passes.push('depth', 'normal', 'ao')
     passes.push('dof')
     if (shader === 'toon') passes.push('clean','outline','indirectDiffuse','faceShadow')
-    if (shader === 'pbr') passes.push('specular', 'reflection')
+    if (shader === 'pbr' && transport) passes.push('primary','directD','directG','indirectD','indirectG','contactDelta','denoiseDelta','rawBeauty','sampleAO')
+    else if (shader === 'pbr') passes.push('specular', 'reflection')
     if (diffuse) passes.push('directBeautyLinear','diffuseGiRaw','diffuseGiApplied','giEligibleCoverage','giDepthMean')
   }
   return passes
@@ -64,8 +66,8 @@ function supportedPasses(cpu, isolated, transparentToon = false, visible = false
  * @param {readonly string[] | undefined} values
  * @param {boolean} cpu @param {boolean} isolated
  * @param {boolean} [transparentToon] @param {boolean} [visible] @param {string} [shader] */
-function renderPasses(values, cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false) {
-  const available = supportedPasses(cpu, isolated, transparentToon, visible, shader, diffuse)
+function renderPasses(values, cpu, isolated, transparentToon = false, visible = false, shader = 'toon', diffuse = false, transport = false) {
+  const available = supportedPasses(cpu, isolated, transparentToon, visible, shader, diffuse, transport)
   if (values === undefined && !visible) return available.slice(0, 1)
   if (!Array.isArray(values) || values[0] !== 'beauty' || values.length > available.length ||
       new Set(values).size !== values.length || values.some(value => !available.includes(value)) ||
@@ -75,14 +77,14 @@ function renderPasses(values, cpu, isolated, transparentToon = false, visible = 
 }
 
 /** v1 and pre-manifest PNGs never imply native data.
- * @param {{ settings: { device: string, renderer?:string, shader?:string, toonProfile?:string, gi?:object }, transparentToon?:boolean, target?: { mode: string }, passVersion?: number, passes?: readonly string[] }} job */
+ * @param {{ settings: { device: string, renderer?:string, shader?:string, toonProfile?:string, gi?:object, transport?:object }, transparentToon?:boolean, target?: { mode: string }, passVersion?: number, passes?: readonly string[] }} job */
 function deliveredPasses(job) {
   const cpu = job.settings.device === 'cpu'
   if (job.transparentToon && !supportsTransparentToon(job.settings,job.settings.renderer)) throw Error('Unsupported GPU transparency manifest.')
   if (job.passVersion !== undefined && (!job.passes || job.passVersion !== (job.passes.some(isDataPass) ? 2 : 1)))
     throw new Error('Unknown or incomplete render layer manifest.')
   if (job.passes === undefined) return supportedPasses(cpu, false).filter(pass => !isDataPass(pass))
-  return renderPasses(job.passes, cpu, job.target?.mode === 'only', job.transparentToon, job.target?.mode === 'visible', job.settings.shader, !!job.settings.gi)
+  return renderPasses(job.passes, cpu, job.target?.mode === 'only', job.transparentToon, job.target?.mode === 'visible', job.settings.shader, !!job.settings.gi, !!job.settings.transport)
 }
 
 /**
@@ -106,7 +108,7 @@ function estimatedFrameBytes(pixels, frames, cpu, passes = [], compactBeauty = f
 /** Resolve optional settings once for capture, recall, recovery and the MCP preflight.
  * @param {readonly string[]} passes @param {{radius:number,samples:number}} [value] */
 function aoSettings(passes, value) {
-  if (!passes.includes('ao')) {
+  if (!passes.includes('ao') && !passes.includes('sampleAO')) {
     if (value !== undefined) throw Error('Select AO before setting its radius and samples.')
     return
   }

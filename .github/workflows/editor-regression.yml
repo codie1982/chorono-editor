@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: codie1982/chorono-render
-          ref: ce9c547850155c169c82538b86416a59a97c9e36
+          ref: 32c5870ddffdbebc980dd86964242799b54c1a93
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: regression-render
           persist-credentials: false
@@ -49,13 +49,19 @@ jobs:
           echo "CHORONO_RENDER_CHECKOUT=$CHORONO_RENDER_CHECKOUT" >> "$GITHUB_ENV"
           npm ci --prefix "$CHORONO_RENDER_CHECKOUT"
           npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
-          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
+          oidn=""
+          if [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]; then
+            oidn=$(bash packages/desktop/render/prepareOidn.sh)
+          fi
+          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release -DCHORONO_OIDN_ROOT="$oidn"
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --parallel 3
           ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" --output-on-failure
           cmake --install "$CHORONO_RENDER_CHECKOUT/build" --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
           node packages/desktop/updates/restoreReleaseTools.mjs mac-arm64 review
       - name: Package the editor with the pinned renderer
         run: time npm run desktop:build -- --preserve-other-builds
+      - name: Verify local PBR transport and full-frame denoising
+        run: CHORONO_TEST_TRANSPORT="$PWD/build/integrated-render" npm test -- src/lib/model3d/render/transport.native.test.ts
       - name: Check legacy curves, startup, playback and session recovery
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: npm run desktop:regression -- 01 02 30 31 32

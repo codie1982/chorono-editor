@@ -40,6 +40,7 @@ export function rememberedGI(value: ModelRenderSettings): GIPreferences {
 export function chooseGI(current: ModelRenderSettings, selected: GIChoice, enabled = true): ModelRenderSettings {
   const prefs = { ...rememberedGI(current), selected }
   const result = { ...current, giPreferences: prefs }
+  delete result.transport
   delete result.gi
   delete result.toonGI
   if (selected === 'diffuse') {
@@ -54,6 +55,10 @@ export function chooseGI(current: ModelRenderSettings, selected: GIChoice, enabl
 /** Keep archived CPU settings when explicitly moving to GPU. Only a formerly
  * selected probe can be restored automatically, otherwise lighting stays off. */
 export function changeRenderDevice(value: ModelRenderSettings): ModelRenderSettings {
+  if (value.transport && (value.device !== 'cpu' || value.shader !== 'pbr')) {
+    value = { ...value }
+    delete value.transport
+  }
   if ((value.device !== 'cpu' || value.shader !== 'toon') && value.toonFinish) {
     value = { ...value }
     delete value.toonFinish

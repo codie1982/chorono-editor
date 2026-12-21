@@ -111,15 +111,15 @@ export function shaderReport(settings:ModelRenderSettings, surface?:ToonSurface)
   if (toon && !cpu && toonProfile!=='ramp' && !geometry) unsupported.push('GPU contour profiles do not evaluate the Cel ramp.')
   const face=surface?.face
   const faceInfo=face && {headId:face.headId,keyId:face.keyId,size:face.size,directions:face.directions.length,amount:face.amount}
-  const {toonGI,history,gi}=settings
+  const {toonGI,history,gi,transport}=settings
   const diffuse=!!gi && cpu && !toonGI?.enabled
   if(gi && !diffuse)unsupported.push('Diffuse GI needs CPU and only one active lighting method.')
   const activeGI=toonGI?.enabled && supportsToonGI(settings)
   if(toonGI?.enabled&&!activeGI)unsupported.push('Indirect lighting is inactive for this output profile.')
-  return {requested:{device,shader,toonProfile,...(faceInfo&&{face:faceInfo}),...(toonGI&&{toonGI}),...(gi&&{gi}),...(history&&{history}),...(surface?.edges && {edges:surface.edges}),family:surface?.family??'inherit'},
-    effective:{shader,...(faceInfo&&{face:(cpu||composite)&&toon&&surface?.family==='celToon'?faceInfo:null}),
+  return {requested:{device,shader,toonProfile,...(transport&&{transport}),...(faceInfo&&{face:faceInfo}),...(toonGI&&{toonGI}),...(gi&&{gi}),...(history&&{history}),...(surface?.edges && {edges:surface.edges}),family:surface?.family??'inherit'},
+    effective:{shader,...(transport&&{transport}),...(faceInfo&&{face:(cpu||composite)&&toon&&surface?.family==='celToon'?faceInfo:null}),
       ...(toonGI&&{toonGI:activeGI?toonGI:null}),...(gi&&{gi:diffuse?(toon?gi:{...gi,toonCap:.15}):null}),...(history&&{history}),...(slot && {edges:slotGeometry && toon && surface.outline>0 &&
-      ['composite','contour'].includes(surface.view??'composite') ? surface.edges??defaultEdges : null}),profile:diffuse?shader+'-diffuse-gi-v1':toon?(cpu?'toon-direct-v1.2':toonProfile):null,
+      ['composite','contour'].includes(surface.view??'composite') ? surface.edges??defaultEdges : null}),profile:transport?'pbr-transport-v2':diffuse?shader+'-diffuse-gi-v1':toon?(cpu?'toon-direct-v1.2':toonProfile):null,
       family:surface?.family==='unlit'?'unlit':!toon?'pbr':!cpu&&(!linear||surface?.family==='pbr')?(toonProfile==='ramp'||geometry?'from GLB':'contours'):surface?.family==='pbr'?'softToon':surface?.family??'from GLB'},
     delivery:{project:'native',glb:'Desktop CPU and GPU Linear read Toon overrides. Generic viewers retain PBR or Unlit.',
       advanced:{height:'Needs texel scale and tangent conversion',surfaceMix:'Only two shaded Toon colors',coat:'unsupported',transmission:'unsupported',subsurface:'unsupported'}},

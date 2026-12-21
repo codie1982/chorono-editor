@@ -521,6 +521,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       assertModelRenderSettings(settings)
       const timeMs = args.timeMs ?? (project ? 0 : host.currentTimeMs)
       if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > (project ? 86400000 : before.composition.durationMs)) throw new Error('3D render time is outside the supported range.')
+      if (settings.transport && (!host.render || settings.format !== 'png'))
+        throw Error('Transport v2 requires local Desktop PNG output.')
       const extended = args.checkOnly || Object.keys(renderOptions).some(key => args[key] !== undefined)
       if (extended && !host.render) throw new Error('These render options require the Desktop queue.')
       if (host.render && (extended || (settings.device === 'cpu' && settings.format === 'png'))) {
@@ -528,9 +530,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const capacity = await host.render.api.capacity?.(host.render.projectKey, args.layerId)
         if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch)
           throw new Error('Scene changed during capacity check. Read the scene and retry.')
+        if (settings.transport && !capacity?.transport) throw Error('Local renderer lacks Transport v2.')
+        if (settings.transport?.denoise > 0 && !capacity?.transport?.oidn) throw Error('Full-frame denoise requires OIDN.')
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs, capacity?.maxOutputBytes)
         if (args.checkOnly) return { checkOnly: true, capacity, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi)
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi, !!settings.transport)
             .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
           passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
           estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes, settings.toonFinish?.compactBeauty),

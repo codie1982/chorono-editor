@@ -1,9 +1,11 @@
+import { assertTransport, type TransportSettings } from './transport'
 import { assertToonFinish, type ToonFinish } from './toonFinish'
 import { assertDiffuseGI, type DiffuseGI, type GIPreferences } from './giPreferences'
 
 /** Serializable Chorono Render request. The GPU PBR lighting and anti-aliasing
  * values also drive the live WebGL renderer in the editor and web player. */
 export interface ModelRenderSettings {
+  transport?: TransportSettings
   gi?: DiffuseGI
   giPreferences?: GIPreferences
   history?: InkHistorySettings
@@ -98,6 +100,10 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
   const keys = value && typeof value === 'object' ? Object.keys(value) : []
   const integer = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi
   const number = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi
+  if (keys.includes('transport')) {
+    exact.push('transport')
+    assertTransport(value)
+  }
   if (keys.includes('gi')) {
     exact.push('gi')
     assertDiffuseGI(value.gi)
@@ -156,6 +162,7 @@ export function assertModelRenderSettings(value: ModelRenderSettings): void {
  * separately by the trusted server; no user string becomes a command flag. */
 export function modelRenderCliArgs(value: ModelRenderSettings): string[] {
   assertModelRenderSettings(value)
+  if (value.transport) throw Error('Transport v2 requires local Desktop CPU PBR.')
   if(activeToonGI(value) && value.toonGI?.quality==='reference' && (value.toonGI.reference||value.toonGI.strength<.1))
     throw Error('Custom reference controls require Desktop CPU Toon.')
   if(value.toonFinish)throw Error('Toon finish requires local Desktop rendering.')

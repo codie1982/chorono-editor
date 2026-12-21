@@ -301,6 +301,20 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
         device: { type: 'string', enum: ['cpu', 'gpu'], description: 'Device used by the renderer for this output.' }, shader: { type: 'string', enum: ['pbr', 'toon'], description: 'Physically based or toon shading.' }, antiAliasing: { type: 'string', enum: ['standard', 'high'], description: 'Standard or high anti-aliasing quality.' },
         width: { type: 'integer', minimum: 32, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 }, format: { type: 'string', enum: ['png', 'jpeg', 'webp'], description: 'File encoding for the rendered image.' },
         samples: { type: 'integer', minimum: 1, maximum: 256, description: 'Camera samples used by applicable output modes.' }, threads: { type: 'integer', minimum: 0, maximum: 256, description: 'CPU render thread limit, or zero for the renderer default.' }, pbrProfile: { type: 'string', enum: ['balanced', 'legacy'], description: 'Lighting profile for physically based output.' },
+        transport:{type:'object',description:'Desktop CPU PBR transport v2. Uses saved HDR or scene lights only. Excludes gi and toonGI.',additionalProperties:false,
+          required:['version','maxBounces','environmentSamples','lightSamples','denoise','guides','sobol'],properties:{
+            version:{const:2,description:'CPU transport revision.'}, maxBounces:{type:'integer',minimum:0,maximum:4,description:'Additional scattering surfaces.'},
+            environmentSamples:{type:'integer',minimum:1,maximum:64,description:'HDR samples per hit.'},
+            lightSamples:{type:'integer',minimum:1,maximum:64,description:'Samples per rectangular emitter.'},
+            denoise:{type:'number',minimum:0,maximum:1,description:'Full-frame OIDN strength or zero to disable.'},
+            guides:{type:'string',enum:['none','preview','prefilter'],description:'Color only, noisy or prefiltered albedo and normal.'},
+            adaptive:{type:'boolean',description:'Four independent pilots choose a bounded budget up to four times the base samples per pixel.'},
+            sobol:{type:'boolean',description:'Enable Owen-scrambled Sobol lighting samples.'},
+            contact:{type:'object',additionalProperties:false,required:['instanceId','nodeId','slotId','strength'],description:'Extra indirect diffuse shading from one imported occlusion map.',properties:{
+              instanceId:{type:'string',minLength:1,maxLength:512,description:'Imported model instance.'},
+              nodeId:{type:'string',minLength:1,maxLength:512,description:'Mesh owner node.'},
+              slotId:{type:'string',minLength:1,maxLength:512,description:'Saved material slot.'},
+              strength:{type:'number',minimum:0,maximum:1,description:'Contact correction gain.'}}}}},
         toonFinish:{type:'object',description:'Local Desktop CPU Toon. Requires at least two samples. GI controls require Diffuse GI.',additionalProperties:false,
           required:['version','look','shadowWidthPx','outline','normalBlend','terminator','giSamples','denoise','giHistory'],properties:{
             version:{description:'Toon finish schema revision.',const:1},look:{description:'Scene lighting or a temporary soft cel studio override.',type:'string',enum:['authored','studio']},shadowWidthPx:{description:'Full transition width in output pixels.',type:'number',minimum:1,maximum:2},

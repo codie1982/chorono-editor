@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { activeToonGI, assertModelRenderSettings, balancedPbrLighting, defaultModelRenderSettings, liveGpuPbrSettings, modelRenderCliArgs } from './modelRenderSettings'
+import { defaultTransport } from './transport'
+import { changeRenderDevice } from './giPreferences'
 import { emptyScene } from '../../defaults'
 import { newModelLayer, validateModel } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import '../../registry/bootstrap'
 
 describe('Chorono Render settings contract', () => {
+  it('persists the exclusive CPU transport profile and rejects unknown or unsafe combinations', () => {
+    const transport = { ...defaultTransport, denoise:.8, contact:{instanceId:'primary',nodeId:'n1',slotId:'p0',strength:.4} }
+    const settings = { ...defaultModelRenderSettings(), device:'cpu' as const, transport }
+    const scene = emptyScene(), layer = newModelLayer('model','asset')
+    layer.model3d!.render = settings
+    scene.layers.push(layer)
+    expect(parseSceneJson(JSON.stringify(scene),true).layers[0].model3d?.render).toEqual(settings)
+    expect(() => modelRenderCliArgs(settings)).toThrow(/Desktop/)
+    expect(changeRenderDevice({...settings,device:'gpu'}).transport).toBeUndefined()
+    expect(changeRenderDevice({...settings,shader:'toon'}).transport).toBeUndefined()
+    expect(() => assertModelRenderSettings({...settings,device:'gpu'})).toThrow(/CPU/)
+    for (const patch of [{version:1},{maxBounces:5},{environmentSamples:0},{lightSamples:65},{guides:'clean'},
+      {denoise:NaN},{contact:{}},{sobol:1},{extra:true}])
+      expect(() => assertModelRenderSettings({...settings, transport:{...transport,...patch}} as typeof settings)).toThrow()
+  })
   it('opts in to WebGL geometry contours without migrating existing ramp jobs', () => {
     const base=defaultModelRenderSettings()
     expect(base.toonProfile).toBe('ramp')

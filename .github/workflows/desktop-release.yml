@@ -60,7 +60,7 @@ jobs:
           GIT_CONFIG_VALUE_0: 'false'
         with:
           repository: codie1982/chorono-render
-          ref: ce9c547850155c169c82538b86416a59a97c9e36
+          ref: 32c5870ddffdbebc980dd86964242799b54c1a93
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: release-render
           persist-credentials: false
@@ -82,7 +82,11 @@ jobs:
         run: |
           npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
           git -C "$CHORONO_RENDER_CHECKOUT" diff --exit-code --stat HEAD
-          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
+          oidn=""
+          if [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]; then
+            oidn=$(bash packages/desktop/render/prepareOidn.sh)
+          fi
+          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release -DCHORONO_OIDN_ROOT="$oidn"
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
           cmake --install "$CHORONO_RENDER_CHECKOUT/build" --config Release --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
           if [[ "$RUNNER_OS" == Windows ]]; then

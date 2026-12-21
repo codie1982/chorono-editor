@@ -7,6 +7,7 @@ import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
 import { balancedPbrLighting, defaultModelRenderSettings, legacyPbrLighting, modelRenderIntegerLimits, supportsToonGI, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
+import { TransportFields } from './TransportFields'
 import { RenderMaterialLink, type RenderSlotSelection } from './material/RenderMaterialLink'
 import { ModelRenderFrameSettings } from './ModelRenderFrameSettings'
 import { ToonFinishFields } from './ToonFinishFields'
@@ -168,7 +169,9 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <RenderMaterialLink selection={selectedMaterial} settings={value} integrated={integrated && !remote} />
     </div>
   </section>
-    {!remote && (supportsToonGI(value, renderer) || (integrated && value.device === 'cpu') || !!value.gi) &&
+    {!remote && integrated && value.device === 'cpu' && value.shader === 'pbr' &&
+      <TransportFields settings={value} selection={selectedMaterial} onChange={render => onChange({...data,render})}/>}
+    {!remote && !value.transport && (supportsToonGI(value, renderer) || (integrated && value.device === 'cpu') || !!value.gi) &&
       <IndirectLightingFields integrated={integrated} settings={value} onChange={render => onChange({...data,render})} />}
   </>
   const settings = <>
@@ -228,7 +231,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
     {destination !== 'initial' && <div style={{display:remote ? 'contents' : 'none'}}>
       <ServerRenderPanel settings={value} request={remote ? production?.startRequest : undefined} prepare={production?.prepareCapture ?? prepareRenderCapture}
       project={production?.name ?? projectName} timeMs={renderTimeMs} durationMs={production?.durationMs ?? durationMs}
-      disabled={disabled} blocker={cameraBlocker || blocker}>
+      disabled={disabled} blocker={value.transport ? 'Transport v2 requires Local CPU. Turn it off before using the server.' : cameraBlocker || blocker}>
       {remote && <>{engineSettings}{cameraSettings}{settings}</>}
       </ServerRenderPanel>
     </div>}

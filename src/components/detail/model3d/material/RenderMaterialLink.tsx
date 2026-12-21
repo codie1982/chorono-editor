@@ -5,6 +5,7 @@ import styles from '../ModelRenderWorkspace.module.css'
 export interface RenderSlotSelection {
   name: string
   slotId: string
+  contactTarget?: {instanceId:string;nodeId:string;slotId:string}
   surface?: ToonSurface
   blocked: boolean
   openOutput(): void

@@ -133,6 +133,7 @@ async function samplePlane(job, index, pass, x, y, vendor) {
     return { value, identity: identity || undefined, unit: 'uint32' }
   }
   if (require('./passes.cjs').isColorPlane(pass)) return { value: [0,4,8,12].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGBA' }
+  if (pass === 'sampleAO') return { value: bytes.readFloatLE(offset), unit: 'coverage-weighted accessibility' }
   if (pass === 'ao') return { value: bytes.readFloatLE(offset), unit: 'accessibility' }
   if (planeBytes(pass) === 12 && pass !== 'normal')
     return { value: [0, 4, 8].map(i => bytes.readFloatLE(offset + i)), unit: 'premultiplied linear RGB' }
@@ -156,6 +157,11 @@ function previewPlane(bytes, pass, coverage = false) {
         bitmap[p] = byte(.5 + z * .5)
         bitmap[p+1] = byte(.5 + y * .5)
         bitmap[p+2] = byte(.5 + x * .5)
+      }
+    } else if (pass === 'contactDelta' || pass === 'denoiseDelta') {
+      for (let c = 0; c < 3; c++) {
+        const v = bytes.readFloatLE(p * 3 + c * 4)
+        bitmap[p + 2 - c] = byte(.5 + .5 * v / (.05 + Math.abs(v)))
       }
     } else if (planeBytes(pass) === 12 && pass !== 'normal') {
       for (let c = 0; c < 3; c++) {
