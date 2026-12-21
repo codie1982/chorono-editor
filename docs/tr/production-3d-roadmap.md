@@ -1,5 +1,9 @@
 # Chorono 3D — geliştirme yol haritası
 
+**21 Aralık 2026 · [64-03 yüz bölgeleri](../../scripts/qa/v064-ada/README.md#64-03-yüz-bölgeleri).**
+Face Rig içinde statik ve iskeletli modellerde göz, ağız, kaş ve yanak seçimi, ayrı proje üretimi
+ve sağ/sol ifade kontrolleri eklendi. Yeni parçalar seçilen yüzeyi izler. Kaynak doku ve topoloji korunur.
+
 **18 Aralık 2026 · Sunucuda render pilotu.** Web ve Electron için [CPU Embree
 ile sunucuda render](server-render.md) seçeneği, SSE ilerlemesi, kare indirme
 ve kullanıcının son işlerine yeniden bağlanma eklendi.

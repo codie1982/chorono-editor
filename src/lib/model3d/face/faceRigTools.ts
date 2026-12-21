@@ -5,6 +5,8 @@ import { FACE_MORPH_CHANNELS, neutralFaceValues, type FaceChannel, type FaceMorp
 const names: Record<FaceMorphChannel,readonly string[]> = {
   'eyeBlink.L':['eyeblinkl','eyeblinkleft','blinkleft'], 'eyeBlink.R':['eyeblinkr','eyeblinkright','blinkright'],
   'mouthSmile.L':['mouthsmilel','mouthsmileleft','smileleft'], 'mouthSmile.R':['mouthsmiler','mouthsmileright','smileright'],
+  'browRaise.L':['browraisel','browraiseleft','browouterupleft'], 'browRaise.R':['browraiser','browraiseright','browouterupright'],
+  'cheekPuff.L':['cheekpuffl','cheekpuffleft'], 'cheekPuff.R':['cheekpuffr','cheekpuffright'],
   'viseme.AA':['visemeaa'], 'viseme.O':['visemeo'], 'viseme.MBP':['visemembp'],
 }
 
@@ -33,8 +35,15 @@ export function matchFaceTargets(nodes: readonly ModelNodeInfo[], face: ModelFac
 
 const eyeRoles: FaceChannel[] = ['eyeBlink.L','eyeBlink.R','eyeLookX','eyeLookY']
 const mouthRoles: FaceChannel[] = ['jawOpen','mouthSmile.L','mouthSmile.R','viseme.AA','viseme.O','viseme.MBP']
-type TestPose = { label:string; group:'eyes'|'mouth'; values:Partial<Record<FaceChannel,number>> }
+const regions = { eyes:eyeRoles, mouth:mouthRoles, brows:['browRaise.L','browRaise.R'], cheeks:['cheekPuff.L','cheekPuff.R'] } as const
+type TestPose = { label:string; group:keyof typeof regions; values:Partial<Record<FaceChannel,number>> }
 export const faceTests: TestPose[] = [
+  {label:'Raise L',group:'brows',values:{'browRaise.L':1}},
+  {label:'Raise R',group:'brows',values:{'browRaise.R':1}},
+  {label:'Both brows',group:'brows',values:{'browRaise.L':1,'browRaise.R':1}},
+  {label:'Puff L',group:'cheeks',values:{'cheekPuff.L':1}},
+  {label:'Puff R',group:'cheeks',values:{'cheekPuff.R':1}},
+  {label:'Both cheeks',group:'cheeks',values:{'cheekPuff.L':1,'cheekPuff.R':1}},
   {label:'Blink L',group:'eyes',values:{'eyeBlink.L':1}},
   {label:'Blink R',group:'eyes',values:{'eyeBlink.R':1}},
   {label:'Both lids',group:'eyes',values:{'eyeBlink.L':1,'eyeBlink.R':1}},
@@ -48,12 +57,12 @@ export const faceTests: TestPose[] = [
 ]
 
 /** Reset only the tested region. Return no action for a missing binding.
- * Both groups can be combined without baking sampled clips or touching keys. */
+ * All groups can be combined without baking sampled clips or touching keys. */
 export function faceTestPose(face: ModelFaceSettings,test: TestPose): ModelFaceSettings | undefined {
   const bound = new Set(boundModelFaceChannels(face))
   if (!Object.keys(test.values).every(key => bound.has(key as FaceChannel))) return
   const values = { ...neutralFaceValues(),...face.values }
-  for (const role of test.group === 'eyes' ? eyeRoles : mouthRoles)
+  for (const role of regions[test.group])
     if (bound.has(role)) values[role] = test.values[role] ?? 0
   return { ...face,values }
 }

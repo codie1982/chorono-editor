@@ -88,7 +88,8 @@ function assertEditableCharacterInventory(model: Model3DData, inventory?: ModelI
   for (const set of model.textureSets?.sets ?? []) assertTextureSetInventory(model, set, inventory)
 }
 
-function fileStem(name: string): string { return name.trim().replace(/[\\/:*?"<>|]/g, '-').slice(0, 100) || 'Character' }
+/** Bound an isolated model name before choosing a download filename. */
+export function fileStem(name: string): string { return name.trim().replace(/[\\/:*?"<>|]/g, '-').slice(0, 100) || 'Character' }
 
 /** Reserve both UTF-8 output and Blob ownership; only the Blob leaves scope. */
 export function characterDownload(scope: OutputScope, temporary: OutputScope, data: unknown, filename: string): TextDownloadResult {

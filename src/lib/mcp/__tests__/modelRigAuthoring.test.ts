@@ -226,6 +226,24 @@ describe('character tools with a decoded skinned asset', () => {
     } finally { await editor.close() }
   })
 
+  it('poses brow and cheek targets independently through MCP and reads them in QuickJS', async () => {
+    const editor = rigEditor(facialModelBytes())
+    try {
+      const { assetRevision, morphs } = await editor.call('get_model3d_character', project)
+      const { nodeId, index } = morphs[0]
+      const edit = (edit: object) => editor.call('edit_model3d_character', { ...project, assetRevision, edit })
+      await edit({ kind:'bind_face',morphs:{
+        'browRaise.L':{nodeId,index},'cheekPuff.R':{nodeId:morphs[1].nodeId,index:morphs[1].index},
+      } })
+      await edit({kind:'pose',values:{'browRaise.L':.25,'cheekPuff.R':.75}})
+      expect((await editor.call('get_model3d_character',project)).face.values)
+        .toMatchObject({'browRaise.L':.25,'cheekPuff.R':.75})
+      await expect(edit({kind:'pose',values:{'cheekPuff.R':1.01}})).rejects.toThrow()
+      const report = await editor.call('run_script',{code:'scene.model.face('+JSON.stringify(project)+')'})
+      expect(report.roles).toContainEqual(expect.objectContaining({role:'cheekPuff.R',value:.75}))
+    } finally {await editor.close()}
+  })
+
   it('keeps visemes and a sampled joint driver local to the project owner', async () => {
     const editor = rigEditor()
     try {

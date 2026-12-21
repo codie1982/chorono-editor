@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ChronoScene } from '@/lib/types'
+import type { RegionSnapshot } from '@/lib/model3d/face/regions/preview'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
 import type { ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
@@ -19,14 +20,14 @@ export function ModelFaceTools({ nodes,face,edit }: {
   nodes: readonly ModelNodeInfo[]; face: ModelFaceSettings; edit(value:ModelFaceSettings):void
 }) {
   const match = matchFaceTargets(nodes,face)
-  return <section aria-label="Eye and mouth tests" className={rig.tools}>
+  return <section aria-label="Face region tests" className={rig.tools}>
     {!!match.matched.length && <button type="button" className={detailButton}
       onClick={() => edit(match.settings)}>Match named targets ({match.matched.length})</button>}
     {!!match.ambiguous.length && <p className={styles.muted}>Choose ambiguous targets in Face bindings
       {' · '}{match.ambiguous.map(k => FACE_LABELS[k]).join(', ')}</p>}
-    {(['eyes','mouth'] as const).map(group => {
+    {(['eyes','mouth','brows','cheeks'] as const).map(group => {
       const tests = faceTests.filter(test => test.group === group)
-      const title = group === 'eyes' ? 'Eyes' : 'Mouth'
+      const title = {eyes:'Eyes', mouth:'Mouth', brows:'Brows', cheeks:'Cheeks'}[group]
       return <div key={group} role="group" aria-label={title} className={rig.vectors}>
         <h4>{title}</h4>
         <div className={rig.testButtons}>{tests.map(test => {
@@ -40,7 +41,32 @@ export function ModelFaceTools({ nodes,face,edit }: {
   </section>
 }
 
-export interface FaceCopySource {
+const FaceRegions = lazy(()=>import('./FaceRegions'))
+
+/** The same picker works on static, rigged and evaluated native surfaces.
+ * Capture only on demand, then hold one immutable draft identity per dialog. */
+export function ModelFaceGeometry({readSource,disabled,native=false}:{
+  readSource?():RegionSnapshot; disabled:boolean; native?:boolean
+}) {
+  const [snapshot,setSnapshot] = useState<RegionSnapshot>()
+  const [error,setError] = useState('')
+  const open = ()=>{
+    try {setError('');setSnapshot(readSource?.())}
+    catch (reason) {setError(reason instanceof Error ? reason.message : String(reason))}
+  }
+  return <section className={styles.section} aria-label="Face geometry">
+    <h3>Face geometry</h3>
+    <p className={styles.muted}>Place eyes, mouth, brows and cheeks on the model.
+      {native && ' The copy uses the evaluated surface without the modifier stack.'}</p>
+    <button className={detailButton} type="button" disabled={disabled || !readSource} onClick={open}>Select face regions</button>
+    {error && <p role="alert" className={rig.faceError}>{error}</p>}
+    {snapshot && <Suspense fallback={<p role="status">Opening surface…</p>}>
+      <FaceRegions snapshot={snapshot} close={()=>setSnapshot(undefined)}/>
+    </Suspense>}
+  </section>
+}
+
+interface FaceCopySource {
   revision?: string
   readSource?(): {source:ChronoScene; current():boolean}
   disabled: boolean
@@ -48,7 +74,7 @@ export interface FaceCopySource {
 
 /** The geometry recipe is revision-specific. Export a separate editable
  * character, never overwrite borrowed assets or a changing draft. */
-export function ModelFaceGeometry({revision,readSource,disabled}: FaceCopySource) {
+export function CalibratedFacePreset({revision,readSource,disabled}: FaceCopySource) {
   const [irisPercent,setIris] = useState<number>(faceGeometryDefaults.irisPercent)
   const [lipPercent,setLips] = useState<number>(faceGeometryDefaults.lipPercent)
   const job = useRef<AbortController>()
@@ -77,8 +103,8 @@ export function ModelFaceGeometry({revision,readSource,disabled}: FaceCopySource
       if (job.current === controller) { job.current = undefined; setBusy(false) }
     }
   }
-  return <section className={styles.section} aria-label="Face geometry">
-    <h3>Face geometry</h3>
+  return <details className={rig.bindings}>
+    <summary>64-02 calibrated preset</summary>
     <p className={styles.muted}>Ada 64-02 · Build eyes, lids, lips, teeth and tongue in a separate character project.</p>
     <fieldset className={rig.tools} disabled={disabled || busy || !readSource}>
       <ModelNumber label="Iris size" unit="%" min={85} max={105} step={1} value={irisPercent} resetValue={100} onChange={setIris}/>
@@ -88,5 +114,5 @@ export function ModelFaceGeometry({revision,readSource,disabled}: FaceCopySource
     {busy && <button type="button" className={detailButton} onClick={() => job.current?.abort()}>Cancel copy</button>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className={rig.faceError}>{error}</p>}
-  </section>
+  </details>
 }

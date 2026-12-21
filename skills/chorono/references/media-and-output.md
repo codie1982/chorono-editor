@@ -78,20 +78,31 @@ deformed mesh. Native Skin authoring is a desktop editor workflow.
 
 In 3D Modeling, open **IK / Rig → Pose / Face → Face Rig** and select
 the character. **Match named targets** previews unique, unassigned morphs.
-Review **Face bindings** for ambiguous names. The Eyes and Mouth buttons
-preview one region at a time. A test replaces the previous values in its
-own region. Cancel the preview to discard it.
-For the calibrated Ada 64-02 asset, **Face geometry** creates a separate
-editable 3D project with eyelids, globes, lip shapes, teeth and tongue.
-Open the copy to work with these targets. This conversion is UI-only.
-MCP and SceneAPI can inspect and pose the resulting mapped character using
-the existing character commands.
+Review **Face bindings** for ambiguous names. Eyes, Mouth, Brows and Cheeks
+each have independent preview buttons. A test replaces the previous values
+in its own group. Cancel the preview to discard it.
+
+In the v0.6.4 development editor, **Select face regions** opens a rest view
+for a selected static or skinned model. Choose the character's left or right
+eye, brow or cheek, or the mouth. Drag an ellipse on the visible surface.
+Orbit, zoom and inspect the side view before **Save face copy**. The copy
+contains separate surface meshes. Existing paint remains underneath. Native
+objects use an evaluated surface snapshot. The original draft is unchanged.
+Open the new project to pose the generated targets. Selection and geometry
+construction require the editor UI. The 64-02 preset is optional.
+
+Read the mapped roles with `inspect_model3d_face` or `scene.model.face`.
+The optional roles `browRaise.L`, `browRaise.R`, `cheekPuff.L` and
+`cheekPuff.R` use the normalized range 0–1. For existing targets, use
+`edit_model3d_character` or `scene.model.editCharacter` with the current
+owner, instance and revision. Use `bind_face` for explicit node/index pairs
+and `pose` for values. Preserve unrelated assignments and check ownership.
 Map jaw and eye bones or map blink and smile controls to the imported
 mesh's morph targets. Adjust the mapped sliders and choose **Save face
 rig**, then **Apply & return** to publish the change. Neutral previews
 zero values. Portable projects, raster output and current-frame GLB
 preserve the saved expression. Web Player Scene rejects this profile.
-Face bindings are authored in the editor UI. With a private clip selected,
+With a private clip selected,
 **Set current pose keys** keys the mapped scalar face controls and imported
 local joint quaternion offsets at its playhead. **Pose library** stores
 named control poses. **Motion → Crossfade** previews an overlap between two

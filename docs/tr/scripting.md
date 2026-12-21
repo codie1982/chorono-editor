@@ -252,6 +252,9 @@ Destekleyen Desktop sürümünde gerçek kaynak katmanı veya proje sahnesi kiml
 `scene.model.face({ownerId:"box",instanceId:"primary",timeMs:750})` çağırın.
 Süre sahne saatinde 0–3.600.000 ms aralığındadır ve varsayılanı 0'dır. Her
 rolün hedefini, durumunu, değer kaynağını ve normalize değerini okuyun.
+Kaş ve yanak için `browRaise.L`, `browRaise.R`, `cheekPuff.L` ve `cheekPuff.R`
+0–1 aralığındadır. `scene.model.editCharacter` ile bağlanmış hedeflere poz verilir.
+Yüzey seçimi ve yeni geometri üretimi Face Rig arayüzünde yapılır.
 `nextOffset` boş değilse aynı `assetRevision` ile bir sonraki isteğin
 `offset` alanına aktarın. Sayfa başına 1–100 envanter satırı alınabilir,
 varsayılan 40'tır. Her sayfada roller tam döner. Sahneye poz yazılmaz.

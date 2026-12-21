@@ -12,6 +12,7 @@ export interface ModelTrackPresentation {
 
 export const FACE_LABELS: Record<FaceChannel, string> = {
   jawOpen: 'Jaw open', eyeLookX: 'Look horizontal', eyeLookY: 'Look vertical',
+  'browRaise.L':'Raise left brow','browRaise.R':'Raise right brow','cheekPuff.L':'Puff left cheek','cheekPuff.R':'Puff right cheek',
   'viseme.AA':'Viseme AA','viseme.O':'Viseme O','viseme.MBP':'Viseme M/B/P',
   'eyeBlink.L': 'Blink left', 'eyeBlink.R': 'Blink right', 'mouthSmile.L': 'Smile left', 'mouthSmile.R': 'Smile right',
 }

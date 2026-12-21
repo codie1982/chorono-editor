@@ -56,6 +56,7 @@ await smoke(async ctx => {
     }
     const shot = name => page.screenshot({path:join(out,name+'.png'),animations:'disabled'})
     if (create) {
+      await inspector.getByText('64-02 calibrated preset',{exact:true}).click()
       const build = button(inspector,'Create editable face copy')
       await build.scrollIntoViewIfNeeded()
       await shot('face-geometry')

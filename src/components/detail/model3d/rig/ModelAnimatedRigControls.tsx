@@ -24,7 +24,7 @@ export function ModelAnimatedRigControls({ instance, instanceId, model }: {
       const path = modelFaceValuePath(instanceId, role)
       const [min, max] = faceChannelRange(role)
       return <ModelNumber key={role} label={FACE_LABELS[role]} keyPath={path} value={instance.face!.values[role]}
-        min={min} max={max} step={.01} onChange={value => write(path, value)} />
+        min={min} max={max} step={.01} resetValue={0} onChange={value => write(path, value)} />
     })}
     {driver && MODEL_POSE_DRIVER_CONTROLS.map(control => {
       const path = modelPoseDriverControlPath(instanceId, control)

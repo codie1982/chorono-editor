@@ -152,7 +152,7 @@ import { useEditorState } from '@/app/hooks/useEditorState'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
 import { detailDrivenReason, type ItemDetailSession } from '@/lib/editor/detail'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
-import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
+import { DRAFT_HISTORY, DetailWorkspaceShell, detailButton } from './DetailWorkspaceShell'
 import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
@@ -232,7 +232,8 @@ import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScop
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
-import { ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
+import { filterModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
+import { CalibratedFacePreset, ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
 import { ModelFaceInventory } from './model3d/rig/ModelFaceInventory'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
@@ -659,7 +660,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       return draft.getCommittedScene() !== basis
     },
   })
-  const rigViewportIsolation = rigTask && !manualRig.picking ? retainedRigTargets : undefined
+  // A face can span material nodes and sibling meshes. Keep the active
+  // instance visible even when it has no skeleton to select after reopening.
+  const faceViewport = useMemo(() => {
+    if (rigTask !== 'pose' || rigTool !== 'face' || selections.length > 1 ||
+      (selection && !selectedNode && !selectedAssembly)) return
+    const target = {instanceId,nodeId:MODEL_INSTANCE_NODE_ID}
+    if (liveRigViewportTargets.has(modelSelectionKey(target))) return [target]
+  },[rigTask,rigTool,selections.length,selection?.instanceId,selection?.nodeId,selectedNode,selectedAssembly,instanceId,liveRigViewportTargets])
+  const rigViewportIsolation = rigTask && !manualRig.picking ? faceViewport ?? retainedRigTargets : undefined
   const importedBoneNodeId = importedTarget?.nodeId
   const boneDragFrame = useMemo(() => {
     if (!manualRig.poseSource) return
@@ -1095,7 +1104,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   /** Read the committed character with its complete private clips. The package
    * job can outlive a render, so check both draft and parent source before save. */
   const readCharacterSource = () => {
-    if (!characterReady || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
+    if (!instance || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
     const basis = draft.getCommittedScene()
     const owner = withModelContent(content.model(basis), primary.inventory)
     return { source: projectCharacterScene(owner, basis, instanceId), current: () =>
@@ -2314,7 +2323,27 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         else if (importedSkin.base) importedSkin.edit(removeNativeSkinBoneBranch(importedSkin.base, boneId), 'Delete Bone')
       },
     }
-  const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
+  /** Export only this primitive at its evaluated shape. Its original
+   * modifier stack and the editor's source assets remain in the draft. */
+  const readNativeFaceSource = () => {
+    if (!nativeRigObject || !nativeRigEnabled || !primary?.exportGlb || draft.isTransactionActive())
+      throw Error('Finish the active edit and select an unlocked mesh.')
+    const basis = draft.getCommittedScene()
+    const {id:nodeId,name} = nativeRigObject
+    const isolated = filterModelRenderTarget(data,{mode:'only',instanceId:PRIMITIVE_SELECTION_INSTANCE,nodeId,name},primary.inventory)
+    return {source:{name,capture:()=>primary.exportGlb!(isolated,512,512,lookup,[])},current:()=>
+      basis===draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision()===session.revision && !session.document.aborted}
+  }
+  const renderTaskInspector = nativeRigObject && rigTask ? () => <>
+    {rigTask==='pose' && <section className="grid gap-2 p-3 text-xs" aria-label="Native face tools">
+      <div role="group" aria-label="Rig tool" className="flex gap-2">
+        <button type="button" className={detailButton} aria-pressed={rigTool!=='face'} onClick={()=>setRigTool('motion')}>Motion Rig</button>
+        <button type="button" className={detailButton} aria-pressed={rigTool==='face'} onClick={()=>setRigTool('face')}>Face Rig</button>
+      </div>
+      {rigTool==='face' && <ModelFaceGeometry key={nativeRigObject.id} native readSource={readNativeFaceSource}
+        disabled={!nativeRigEnabled || nativeRigPreview.active || manualRigPending || !primary?.exportGlb}/>}
+    </section>}
+    {(rigTask!=='pose' || rigTool!=='face') && <ModelNativeRigWorkspace
     data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
     disabled={!nativeRigEnabled} preview={manualRig.poseSource ? { ...nativeRigPreview, value: manualRig.poseSource } : nativeRigPreview}
     onStage={nativeRigPreview.update} onAdd={editNativeSkin} moveError={rigTask === 'pose' ? manualRig.issue : undefined}
@@ -2329,7 +2358,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         else locks.delete(activeWeightBone.id)
         editNativeSkin({ ...nativeSkin, lockedBoneIds: Array.from(locks) })
       },
-    } : undefined} />
+    } : undefined} />}</>
     : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
     : rigTask ? () => <>{manualSkeletonControls}<ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length + (importedSkin.source?.bones.length ?? 0)}>
@@ -2353,7 +2382,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
       faceInventory={selectedResource?.inventory && !selectedResource.isExplicitEmptyScene &&
         <>
-          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} revision={selectedResource.inventory.revision}
+          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} readSource={instance ? readCharacterSource : undefined}
+            disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />
+          <CalibratedFacePreset revision={selectedResource.inventory.revision}
             readSource={characterReady ? readCharacterSource : undefined}
             disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />
           <ModelFaceInventory data={model.authoredModel} inventory={selectedResource.inventory} instanceId={instanceId}

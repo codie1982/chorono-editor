@@ -62,6 +62,12 @@ export function encodeDerived(doc: Header, bin: Uint8Array, streams: Stream[], i
   }
   doc.bufferViews = views
   doc.buffers[0].byteLength = length
+  return packGlb(doc,parts,length,views.map(view => view.byteOffset))
+}
+
+/** Assemble aligned JSON and BIN chunks from bounded borrowed parts. Offsets
+ * are absolute bytes in BIN. Return a new, independent GLB. */
+export function packGlb(doc: Header, parts: Uint8Array[], length:number, offsets:number[]) {
   const json = new TextEncoder().encode(JSON.stringify(doc)), header = (json.length+3)&~3
   if (28+header+length > 16*1024**2) throw Error('Derived model exceeds 16 MiB. Reduce textures separately or choose fewer triangles.')
   const output = new Uint8Array(28+header+length)
@@ -71,6 +77,6 @@ export function encodeDerived(doc: Header, bin: Uint8Array, streams: Stream[], i
   output.set(json,20)
   view.setUint32(20+header,length,true)
   view.setUint32(24+header,0x004e4942,true)
-  parts.forEach((part,i)=>output.set(part,28+header+views[i].byteOffset))
+  parts.forEach((part,i)=>output.set(part,28+header+offsets[i]))
   return output.buffer
 }

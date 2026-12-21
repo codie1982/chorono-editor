@@ -87,6 +87,9 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     {mapped.length ? mapped.map(channel => {
       const number = value.values[channel]
       const [min, max] = faceChannelRange(channel)
+      if (channel.startsWith('browRaise.') || channel.startsWith('cheekPuff.'))
+        return <ModelNumber key={channel} label={FACE_LABELS[channel]} value={number} min={min} max={max} step={.01}
+          resetValue={0} onChange={v=>edit({...value,values:{...value.values,[channel]:v}})}/>
       return <label key={channel} className={rigStyles.morph}>
         <span>{FACE_LABELS[channel]}</span>
         <input type="range" min={min} max={max} step={.01} value={number} aria-valuetext={`${Math.round(number * 100)} percent`}

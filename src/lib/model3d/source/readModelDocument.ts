@@ -10,7 +10,7 @@ export interface ModelDocument { json: Record<string, any>; binary?: Uint8Array;
 
 /** Decode an embedded resource after the whole encoded input passed the encoded
  * cap. Only base64 binary data is accepted; URLs never trigger hidden fetches. */
-function embedded(uri: unknown): Uint8Array {
+export function embedded(uri: unknown): Uint8Array {
   if (typeof uri !== 'string' || !/^data:[^,]*;base64,/.test(uri)) throw new Error('3D import requires embedded resources. Export GLB or embed glTF buffers/textures.')
   const raw = atob(uri.slice(uri.indexOf(',') + 1))
   return Uint8Array.from(raw, char => char.charCodeAt(0))

@@ -4,7 +4,7 @@ import type { ChronoScene } from '../../types'
 import { modelFaceValuePath } from '../animation/modelCharacterPath'
 import { MODEL_CONTENT_ROOT } from '../animation/ModelContentAnimation'
 import type { ModelFaceSettings, FaceChannel } from './modelFaceSource'
-import { FACE_CHANNELS, faceChannelRange } from './modelFaceSource'
+import { FACE_CHANNELS, faceChannelRange, optionalFaceRole } from './modelFaceSource'
 import { faceInventoryPage, faceTargetOwners, type FacePageOptions } from './modelFaceInventoryPage'
 import { newModelLayer } from '../source/modelDefaults'
 import type { ModelInventory } from '../content/types'
@@ -103,7 +103,7 @@ export function inspectModelFace(data: Model3DData, inventory: ModelInventory, i
     // Private face channels have no registered Wire or exposed parameter endpoint.
     const writer = !available ? null : keyed ? 'clip' : 'base'
     return {
-      role, path, range: faceChannelRange(role), optional: role.startsWith('viseme.'),
+      role, path, range: faceChannelRange(role), optional: optionalFaceRole(role),
       targets, status, locked, nextStep: advice[status], clipIds, writer,
       writerId: available && keyed ? clip.id : null,
       value: available ? pose?.face?.values[role] ?? null : null,
