@@ -100,12 +100,12 @@ export function inspectModelFace(data: Model3DData, inventory: ModelInventory, i
       track.target === `layers.${MODEL_CONTENT_ROOT}.${path}`)).map(item => item.id) ?? []
     const keyed = clip && clipIds.includes(clip.id) && frame?.overrides.has(`layers.${ownerId}.${path}`)
     const available = targets.length > 0 && !stale && !conflict
-    // Private face channels have no registered Wire or exposed parameter endpoint.
-    const writer = !available ? null : keyed ? 'clip' : 'base'
+    const wire = data.wires?.connections.find(w=>w.enabled && w.target===path)
+    const writer = !available ? null : wire ? 'wire' : keyed ? 'clip' : 'base'
     return {
       role, path, range: faceChannelRange(role), optional: optionalFaceRole(role),
       targets, status, locked, nextStep: advice[status], clipIds, writer,
-      writerId: available && keyed ? clip.id : null,
+      writerId: available && wire ? wire.id : available && keyed ? clip.id : null,
       value: available ? pose?.face?.values[role] ?? null : null,
     } as const
   })

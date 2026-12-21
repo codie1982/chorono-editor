@@ -226,6 +226,35 @@ describe('character tools with a decoded skinned asset', () => {
     } finally { await editor.close() }
   })
 
+  it('creates a separate input, links it in Wire Parameters and supports QuickJS, undo and ownership',async()=>{
+    const editor = rigEditor()
+    try {
+      const read = ()=>editor.call('get_model3d_character',primary)
+      const {assetRevision,morphs} = await read()
+      const edit = (edit:object)=>editor.call('edit_model3d_character',{...primary,assetRevision,edit})
+      const {nodeId,index} = morphs[0]
+      await edit({kind:'bind_face',morphs:{'eyeBlink.L':{nodeId,index}}})
+      const id = 'input_1234567890abcdef1234567890abcdef'
+      await edit({kind:'face_input',id,control:'slider',name:'Test closure',value:.6})
+      expect((await read()).face.values['eyeBlink.L']).toBe(0)
+      const prefix = 'model3d.content.instances.primary.face.values.'
+      const connection = {id:'testBlink',source:prefix+id,target:prefix+'eyeBlink.L',multiplier:1,offset:0,enabled:true}
+      const request = {ownerId:'box',edit:{operation:'upsert',connection}}
+      await editor.call('run_script',{code:'scene.model.editWire('+JSON.stringify(request)+')'})
+      const list = await editor.call('run_script',{code:'scene.model.wires({ownerId:"box"})'})
+      expect(JSON.parse(list.content).connections).toContainEqual(connection)
+      expect((await read()).face.values['eyeBlink.L']).toBe(.6)
+      await expect(edit({kind:'pose',values:{'eyeBlink.L':.2}})).rejects.toThrow(/Wire/)
+      await editor.call('undo')
+      expect((await read()).face.values['eyeBlink.L']).toBe(0)
+      await editor.call('redo')
+      expect((await read()).face.values['eyeBlink.L']).toBe(.6)
+      await editor.call('edit_model3d_wire',{ownerId:'box',edit:{operation:'remove',id:connection.id}})
+      await edit({kind:'remove_face_endpoint',id})
+      expect((await read()).face.values[id]).toBeUndefined()
+    } finally {await editor.close()}
+  })
+
   it('poses brow and cheek targets independently through MCP and reads them in QuickJS', async () => {
     const editor = rigEditor(facialModelBytes())
     try {

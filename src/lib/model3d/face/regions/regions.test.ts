@@ -13,7 +13,8 @@ import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { applyModelFace } from '../applyModelFace'
 import { neutralFaceValues, assertModelFaceSource, withModelFace } from '../modelFaceSource'
 import { modelFaceValuePath, modelCharacterPaths } from '../../animation/modelCharacterPath'
-import { faceTestPose, faceTests, matchFaceTargets } from '../faceRigTools'
+import { applyModelCharacterPose } from '../../animation/modelCharacterPose'
+import { matchFaceTargets } from '../faceRigTools'
 import { acquireRegionPreview } from './preview'
 import { pickRegion, regionIds } from './surface'
 import { facePatch } from './patch'
@@ -67,7 +68,7 @@ describe('Face surface regions',()=>{
             placement.root.traverse(child=>{if (child instanceof Mesh) nodes.set(child.userData.choronoNode,child)})
             const cheek = nodes.get(target.nodeId)!
             expect(cheek instanceof SkinnedMesh).toBe(make!==binaryGlbBytes)
-            const pose = faceTestPose(actor.face!,faceTests.find(t=>t.label==='Puff L')!)!
+            const pose = applyModelCharacterPose(actor,{joints:{},face:{'cheekPuff.L':1}}).face!
             applyModelFace(pose,key=>nodes.get(key))
             expect(cheek.morphTargetInfluences![0]).toBe(1)
             expect(nodes.get(actor.face!.morphs['cheekPuff.R']!.nodeId)!.morphTargetInfluences![0]).toBe(0)

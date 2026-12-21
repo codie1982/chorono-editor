@@ -1,6 +1,7 @@
+import { isHelperId, isInputId, helperIds, inputIds, type FaceKey } from '../face/helpers/source'
 import type { Layer } from '../../types'
 import type { ModelContentInstance } from '../content/types'
-import { FACE_CHANNELS, type FaceChannel, type ModelFaceSettings } from '../face/modelFaceSource'
+import { FACE_CHANNELS, type ModelFaceSettings } from '../face/modelFaceSource'
 import { readPropertyPath } from '../../scene/properties/readPropertyPath'
 import { writePropertyPath } from '../../scene/properties/writePropertyPath'
 
@@ -18,14 +19,14 @@ export const isModelPoseDriverControlPath = (path: string): boolean =>
   /^model3d\.content\.instances\.[^.]+\.poseDriver\.(hold|holdPosition)$/.test(path)
 
 /** Stable role path. The .L/.R suffix is part of the serialized value key. */
-export const modelFaceValuePath = (instanceId: string, channel: FaceChannel) =>
+export const modelFaceValuePath = (instanceId: string, channel: FaceKey) =>
   `model3d.content.instances.${instanceId}.face.values.${channel}` as const
 
 /** Recognize a supported face role without relaxing the general path parser. */
-export function modelFaceAddress(path: string): { instanceId: string; channel: FaceChannel; root: string } | undefined {
+export function modelFaceAddress(path: string): { instanceId: string; channel: FaceKey; root: string } | undefined {
   const match = /^(model3d\.content\.instances\.([^.]+)\.face\.values)\.(.+)$/.exec(path)
   if (!match) return
-  const channel = FACE_CHANNELS.find(name => name === match[3])
+  const channel = isHelperId(match[3]) || isInputId(match[3]) ? match[3] : FACE_CHANNELS.find(name => name === match[3])
   if (channel) return { instanceId: match[2], channel, root: match[1] }
 }
 
@@ -36,13 +37,13 @@ export function modelRenderPropertyParts(path: string): string[] {
 }
 
 /** Return roles that currently have valid binding slots, in UI display order. */
-export function boundModelFaceChannels(face?: ModelFaceSettings): readonly FaceChannel[] {
+export function boundModelFaceChannels(face?: ModelFaceSettings): readonly FaceKey[] {
   if (!face) return []
-  return FACE_CHANNELS.filter(channel => {
+  return [...inputIds(face), ...helperIds(face), ...FACE_CHANNELS.filter(channel => {
     if (channel === 'jawOpen') return !!face.jaw
     if (channel === 'eyeLookX' || channel === 'eyeLookY') return !!(face.eyes?.leftId || face.eyes?.rightId)
     return !!face.morphs[channel]
-  })
+  })]
 }
 
 /** Exact registered character leaves for the already-bound imported instance. */
@@ -66,6 +67,6 @@ export function writeModelCharacterValue(layer: Layer, path: string, value: unkn
   const face = modelFaceAddress(path)
   if (!face) return writePropertyPath(layer, path, value)
   const values = layer.model3d?.content?.instances[face.instanceId]?.face?.values
-  if (!values || values[face.channel] === value) return layer
+  if (!values || !Object.hasOwn(values,face.channel) || values[face.channel] === value) return layer
   return writePropertyPath(layer, face.root, { ...values, [face.channel]: value })
 }

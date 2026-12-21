@@ -147,6 +147,19 @@ export const characterTools = [
             },
             []
           ),
+          op('face_input', {
+            id: { ...id, pattern: '^input_[a-f0-9]{32}$', description: 'Stable face input ID. Reuse it to update an existing control.' },
+            control: { enum: ['slider','button'], description: 'Independent Wire Parameters input.' },
+            name: { ...id, maxLength:60, description:'Control label.' }, value:unit
+          }),
+          op('face_helper', {
+            id: { ...id, pattern: '^helper_[a-f0-9]{32}$', description:'Existing helper picked on the surface in Face Rig.' },
+            strength: { ...number, minimum:1,maximum:100,description:'Peak weight in percent.' },
+            falloff: { ...number, minimum:1,maximum:100,description:'Soft edge in percent.' },
+            close: { ...number, minimum:-100,maximum:100,description:'Signed closure in percent.' },
+            x: number, y: number, z: number,
+          },['id']),
+          op('remove_face_endpoint',{id:{...id,pattern:'^(input|helper)_[a-f0-9]{32}$'}}),
           op('clear_face'),
           op('pose', { values, joints }, []),
           op('neutral'),

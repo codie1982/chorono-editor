@@ -57,7 +57,10 @@ export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joi
         <ModelFaceControls key={`${instanceId}:${data.content?.instances[instanceId]?.revision}`} nodes={nodes}
           test={preview?.face} saved={savedFace} onTest={onTestFace} onSave={onSaveFace}
           onClear={() => onPreview(current => ({ ...current, face: undefined }))} />
-        <FaceRig nodes={nodes} face={face} preview={preview} onPreview={onPreview} />
+        {nodes.some(n=>n.morphTargets?.length) && <details className={rigStyles.bindings}>
+          <summary>Imported morph preview</summary>
+          <FaceRig nodes={nodes} face={face} preview={preview} onPreview={onPreview} />
+        </details>}
       </>}
       {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview}
         controlledJoints={[...faceJoints, ...Object.keys(instance?.jointRotations ?? {})]} saved={instance?.rig?.ik} onSave={onSaveIk} />}

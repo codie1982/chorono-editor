@@ -8,7 +8,7 @@ import type { Model3DData } from '@/lib/model3d/types'
 import styles from '../ModelTaskWorkspace.module.css'
 import rigStyles from './ModelRigTools.module.css'
 
-const writers = { base: 'Base pose', clip: 'Clip' }
+const writers = { base: 'Base pose', clip: 'Clip', wire:'Wire' }
 const statuses: Record<string, string> = {
   ready: 'Ready', partial: 'Partial', locked: 'Locked', stale: 'Stale binding', missing: 'Missing target', unbound: 'Unassigned',
 }

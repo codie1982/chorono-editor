@@ -210,7 +210,9 @@ deletion, binding, normalized weight and static local pose operations.
 Use `inspect_model3d_ik` and `set_model3d_ik` for saved two-bone imported
 IK. `get_model3d_wires` lists typed numeric endpoints; `edit_model3d_wire`
 adds or removes a connection, with the same single-writer and cycle checks as
-the 3D workspace. Exact operation schemas come from `get_capabilities`.
+the 3D workspace. Use `scene.model.wires` and `scene.model.editWire` for the
+same operations in separate scripts. Face input controls, helper weights
+and mapped roles use the model-owned Wire graph. Exact operation schemas come from `get_capabilities`.
 
 ### Model inspection and exchange
 

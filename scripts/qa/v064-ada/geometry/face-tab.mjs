@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
 import { join,resolve } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { smoke,openGraphicsCanvas,chooseCommand } from '../../../../packages/desktop/smoke.mjs'
 import { beginFolder } from '../../../../packages/desktop/document-smoke.mjs'
-import { digest } from '../rig.mjs'
 
 const [, , root,target,mode] = process.argv
 const out = resolve(target)
-const report = JSON.parse(await readFile(join(root,'rig.json')))
-const create = mode === 'copy'
 await smoke(async ctx => {
   const { page } = ctx
   await beginFolder(ctx,'Ada Face Review')
@@ -16,7 +12,7 @@ await smoke(async ctx => {
   const button = (owner,name) => owner.getByRole('button',{ name,exact:true })
   const open = async action => (await Promise.all([page.waitForEvent('filechooser'),action()]))[0]
   try {
-    if (!create) {
+    {
       const picker = await open(() => chooseCommand(page,'File','Open Scene JSON…'))
       page.on('dialog',async dialog => {
         if (dialog.type() === 'confirm' && dialog.message().startsWith('Replace the current workspace?')) await dialog.accept()
@@ -26,10 +22,7 @@ await smoke(async ctx => {
       await page.getByText('Loaded scene from Ada-3D.chorono.json',{exact:true}).waitFor()
     }
     await button(page.getByRole('navigation',{name:'Editor mode'}),'3D Modeling & Animation').click()
-    if (create) {
-      const picker = await open(() => button(page,'Open GLB / glTF').click())
-      await picker.setFiles(resolve(root,'../Ada-64-02/Ada-Face64.glb'))
-    } else {
+    {
       const gallery = page.getByRole('list',{name:'Project 3D scenes',exact:true})
       await gallery.locator('button.desktop-viewport-open').first().click()
     }
@@ -55,42 +48,26 @@ await smoke(async ctx => {
       await page.waitForTimeout(650)
     }
     const shot = name => page.screenshot({path:join(out,name+'.png'),animations:'disabled'})
-    if (create) {
-      await inspector.getByText('64-02 calibrated preset',{exact:true}).click()
-      const build = button(inspector,'Create editable face copy')
-      await build.scrollIntoViewIfNeeded()
-      await shot('face-geometry')
-      const path = join(ctx.profile,'Face-copy.chorono.json')
-      await ctx.application.evaluate(({BrowserWindow},file) => {
-        BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_event,item)=>item.setSavePath(file))
-      },path)
-      await build.click()
-      await inspector.getByText('Open the saved 3D project to test the new targets.',{exact:true}).waitFor()
-      let project
-      for (let i=0;i<80 && !project;i++) {
-        try { project = JSON.parse(await readFile(path)) }
-        catch (error) {
-          if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
-          await page.waitForTimeout(100)
-        }
-      }
-      assert.ok(project,'The project download did not complete.')
-      const rig = project.projectModelScenes[0].model3d.content.instances.primary
-      assert.equal(rig.revision,report.revision)
-      assert.equal(digest(Buffer.from(project.assets.find(a=>a.id === rig.assetId).url.split(',')[1],'base64')),report.revision)
-      assert.deepEqual(rig.face.morphs,report.binding.morphs)
-    } else {
-      await button(inspector,'Blink L').click()
-      await button(inspector,'Smile').click()
-      await inspector.getByText('Face preview',{exact:true}).waitFor()
-      await page.waitForTimeout(600)
-      await shot('face-tools')
-      await button(inspector,'Save face rig').click()
-      await inspector.getByText('Saved face controls',{exact:true}).waitFor()
-      await button(inspector,'O').click()
-      await button(inspector,'Cancel face preview').click()
-      await inspector.getByText('Saved face controls',{exact:true}).waitFor()
-    }
+    const tools = inspector.getByRole('region',{name:'Face helpers'})
+    assert.equal(await button(inspector,'Blink L').count(),0)
+    await tools.getByLabel('Control name').fill('Eyelid')
+    await button(tools,'+ Add slider').click()
+    const slider = tools.getByRole('slider',{name:'Eyelid'})
+    await tools.getByText('Wire Parameters',{exact:true}).click()
+    await tools.getByLabel('Face target').selectOption({label:'Blink left'})
+    const wire = tools.getByRole('region',{name:'3D Wire Parameters'})
+    const group = wire.getByLabel('Wire source object')
+    const label = (await group.locator('option').allTextContents()).find(x=>x.includes('Face input'))
+    assert.ok(label)
+    await group.selectOption({label})
+    await wire.getByLabel('Wire source channel').selectOption({label:'Eyelid'})
+    await button(wire,'Add wire').click()
+    await wire.getByText('Wire added.',{exact:true}).waitFor()
+    await tools.getByText('Wire Parameters',{exact:true}).click()
+    await slider.press('End')
+    assert.equal(await slider.inputValue(),'1')
+    await page.waitForTimeout(600)
+    await shot('face-tools')
   } catch (error) {
     await page.screenshot({path:join(out,'failed-'+mode+'.png')})
     console.log((await page.locator('body').innerText()).slice(-900))

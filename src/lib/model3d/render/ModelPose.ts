@@ -1,3 +1,4 @@
+import { FaceHelperDeformer } from '../face/helpers/FaceHelperDeformer'
 import { BAKED_TRANSFORM_STRIDE, bakedCharacterStride, type BakedCharacterFrame } from '../character/bakedCharacter'
 import { applyModelFace } from '../face/applyModelFace'
 import { assertModelFaceInventory, modelFaceJointIds } from '../face/modelFaceSource'
@@ -29,6 +30,7 @@ export class ModelPose {
   private readonly nodes = new Map<string, Object3D>()
   private readonly rest: { node: Object3D; position: Vector3; quaternion: Object3D['quaternion']; scale: Vector3; visible: boolean; morph?: number[] }[] = []
   private readonly explodeOffsets = new Map<Object3D, Vector3>()
+  private readonly helpers = new FaceHelperDeformer()
   private readonly materials: ModelPoseMaterials
   private readonly mixer: AnimationMixer
   private reservation: ResourceReservation
@@ -108,6 +110,7 @@ export class ModelPose {
    * failed saved solve blocks output and returns a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext,
     preview?: ModelRigPreview, rest?: ModelUvFaceTarget, uvTexturePreview?: ModelUvTexturePreview, frameModel?:import('../types').Model3DData): ModelRigGuidePoints | undefined {
+    this.helpers.reset()
     this.resetSample()
     if (instance && instance.revision !== this.source.inventory.revision) throw new Error('3D asset revision changed. Reimport explicitly before editing its nodes.')
     const native = instance?.native
@@ -148,6 +151,7 @@ export class ModelPose {
       ? preview : undefined
     const face = test?.face ?? instance?.face
     if (face) applyModelFace(face, id => this.getNode(id))
+    this.helpers.apply(this.root,face)
     const nodeFor = (id: string) => this.getNode(id)
     const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
       : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved,frameModel) : undefined
@@ -169,6 +173,7 @@ export class ModelPose {
     if (frame.revision !== inventory.revision || instance.revision !== frame.revision
       || frame.nodes.length !== inventory.nodes.length || frame.values.length !== bakedCharacterStride(frame.nodes))
       throw new Error('Baked character frame belongs to a different 3D asset revision.')
+    this.helpers.reset()
     this.resetSample()
     let offset = 0
     for (let i = 0; i < frame.nodes.length; i++) {
@@ -213,6 +218,7 @@ export class ModelPose {
     if (this.disposed) return
     this.disposed = true; this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root)
     this.root.traverse(n => { if (n instanceof SkinnedMesh) n.skeleton.dispose() })
+    this.helpers.dispose()
     this.materials.dispose(); this.placement.removeFromParent(); this.placement.clear(); this.reservation.release()
   }
 }

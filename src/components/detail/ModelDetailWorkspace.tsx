@@ -233,7 +233,7 @@ import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
 import { filterModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
-import { CalibratedFacePreset, ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
+import { ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
 import { ModelFaceInventory } from './model3d/rig/ModelFaceInventory'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
@@ -1039,9 +1039,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const base = withModelContent(layer.model3d!, primaryInventory)
       const authored = base.content?.instances[instanceId]?.face
       const values = settings && { ...settings.values }
-      if (values && authored) for (const channel of boundModelFaceChannels(authored)) {
+      const driven = modelWireTargetPaths(base)
+      const retained = new Set(boundModelFaceChannels(settings ?? undefined))
+      if (authored) for (const channel of boundModelFaceChannels(authored)) {
         const target = `layers.${layer.id}.${modelFaceValuePath(instanceId, channel)}`
-        if (basis.timelines.some(clip => clip.tracks.some(track => track.target === target))) values[channel] = authored.values[channel]
+        const path = modelFaceValuePath(instanceId,channel)
+        const keyed = basis.timelines.some(clip => clip.tracks.some(track => track.target === target))
+        if (!retained.has(channel) && (keyed || base.wires?.connections.some(w=>w.source===path || w.target===path)))
+          throw Error('Remove the connected wires and keys before detaching this face channel.')
+        if (values && (keyed || driven.has(path))) values[channel] = authored.values[channel]
       }
       const next = withModelFace(base, instanceId, inventory, settings && values ? { ...settings, values } : null)
       if (next === base) return
@@ -1077,7 +1083,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (draft.getCommittedScene() !== basis && (action === 'capture' || action === 'apply')) setRigPreview(undefined)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const characterReady = !!instance && !!primary?.inventory && rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length)
+  const characterReady = !!instance && !!primary?.inventory && (!!instance.face || rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length))
   /** Send the editable driver source to the same draft that owns IK and pose.
    * Readouts and FK inspection values remain outside the authored snapshot. */
   const changePoseDriver = (next: ModelPoseDriver | undefined) => {
@@ -1103,11 +1109,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   /** Read the committed character with its complete private clips. The package
    * job can outlive a render, so check both draft and parent source before save. */
-  const readCharacterSource = () => {
+  const readCharacterSource = (surfaceOnly = false) => {
     if (!instance || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
     const basis = draft.getCommittedScene()
     const owner = withModelContent(content.model(basis), primary.inventory)
-    return { source: projectCharacterScene(owner, basis, instanceId), current: () =>
+    // The rest picker needs no incoming scene wires. Packaging still
+    // checks all dependencies and preserves their original ownership.
+    const isolated = surfaceOnly ? {...owner,wires:undefined} : owner
+    return { source: projectCharacterScene(isolated, basis, instanceId), current: () =>
       basis === draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision() === session.revision && !session.document.aborted }
   }
   /** Clone the selected source rather than the playhead sample, with all
@@ -2340,7 +2349,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         <button type="button" className={detailButton} aria-pressed={rigTool!=='face'} onClick={()=>setRigTool('motion')}>Motion Rig</button>
         <button type="button" className={detailButton} aria-pressed={rigTool==='face'} onClick={()=>setRigTool('face')}>Face Rig</button>
       </div>
-      {rigTool==='face' && <ModelFaceGeometry key={nativeRigObject.id} native readSource={readNativeFaceSource}
+      {rigTool==='face' && <ModelFaceGeometry key={nativeRigObject.id} readSource={readNativeFaceSource}
         disabled={!nativeRigEnabled || nativeRigPreview.active || manualRigPending || !primary?.exportGlb}/>}
     </section>}
     {(rigTask!=='pose' || rigTool!=='face') && <ModelNativeRigWorkspace
@@ -2382,11 +2391,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
       faceInventory={selectedResource?.inventory && !selectedResource.isExplicitEmptyScene &&
         <>
-          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} readSource={instance ? readCharacterSource : undefined}
-            disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />
-          <CalibratedFacePreset revision={selectedResource.inventory.revision}
-            readSource={characterReady ? readCharacterSource : undefined}
-            disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />
+          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} readSource={instance ? ()=>readCharacterSource(true) : undefined}
+            host={{instanceId,model,wires,face:instance?.face,save:editFace}}
+            disabled={stale || manualRigPending || !!activeRigPreview?.face || !!instance?.frozen} />
           <ModelFaceInventory data={model.authoredModel} inventory={selectedResource.inventory} instanceId={instanceId}
             timeMs={model.playback.currentTimeMs} />
         </>}

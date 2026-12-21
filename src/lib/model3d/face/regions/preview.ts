@@ -1,3 +1,5 @@
+import { characterDownload, fileStem } from '../../character/characterPackageIO'
+import { withModelFace, type ModelFaceSettings } from '../modelFaceSource'
 import type { Asset, ChronoScene } from '../../../types'
 import { editorOutputResources, outputBase64 } from '../../../export/resources'
 import { modelAssetService } from '../../resources/ModelAssetService'
@@ -43,6 +45,20 @@ export function acquireRegionPreview(snapshot:RegionSnapshot,signal:AbortSignal)
     view.root.traverse(node=>{
       if (instance.nodes[node.userData.choronoNode]?.visible===false) node.visible=false
     })
-    return {scene,root:view.root,instance}
+    return {scene,root:view.root,instance,inventory}
+  },{signal})
+}
+
+/** Persist native evaluated geometry once with the authored hook attached.
+ * No patch primitives or edits to the original modifier stack are made. */
+export function nativeHelperProject(preview:Awaited<ReturnType<typeof acquireRegionPreview>>['value'],face:ModelFaceSettings,signal:AbortSignal) {
+  return editorOutputResources.run(async (scope,abort)=>{
+    const {scene,inventory} = preview, profile = scene.projectModelScenes![0]
+    const model3d = withModelFace(profile.model3d,'primary',inventory,face)
+    const temporary = scope.child()
+    try {
+      scope.check(abort)
+      return characterDownload(scope,temporary,{...scene,projectModelScenes:[{...profile,model3d}]},fileStem(profile.name)+'-Rig.chorono.json')
+    } finally { temporary.dispose() }
   },{signal})
 }

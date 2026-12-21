@@ -30,6 +30,8 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
   const instance = model.content?.instances.primary
   if (!instance || Object.keys(model.content!.instances).length !== 1 || !CHARACTER_SAMPLE_RATES.includes(rate))
     throw new Error('Bake requires one imported character and a supported sample rate.')
+  if (Object.keys(instance.face?.helpers ?? {}).length)
+    throw Error('Character bake cannot store vertex helpers. Save an editable 3D project instead.')
   assertInstanceInventory(instance, source.inventory)
   const nodes = bakedCharacterNodes(source.inventory), stride = bakedCharacterStride(nodes)
   const schedule = characterBakeSchedule(model)

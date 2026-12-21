@@ -158,11 +158,23 @@ stale binding, or conflicting channel owner never selects a replacement.
 The inventory is derived, never serialized or added to history. It creates
 no additional Timeline, FX, Wire, state-machine or playback properties.
 
-In Animation → Pose / Face → Face Rig, map Jaw bone and zero, one or two
-eye bones, or choose a supported morph. For example, bind Smile left target
-to the imported Smile index, move Smile left to 50% and select Save face rig.
-Neutral resets the preview to zero. Cancel face preview restores the last
-saved profile and Remove face rig removes the draft binding.
+In IK / Rig → Pose / Face → Face Rig, choose an existing imported morph
+or bone in Face bindings, or pick connected vertices with Add helper.
+Save face rig confirms imported mappings. Bind helper commits the selected
+brush. Add slider and Add button each create an independent named input.
+Use Wire Parameters to map a source to a destination, then Apply & return.
+
+The stable paths `model3d.content.instances.<instance>.face.values.<key>`
+accept a bound semantic role, a helper ID or an input ID. Dynamic IDs use
+`helper_` or `input_` followed by 32 lowercase hexadecimal characters.
+`face/helpers/source.ts` validates the optional v1 records. Up to 32
+helpers and 64 inputs are local to each model instance. A widget has no
+direct target. The shared Wire evaluator owns dependencies, single-writer
+checks and clamping. Slider and button labels remain independent of paths.
+A driven value is excluded from pose keys. Rest geometry and a sparse
+displacement field are sampled in `face/helpers/FaceHelperDeformer.ts`.
+The transient weights overlay has no scene ID. Character Package bake
+refuses helpers because its rows contain only joint and morph values.
 
 The `face/modelFaceSource.ts` contract stores static v1 bindings and
 normalized values per instance. It requires the exact decoded asset

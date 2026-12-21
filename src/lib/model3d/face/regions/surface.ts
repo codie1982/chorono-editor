@@ -57,10 +57,9 @@ function skinFrame(mesh:SkinnedMesh, vertices:number[], bary:Vector3) {
 }
 
 /** Pick the closest visible triangle in a rest placement. NDC centre plus
- * orthographic half-extents in world units. Four short normal probes measure
- * curvature on the same primitive. Missing neighbours use the tangent plane.
+ * orthographic half-extents in world units. The mesh is borrowed for this pick.
  * An edge-on view or singular transform cannot define a stable brush. */
-export function pickRegion(root:Object3D,camera:OrthographicCamera,ndc:Vector2,rx:number,ry:number,id:RegionId):FaceRegion {
+export function pickSurface(root:Object3D,camera:OrthographicCamera,ndc:Vector2,rx:number,ry:number) {
   if (!(rx>0 && ry>0 && Number.isFinite(rx+ry))) throw Error('Select a larger area.')
   root.updateMatrixWorld(true)
   camera.updateMatrixWorld()
@@ -90,6 +89,12 @@ export function pickRegion(root:Object3D,camera:OrthographicCamera,ndc:Vector2,r
   const right = new Vector3().setFromMatrixColumn(camera.matrixWorld,0).projectOnPlane(normal).normalize()
   const up = new Vector3().crossVectors(normal,right).normalize()
   const center = hit.point.clone()
+  return {mesh,triangle:hit.faceIndex,parent,center,right,up,normal,rx,ry,...frame}
+}
+
+/** Legacy offline patch generation additionally samples four depth probes. */
+export function pickRegion(root:Object3D,camera:OrthographicCamera,ndc:Vector2,rx:number,ry:number,id:RegionId):FaceRegion {
+  const {mesh,triangle:_,parent,center,right,up,normal,...frame} = pickSurface(root,camera,ndc,rx,ry)
   const depths = [rx,-rx,ry,-ry].map((radius,i) => {
     const limit = Math.abs(radius)*.75
     const start = center.clone().addScaledVector(i<2 ? right : up,radius).addScaledVector(normal,limit)
@@ -97,5 +102,5 @@ export function pickRegion(root:Object3D,camera:OrthographicCamera,ndc:Vector2,r
     const edge = probe.intersectObject(mesh,false)[0]
     return edge ? limit-edge.distance : 0
   })
-  return {id,parent,center,right,up,normal,rx,ry,depths,...frame,...regionDefaults(id)}
+  return {id,parent,center,right,up,normal,depths,...frame,...regionDefaults(id)}
 }

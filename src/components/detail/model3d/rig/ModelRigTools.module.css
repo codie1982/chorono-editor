@@ -21,3 +21,7 @@
 .testButtons button { min-width:0; white-space:normal; padding:5px; }
 .testButtons button:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
 .testButtons button:disabled { opacity:.45; }
+.controlName { min-width:0; width:100%; padding:6px; border-radius:4px; border:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
+.tools button:disabled { opacity:.45; }
+.vectors input[type=range] { width:100%; }
+.vectors button[aria-pressed=true] { background:var(--desktop-accent,#1e55d6); }

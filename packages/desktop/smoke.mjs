@@ -1474,11 +1474,11 @@ async function exerciseSceneWire(application, page, profile, screenshot) {
     { source: sphereY, target: lightIntensity, multiplier: 2, offset: 0, enabled: true },
   ])
 
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
-  await picker.setFiles(path)
-  await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
-  await mode.click()
-  await scene.click()
+  await openUvVerificationProject(page, path)
+  if (!await viewport.isVisible()) {
+    if (!await scene.isVisible()) await mode.click()
+    await scene.click()
+  }
   await pick('Point Light')
   await inspector()
   await expectNumber(intensity, 14, true)
@@ -9912,6 +9912,14 @@ export async function smoke(exercise) {
       return
     }
 
+    if (process.argv.includes('--scene-wire')) {
+      // New 3D viewports require a project folder. Loading the standalone
+      // JSON fixture first would route the test to the project setup page.
+      await beginFolder({ application, page, profile }, 'Wire checks')
+      await openGraphicsCanvas(page)
+      await exerciseSceneWire(application, page, profile, process.argv.includes('--screenshot'))
+      return
+    }
     if (process.argv.includes('--modeling-interactions')) {
       // Creating an additional viewport requires an adopted folder. Opening
       // the generic JSON fixture below would detach that project.
@@ -10104,10 +10112,6 @@ export async function smoke(exercise) {
     if (process.argv.includes('--model-creation-menu')) {
       await resizeWindow(application, page, 1440, 900)
       await exerciseModelMenuRender(application, page, profile)
-      return
-    }
-    if (process.argv.includes('--scene-wire')) {
-      await exerciseSceneWire(application, page, profile, process.argv.includes('--screenshot'))
       return
     }
     if (process.argv.includes('--pose-driver')) {

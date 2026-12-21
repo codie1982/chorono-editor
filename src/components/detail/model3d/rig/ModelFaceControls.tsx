@@ -1,11 +1,10 @@
 'use client'
 
 import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
-import { boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
 import { useState } from 'react'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
-import { FACE_MORPH_CHANNELS, faceChannelRange, hasFaceBinding, neutralFaceValues,
-  type FaceAxis, type FaceChannel, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
+import { FACE_MORPH_CHANNELS, hasFaceBinding, neutralFaceValues,
+  type FaceAxis, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
 import { ModelFaceTools } from './ModelFaceTools'
 import { ModelNumber } from '../ModelNumber'
 import { detailButton } from '../../DetailWorkspaceShell'
@@ -31,7 +30,6 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
   })))
   const eyes = value.eyes ?? { horizontal: defaultHorizontal, vertical: defaultVertical }
   const canSave = hasFaceBinding(value)
-  const mapped = boundModelFaceChannels(value)
   /** Report binding validation locally and keep the prior preview if refused. */
   const edit = (next: ModelFaceSettings) => {
     try { onTest(next); setError('') }
@@ -45,10 +43,8 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     else delete morphs[channel]
     edit({ ...value, morphs, values:{...neutralFaceValues(),...value.values} })
   }
-  if (!bones.length && !morphChoices.length) return <p role="status" className="text-xs">No facial morphs or bones in this model.</p>
+  if (!bones.length && !morphChoices.length && !test && !saved) return null
   return <section aria-label="Face controls" className={styles.section}>
-    <h3>Face Controls</h3>
-    {!canSave&&!morphChoices.length&&<p role="status">No facial morphs or mapped jaw/eye bones. Body animation remains available.</p>}
     <details className={rigStyles.bindings}>
       <summary>Face bindings</summary>
       <div className={rigStyles.bindingFields}>
@@ -84,24 +80,11 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     </details>
     <ModelFaceTools nodes={nodes} face={value} edit={edit} />
     {error && <p role="alert" className={rigStyles.faceError}>{error}</p>}
-    {mapped.length ? mapped.map(channel => {
-      const number = value.values[channel]
-      const [min, max] = faceChannelRange(channel)
-      if (channel.startsWith('browRaise.') || channel.startsWith('cheekPuff.'))
-        return <ModelNumber key={channel} label={FACE_LABELS[channel]} value={number} min={min} max={max} step={.01}
-          resetValue={0} onChange={v=>edit({...value,values:{...value.values,[channel]:v}})}/>
-      return <label key={channel} className={rigStyles.morph}>
-        <span>{FACE_LABELS[channel]}</span>
-        <input type="range" min={min} max={max} step={.01} value={number} aria-valuetext={`${Math.round(number * 100)} percent`}
-          onChange={event => edit({ ...value, values: { ...value.values, [channel]: event.target.valueAsNumber } })} />
-        <output aria-hidden="true">{Math.round(number * 100)}%</output>
-      </label>
-    }) : <p className={styles.muted}>Map a bone or morph target to enable a control.</p>}
     {(test || saved) && <p role="status" className={styles.muted}>{test ? 'Face preview' : 'Saved face controls'}</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={detailButton} disabled={!test || !canSave} onClick={() => { if (test) onSave(test) }}>Save face rig</button>
       {canSave && <button type="button" className={detailButton}
-        onClick={() => edit({ ...value, values: neutralFaceValues() })}>Neutral</button>}
+        onClick={() => edit({ ...value, values: neutralFaceValues(value) })}>Neutral</button>}
       {test && <button type="button" className={detailButton} onClick={() => { onClear(); setError('') }}>Cancel face preview</button>}
       {saved && <button type="button" className={detailButton} onClick={() => onSave(null)}>Remove face rig</button>}
     </div>

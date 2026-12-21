@@ -1,3 +1,5 @@
+import { bindHelper, removeEndpoint, type HelperId, type InputId, type FaceHelper } from '../../model3d/face/helpers/source'
+import { modelWireTargetPaths } from '../../model3d/wiring/modelWireSource'
 import { emptyScene } from '../../defaults'
 import { makeModel3DContentCommand, resolveModelOwner } from '../../editor/geometryAuthoring/Model3DContentCommand'
 import type { ChronoScene } from '../../types'
@@ -6,14 +8,14 @@ import {
   captureModelCharacterPose,
   type ModelCharacterPose,
 } from '../../model3d/animation/modelCharacterPose'
-import { boundModelFaceChannels } from '../../model3d/animation/modelCharacterPath'
+import { boundModelFaceChannels, modelFaceValuePath } from '../../model3d/animation/modelCharacterPath'
 import { editJoint, type JointEdit } from '../../model3d/animation/jointEditing'
 import { jointPosition, type JointLink } from '../../model3d/animation/jointLink'
 import type { BoxShots } from '../../model3d/animation/boxShots'
 import { withModelContent } from '../../model3d/content/modelContent'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
 import {
-  neutralFaceValues,
+  neutralFaceValues, hasFaceBinding,
   withModelFace,
   type FaceChannel,
   type ModelFaceSettings,
@@ -30,6 +32,9 @@ interface Address {
 }
 type Edit =
   | ({ kind: 'bind_face' } & Omit<ModelFaceSettings, 'values'>)
+  | { kind:'face_input'; id:InputId; control:'slider'|'button'; name:string; value:number }
+  | ({kind:'face_helper'; id:HelperId} & Partial<Pick<FaceHelper,'strength'|'falloff'|'close'|'x'|'y'|'z'>>)
+  | { kind:'remove_face_endpoint'; id:HelperId|InputId }
   | { kind: 'clear_face' }
   | { kind: 'clear_driver' }
   | { kind: 'neutral' }
@@ -150,6 +155,27 @@ export async function editCharacter(
       const content = model.content!,
         current = content.instances[instanceId]
       if (!current || current.frozen) throw Error('Choose an unfrozen character instance.')
+      const driven = modelWireTargetPaths(model)
+      const source = current.face ?? {morphs:{},values:neutralFaceValues()}
+      if (edit.kind==='face_input') {
+        const path = modelFaceValuePath(instanceId,edit.id)
+        if (driven.has(path) || model.animation?.clips.some(c=>c.tracks.some(t=>t.target==='layers.content.'+path)))
+          throw Error('Edit the source of the wired or keyed input.')
+        return withModelFace(model,instanceId,inventory,{...source,
+          inputs:{...current.face?.inputs,[edit.id]:{kind:edit.control,name:edit.name}},
+          values:{...source.values,[edit.id]:edit.value}})
+      }
+      if (edit.kind==='face_helper') {
+        const {kind,id,...fields} = edit
+        const helper = current.face?.helpers?.[id]
+        if (!helper || current.nodes[helper.nodeId]?.frozen) throw Error('Select an existing unlocked helper in Face Rig.')
+        return withModelFace(model,instanceId,inventory,bindHelper(source,id,{...helper,...fields}))
+      }
+      if (edit.kind==='remove_face_endpoint') {
+        if (!Object.hasOwn(source.values,edit.id)) throw Error('Unknown face endpoint.')
+        const changed = removeEndpoint(source,edit.id)
+        return withModelFace(model,instanceId,inventory,hasFaceBinding(changed)?changed:null)
+      }
       if (edit.kind === 'bind_face' || edit.kind === 'clear_face') {
         const { values } = current.face ?? { values: neutralFaceValues() }
         const next = withModelFace(
@@ -161,6 +187,7 @@ export async function editCharacter(
             : {
                 ...(edit.jaw && { jaw: edit.jaw }),
                 ...(edit.eyes && { eyes: edit.eyes }),
+                helpers: current.face?.helpers, inputs: current.face?.inputs,
                 morphs: edit.morphs ?? {},
                 values: { ...neutralFaceValues(), ...values },
               }
@@ -183,7 +210,7 @@ export async function editCharacter(
         next = applyModelCharacterPose(current, { face: edit.values ?? {}, joints: edit.joints ?? {} })
       if (edit.kind === 'neutral') {
         if (!current.face) throw Error('Bind the face before restoring neutral.')
-        next.face = { ...current.face, values: neutralFaceValues() }
+        next.face = { ...current.face, values: neutralFaceValues(current.face) }
       }
       if (edit.kind === 'save_pose') {
         let pose = captureModelCharacterPose(current)
@@ -201,6 +228,12 @@ export async function editCharacter(
         const pose = current.poseLibrary?.find((p) => p.id === edit.poseId)
         if (!pose) throw Error('Choose a saved character pose.')
         next = applyModelCharacterPose(current, pose)
+      }
+      if (current.face && next.face) for (const key of boundModelFaceChannels(current.face)) {
+        if (!driven.has(modelFaceValuePath(instanceId,key))) continue
+        if (edit.kind==='pose' && edit.values?.[key]!==undefined) throw Error('Change the Wire source instead.')
+        if (next.face.values[key]!==current.face.values[key])
+          next.face = {...next.face,values:{...next.face.values,[key]:current.face.values[key]}}
       }
       assertInstanceInventory(next, inventory)
       return { ...model, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }

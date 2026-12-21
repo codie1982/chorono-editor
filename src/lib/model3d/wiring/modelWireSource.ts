@@ -2,7 +2,7 @@ import { dependencyOrder } from '../../core/graph/dependencyOrder'
 import { primitiveChannelPaths } from '../animation/modelPrimitiveChannels'
 import { sceneCameraChannelPaths } from '../animation/modelSceneCameraChannels'
 import { modelTrackPresentation } from '../animation/modelTrackPresentation'
-import { MODEL_POSE_DRIVER_CONTROLS, modelPoseDriverControlPath } from '../animation/modelCharacterPath'
+import { boundModelFaceChannels, modelFaceValuePath, MODEL_POSE_DRIVER_CONTROLS, modelPoseDriverControlPath } from '../animation/modelCharacterPath'
 import { modelContentPaths } from '../content/modelContent'
 import type { ModelParameter } from '../content/types'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
@@ -61,6 +61,8 @@ function modelWirePaths(data: Model3DData): readonly string[] {
     object.kind === 'light' && object.lightType === 'area' ? [object.id] : [],
   ))
   return [
+    ...Object.entries(data.content?.instances ?? {}).flatMap(([id,instance]) =>
+      boundModelFaceChannels(instance.face).map(channel=>modelFaceValuePath(id,channel))),
     ...primitiveChannelPaths(data).filter(path => !/\.(visible|color)$/.test(path)),
     ...modelContentPaths(data.content).filter(path => supportedImportedPath(data, path)),
     ...Object.entries(data.content?.instances ?? {}).flatMap(([id, instance]) => instance.poseDriver
@@ -71,13 +73,15 @@ function modelWirePaths(data: Model3DData): readonly string[] {
 
 /** Numeric Wire endpoints with the same stable ID addresses as the 3D Timeline.
  * The first catalog covers native object transforms and dimensions, imported
- * transforms and camera/punctual-light controls. Color, visibility, mixer-owned
+ * transforms, named face inputs, helper weights, mapped face channels and camera/punctual-light controls. Color, visibility, mixer-owned
  * channels and render-unsupported Area lights are outside this catalog.
  * Units describe authored values, including local glTF node positions. */
 export function modelWireChannels(data: Model3DData): readonly ModelWireChannel[] {
   return modelWirePaths(data).map(path => {
     const { section, label, group, unit } = modelTrackPresentation(data, path)
     const display = section === label || /^model3d\.sceneObjects\./.test(path) ? label : `${section} ${label}`
+    if (section.startsWith('Face ')) return { path, group: group+' · '+section,
+      groupKey:path.split('.').slice(0,4).join('.')+'.'+section,label,unit }
     const groupKey = path.split('.').slice(0, importedTransform.exec(path)?.[2] ? 6 : 4).join('.')
     return { path, group, groupKey, label: display === 'Fov' ? 'Field of view' : display, unit: scalePath.test(path) ? '' : unit }
   })

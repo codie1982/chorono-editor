@@ -31,7 +31,7 @@
 .settings > div > button:nth-child(3) { grid-column:1/-1; }
 .settings p,.settings > label { display:block; margin-top:14px; line-height:1.55; color:var(--muted); }
 .fields { display:grid; gap:9px; border-top:1px solid var(--line); margin-top:14px; padding-top:14px; }
-.fields input:not([type=color]) { padding-right:3.4rem; }
+.fields input:not([type=range]) { padding-right:3.4rem; }
 .fields button:last-child { grid-column:1/-1; }
 .fields input[type=color] { width:56px; height:24px; background:none; }
 .bar p { flex:1; overflow-wrap:anywhere; }
@@ -41,3 +41,7 @@
   .bar { padding:6px; }
   .stage p { padding:5px; }
 }
+
+.name input { display:block; margin-top:5px; width:100%; padding:7px; background:#0d1726; color:#fff; border:1px solid var(--line); border-radius:4px; }
+.fields button { background:#223b5c; border:1px solid var(--line); padding:6px; border-radius:4px; }
+.fields input[type=range] { width:100%; }

@@ -2,7 +2,7 @@
 
 import { faceChannelRange } from '@/lib/model3d/face/modelFaceSource'
 import { MODEL_POSE_DRIVER_CONTROLS, boundModelFaceChannels, modelFaceValuePath, modelPoseDriverControlPath, writeModelCharacterValue } from '@/lib/model3d/animation/modelCharacterPath'
-import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
+import { faceLabel } from '@/lib/model3d/animation/modelTrackPresentation'
 import type { ModelContentInstance } from '@/lib/model3d/content/types'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 import { ModelNumber } from '../ModelNumber'
@@ -23,7 +23,7 @@ export function ModelAnimatedRigControls({ instance, instanceId, model }: {
     {roles.map(role => {
       const path = modelFaceValuePath(instanceId, role)
       const [min, max] = faceChannelRange(role)
-      return <ModelNumber key={role} label={FACE_LABELS[role]} keyPath={path} value={instance.face!.values[role]}
+      return <ModelNumber key={role} label={faceLabel(instance.face,role)} keyPath={path} value={instance.face!.values[role]}
         min={min} max={max} step={.01} resetValue={0} onChange={value => write(path, value)} />
     })}
     {driver && MODEL_POSE_DRIVER_CONTROLS.map(control => {

@@ -92,7 +92,13 @@ export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId
     .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))
   const parameters = characterParameters(model, instanceId, newId).map(([, param]) =>
     [`control_${crypto.randomUUID().replaceAll('-', '')}`, param] as const)
+  const prefix = characterPrefix(instanceId)
+  const remap = (path:string)=>characterPrefix(newId)+path.slice(prefix.length)
+  const copies = (model.wires?.connections ?? []).filter(w=>w.source.startsWith(prefix) && w.target.startsWith(prefix)
+    && (w.source.includes('.face.values.') || w.target.includes('.face.values.'))).map(w=>({...w,
+      id:'wire_'+crypto.randomUUID().replaceAll('-',''),source:remap(w.source),target:remap(w.target)}))
   const next = { ...model,
+    ...(copies.length && model.wires ? {wires:{...model.wires,connections:[...model.wires.connections,...copies]}}:{}),
     content: { ...content, instances: { ...content.instances, [newId]: duplicate },
       parameters: { ...content.parameters, ...Object.fromEntries(parameters) } },
     ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...model.textureSets!.sets, ...copied] } }),

@@ -78,18 +78,30 @@ deformed mesh. Native Skin authoring is a desktop editor workflow.
 
 In 3D Modeling, open **IK / Rig → Pose / Face → Face Rig** and select
 the character. **Match named targets** previews unique, unassigned morphs.
-Review **Face bindings** for ambiguous names. Eyes, Mouth, Brows and Cheeks
-each have independent preview buttons. A test replaces the previous values
-in its own group. Cancel the preview to discard it.
+Review **Face bindings** for ambiguous names and save the mapping.
+Use **+ Add helper** for a connected patch of existing vertices. Drag an
+ellipse, name it, review Weights and choose **Bind helper**. Use Closure to
+bring the two sides together, or zero Closure and use Move X/Y/Z for a
+translation. A native object requires **Save rig project** and reopening its
+evaluated surface. Existing imported models keep the original asset.
 
-In the v0.6.4 development editor, **Select face regions** opens a rest view
-for a selected static or skinned model. Choose the character's left or right
-eye, brow or cheek, or the mouth. Drag an ellipse on the visible surface.
-Orbit, zoom and inspect the side view before **Save face copy**. The copy
-contains separate surface meshes. Existing paint remains underneath. Native
-objects use an evaluated surface snapshot. The original draft is unchanged.
-Open the new project to pose the generated targets. Selection and geometry
-construction require the editor UI. The 64-02 preset is optional.
+Name each control and use **+ Add slider** or **+ Add button**. Each starts
+unconnected. In **Wire Parameters**, select a Face input as source and a
+helper or mapped role as target. Add a wire per eyelid for a shared slider.
+Use multiplier 1 and offset 0 for direct motion, or −1 and 1 to invert.
+A button alternates between 0 and 1. A wired target cannot also own keys.
+Use Apply & return to publish the draft. Keep helpers in the editable
+project since Character Package bake cannot store their vertex motion.
+
+Read inputs, helpers and evaluated values with `get_model3d_character`.
+Use `edit_model3d_character` or `scene.model.editCharacter` with
+`kind:"face_input"`, a stable `input_` ID followed by 32 lowercase hex
+digits, a `name`, `control:"slider"` or `"button"`, and `value` in [0,1].
+Use `face_helper` for an existing picked ID and optional strength, falloff,
+close, x, y, z percentages. Use `remove_face_endpoint` after disconnecting.
+Surface picking is interactive. Read `get_model3d_wires` or
+`scene.model.wires` for the exact paths. Save one model connection per
+`edit_model3d_wire` or `scene.model.editWire` call.
 
 Read the mapped roles with `inspect_model3d_face` or `scene.model.face`.
 The optional roles `browRaise.L`, `browRaise.R`, `cheekPuff.L` and
@@ -98,8 +110,7 @@ The optional roles `browRaise.L`, `browRaise.R`, `cheekPuff.L` and
 owner, instance and revision. Use `bind_face` for explicit node/index pairs
 and `pose` for values. Preserve unrelated assignments and check ownership.
 Map jaw and eye bones or map blink and smile controls to the imported
-mesh's morph targets. Adjust the mapped sliders and choose **Save face
-rig**, then **Apply & return** to publish the change. Neutral previews
+mesh's morph targets. Choose **Save face rig** for changed bindings and drive their values through Wire Parameters. Neutral previews
 zero values. Portable projects, raster output and current-frame GLB
 preserve the saved expression. Web Player Scene rejects this profile.
 With a private clip selected,

@@ -1,3 +1,4 @@
+import { assertHelpers, helperIds, inputIds, type FaceControl, type FaceHelper, type FaceKey, type HelperId, type InputId } from './helpers/source'
 import type { ModelContentInstance, ModelInventory, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
@@ -17,20 +18,23 @@ export interface ModelFaceSettings {
   readonly jaw?: FaceRotation & { readonly nodeId: string }
   readonly eyes?: { readonly leftId?: string; readonly rightId?: string; readonly horizontal: FaceRotation; readonly vertical: FaceRotation }
   readonly morphs: Readonly<Partial<Record<FaceMorphChannel, FaceMorphTarget>>>
-  readonly values: Readonly<Record<FaceChannel, number>>
+  readonly helpers?: Readonly<Partial<Record<HelperId,FaceHelper>>>
+  readonly inputs?: Readonly<Partial<Record<InputId,FaceControl>>>
+  readonly values: Readonly<Record<FaceKey, number>>
 }
 
 /** Per-instance portable facial rig bound to one exact glTF revision. */
 export interface ModelFaceSource extends ModelFaceSettings { readonly version: 1; readonly assetRevision: string }
 
 /** Normalized range of a semantic face role across source and Timeline. */
-export function faceChannelRange(channel: FaceChannel): readonly [number, number] {
+export function faceChannelRange(channel: FaceKey): readonly [number, number] {
   return [channel === 'eyeLookX' || channel === 'eyeLookY' ? -1 : 0, 1]
 }
 
 /** Fresh neutral source values for all controls including optional visemes. */
-export function neutralFaceValues(): Record<FaceChannel, number> {
-  return { jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0, 'viseme.AA':0,'viseme.O':0,'viseme.MBP':0,
+export function neutralFaceValues(face?:ModelFaceSettings): Record<FaceKey, number> {
+  const zeros = Object.fromEntries([...helperIds(face), ...inputIds(face)].map(key=>[key,0]))
+  return { ...zeros, jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0, 'viseme.AA':0,'viseme.O':0,'viseme.MBP':0,
     'browRaise.L':0,'browRaise.R':0,'cheekPuff.L':0,'cheekPuff.R':0 }
 }
 
@@ -46,7 +50,7 @@ export function modelFaceJointIds(face?: ModelFaceSettings): readonly string[] {
 
 /** A partial profile may map any subset, including one eye or one morph. */
 export function hasFaceBinding(face: ModelFaceSettings): boolean {
-  return modelFaceJointIds(face).length > 0 || Object.values(face.morphs).some(Boolean)
+  return !!helperIds(face).length || !!inputIds(face).length || modelFaceJointIds(face).length > 0 || Object.values(face.morphs).some(Boolean)
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -66,10 +70,11 @@ function validRotation(rotation: FaceRotation, max: number): boolean {
 export function assertModelFaceSource(instance: ModelContentInstance): void {
   const face = instance.face
   if (face === undefined) return
-  if (!record(face) || !only(face, ['version', 'assetRevision', 'jaw', 'eyes', 'morphs', 'values'])
+  if (!record(face) || !only(face, ['version', 'assetRevision', 'jaw', 'eyes', 'morphs', 'values', 'inputs', 'helpers'])
     || face.version !== 1 || face.assetRevision !== instance.revision
     || !record(face.morphs) || !only(face.morphs, FACE_MORPH_CHANNELS)
-    || !record(face.values) || !only(face.values, FACE_CHANNELS)) throw new Error('Invalid or stale face rig binding.')
+    || !record(face.values) || !only(face.values, [...FACE_CHANNELS,...helperIds(face),...inputIds(face)])) throw new Error('Invalid or stale face rig binding.')
+  assertHelpers(face)
   for (const channel of FACE_CHANNELS) {
     // Older profiles can omit newly added roles until they bind them.
     if(optionalFaceRole(channel) && !Object.hasOwn(face.values,channel) && !Object.hasOwn(face.morphs,channel))continue
@@ -94,7 +99,7 @@ export function assertModelFaceSource(instance: ModelContentInstance): void {
     if (targets.has(key)) throw new Error('Each face control needs a distinct morph target.')
     targets.add(key)
   }
-  if (!joints.length && !targets.size) throw new Error('Map at least one face control before saving.')
+  if (!hasFaceBinding(face)) throw new Error('Map at least one face control before saving.')
   const ik = instance.rig?.ik
   if (ik && joints.some(id => id === ik.rootId || id === ik.middleId)) throw new Error('That facial joint rotation is owned by the saved IK chain.')
   assertNativeFaceOwnership(face, instance.native?.channels)
@@ -115,6 +120,12 @@ function assertNativeFaceOwnership(face: ModelFaceSettings, channels: NonNullabl
 export function assertModelFaceInventory(instance: ModelContentInstance, inventory: ModelInventory): void {
   const face = instance.face
   if (!face) return
+  for (const id of helperIds(face)) {
+    const h = face.helpers![id]!
+    const mesh = inventory.uvMeshes?.[h.nodeId]?.find(m=>m.id===h.meshId)
+    if (!mesh || mesh.vertexCount !== h.vertexCount || h.triangle >= mesh.triangleCount)
+      throw Error('Face helper topology does not match the selected mesh.')
+  }
   if (face.assetRevision !== inventory.revision || modelFaceJointIds(face).some(id =>
     !inventory.nodes.some(node => node.id === id && node.kind === 'Bone')) ||
     Object.values(face.morphs).some(target => !target || !inventory.nodes.some(node =>
@@ -136,6 +147,13 @@ export function withModelFace(data: Model3DData, instanceId: string, inventory: 
     ? { ...base, face: { ...structuredClone(settings), version: 1, assetRevision: inventory.revision } }
     : base
   assertModelFaceSource(next)
+  for (const id of helperIds(next.face)) {
+    const h = next.face!.helpers![id]!
+    if (instance.nodes[h.nodeId]?.frozen && JSON.stringify(h)!==JSON.stringify(instance.face?.helpers?.[id]))
+      throw Error('Unlock the selected mesh to change its face helper.')
+    if (instance.meshSkins?.[h.nodeId]?.[h.meshId] || instance.meshUvs?.[h.nodeId]?.[h.meshId]?.channels?.some(channel=>Object.keys(channel.corners ?? {}).length))
+      throw Error('Select a surface without an imported Skin override or split UV corners.')
+  }
   assertModelFaceInventory(next, inventory)
   return { ...data, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
 }

@@ -1,3 +1,5 @@
+import { isHelperId, isInputId, type FaceKey } from '../face/helpers/source'
+import type { ModelFaceSettings } from '../face/modelFaceSource'
 import { modelFaceAddress } from './modelCharacterPath'
 import type { FaceChannel } from '../face/modelFaceSource'
 import type { Model3DData } from '../types'
@@ -15,6 +17,13 @@ export const FACE_LABELS: Record<FaceChannel, string> = {
   'browRaise.L':'Raise left brow','browRaise.R':'Raise right brow','cheekPuff.L':'Puff left cheek','cheekPuff.R':'Puff right cheek',
   'viseme.AA':'Viseme AA','viseme.O':'Viseme O','viseme.MBP':'Viseme M/B/P',
   'eyeBlink.L': 'Blink left', 'eyeBlink.R': 'Blink right', 'mouthSmile.L': 'Smile left', 'mouthSmile.R': 'Smile right',
+}
+
+/** A renamed endpoint retains its immutable path. */
+export function faceLabel(face:ModelFaceSettings|undefined,key:FaceKey):string {
+  if (isHelperId(key)) return face?.helpers?.[key]?.name ?? key
+  if (isInputId(key)) return face?.inputs?.[key]?.name ?? key
+  return FACE_LABELS[key]
 }
 
 const axisColors: Record<string, string> = { x: '#f87171', y: '#4ade80', z: '#60a5fa' }
@@ -45,7 +54,8 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
   if (parts[1] === 'content' && parts[2] === 'instances') {
     const instance = data?.content?.instances[parts[3]], name = instance?.name ?? parts[3]
     const face = modelFaceAddress(path)
-    if (face) return finish(name, 'Face controls', FACE_LABELS[face.channel])
+    if (face) return finish(name, isInputId(face.channel) ? 'Face input' : isHelperId(face.channel) ? 'Face helper' : 'Face controls',
+      faceLabel(instance?.face,face.channel))
     if (parts[4] === 'poseDriver') return finish(name, 'Pose driver', parts[5] === 'hold' ? 'Hold weight' : 'Held pose position')
     if (parts[4] === 'jointRotations') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, 'Joint pose', 'Local rotation')
     if (parts[4] === 'nodes') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, title(parts[6]), title(parts.at(-1) ?? ''))

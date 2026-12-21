@@ -1,18 +1,22 @@
-import { DirectionalLight, DoubleSide, Group, HemisphereLight, Mesh, MeshStandardMaterial, MOUSE,
-  OrthographicCamera, Scene, Vector2, WebGLRenderer, type Object3D } from 'three'
+import { BufferGeometry, BufferAttribute, Color, DirectionalLight, HemisphereLight, MOUSE,
+  OrthographicCamera, Scene, Vector2, Vector3, WebGLRenderer, Points, PointsMaterial, type Object3D } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { modelFraming } from '@/lib/model3d/render/modelFraming'
-import { facePatch } from '@/lib/model3d/face/regions/patch'
-import { pickRegion, type FaceRegion, type RegionId } from '@/lib/model3d/face/regions/surface'
+import { pickSurface } from '@/lib/model3d/face/regions/surface'
+import { FaceHelperDeformer } from '@/lib/model3d/face/helpers/FaceHelperDeformer'
+import { surfaceBinding } from '@/lib/model3d/face/helpers/influence'
+import { neutralFaceValues } from '@/lib/model3d/face/modelFaceSource'
+import type { FaceHelper, HelperId } from '@/lib/model3d/face/helpers/source'
 
 /** Render on demand to a private canvas. Borrow the model placement until
  * dispose. All brush geometry, event listeners and WebGL state are local. */
 export function regionViewport(canvas:HTMLCanvasElement,root:Object3D) {
   const {radius,center} = modelFraming(root)
-  const scene = new Scene(), features = new Group()
+  const scene = new Scene(), helper = new FaceHelperDeformer()
+  let dots:Points<BufferGeometry,PointsMaterial>|undefined
   const light = new DirectionalLight(0xfff9ed,2.1)
   light.position.set(-3,5,5)
-  scene.add(root,features,light,new HemisphereLight(0xf4f8ff,0xffe1cc,1.8))
+  scene.add(root,light,new HemisphereLight(0xf4f8ff,0xffe1cc,1.8))
   const camera = new OrthographicCamera(-radius,radius,radius,-radius,radius*.001,radius*20)
   const renderer = new WebGLRenderer({canvas,antialias:true,alpha:true})
   renderer.setPixelRatio(Math.min(2,canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1))
@@ -41,17 +45,17 @@ export function regionViewport(canvas:HTMLCanvasElement,root:Object3D) {
   const observer = new ResizeObserver(resize)
   controls.addEventListener('change',draw)
   const clear = ()=>{
-    for (const child of features.children) if (child instanceof Mesh) {
-      child.geometry.dispose()
-      child.material.dispose()
-    }
-    features.clear()
+    dots?.removeFromParent()
+    dots?.geometry.dispose()
+    dots?.material.dispose()
+    dots = undefined
   }
   const dispose = ()=>{
     observer.disconnect()
     controls.removeEventListener('change',draw)
     controls.dispose()
     clear()
+    helper.dispose()
     scene.clear()
     renderer.dispose()
   }
@@ -59,32 +63,39 @@ export function regionViewport(canvas:HTMLCanvasElement,root:Object3D) {
   return {
     dispose,fit,
     /** Convert CSS-pixel bounds to world-space half axes at current zoom. */
-    pick(id:RegionId,a:Vector2,b:Vector2) {
+    pick(a:Vector2,b:Vector2) {
       const w = canvas.clientWidth, h = canvas.clientHeight
       const center = new Vector2((a.x+b.x)/w-1,1-(a.y+b.y)/h)
       const unit = (camera.top-camera.bottom)/(camera.zoom*h)
       const rx = Math.abs(a.x-b.x)*.5, ry = Math.abs(a.y-b.y)*.5
-      const size = id==='mouth' ? 1.4 : 1
-      const aspect = id.startsWith('brow') ? .23 : id==='mouth' ? .34 : .74
-      const width = rx>3 ? rx : Math.min(w,h)*.052*size
-      return pickRegion(root,camera,center,width*unit,(ry>3?ry:width*aspect)*unit,id)
+      const width = rx>3 ? rx : Math.min(w,h)*.09
+      helper.reset()
+      return surfaceBinding(pickSurface(root,camera,center,width*unit,(ry>3?ry:width*.7)*unit))
     },
-    /** The left button belongs to a brush or Orbit. Right drag always pans. */
-    show(regions:readonly FaceRegion[],active:RegionId|null,test:number,hidden:boolean) {
+    /** Overlay private coloured points, immediately discarded on redraw.
+     * Ray picking sees only the original rest placement. */
+    show(h:FaceHelper|undefined,active:boolean,test:number,weights:boolean) {
       controls.mouseButtons.LEFT = active ? null : MOUSE.ROTATE
       clear()
-      if (!hidden) for (const region of regions) {
-        const eye = region.id.startsWith('eye')
-        const mesh = new Mesh(facePatch(region),new MeshStandardMaterial({
-          vertexColors:true,side:DoubleSide,roughness:eye ? .29 : .73,
-        }))
-        mesh.matrixAutoUpdate = false
-        mesh.matrix.copy(region.bindToWorld)
-        const weights = mesh.morphTargetInfluences!
-        if (region.id===active) weights[region.id==='mouth'?2:0] = test/100
-        features.add(mesh)
+      const id:HelperId = 'helper_00000000000000000000000000000000'
+      const result = helper.apply(root,h ? {helpers:{[id]:h},morphs:{},values:{...neutralFaceValues(),[id]:test/100}} : undefined,true)
+      if (result && weights) {
+        const {mesh,field} = result
+        const positions = new Float32Array(field.indices.length*3), colors = new Float32Array(positions.length)
+        const point = new Vector3(), color = new Color()
+        field.indices.forEach((i,j)=>{
+          mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).toArray(positions,j*3)
+          color.setHSL(.62*(1-field.weights[j]),.95,.54).toArray(colors,j*3)
+        })
+        const geometry = new BufferGeometry()
+        geometry.setAttribute('position',new BufferAttribute(positions,3))
+        geometry.setAttribute('color',new BufferAttribute(colors,3))
+        dots = new Points(geometry,new PointsMaterial({vertexColors:true,size:4,sizeAttenuation:false,depthTest:false,transparent:true}))
+        dots.renderOrder = 10
+        scene.add(dots)
       }
       draw()
+      return result?.field.indices.length ?? 0
     },
   }
 }
