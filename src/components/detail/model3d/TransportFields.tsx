@@ -15,6 +15,7 @@ export function TransportFields({ settings, selection, onChange }: {
   const t = settings.transport
   const patch = (change: Partial<TransportSettings>) => {
     const transport = { ...defaultTransport, ...t, ...change }
+    if (!transport.adaptive || transport.glossyMinSamples === undefined) delete transport.glossyMinSamples
     if (!transport.contact) delete transport.contact
     onChange({ ...settings, transport })
   }
@@ -41,7 +42,16 @@ export function TransportFields({ settings, selection, onChange }: {
           onChange={e => patch({ sobol: e.target.checked })}/>Owen-scrambled Sobol</label>
         <label className={styles.check}><input type="checkbox" checked={!!t.adaptive}
           onChange={e => patch({ adaptive: e.target.checked })}/>Adaptive sampling</label>
-        {t.adaptive && <p className={styles.hint}>Four pilot rays per pixel. Noisy pixels use up to four times the selected camera samples.</p>}
+        {t.adaptive && <>
+          <p className={styles.hint}>Four pilot rays per pixel. Noisy pixels use up to four times the camera samples before any glossy minimum.</p>
+          <label className={styles.check}><input type="checkbox" checked={t.glossyMinSamples !== undefined}
+            onChange={e => patch({ glossyMinSamples: e.target.checked ? 1024 : undefined })}/>Extra samples for glossy surfaces</label>
+          {t.glossyMinSamples !== undefined && <>
+            <ModelNumber label="Glossy minimum" min={1} max={4096} integer step={1} resetValue={1024}
+              value={t.glossyMinSamples} onChange={glossyMinSamples => patch({ glossyMinSamples })}/>
+            <p className={styles.hint}>Applies at roughness ≤ 0.2. Can exceed the fourfold limit and substantially increase render time.</p>
+          </>}
+        </>}
         <label className={styles.check}><input type="checkbox" checked={t.denoise > 0}
           onChange={e => patch({ denoise: e.target.checked ? .8 : 0 })}/>Full-frame denoise · OIDN</label>
         {t.denoise > 0 && <>

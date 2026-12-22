@@ -15,7 +15,8 @@ async function transportCapabilities(runtime) {
     return null
   }
   if (caps?.version !== 2 || caps.rectangle !== 'mis' || caps.sequence !== 'owen-sobol-v1' || caps.adaptive !== 'pilot-v1') return null
-  return { version:2, oidn: caps.oidn === '2.5.0' }
+  return { version:2, oidn: caps.oidn === '2.5.0',
+    ...(caps.glossyMinSamples === 4096 && { glossyMinSamples:4096 }) }
 }
 
 /** Repeat at admission in case a queued request came from an older host. */
@@ -24,6 +25,10 @@ async function checkTransport(runtime, profile) {
   const caps = await transportCapabilities(runtime)
   if (!caps)
     throw Error('The local renderer does not support the requested transport sampling.')
+  if (profile.glossyMinSamples !== undefined &&
+      (!profile.adaptive || !Number.isInteger(profile.glossyMinSamples) || profile.glossyMinSamples < 1 ||
+       profile.glossyMinSamples > (caps.glossyMinSamples ?? 0)))
+    throw Error('The requested glossy minimum needs adaptive sampling and a compatible local renderer.')
   if (profile.denoise > 0 && !caps.oidn)
     throw Error('Full-frame denoise requires a local OIDN 2.5.0 CPU build.')
 }
@@ -34,6 +39,7 @@ async function prepareTransport(root,scene,t,environment,bytes,signal) {
   const profile = {
     environment, bytes:bytes ?? null, maxBounces:t.maxBounces, lobes:'diffuseGlossy',
     environmentSamples:t.environmentSamples, lightSamples:t.lightSamples, rectangle:'mis',
+    ...(t.glossyMinSamples !== undefined && {glossyMinSamples:t.glossyMinSamples}),
     ...(t.adaptive && {adaptive:'pilot-v1'}),
     ...(t.sobol && {sequence:'owen-sobol-v1'}),
     ...(t.denoise > 0 && {denoise:{method:'oidnRT',strength:t.denoise,guides:t.guides}}),
@@ -59,6 +65,7 @@ function verifyTransport(quality,profile) {
   const e = profile.environment
   if (quality.integratorVersion !== 'pbr-transport-v2' || t?.version !== 2 || t.lobes !== profile.lobes ||
       t.maxBounces !== profile.maxBounces || t.sampling?.environmentSamples !== profile.environmentSamples ||
+      t.sampling.glossyMinSamples !== profile.glossyMinSamples ||
       t.sampling.adaptive !== profile.adaptive || t.sampling.rectangle !== profile.rectangle || t.sampling.sequence !== profile.sequence ||
       quality.lightSamples !== profile.lightSamples || t.world?.hdrHash !== e.hdrHash ||
       t.world.rotationDegrees !== e.rotationDegrees%360 || t.world.strength !== e.strength || t.world.visible !== e.visible ||

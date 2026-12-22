@@ -4,6 +4,7 @@ import { editorAnalytics } from '@/lib/editor/analytics'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { desktopRender, type DesktopRenderer, type DesktopRenderJob, type RenderScope } from '@/components/desktop/desktopRender'
+import { transportSupportError, type TransportCapabilities } from '@/lib/model3d/renderSettings/transport'
 import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import type { ModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
@@ -68,7 +69,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
 }) {
   const env = environment ?? defaultModelEnvironment()
   const [folderKey, sceneId] = source.scope
-  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string; transport?: {version:2;oidn:boolean} | null}>()
+  const [capacity, setCapacity] = useState<{maxOutputBytes: number; pressure: string; transport?: TransportCapabilities | null}>()
   useEffect(() => {
     let active = true
     const update = async () => {
@@ -152,9 +153,7 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
     : passes.some(pass => !available.includes(pass)) ? 'Check Render Layers. Data requires CPU. Specular and Reflection require PBR. Visible Mask requires a selected model in the full scene.'
     : estimatedFrameBytes(settings.width * settings.height, count, settings.device === 'cpu', passes, settings.toonFinish?.compactBeauty) > (capacity?.maxOutputBytes ?? MAX_OUTPUT_BYTES)
       ? 'Estimated frame data exceeds the storage budget. Free space or reduce the range, channels or resolution.' : ''
-  const qualityError = !settings.transport || !capacity ? '' : !capacity.transport
-    ? 'This local renderer lacks Transport v2. Update the runtime or turn off HDRI + Specular GI.'
-    : settings.transport.denoise > 0 && !capacity.transport.oidn ? 'Full-frame denoise requires an OIDN build. Turn it off or update the runtime.' : ''
+  const qualityError = capacity ? transportSupportError(settings.transport, capacity.transport) : ''
   const renderBlocker = blocker || qualityError || scopeError || passError || (cameraSequence ? sequencePlan.error : cameraError || rangeError)
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 

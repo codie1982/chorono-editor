@@ -18,7 +18,7 @@ it.runIf(!!process.env.CHORONO_TEST_TRANSPORT)('delivers transport v2 through th
   const { checkTransport } = require(resolve('packages/desktop/render/transport.cjs'))
   const { readPlane } = require(resolve('packages/desktop/render/dataPlanes.cjs'))
   const settings = { ...defaultModelRenderSettings(), width:64, height:64, samples:8, threads:2, renderer:'cpu-embree',
-    device:'cpu', transport:{ ...defaultTransport, denoise:.8, sobol:true, adaptive:true,
+    device:'cpu', transport:{ ...defaultTransport, denoise:.8, sobol:true, adaptive:true, glossyMinSamples:64,
       contact:{instanceId:"primary",nodeId:"n0",slotId:"p0",strength:.5} } }
   await checkTransport(runtime, settings.transport)
   const hdr = Buffer.concat([Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n'),
@@ -35,6 +35,7 @@ it.runIf(!!process.env.CHORONO_TEST_TRANSPORT)('delivers transport v2 through th
   scene.nodes[0].extras = {choronoRenderInstance:'primary',choronoMaterialSlots:{ownerId:'n0',slots:[{id:'p0'}]}}
   scene.textures=[{source:0}]
   scene.images=[{bufferView:2,mimeType:'image/png'}]
+  scene.materials[0].pbrMetallicRoughness = {metallicFactor:0, roughnessFactor:.12}
   scene.materials[0].occlusionTexture={index:0,strength:.5}
   scene.buffers = [{ byteLength:binary.length }]
   scene.cameras = [{type:'perspective',perspective:{yfov:Math.PI/4,znear:.01,zfar:100}}]

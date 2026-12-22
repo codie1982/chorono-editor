@@ -24,11 +24,13 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     expect(await app.call('run_script',{code:'scene.render.list()',dryRun:true})).toMatchObject({pendingRender:{name:'list_model3d_render_jobs'}})
     const input = { layerId: 'box', cameraId: 'cameraB', timeMs: 0, background: 'transparent',
       passes: ['beauty','alpha','mask'], target: { mode: 'only', instanceId: 'primary' } }
-    const transport = {...defaultTransport,denoise:.8,adaptive:true}
+    const transport = {...defaultTransport,denoise:.8,adaptive:true,glossyMinSamples:1024}
     const quality = {...input,settings:{...defaultModelRenderSettings(),device:'cpu',transport},
       passes:['beauty','directG','indirectD','denoiseDelta','rawBeauty','sampleAO'],checkOnly:true}
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/Transport v2/)
-    const budget = {maxOutputBytes:4*1024**3,maxSourceBytes:2*1024**3,pressure:'normal',transport:{version:2,oidn:true}}
+    const budget = {maxOutputBytes:4*1024**3,maxSourceBytes:2*1024**3,pressure:'normal',transport:{version:2,oidn:true,glossyMinSamples:4096}}
+    capacity.mockResolvedValueOnce({...budget,transport:{version:2,oidn:true}})
+    await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/glossy sample minimum/)
     const withoutFilter = {...budget,transport:{...budget.transport,oidn:false}}
     capacity.mockResolvedValueOnce(withoutFilter)
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/OIDN/)

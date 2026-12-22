@@ -63,6 +63,7 @@ import { preparationStatus } from './model3d/renderUpload'
 import { renderOptions } from './model3d/renderSchema'
 import { desktopStill, submitDesktopRender, lookupDesktopRender, desktopRenderStatus, type DesktopRenderHost } from './model3d/desktopRender'
 import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
+import {transportSupportError} from '../model3d/renderSettings/transport'
 import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
 import { startMCPDynamicMeshBake, controlMCPDynamicMeshBake, isMCPDynamicMeshBake } from './bake/MCPDynamicMeshBake'
@@ -530,8 +531,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const capacity = await host.render.api.capacity?.(host.render.projectKey, args.layerId)
         if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch)
           throw new Error('Scene changed during capacity check. Read the scene and retry.')
-        if (settings.transport && !capacity?.transport) throw Error('Local renderer lacks Transport v2.')
-        if (settings.transport?.denoise > 0 && !capacity?.transport?.oidn) throw Error('Full-frame denoise requires OIDN.')
+        const transportError = transportSupportError(settings.transport, capacity?.transport)
+        if (transportError) throw Error(transportError)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs, capacity?.maxOutputBytes)
         if (args.checkOnly) return { checkOnly: true, capacity, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
           supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi, !!settings.transport)

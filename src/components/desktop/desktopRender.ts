@@ -1,3 +1,4 @@
+import type { TransportCapabilities } from '@/lib/model3d/renderSettings/transport'
 import type { DesktopMovieFile } from '@/lib/export/render/DesktopMovieFile'
 import type { DesktopFrameStream } from '@/lib/export/render/DesktopFrameStream'
 import type { ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
@@ -74,7 +75,7 @@ interface DesktopRenderApi extends Partial<DesktopFrameStream>, Partial<Omit<Des
   formats(): Promise<string[]>
   exportScene(...args: [...RenderScope, Uint8Array, string, string]): Promise<{ name: string; warnings: string[] } | null>
   pickHdr(...scope: RenderScope): Promise<{ hash: string; name: string } | null>
-  capacity?(...args: RenderScope): Promise<{ maxOutputBytes: number; maxSourceBytes: number; pressure: string; transport?: {version:2;oidn:boolean} | null }>
+  capacity?(...args: RenderScope): Promise<{ maxOutputBytes: number; maxSourceBytes: number; pressure: string; transport?: TransportCapabilities | null }>
   begin(...args: [...RenderScope, DesktopRenderRequest & { restoreJobId?: string }]): Promise<string>
   put(...args: [...RenderScope, string, number, Uint8Array]): Promise<void>
   submit(...args: [...RenderScope, string]): Promise<void>
