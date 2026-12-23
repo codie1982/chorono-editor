@@ -501,6 +501,7 @@ export class ModelComposition {
     }
     const guides = instance.rigGuides
     return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status,
+      limitedEyes: instance.pose.getLimitedEyes(),
       poseDriverMeasurement: instance.pose.getPoseDriverMeasurement() }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in

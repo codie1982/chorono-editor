@@ -199,7 +199,7 @@ kodlayın. Image Sequence ve mevcut 3D çıktı sırası bağımsızdır.
 `DesktopMovieFile.ts` aynı `OutputScope` içinde, başlangıcı dahil ve bitişi
 hariç milisaniye aralığını örnekler. `SequenceFrameBuffer` her teslim için
 onay bekler. `movieFile.cjs` yalnız yerel seçicinin hedefini veya MCP exports
-dizinini kullanır. Ayarlarda 32–4096 çift boyut, 1–120 fps ve en çok 600 saniye
+dizinini kullanır. Ayarlarda 32–4096 çift boyut, 1–120 fps ve en çok 720 saniye
 desteklenir. Ses 10 saniyelik stereo PCM parçaları halinde kaydedilir.
 Kayıtlı PNG ve zaman bilgileri SHA-256 ile kontrol edilir. Adresi değişebilen
 dış kaynaklar yeniden hesaplanır. Kodlayıcı ve doğrulama tamamlanana kadar

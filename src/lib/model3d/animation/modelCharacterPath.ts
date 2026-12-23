@@ -40,6 +40,7 @@ export function modelRenderPropertyParts(path: string): string[] {
 export function boundModelFaceChannels(face?: ModelFaceSettings): readonly FaceKey[] {
   if (!face) return []
   return [...inputIds(face), ...helperIds(face), ...FACE_CHANNELS.filter(channel => {
+    if (channel === 'eyeFocus') return !!face.eyes?.focus
     if (channel === 'jawOpen') return !!face.jaw
     if (channel === 'eyeLookX' || channel === 'eyeLookY') return !!(face.eyes?.leftId || face.eyes?.rightId)
     return !!face.morphs[channel]

@@ -55,7 +55,7 @@ export function ModelFaceGeometry({readSource,disabled,host}:{
   }
   const bind = (helper:FaceHelper)=>{
     const id:HelperId = dialog?.id ?? `helper_${crypto.randomUUID().replaceAll('-','')}`
-    host!.save(bindHelper(face,id,helper))
+    host!.save(bindHelper(face,id,{...helper,jawRange:face.helpers?.[id]?.jawRange}))
   }
   return <section className={styles.section} aria-label="Face helpers">
     <h3>Surface helpers</h3>
@@ -95,11 +95,26 @@ export function FaceInputs({instanceId,model,wires,face,save,disabled,edit}:Host
   const hint = targets.find(k=>k===target) ?? targets[0]
   const valid = !!name.trim() && !sources.some(k=>face.inputs![k]!.name===name.trim()) && sources.length<64
   return <fieldset className={rig.tools} disabled={disabled}>
-    {helperIds(face).map(id=><div className={rig.previewBar} key={id}>
+    {helperIds(face).map(id=>{
+      const helper = face.helpers![id]!
+      const gate = helper.jawRange
+      const setRange = (jawRange:FaceHelper['jawRange'])=>save(bindHelper(face,id,{...helper,jawRange}))
+      return <div className={rig.vectors} key={id}>
+      <div className={rig.previewBar}>
       <button className={detailButton} type="button" onClick={()=>edit(id)}>{face.helpers![id]!.name} · Edit</button>
       <output>{Math.round(face.values[id]*100)}%</output>
       <button type="button" disabled={linked(id)} title="Disconnect wires and keys before removing" aria-label={'Remove '+face.helpers![id]!.name} onClick={()=>remove(id)}>Remove</button>
-    </div>)}
+      </div>
+      {face.jaw && <label><input type="checkbox" checked={!!gate}
+        onChange={e=>setRange(e.target.checked ? {start:0,end:Math.max(1,Math.abs(face.jaw!.degrees))} : undefined)}/>
+        Jaw corrective</label>}
+      {gate && <>
+        <ModelNumber label="Start" unit="°" value={gate.start} min={0} max={gate.end-.01} step={.1} resetValue={0}
+          onChange={start=>setRange({...gate,start})}/>
+        <ModelNumber label="Full" unit="°" value={gate.end} min={gate.start+.01} max={90} step={.1}
+          onChange={end=>setRange({...gate,end})}/>
+      </>}
+    </div>})}
     <h3>Controls</h3>
     <label className={styles.field}>Control name
       <input className={rig.controlName} maxLength={60} value={name} placeholder="New control" onChange={e=>setName(e.target.value)}/>

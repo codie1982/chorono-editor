@@ -35,6 +35,7 @@ export class ModelPose {
   private readonly mixer: AnimationMixer
   private reservation: ResourceReservation
   private disposed = false
+  private limitedEyes: readonly string[] = []
   private poseDriverMeasurement?: ModelPoseDriverMeasurement
   private readonly baselines: Map<string, ModelPreparedSource['inventory']['nodes'][number]>
   readonly radius: number
@@ -77,6 +78,8 @@ export class ModelPose {
   /** Borrow a node for the adjacent Three composition's synchronous geometric
    * queries. Never pass this native handle into application/UI/source data. */
   getNode(id: string): Object3D | undefined { return this.nodes.get(id) }
+  /** Read only the IDs of eyes unable to reach the last sampled target. */
+  getLimitedEyes(): readonly string[] { return this.limitedEyes }
   /** Return the most recent evaluated driver readout without exposing native
    * pose handles. Reset, baked playback and invalid measurements clear it. */
   getPoseDriverMeasurement(): ModelPoseDriverMeasurement | undefined { return this.poseDriverMeasurement }
@@ -150,7 +153,7 @@ export class ModelPose {
     const test = inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision
       ? preview : undefined
     const face = test?.face ?? instance?.face
-    if (face) applyModelFace(face, id => this.getNode(id))
+    if (face) this.limitedEyes = applyModelFace(face, id => this.getNode(id))
     this.helpers.apply(this.root,face)
     const nodeFor = (id: string) => this.getNode(id)
     const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
@@ -193,6 +196,7 @@ export class ModelPose {
   /** Reset owned nodes and unbind the previous frame's native mixer action. */
   private resetSample(): void {
     if (this.disposed) throw new Error('Expired 3D pose.')
+    this.limitedEyes = []
     this.poseDriverMeasurement = undefined
     this.mixer.stopAllAction()
     for (const r of this.rest) {

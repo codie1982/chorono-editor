@@ -5,6 +5,7 @@ import { useState } from 'react'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
 import { FACE_MORPH_CHANNELS, hasFaceBinding, neutralFaceValues,
   type FaceAxis, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
+import { FaceLookPad } from './FaceLookPad'
 import { ModelFaceTools } from './ModelFaceTools'
 import { ModelNumber } from '../ModelNumber'
 import { detailButton } from '../../DetailWorkspaceShell'
@@ -29,6 +30,7 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     nodeId: node.id, index, label: `${node.name} · ${name}`,
   })))
   const eyes = value.eyes ?? { horizontal: defaultHorizontal, vertical: defaultVertical }
+  const focus = eyes.focus
   const canSave = hasFaceBinding(value)
   /** Report binding validation locally and keep the prior preview if refused. */
   const edit = (next: ModelFaceSettings) => {
@@ -62,6 +64,19 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
               onChange={horizontal => edit({ ...value, eyes: { ...eyes, horizontal } })} />
             <RotationInputs label="Vertical look" value={eyes.vertical} max={60} unavailable={eyes.horizontal.axis}
               onChange={vertical => edit({ ...value, eyes: { ...eyes, vertical } })} />
+            {eyes.leftId && eyes.rightId && <BoneSelect label="Near focus target" value={focus?.nodeId}
+              nodes={nodes.filter(n=>n.id!==eyes.leftId && n.id!==eyes.rightId)}
+              onChange={nodeId=>edit({...value,eyes:{...eyes,focus:nodeId ? {nodeId,forward:focus?.forward ?? -1,
+                offset:focus?.offset ?? {x:0,y:0,z:0}} : undefined},values:{...value.values,eyeFocus:0}})}/>}
+            {focus && <>
+              <label><input type="checkbox" checked={focus.forward===-1} onChange={e=>edit({...value,
+                eyes:{...eyes,focus:{...focus,forward:e.target.checked ? -1 : 1}}})}/> Reverse forward axis</label>
+              {axisOptions.map(axis=><ModelNumber key={axis} label={'Target '+axis} unit="local" min={-1e6} max={1e6}
+                step={.001} resetValue={0} value={focus.offset[axis]}
+                onChange={v=>edit({...value,eyes:{...eyes,focus:{...focus,offset:{...focus.offset,[axis]:v}}}})}/>)}
+              <ModelNumber label="Near focus" value={value.values.eyeFocus} step={.01} min={0} max={1} resetValue={0}
+                onChange={eyeFocus=>edit({...value,values:{...value.values,eyeFocus}})}/>
+            </>}
           </>}
         </>}
         {!!morphChoices.length && FACE_MORPH_CHANNELS.map(channel => {
@@ -78,6 +93,8 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
         })}
       </div>
     </details>
+    {(eyes.leftId || eyes.rightId) && <FaceLookPad face={value} preview={edit} commit={onSave}
+      cancel={original=>original===saved ? onClear() : edit(original)}/>}
     <ModelFaceTools nodes={nodes} face={value} edit={edit} />
     {error && <p role="alert" className={rigStyles.faceError}>{error}</p>}
     {(test || saved) && <p role="status" className={styles.muted}>{test ? 'Face preview' : 'Saved face controls'}</p>}

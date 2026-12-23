@@ -3,7 +3,7 @@ import type { ModelContentInstance, ModelInventory } from '../content/types'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import { FACE_CHANNELS, faceChannelRange, modelFaceJointIds } from '../face/modelFaceSource'
 import { IDENTITY_QUATERNION, isUnitQuaternion, multiplyUnitRotations, xyzDegreeRotation, type UnitQuaternion } from '../../geometry/UnitQuaternion'
-import { boundModelFaceChannels } from './modelCharacterPath'
+import { boundModelFaceChannels, modelFaceValuePath } from './modelCharacterPath'
 
 export const MAX_CHARACTER_POSES = 32
 
@@ -85,6 +85,29 @@ export function captureModelCharacterPose(instance: ModelContentInstance, previe
   const values: Partial<Record<FaceKey, number>> = {}
   for (const channel of boundModelFaceChannels(face)) values[channel] = (test ?? face)!.values[channel]
   return { joints, face: values }
+}
+
+/** Select a nonempty set of bound, writable face controls and blend them
+ * against the evaluated pose. A mask always excludes body rotations. Reject
+ * the entire edit on missing controls, duplicates or Wire-owned targets.
+ * The returned sparse pose leaves every unselected channel untouched. */
+export function maskedFacePose(instance: ModelContentInstance, pose: ModelCharacterPose,
+  mask: readonly FaceKey[], weight: number, driven: ReadonlySet<string>, instanceId: string): ModelCharacterPose {
+  if (!Number.isFinite(weight) || weight < 0 || weight > 1 || !mask.length || new Set(mask).size !== mask.length)
+    throw Error('Choose distinct face controls and a weight between 0 and 1.')
+  const bound = new Set(boundModelFaceChannels(instance.face))
+  const face: Partial<Record<FaceKey, number>> = {}
+  for (const role of mask) {
+    const target = pose.face[role]
+    const base = instance.face?.values[role]
+    if (!bound.has(role) || target === undefined || base === undefined)
+      throw Error('Bind every selected face role and include it in the pose.')
+    if (driven.has(modelFaceValuePath(instanceId, role))) throw Error('Choose the Wire source instead of its driven face target.')
+    const [min,max] = faceChannelRange(role)
+    if (!Number.isFinite(target) || target < min || target > max) throw Error('Invalid face pose value.')
+    face[role] = weight === 1 ? target : base + weight * (target - base)
+  }
+  return { face, joints: {} }
 }
 
 /** Merge one pose onto the current live binding. Existing controls outside

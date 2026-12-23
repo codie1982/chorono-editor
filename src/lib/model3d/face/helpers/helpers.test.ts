@@ -28,6 +28,24 @@ const inventory:ModelInventory = { revision:'0'.repeat(64),nodes:[],clips:[],mat
 const path = (key:typeof id|typeof slider|typeof button)=>modelFaceValuePath('primary',key)
 const wire = {id:'bind',source:path(slider),target:path(id),multiplier:1,offset:0,enabled:true}
 
+it('gates a sparse 2 mm local field by jaw angle without accumulating or editing the base',()=>{
+  const base = new BufferGeometry()
+  base.setAttribute('position',new Float32BufferAttribute([0,0,0, .5,0,0, 0,.5,0],3))
+  base.computeVertexNormals()
+  const mesh = new Mesh(base)
+  mesh.userData.choronoMaterialSlots = {ownerId:'n0',meshId:'g0'}
+  const deformer = new FaceHelperDeformer()
+  const gated = bindHelper({...face,jaw:{nodeId:'n1',axis:'x',degrees:-40}},id,
+    {...h,vertexCount:3,x:.2,close:0,jawRange:{start:10,end:30}})
+  for (const [degrees,mm] of [[0,0],[10,0],[20,.8],[30,1.6],[40,1.6],[20,.8],[0,0]]) {
+    deformer.apply(mesh,{...gated,values:{...gated.values,[id]:.8,jawOpen:degrees/40}})
+    expect(mesh.geometry.attributes.position.getX(0)*1000).toBeCloseTo(mm,6)
+    expect(base.attributes.position.getX(0)).toBe(0)
+  }
+  deformer.dispose()
+  base.dispose()
+})
+
 it('closes the picked surface continuously, rejecting a nearby disconnected island and preserving the shared mesh',()=>{
   const base = new BufferGeometry()
   base.setAttribute('position',new Float32BufferAttribute([0,.5,0, 0,-.5,0, .5,0,0, 0,.5,.01, 0,-.5,.01, .5,0,.01],3))

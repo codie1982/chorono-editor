@@ -43,6 +43,12 @@ const target = {
     index: { type: 'integer', minimum: 0, maximum: 4095, description: 'Zero-based target index.' },
   },
 }
+const faceMask = {
+  type: 'array', minItems: 1, maxItems: 128, uniqueItems: true,
+  items: { anyOf: [{enum:[...FACE_CHANNELS]}, {type:'string',pattern:'^(input|helper)_[a-f0-9]{32}$'}],
+    description:'Bound face role or stable user input/helper ID.' },
+  description: 'Face-only selection. Choose the source of a Wire connection.',
+}
 const values = {
   type: 'object',
   description: 'Bound normalized roles only. Omitted controls remain unchanged.',
@@ -136,7 +142,11 @@ export const characterTools = [
                 description: 'One or two eye bones.',
                 additionalProperties: false,
                 required: ['horizontal', 'vertical'],
-                properties: { leftId: node, rightId: node, horizontal: axis, vertical: axis },
+                properties: { leftId: node, rightId: node, horizontal: axis, vertical: axis,
+                  focus: { type:'object', additionalProperties:false, description:'Optional shared near target. Key eyeFocus for convergence.',
+                    properties:{nodeId:node,offset:{...xyz,description:'Anchor-local offset in asset units.'},
+                      forward:{enum:[1,-1],description:'Sign of horizontal axis crossed with vertical axis.'}},
+                    required:['nodeId','offset','forward'] } },
               },
               morphs: {
                 type: 'object',
@@ -154,6 +164,10 @@ export const characterTools = [
           }),
           op('face_helper', {
             id: { ...id, pattern: '^helper_[a-f0-9]{32}$', description:'Existing helper picked on the surface in Face Rig.' },
+            jawRange: { description:'Gate this helper by absolute local jaw angle, or clear with null.', anyOf:[
+              {type:'null'}, {type:'object',additionalProperties:false,required:['start','end'],
+                properties:{start:{...number,minimum:0,maximum:90,description:'Zero contribution in degrees.'},
+                  end:{...number,minimum:0,maximum:90,description:'Full contribution in degrees, above start.'}}}]},
             strength: { ...number, minimum:1,maximum:100,description:'Peak weight in percent.' },
             falloff: { ...number, minimum:1,maximum:100,description:'Soft edge in percent.' },
             close: { ...number, minimum:-100,maximum:100,description:'Signed closure in percent.' },
@@ -167,17 +181,11 @@ export const characterTools = [
             'save_pose',
             {
               name: { ...id, maxLength: 60, description: 'New named pose.' },
-              mask: {
-                type: 'array',
-                items: { enum: [...FACE_CHANNELS], description: 'Bound control.' },
-                uniqueItems: true,
-                minItems: 1,
-                description: 'Optional face-only selection.',
-              },
+              mask: faceMask,
             },
             ['name']
           ),
-          op('apply_pose', { poseId: id }),
+          op('apply_pose', { poseId: id, mask: faceMask, weight: { ...unit, description:'Blend with the current values of the selected mask.' } }, ['poseId']),
           op('driver', {
             measurement,
             hold: unit,

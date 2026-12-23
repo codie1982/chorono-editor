@@ -95,6 +95,7 @@ export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: 
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
 export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus
   /** Solved angle in degrees and the normalized response after Hold. */
+  limitedEyes?: readonly string[]
   poseDriverMeasurement?: { angleDegrees: number; position: number } }
 /** Detached imported node position and parent basis at one sampled time. The
  * matrix is column-major from glTF parent-local units to scene-world space. */

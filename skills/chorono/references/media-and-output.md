@@ -103,6 +103,50 @@ Surface picking is interactive. Read `get_model3d_wires` or
 `scene.model.wires` for the exact paths. Save one model connection per
 `edit_model3d_wire` or `scene.model.editWire` call.
 
+### Face masks, gaze and speech notes
+
+In **Pose library**, select a face mask before saving or applying a partial pose.
+Choosing no mask includes all stored channels. A stale mask disables application
+until the selection is cleared or updated. Use `save_pose` with `mask` and
+`apply_pose` with `poseId`, `mask` and optional `weight` in [0,1]. Each entry is
+a bound role or exact input/helper ID. Select the Wire source. Joint offsets
+and unselected face keys are preserved. A target driven by a Wire is rejected.
+
+On **Face bindings**, bind both eyes and choose a separate **Near focus target**.
+For `bind_face`, keep all existing bindings and add `eyes.focus` with
+`nodeId`, local XYZ `offset` in asset units and `forward` equal to 1 or −1.
+The forward axis is that sign times the horizontal axis crossed with the
+vertical axis. A horizontal Y and vertical X pair uses −1 to look along +Z.
+Animate or wire `eyeFocus` from manual look (0) to shared target (1).
+**Look XY** previews manual channels. Release applies one edit and Escape
+cancels. Driven or keyed fields retain their source. Check the viewport for
+clamped eyes. The target uses the sampled hierarchy before the IK pass.
+
+For a jaw-dependent field, use `face_helper` with `jawRange:{start:10,end:30}`
+in degrees, or `null` to remove the gate. Bind the jaw first. The evaluated
+helper weight is multiplied by a linear ramp over the absolute jaw offset
+before skinning. The original mesh and authored weight remain unchanged.
+
+To time a saved pose manually, add single-letter `note` markers to a private
+clip. Use the **Speech notes** selector with a saved pose and face mask, or
+call `edit_model3d_animation` with this edit. QuickJS uses the same edit
+through `scene.model.editAnimation`. Substitute real IDs from the document.
+
+```json
+{
+  "operation": "speech_notes", "clipId": "dialogue", "instanceId": "primary",
+  "poseId": "<saved pose ID>", "letter": "M",
+  "mask": ["jawOpen", "viseme.MBP"], "weight": 1
+}
+```
+
+The groups are M/B/P, A/E, O/Ö/U/Ü, I/ı, İ/i and a dash for rest. The
+operation samples the original clip at each note, blends the saved pose on
+the mask and writes up to 250 matching times in one edit. Any existing key
+in the mask protects its entire cue. If no writable notes remain, the
+command reports an error. Labels and calibration belong to the artist.
+No transcription, speech generation or external service runs in the editor.
+
 Read the mapped roles with `inspect_model3d_face` or `scene.model.face`.
 The optional roles `browRaise.L`, `browRaise.R`, `cheekPuff.L` and
 `cheekPuff.R` use the normalized range 0–1. For existing targets, use
@@ -287,7 +331,7 @@ allocation-free plan. Remove both flags to save a verified movie in exports.
 incorrect image pass `repairFromFrame` (one-based) on a saved delivery.
 `direct` streams one RGBA frame at a time without recovery PNGs. An
 interruption requires encoding the range again. File delivery accepts up to
-600 seconds, 120 fps and even dimensions from 32 through 4096. It returns
+720 seconds (86,400 frames at 120 fps), 120 fps and even dimensions from 32 through 4096. It returns
 file metadata without inline video data. Use a client timeout appropriate for
 the scene. Sample times include encoder startup, overlap in direct mode and
 exclude new 3D source renders. Estimates are approximate. Neither method

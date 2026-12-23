@@ -29,7 +29,9 @@ import { captureModelRenderGlb } from '@/lib/model3d/render/captureModelRenderGl
 import { assetSourcePool } from '@/lib/asset/sources'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
-import { canOffsetModelJoint, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
+import { applySpeechNotes } from '@/lib/editor/detail/speechPoseCommand'
+import type { FaceKey } from '@/lib/model3d/face/helpers/source'
+import { canOffsetModelJoint, maskedFacePose, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
 import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseDriver, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
 import { modelFaceValuePath, boundModelFaceChannels, modelPoseDriverControlPath } from '@/lib/model3d/animation/modelCharacterPath'
 import { IDENTITY_QUATERNION, multiplyUnitRotations, xyzDegreeRotation } from '@/lib/geometry/UnitQuaternion'
@@ -1060,12 +1062,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   /** Save/read a named revision-bound pose or apply its explicit local
    * controls. One commit enters draft history, including every pose key. */
-  const editCharacterPose = (action: 'capture' | 'apply' | 'save' | 'remove', saved?: SavedModelCharacterPose, name?: string) => {
+  const editCharacterPose = (action: 'capture' | 'apply' | 'save' | 'remove', saved?: SavedModelCharacterPose, name?: string, mask?: FaceKey[], weight = 1) => {
     if (!instance || stale || !primary?.inventory || !selectedResource?.inventory || draft.isTransactionActive()) return
     model.playback.handlePause()
     const basis = draft.getCommittedScene(), timeMs = model.playback.currentTimeMs
     try {
-      const captured = saved ?? (action === 'remove' ? undefined : captureModelCharacterPose(instance, activeRigPreview, selectedJoint?.id))
+      const sourcePose = saved ?? (action === 'remove' ? undefined : captureModelCharacterPose(instance, activeRigPreview, selectedJoint?.id))
+      const captured = mask && sourcePose
+        ? maskedFacePose(instance, sourcePose, mask, weight, modelWireTargetPaths(data), instanceId)
+        : sourcePose
       if (!captured || !Object.keys(captured.joints).length && !Object.keys(captured.face).length)
         throw new Error('Select a joint or map face controls to capture a pose.')
       const entry = action === 'save' && name ? { ...captured, name, id: `pose_${crypto.randomUUID()}`, revision: instance.revision } : undefined
@@ -2302,9 +2307,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const objectArray = editSelection ? undefined : { open: () => requestDuplication('array'), disabled: menuBlocked || !!arrayReason(selections) }
   const activeDuplicationRequest = duplicationRequest?.selection === selections ? duplicationRequest : undefined
   const characterPoseControls = !stale && instance && !instance.frozen && (rigNodes.some(node => node.kind === 'Bone') || instance.face) &&
-    <ModelCharacterPoseControls key={`${instanceId}:${instance.revision}`} poses={instance.poseLibrary ?? []} clip={workspace === 'animation' && !!model.timeline}
-      onCapture={() => editCharacterPose('capture')} onSave={name => editCharacterPose('save', undefined, name)}
-      onApply={pose => editCharacterPose('apply', pose)} onRemove={id => editCharacterPose('remove', instance.poseLibrary?.find(pose => pose.id === id))}
+    <ModelCharacterPoseControls key={`${instanceId}:${instance.revision}`} face={instance.face} poses={instance.poseLibrary ?? []} clip={workspace === 'animation' && !!model.timeline}
+      timeline={model.timeline ?? undefined} onSpeech={(poseId,mask,weight,letter)=>{
+        const clip = model.timeline
+        if (!clip || stale || draft.isTransactionActive()) return
+        model.playback.handlePause()
+        try {
+          model.change('Key speech notes',scene=>applySpeechNotes(scene,clip.id,{instanceId,poseId,mask,letter,weight}))
+        } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+      }}
+      onCapture={() => editCharacterPose('capture')} onSave={(name, mask) => editCharacterPose('save', undefined, name, mask)}
+      onApply={(pose,mask,weight) => editCharacterPose('apply', pose, undefined, mask, weight)} onRemove={id => editCharacterPose('remove', instance.poseLibrary?.find(pose => pose.id === id))}
       onClearJoint={selectedJoint && instance.jointRotations?.[selectedJoint.id] ? () => {
         model.playback.handlePause()
         model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))

@@ -4,7 +4,7 @@ import type { Model3DData } from '../types'
 
 export const FACE_MORPH_CHANNELS = ['eyeBlink.L', 'eyeBlink.R', 'mouthSmile.L', 'mouthSmile.R','viseme.AA','viseme.O','viseme.MBP',
   'browRaise.L','browRaise.R','cheekPuff.L','cheekPuff.R'] as const
-export const FACE_CHANNELS = ['jawOpen', 'eyeLookX', 'eyeLookY', ...FACE_MORPH_CHANNELS] as const
+export const FACE_CHANNELS = ['jawOpen', 'eyeLookX', 'eyeLookY', 'eyeFocus', ...FACE_MORPH_CHANNELS] as const
 export type FaceMorphChannel = typeof FACE_MORPH_CHANNELS[number]
 export type FaceChannel = typeof FACE_CHANNELS[number]
 export type FaceAxis = keyof ModelVector
@@ -16,7 +16,8 @@ export interface FaceMorphTarget { readonly nodeId: string; readonly index: numb
  * smile use [0,1], look uses [-1,1]. The two eyes share a local axis profile. */
 export interface ModelFaceSettings {
   readonly jaw?: FaceRotation & { readonly nodeId: string }
-  readonly eyes?: { readonly leftId?: string; readonly rightId?: string; readonly horizontal: FaceRotation; readonly vertical: FaceRotation }
+  readonly eyes?: { readonly leftId?: string; readonly rightId?: string; readonly horizontal: FaceRotation; readonly vertical: FaceRotation
+    readonly focus?: { readonly nodeId: string; readonly offset: ModelVector; readonly forward: 1 | -1 } }
   readonly morphs: Readonly<Partial<Record<FaceMorphChannel, FaceMorphTarget>>>
   readonly helpers?: Readonly<Partial<Record<HelperId,FaceHelper>>>
   readonly inputs?: Readonly<Partial<Record<InputId,FaceControl>>>
@@ -34,13 +35,13 @@ export function faceChannelRange(channel: FaceKey): readonly [number, number] {
 /** Fresh neutral source values for all controls including optional visemes. */
 export function neutralFaceValues(face?:ModelFaceSettings): Record<FaceKey, number> {
   const zeros = Object.fromEntries([...helperIds(face), ...inputIds(face)].map(key=>[key,0]))
-  return { ...zeros, jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0, 'viseme.AA':0,'viseme.O':0,'viseme.MBP':0,
+  return { ...zeros, jawOpen: 0, eyeLookX: 0, eyeLookY: 0, eyeFocus: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0, 'viseme.AA':0,'viseme.O':0,'viseme.MBP':0,
     'browRaise.L':0,'browRaise.R':0,'cheekPuff.L':0,'cheekPuff.R':0 }
 }
 
 /** Optional additions to v1 need a value only when bound. */
 export function optionalFaceRole(channel: FaceChannel) {
-  return /^(viseme|browRaise|cheekPuff)\./.test(channel)
+  return channel === 'eyeFocus' || /^(viseme|browRaise|cheekPuff)\./.test(channel)
 }
 
 /** Return the IDs on which the facial adapter will write local joint deltas. */
@@ -77,17 +78,24 @@ export function assertModelFaceSource(instance: ModelContentInstance): void {
   assertHelpers(face)
   for (const channel of FACE_CHANNELS) {
     // Older profiles can omit newly added roles until they bind them.
-    if(optionalFaceRole(channel) && !Object.hasOwn(face.values,channel) && !Object.hasOwn(face.morphs,channel))continue
+    if(optionalFaceRole(channel) && !Object.hasOwn(face.values,channel) && !(channel === 'eyeFocus' ? face.eyes?.focus : Object.hasOwn(face.morphs,channel)))continue
     if (!scalar(face.values[channel], ...faceChannelRange(channel))) throw new Error('Face control lies outside its normalized range.')
   }
   if (face.jaw !== undefined && (!validRotation(face.jaw, 90) || !only(face.jaw, ['nodeId', 'axis', 'degrees']) || !nodeId(face.jaw.nodeId)))
     throw new Error('Choose a valid jaw bone and local rotation.')
-  if (face.eyes !== undefined && (!record(face.eyes) || !only(face.eyes, ['leftId', 'rightId', 'horizontal', 'vertical'])
+  if (face.eyes !== undefined && (!record(face.eyes) || !only(face.eyes, ['leftId', 'rightId', 'horizontal', 'vertical', 'focus'])
     || face.eyes.leftId !== undefined && !nodeId(face.eyes.leftId) || face.eyes.rightId !== undefined && !nodeId(face.eyes.rightId)
     || !validRotation(face.eyes.horizontal, 60) || !validRotation(face.eyes.vertical, 60)
     || !only(face.eyes.horizontal, ['axis', 'degrees']) || !only(face.eyes.vertical, ['axis', 'degrees'])
     || face.eyes.horizontal.axis === face.eyes.vertical.axis))
     throw new Error('Choose distinct local axes for horizontal and vertical look.')
+  const focus = face.eyes?.focus
+  if (focus !== undefined && (!record(focus) || !only(focus, ['nodeId','offset','forward']) ||
+    !face.eyes?.leftId || !face.eyes.rightId || !nodeId(focus.nodeId) || !Object.hasOwn(instance.nodes,focus.nodeId) ||
+    [face.eyes.leftId,face.eyes.rightId].includes(focus.nodeId) || ![1,-1].includes(focus.forward) ||
+    !record(focus.offset) || !only(focus.offset,['x','y','z']) ||
+    ![focus.offset.x,focus.offset.y,focus.offset.z].every(n=>scalar(n,-1e6,1e6))))
+    throw Error('Bind both eyes, a separate focus node and a finite local offset.')
   const joints = modelFaceJointIds(face)
   if (new Set(joints).size !== joints.length || joints.some(id => !Object.hasOwn(instance.nodes, id)))
     throw new Error('Choose distinct imported bones for the jaw and eyes.')
@@ -126,6 +134,8 @@ export function assertModelFaceInventory(instance: ModelContentInstance, invento
     if (!mesh || mesh.vertexCount !== h.vertexCount || h.triangle >= mesh.triangleCount)
       throw Error('Face helper topology does not match the selected mesh.')
   }
+  if (face.eyes?.focus && !inventory.nodes.some(n=>n.id===face.eyes?.focus?.nodeId))
+    throw Error('The eye focus target is missing from the decoded model.')
   if (face.assetRevision !== inventory.revision || modelFaceJointIds(face).some(id =>
     !inventory.nodes.some(node => node.id === id && node.kind === 'Bone')) ||
     Object.values(face.morphs).some(target => !target || !inventory.nodes.some(node =>

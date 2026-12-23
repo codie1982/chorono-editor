@@ -48,11 +48,16 @@ export function validateCharacterPackage(value: unknown): CharacterPackage {
   const nodes = new Set<string>()
   for (const node of baked.nodes) {
     if (!record(node) || typeof node.id !== 'string' || Object.keys(node).length !== 2 || !/^n[0-9]+$/.test(node.id)
-      || nodes.has(node.id) || !Object.hasOwn(model.content.instances.primary.nodes, node.id)
+      || nodes.has(node.id)
       || typeof node.morphs !== 'number' || !Number.isInteger(node.morphs) || node.morphs < 0 || node.morphs > 4096)
       throw new Error('Invalid baked node or morph layout.')
     nodes.add(node.id)
   }
+  // The editable node table stores sparse overrides. Baking samples the
+  // complete decoded hierarchy, including ancestors with no authored edit.
+  // IO checks the exact ordered layout against the revision on both paths.
+  if (Object.keys(model.content.instances.primary.nodes).some(id=>!nodes.has(id)))
+    throw Error('The baked character is missing an editable node.')
   const stride = bakedCharacterStride(baked.nodes), schedule = characterBakeSchedule(model)
   if (baked.clips.length !== schedule.length) throw new Error('A baked clip is missing or does not match its editable source.')
   let count = 0

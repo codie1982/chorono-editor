@@ -2,7 +2,7 @@ import { BufferAttribute, Mesh, SkinnedMesh, type BufferGeometry, type Object3D 
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import { importedMeshIn } from '../../render/importedRigTopology'
 import { helperInfluence, type Influence } from './influence'
-import { helperIds, type FaceHelper, type HelperId } from './source'
+import { helperWeight, helperIds, type FaceHelper, type HelperId } from './source'
 import type { ModelFaceSettings } from '../modelFaceSource'
 
 interface Binding { id:HelperId; helper:FaceHelper; value:number }
@@ -83,7 +83,7 @@ export class FaceHelperDeformer {
     const groups = new Map<Mesh,Binding[]>()
     try {
       for (const id of helperIds(face)) {
-        const helper = face!.helpers![id]!, value = face!.values[id]
+        const helper = face!.helpers![id]!, value = helperWeight(face!,id)
         const mesh = importedMeshIn(root,helper.nodeId,helper.meshId)
         if (!mesh) throw Error('The selected face mesh is missing.')
         const bindings = groups.get(mesh) ?? []

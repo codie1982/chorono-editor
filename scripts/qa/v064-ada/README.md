@@ -1,4 +1,4 @@
-# Ada · 64-02
+# Ada · 64-02–12
 
 Bu araçlar yalnız doğrulanmış Ada-Toon kaynağından bağımsız bir yüz çalışma kopyası üretir. Yeni varlık, GLB baytları ve özet ayrı tutulur. Modeli yüz rig'ine hazırlamak için giriş dosyaları yeniden kaydedilmez. Genel bir içe aktarma komutu, yeni bir sahne biçimi veya yeni bir MCP aracı eklenmedi.
 
@@ -85,3 +85,63 @@ node scripts/qa/v064-ada/geometry/regions.mjs artifacts/QA64-03-Helpers ada
 Pip-Face örneğinde bir slider iki mevcut göz kanalını sürüyor. Bir düğme sol kaşın seçili mesh alanındaki Move Y değerini ve sağ kaşın mevcut morph kanalını sürüyor. Kaydetme, açma ve iki kontrolü yeniden değiştirme testleri geçti. Yardımcı ağırlığı 0 → 1 → 0 izledi. İskeletsiz Pip ve Ada 64-02 üzerinde birer slider yalnız seçilen helper’a bağlandı. Yerel kürede Save rig project bir helper sakladı. Ada 64-03 dosyasında kullanıcı tarafından eklenmiş Eyelid slider’ı Blink left kanalına bağlandı.
 
 Genel masaüstü Wire testi artık yeni viewport için gerekli geçici klasörü açıyor ve taşınabilir belgeyi mevcut test yardımcısıyla geri yüklüyor. Bağlantı zinciri 2 → 7 → 14, devre dışı bırakma, silme ve geri alma geçti. Pose Driver testi de geçti. Tam regresyon koşusunda 8.043 test geçti, 5 test atlandı. TypeScript, MCP ve üretim derlemeleri tamamlandı. Bu çalışma Web Player veya SDK sürümünü değiştirmedi.
+
+## 64-04–12 · Konuşma, oynatma ve ölçüm
+
+`render-studies.mjs` ve `study.mjs` yerel 64-03 kopyasından üç ayrı test projesi üretir.
+Girdi klasörü `Ada-Face64.chorono.json` ve `rig.json` içerir. Özgün GLB'nin özeti
+ile kopyanınki ayrıdır. Araç gömülü kopyanın özetini kontrol eder. `SES` altında P44 ve
+P94 için birer MP3 ve aynı adlı JSON beklenir. JSON'da `options.text` ve
+`alignment` altında aynı uzunlukta `characters`, `character_start_times_seconds`,
+`character_end_times_seconds` dizileri bulunur. Araç dış hizmete bağlanmaz.
+
+```sh
+node scripts/qa/v064-ada/render-studies.mjs artifacts/Ada-64-03 "$SES" "$YENI_CIKTI"
+node scripts/qa/v064-ada/check-character.mjs "$YENI_CIKTI"
+```
+
+`SHOT=P44`, `SHOT=P94` veya `SHOT=P69-71` ile tek sahne seçilebilir. `--sample`
+yalnız kontrol karelerini işler. Tam koşu yeni bir dizin ister. Playwright Chromium
+içinde model klipleri `ModelClipDraft` ve `applyModelPoseAtTime` ile oluşturulur.
+Sahne JSON'u yeniden okunur. `ChronoPlayer` ve `renderRasterFrame` ortak
+`VisualMediaSession` üzerinden her kareyi hesaplar. Kapsam her PNG'den sonra
+bırakılır. FFmpeg yalnız ses hazırlama ve kodlama yapar. ffprobe kare ve ses
+sayılarını doğrular. Testler gövdeyi sabitleyen iki yakın çekim ile özgün hareketi
+koruyan sekiz saniyelik dere sahnesini ayrı tutar. M/B/P kapanışı başlangıca en
+yakın karede, ünlüler aralığın ortasında örneklenir. Bir çene anahtarı ayrıca elle
+düzeltilir ve diğer anahtar kimlikleri denetlenir. Kahkaha sesi ve parmak IK'si
+bu iki yakın çekime dahil değildir.
+
+`check-character.mjs` her projeyi boş tarayıcı bağlamında açar. Yalnız karaktere ait
+izleri ayırır, bellekte 24 kare/sn örnekler, yeniden okur ve düzenlenebilir kaynağı
+denetler. Kayıtlı düğümler seyrek olabilir. Türetilen dizinin düğüm ve morph sırası
+çözülmüş GLB ile hem yazarken hem okurken birebir uyuşmalıdır. Her kareyi ters
+sırada yeniden oynatır. Yönelim farkı radyan, konum farkı yerel varlık birimi ve
+ağırlık farkı birimsizdir. Her biri en çok 1e-6 olabilir. Son poz örneği videoya
+fazladan bir kare eklemez. Kaynaktaki ağırlıklı köşe helper'ları bu aktarım
+profilinde desteklenmez. Tam proje bunları korur.
+
+Aynı doğrulayıcı iki konuşma projesinin bellekteki kopyasında gülüşün iki
+anahtarını iki kare ileri alır, nokta ışığının ilk anahtarını 0,1 artırır ve
+kaynağı yeniden okur. Dere sahnesinde her karede `n44` için `jointPosition`
+sonucunu ön cepheden bakan ortografik kameranın elle hesaplanan izdüşümüyle
+karşılaştırır. Önceden çizilmiş böcek hareketi ayrı bir karşılaştırmadır.
+
+### Parlaklık ölçümü
+
+`compare-glossy.py` aynı sahne, kamera ve tohumla ölçülen 1.024 ve 4.096 örnek
+alt sınırlarını karşılaştırır. `../chorono-render/scripts/score-transport.py`
+ölçümünü doğrusal RGBA32F verisine uygular. Ham ve filtreli RGB, alfa, ışık
+bileşenleri ve OIDN farkı ayrı kontrol edilir. Yarım referanslar arasındaki
+RMSE, filtre kazancının %10'unu geçiyorsa ölçüm kesin kabul için yeterli değildir.
+`--partial` eksik seriyi yalnız ekrana yazar. Tam seri `max-score.json` üretir.
+
+```sh
+python3 scripts/qa/v064-ada/compare-glossy.py artifacts/QA64-Final artifacts/QA64-R3
+CHORONO_TEST_LONG_MOVIE=1 CHORONO_TEST_VIDEO=build/integrated-render node --test packages/desktop/render/movieDuration.test.cjs
+```
+
+Uzun testte tek kodlayıcıya 720 saniye boyunca 64 × 64 RGBA ile 10 saniyelik stereo
+PCM pencereleri gönderilir. 24 kare/sn için 44,1 ve 48 kHz, 30 kare/sn için 48 kHz
+ölçülür. Kodlanmış dosya tekrar çözülür. 71 sınırın iki yanındaki karelerde
+ses enerjisi ile aydınlık eşleşir. UHD testi 24 karelik ayrı bir denemedir.

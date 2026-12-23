@@ -4,7 +4,7 @@ import type { VideoDelivery } from '../choronoRender/videoDelivery'
 import { renderAudioMixInScope } from '../../audio/audioRender'
 import { renderSequenceFrames,type SequenceExportOptions,type SequenceProgress } from '../sequence/SequenceExportEngine'
 import { resolveSequenceFramePlan,sequenceFrameTimeMs,videoDurationWarning } from '../sequence/SequenceFramePlan'
-import { movieLimit } from '../../../../packages/desktop/render/moviePlan.cjs'
+import { movieLimit, MOVIE_FRAMES, MOVIE_SECONDS } from '../../../../packages/desktop/render/moviePlan.cjs'
 import { videoMixStatus } from './videoMix'
 import { estimateMovie, sampleWindows, type MovieSample } from './MovieEstimate'
 
@@ -87,10 +87,11 @@ async function sendAudio(host:DesktopMovieFile,token:string,scene:ChronoScene,re
 export async function movieFileInScope(host:DesktopMovieFile,scene:ChronoScene,opts:MovieOptions,
   destination:MovieRequest['destination'],scope:OutputScope,signal?:AbortSignal,report?:SequenceProgress) {
   const {fps,startTimeMs,endTimeMs,delivery,method,scale=1}=opts
-  const plan=resolveSequenceFramePlan(scene.composition.durationMs,fps,{startTimeMs,endTimeMs},72000)
+  const plan=resolveSequenceFramePlan(scene.composition.durationMs,fps,{startTimeMs,endTimeMs},MOVIE_FRAMES)
   const width=Math.round(scene.composition.width*scale),height=Math.round(scene.composition.height*scale)
   const problem=movieLimit(width,height,fps,plan.frameCount,true)
   if(problem)throw Error(problem)
+  if(endTimeMs-startTimeMs>MOVIE_SECONDS*1000)throw Error(`Use at most ${MOVIE_SECONDS} seconds.`)
   if(delivery.sampleRate&&destination!=='sample'){
     const status=videoMixStatus(scene,startTimeMs,endTimeMs,true)
     if(status.error)throw Error(status.error)
@@ -142,7 +143,8 @@ export async function movieFileInScope(host:DesktopMovieFile,scene:ChronoScene,o
  * files or reuse production recovery frames for a benchmark. */
 export async function sampleMovie(host:DesktopMovieFile,scene:ChronoScene,opts:MovieOptions,
   scope:OutputScope,signal?:AbortSignal,report?:SequenceProgress) {
-  const plan=resolveSequenceFramePlan(scene.composition.durationMs,opts.fps,opts,72000)
+  const plan=resolveSequenceFramePlan(scene.composition.durationMs,opts.fps,opts,MOVIE_FRAMES)
+  if(opts.endTimeMs-opts.startTimeMs>MOVIE_SECONDS*1000)throw Error(`Use at most ${MOVIE_SECONDS} seconds.`)
   const windows=sampleWindows(plan.frameCount,opts.fps)
   const samples:MovieSample[]=[]
   for(const {index,count} of windows){

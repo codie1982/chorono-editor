@@ -98,6 +98,28 @@ describe('A6 Character Package', () => {
     } finally { output.release() }
   })
 
+  it('allows sparse source overrides but still verifies every baked ID against the embedded asset',async()=>{
+    const {inventory} = await characterFixture()
+    const model = withModelContent(modelDefaults(asset.id),inventory)
+    const actor = model.content!.instances.primary
+    const {n1:omitted,...nodes} = actor.nodes
+    expect(omitted).toBeDefined()
+    const sparse = {...model,content:{...model.content!,instances:{primary:{...actor,nodes}}}}
+    const editable = projectCharacterScene(sparse,{assets:[asset]},'primary')
+    const output = await acquireCharacterPackageDownload(editable,{rate:24})
+    try {
+      const pin = await acquireCharacterPackageFile(output.value.blob)
+      try {
+        expect(pin.value.baked.nodes.some(n=>n.id==='n1')).toBe(true)
+        expect(pin.value.editable.projectModelScenes![0].model3d.content!.instances.primary.nodes.n1).toBeUndefined()
+        const altered = (id:string)=>({...pin.value,baked:{...pin.value.baked,
+          nodes:pin.value.baked.nodes.map(n=>n.id===id ? {...n,id:'n999'} : n)}})
+        expect(()=>validateCharacterPackage(altered('n0'))).toThrow(/missing an editable node/)
+        await expect(acquireCharacterPackageFile(new Blob([JSON.stringify(altered('n1'))]))).rejects.toThrow(/layout changed/)
+      } finally {pin.release()}
+    } finally {output.release()}
+  })
+
   it('duplicates keyed controls, preserves calibration and refuses a cancelled bake', async () => {
     const { model, inventory } = await characterFixture()
     const raw = { ...model, version: 4 as const, modeling: { version: 1 as const, objects: [] } }

@@ -22,10 +22,14 @@ import type { AnimatableValue, ChronoScene, EasingDefinition, Timeline } from '.
 import { editableModelOwner, makeModel3DContentCommand, resolveModelOwner } from '../geometryAuthoring/Model3DContentCommand'
 import { addModelClip, ModelClipDraft } from './ModelClipDraft'
 
+import { SPEECH_NOTE_LETTERS } from '../../model3d/face/speechKeys'
+import { applySpeechNotes, type SpeechPoseRequest } from './speechPoseCommand'
+
 type ClipSettings = { name?: string; durationMs?: number; loop?: boolean }
 type KeyInput = { timeMs: number; value: AnimatableValue; easing?: EasingDefinition | EasingDefinition['type'] }
 type Preview = {toId:string;overlapMs:number}
 type Edit =
+  | ({operation:'speech_notes';clipId:string} & SpeechPoseRequest)
   | {operation:'mixdown';clipId:string;name:string;fps:number;mix:ModelMix}
   | {operation:'dope_time';clipId:string;kind:'insert-time'|'delete-time'|'reverse-time';properties:string[];startMs:number;endMs:number}
   | {operation:'note';clipId:string;id:string;label:string;timeMs:number}
@@ -72,6 +76,12 @@ const editSchema = { description: 'One private clip or key operation.', anyOf: [
   operation('mixdown',{mix:mixSchema,name:settings.name,fps:{type:'number',minimum:1,maximum:120,description:'Keys per second plus endpoint.'}},['mix','name','fps']),
   operation('dope_time',{kind:{enum:['insert-time','delete-time','reverse-time'],description:'Ripple insert/delete, or reflect the keys.'},properties:paths,startMs:localMs,endMs:localMs},['kind','properties','startMs','endMs']),
   operation('note',{id:clipId,label:{type:'string',minLength:1,maxLength:120,description:'Note text.'},timeMs:localMs},['id','label','timeMs']),
+  operation('speech_notes',{
+    instanceId:ownerId,poseId:{...clipId,description:'Saved face pose ID from get_model3d_character.'},
+    letter:{type:'string',enum:SPEECH_NOTE_LETTERS,description:'Match one-letter private notes by Turkish mouth shape. Dash selects rest.'},
+    mask:{type:'array',minItems:1,maxItems:112,uniqueItems:true,items:{...property,description:'Bound face role or stable endpoint ID.'},description:'Bound role names or helper/input IDs included in the saved pose.'},
+    weight:{type:'number',minimum:0,maximum:1,description:'Blend against the original clip at each note. Existing keys protect a note.'},
+  },['instanceId','poseId','letter','mask','weight']),
   operation('remove_note',{id:clipId},['id']),
   operation('create_clip', settings, []),
   operation('configure_clip', settings, []),
@@ -166,7 +176,8 @@ function editAnimation(source: ChronoScene, id: string, edit: Edit) {
         next=(marker?makeUpdateMarkerCmd(clip!.id,marker.id,{label:marker.label,timeMs:marker.timeMs},{label,timeMs})
           :makeAddMarkerCmd(clip!.id,{...newMarker(timeMs,label),id:edit.id})).execute(draft)
       }
-    } else next = editClipKeys(draft, id, clip!, edit)
+    } else if (edit.operation==='speech_notes') next = applySpeechNotes(draft,clip!.id,edit)
+    else next = editClipKeys(draft, id, clip!, edit)
   }
   const model = session.model(next)
   return makeModel3DContentCommand(source, id, 'Edit private 3D animation', previous =>

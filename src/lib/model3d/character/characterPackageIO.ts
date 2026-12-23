@@ -35,6 +35,7 @@ export function acquireCharacterPackageDownload(scene: ChronoScene, options: Cha
           allocateValues: count => temporary.own(count * 8, () => new Array<number>(count)).value })
         const packageValue: CharacterPackage = { format: CHARACTER_PACKAGE_FORMAT, version: 1, decoder: CHARACTER_DECODER, editable, baked }
         validateCharacterPackage(packageValue)
+        assertBakedCharacterInventory(baked,modelLease.value.inventory)
         scope.check(signal)
         return characterDownload(scope, temporary, packageValue, `${fileStem(profile.name)}.chorono-character.json`)
       } finally { modelLease.release() }

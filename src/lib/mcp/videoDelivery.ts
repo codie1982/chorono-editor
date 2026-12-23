@@ -10,7 +10,7 @@ import { checkedVideoProfile, integratedVideoLimit, renderVideoInScope } from '.
 import type { ChoronoRenderStatus } from '../export/choronoRender/ChoronoRenderBridge'
 import type { SequenceExportResult } from '../export/sequence/SequenceExportEngine'
 import { resolveSequenceFramePlan, sequenceFrameTimeMs } from '../export/sequence/SequenceFramePlan'
-import { movieBudget } from '../../../packages/desktop/render/moviePlan.cjs'
+import { movieBudget, MOVIE_FRAMES, MOVIE_SECONDS } from '../../../packages/desktop/render/moviePlan.cjs'
 import { videoProfile } from '../../../packages/desktop/render/videoProfiles.cjs'
 
 export const maxDelivery=24*1024**2
@@ -63,7 +63,7 @@ export function planDelivery(args: JsonObject, duration: number, fps: number, wi
   const file = args.encodingMethod !== undefined
   if (!Number.isSafeInteger(width * height) || width < 1 || height < 1 || (!file && width * height > LIMITS.previewPixels))
     throw new Error('Sequence exceeds the MCP pixel limit.')
-  const plan = deliveryRange(args, duration, fps, !!explicit, file ? 72000 : transfer ? 1800 : 300)
+  const plan = deliveryRange(args, duration, fps, !!explicit, file ? MOVIE_FRAMES : transfer ? 1800 : 300)
   const { range, frameCount, startTimeMs } = plan
   const endTimeMs = range.endTimeMs ?? duration
   const audioBytes = sampleRate && file ? 44+4*Math.ceil((endTimeMs-startTimeMs)*sampleRate/1000) : sampleRate ? wavByteLength({ sampleRate, numberOfChannels: 2,
@@ -74,7 +74,7 @@ export function planDelivery(args: JsonObject, duration: number, fps: number, wi
     throw new Error('Sequence requires ' + totalRawBytes + ' raw bytes, exceeding maxRawBytes.')
   if(file){
     const issue=integratedVideoLimit(width,height,fps,frameCount,true)
-    if(issue||endTimeMs-startTimeMs>600000)throw Error(issue||'Use at most 600 seconds.')
+    if(issue||endTimeMs-startTimeMs>MOVIE_SECONDS*1000)throw Error(issue||`Use at most ${MOVIE_SECONDS} seconds.`)
     if(args.repairFromFrame>frameCount)throw Error('Repair frame outside selection.')
   }
   if (!file && audioBytes >= maxDelivery) throw new Error('Audio exceeds the delivery budget.')

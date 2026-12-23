@@ -18,6 +18,7 @@ export interface FaceHelper {
   readonly vertexCount: number
   readonly triangle: number
   readonly frame: readonly number[]
+  readonly jawRange?: { readonly start: number; readonly end: number }
   readonly strength: number
   readonly falloff: number
   readonly close: number
@@ -65,7 +66,11 @@ export function assertHelpers(face: ModelFaceSettings) {
     throw Error('Use up to 32 uniquely identified face helpers.')
   for (const id of helperIds(face)) {
     const h = helpers![id]
-    if (!h || Object.keys(h).length !== 12 || !nameOk(h.name) || typeof h.nodeId !== 'string' || !/^n\d+$/.test(h.nodeId)
+    const gate = h?.jawRange
+    if (gate !== undefined && (!face.jaw || !gate || Object.keys(gate).length !== 2 ||
+      !range(gate.start,0,90) || !range(gate.end,0,90) || gate.start >= gate.end))
+      throw Error('Bind a jaw and choose an increasing corrective range in degrees.')
+    if (!h || Object.keys(h).filter(k=>k!=='jawRange').length !== 12 || !nameOk(h.name) || typeof h.nodeId !== 'string' || !/^n\d+$/.test(h.nodeId)
       || typeof h.meshId !== 'string' || !/^g\d+$/.test(h.meshId) || !Number.isSafeInteger(h.vertexCount) || h.vertexCount < 3
       || !Number.isSafeInteger(h.triangle) || h.triangle < 0 || !validFrame(h.frame)
       || !range(h.strength,1,100) || !range(h.falloff,1,100) || !range(h.close,-100,100)
@@ -81,6 +86,15 @@ export function assertHelpers(face: ModelFaceSettings) {
     if (!c || Object.keys(c).length !== 2 || !nameOk(c.name) || (c.kind !== 'slider' && c.kind !== 'button')
       || !range(face.values[id],0,1)) throw Error('Invalid face input.')
   }
+}
+
+/** Scale a sparse pre-skin field by the absolute local jaw offset in degrees.
+ * The base value can be wired, keyed or static. The stored value never changes. */
+export function helperWeight(face: ModelFaceSettings, id: HelperId): number {
+  const gate = face.helpers?.[id]?.jawRange
+  if (!gate) return face.values[id]
+  const angle = Math.abs((face.jaw?.degrees ?? 0) * face.values.jawOpen)
+  return face.values[id] * Math.max(0, Math.min(1, (angle - gate.start) / (gate.end - gate.start)))
 }
 
 /** Upsert a single binding. Editing preserves its path and sampled value. */

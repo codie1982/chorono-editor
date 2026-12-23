@@ -28,7 +28,8 @@ interface Binding {
 function bindings(face: ModelFaceSettings | undefined, role: FaceChannel): Binding[] {
   if (!face) return []
   if (role === 'jawOpen') return face.jaw ? [{ nodeId: face.jaw.nodeId, side: 'center' }] : []
-  if (role === 'eyeLookX' || role === 'eyeLookY') {
+  if (role === 'eyeFocus' && !face.eyes?.focus) return []
+  if (role === 'eyeFocus' || role === 'eyeLookX' || role === 'eyeLookY') {
     const result: Binding[] = []
     if (face.eyes?.leftId) result.push({ nodeId: face.eyes.leftId, side: 'left' })
     if (face.eyes?.rightId) result.push({ nodeId: face.eyes.rightId, side: 'right' })
@@ -77,7 +78,7 @@ export function inspectModelFace(data: Model3DData, inventory: ModelInventory, i
   const frozen = layerLocked || !!instance?.frozen
   const roles = FACE_CHANNELS.map(role => {
     const path = modelFaceValuePath(instanceId, role)
-    const look = role === 'eyeLookX' || role === 'eyeLookY'
+    const look = role === 'eyeFocus' || role === 'eyeLookX' || role === 'eyeLookY'
     const joint = look || role === 'jawOpen'
     const targets = bindings(face, role).map(binding => {
       const node = nodes.get(binding.nodeId)

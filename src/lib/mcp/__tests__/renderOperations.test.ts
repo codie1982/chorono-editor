@@ -29,7 +29,8 @@ it('checks layers without reserving an output and rejects mixed and forged reque
       passes:['beauty','directG','indirectD','denoiseDelta','rawBeauty','sampleAO'],checkOnly:true}
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/Transport v2/)
     const budget = {maxOutputBytes:4*1024**3,maxSourceBytes:2*1024**3,pressure:'normal',transport:{version:2,oidn:true,glossyMinSamples:4096}}
-    capacity.mockResolvedValueOnce({...budget,transport:{version:2,oidn:true}})
+    const legacyTransport = {...budget,transport:{version:2,oidn:true}}
+    capacity.mockResolvedValueOnce(legacyTransport)
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/glossy sample minimum/)
     const withoutFilter = {...budget,transport:{...budget.transport,oidn:false}}
     capacity.mockResolvedValueOnce(withoutFilter)

@@ -1422,6 +1422,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col items-start gap-1">
         {weightTool && <ModelWeightPaintLegend />}
         {weightTool && weightStroke.status && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{weightStroke.status}</p>}
+        {rigInstanceId && !!jointPoints?.limitedEyes?.length && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">
+          Focus outside eye limits · {jointPoints.limitedEyes.join(', ')}
+        </p>}
         {rigInstanceId && !error && <ModelRigDiagnostic status={jointPoints?.ikStatus} />}
         {sourceRemoved && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
         {gridVisible && !rigThumbnail && <p aria-label="Visible grid spacing" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
