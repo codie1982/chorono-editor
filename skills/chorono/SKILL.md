@@ -106,6 +106,11 @@ read-only face diagnosis, sampled values and channel ownership. Follow the
 For [masked poses, near gaze and speech notes](references/media-and-output.md#face-masks-gaze-and-speech-notes),
 read the bound roles, saved pose IDs and private clip notes first. Preserve
 manual keys and assign user-created face controls through Wire Parameters.
+Use `face_board` to arrange existing input IDs and pair two sliders. For
+2D joint followers, `keepMotion:true` preserves the authored flight path at
+composition samples. Inspect the result at several times after binding.
+For [foot contacts](references/media-and-output.md#saved-ik-on-imported-skeletons)
+on level supports use `preserveOrientation:true` to retain the FK foot angle.
 Desktop file movies accept up to 720 seconds. Check the output budget first.
 
 Inspect `get_model3d_character` before binding a face, attaching a 2D

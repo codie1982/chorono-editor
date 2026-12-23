@@ -4,6 +4,14 @@ const { join } = require('node:path')
 const { createHash } = require('node:crypto')
 const { projectPath, readBounded, writeAtomic } = require('./files.cjs')
 
+/** Verify an HDR file at the project boundary. Keep the byte cap identical
+ * to the picker. Decode and color validation remain with the native reader. */
+async function readEnvironment(file, hash) {
+  const bytes = await readBounded(file, 64 * 1024 ** 2)
+  if (createHash('sha256').update(bytes).digest('hex') !== hash) throw Error('HDRI hash mismatch.')
+  return bytes
+}
+
 /** Own HDRI files picked in an unsaved draft and mirror references when a
  * folder project is created or saved. Filenames are a content hash. */
 class RenderEnvironments {
@@ -16,7 +24,15 @@ class RenderEnvironments {
     await writeAtomic(projectPath(root, this.#filename(hash), true), bytes)
   }
 
+  /** Return a verified project path, falling back to the local picker cache. */
   async source(hash, root) {
+    const path = await this.#locate(hash, root)
+    if (path) await readEnvironment(path, hash)
+    return path
+  }
+
+  /** Resolve canonical names only. Callers verify the bytes before use. */
+  async #locate(hash, root) {
     const filename = this.#filename(hash)
     if (root) {
       const local = projectPath(root, `assets/other/${filename}`, true)
@@ -30,17 +46,30 @@ class RenderEnvironments {
   /** Copy each locally available content-addressed HDR once. Optional history
    * references come from the renderer's committed source traversal. Missing
    * local files are returned so a caller can require a complete archive. */
-  async mirror(root, scene, historyHashes = []) {
-    const hashes = new Set([...scene.layers, ...(scene.projectModelScenes ?? [])]
-      .map(layer => layer.model3d?.renderEnvironment?.hdrHash).filter(Boolean))
+  async mirror(root, scene, historyHashes = [], copyFrom) {
+    const hashes = new Set()
+    // Serialized inactive scenes are independent of the active viewport.
+    // Walk only the documented workspace level, never arbitrary JSON.
+    const collect = value => {
+      for (const item of [...(value?.layers ?? []), ...(value?.projectModelScenes ?? [])]) {
+        const hash = item.model3d?.renderEnvironment?.hdrHash
+        if (hash) hashes.add(hash)
+      }
+    }
+    collect(scene)
+    for (const entry of scene.editorSession?.workspace2D?.scenes ?? []) collect(entry.present)
     for (const hash of historyHashes) hashes.add(hash)
     const missing = []
     for (const hash of hashes) {
       const destination = projectPath(root, `assets/other/${this.#filename(hash)}`, true)
-      if (existsSync(destination)) continue
-      const source = await this.source(hash)
-      if (source) await writeAtomic(destination, await readBounded(source, 64 * 1024 ** 2))
-      else missing.push(hash)
+      if (existsSync(destination)) {
+        await readEnvironment(destination, hash)
+        continue
+      }
+      const source = await this.#locate(hash, copyFrom)
+      if (!source) { missing.push(hash); continue }
+      const bytes = await readEnvironment(source, hash)
+      if (!await writeAtomic(destination, bytes, { exclusive:true })) await readEnvironment(destination, hash)
     }
     return missing
   }

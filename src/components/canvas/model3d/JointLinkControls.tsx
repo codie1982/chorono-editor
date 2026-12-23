@@ -28,7 +28,7 @@ export function JointLinkControls({
 }) {
   const [key, choose] = useState('')
   const [socket, setSocket] = useState(layer.modelJoint?.socket ?? { x: 0, y: 0, z: 0 })
-  const [xyMode, setXYMode] = useState(layer.modelJoint?.xyMode ?? 'pin')
+  const [xyMode, setXYMode] = useState<'pin'|'offset'|'current'|'motion'>(layer.modelJoint?.xyMode ?? 'pin')
   const [error, setError] = useState('')
   const lookup = modelResourceLookup(assets)
   const boxes = scene.layers.filter((l) => l.model3d && !l.instanceOf)
@@ -84,13 +84,18 @@ export function JointLinkControls({
       )}
       <label className="flex flex-wrap items-center gap-1">
         XY motion
-        <select className={control} value={xyMode} onChange={e => setXYMode(e.target.value === 'offset' ? 'offset' : 'pin')}>
+        <select className={control} value={xyMode} onChange={e => setXYMode(e.target.value as typeof xyMode)}>
           <option value="pin">Pin to joint</option>
           <option value="offset">Add XY as offset</option>
+          <option value="current">Keep position at playhead</option>
+          <option value="motion">Keep original motion</option>
         </select>
       </label>
       <p className="text-slate-300">
-        {xyMode === 'pin' ? 'XY keys pause while linked. Other animation keeps playing.' : 'XY motion adds to the joint position from the original base.'}
+        {xyMode === 'pin' ? 'XY keys pause while linked. Other animation keeps playing.'
+          : xyMode === 'current' ? 'Keep this pose. Subsequent joint movement adds to the XY keys.'
+          : xyMode === 'motion' ? 'Sample the socket at the composition frame rate. Keep existing XY keys and follow later changes. Up to 1800 intervals.'
+          : 'XY motion adds to the joint position from the original base.'}
       </p>
       {(['x', 'y', 'z'] as const).map((k) => (
         <ModelNumber
@@ -106,7 +111,8 @@ export function JointLinkControls({
         <button
           className={control}
           disabled={!selected}
-          onClick={() => selected && submit({ kind: 'attach', layerId, link: { ...selected.link, socket, xyMode } })}
+          onClick={() => selected && submit({ kind: 'attach', layerId, link: { ...selected.link, socket, xyMode:xyMode==='offset'?'offset':'pin' },
+            ...(xyMode==='current' && {keepTimeMs:timeMs}), ...(xyMode==='motion' && {keepMotion:true}) })}
         >
           {old ? 'Update link' : 'Attach'}
         </button>

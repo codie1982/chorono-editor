@@ -1,3 +1,4 @@
+import { assertFaceBoard, type FaceBoardRow } from './faceBoard'
 import { assertHelpers, helperIds, inputIds, type FaceControl, type FaceHelper, type FaceKey, type HelperId, type InputId } from './helpers/source'
 import type { ModelContentInstance, ModelInventory, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
@@ -20,6 +21,7 @@ export interface ModelFaceSettings {
     readonly focus?: { readonly nodeId: string; readonly offset: ModelVector; readonly forward: 1 | -1 } }
   readonly morphs: Readonly<Partial<Record<FaceMorphChannel, FaceMorphTarget>>>
   readonly helpers?: Readonly<Partial<Record<HelperId,FaceHelper>>>
+  readonly board?: readonly FaceBoardRow[]
   readonly inputs?: Readonly<Partial<Record<InputId,FaceControl>>>
   readonly values: Readonly<Record<FaceKey, number>>
 }
@@ -71,11 +73,12 @@ function validRotation(rotation: FaceRotation, max: number): boolean {
 export function assertModelFaceSource(instance: ModelContentInstance): void {
   const face = instance.face
   if (face === undefined) return
-  if (!record(face) || !only(face, ['version', 'assetRevision', 'jaw', 'eyes', 'morphs', 'values', 'inputs', 'helpers'])
+  if (!record(face) || !only(face, ['version', 'assetRevision', 'jaw', 'eyes', 'morphs', 'values', 'inputs', 'helpers', 'board'])
     || face.version !== 1 || face.assetRevision !== instance.revision
     || !record(face.morphs) || !only(face.morphs, FACE_MORPH_CHANNELS)
     || !record(face.values) || !only(face.values, [...FACE_CHANNELS,...helperIds(face),...inputIds(face)])) throw new Error('Invalid or stale face rig binding.')
   assertHelpers(face)
+  assertFaceBoard(face)
   for (const channel of FACE_CHANNELS) {
     // Older profiles can omit newly added roles until they bind them.
     if(optionalFaceRole(channel) && !Object.hasOwn(face.values,channel) && !(channel === 'eyeFocus' ? face.eyes?.focus : Object.hasOwn(face.morphs,channel)))continue

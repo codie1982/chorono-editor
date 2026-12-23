@@ -17,6 +17,7 @@ try {
       const source=await readFile(join(out,name,name+'.chorono.json'),'utf8')
       const report=await page.evaluate(raw=>window.checkCharacter(raw),source)
       console.log(name,report)
+      if(name==='P69-71') await writeFile(join(out,name,'P69-71-linked.chorono.json'),await page.evaluate(()=>window.preservedFlight))
       await writeFile(join(out,name,'character.json'),JSON.stringify(report,null,2))
     } finally {await page.close()}
   }

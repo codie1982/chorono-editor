@@ -1,3 +1,5 @@
+import { FaceBoard } from './FaceBoard'
+import type { ModelClipEditor } from '../../ModelContentTimeline'
 import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { neutralFaceValues } from '@/lib/model3d/face/modelFaceSource'
@@ -46,4 +48,38 @@ it('submits the selected pose and mask only and refuses a stale selection',()=>{
     act(()=>tree.update(<ModelCharacterPoseControls {...props}/>))
     expect(button('Key saved').props.disabled).toBe(true)
   } finally {tree.unmount()}
+})
+
+it('moves two authored channels as one reversible pad without changing their routing',()=>{
+  const x = 'input_11111111111111111111111111111111', y = 'input_22222222222222222222222222222222'
+  const source = {...face,values:{...face.values,[x]:0,[y]:.3},inputs:{
+    [x]:{name:'Left',kind:'slider' as const},[y]:{name:'Right',kind:'slider' as const}}}
+  const save=vi.fn(), begin=vi.fn(), commit=vi.fn(), cancel=vi.fn(), preview=vi.fn()
+  const basis={layers:[]}
+  const model={previewLayer:{model3d:{content:{instances:{primary:{face:source}}}}},
+    editor:{getCommittedScene:()=>basis,isTransactionActive:()=>begin.mock.calls.length>cancel.mock.calls.length+commit.mock.calls.length,
+      beginTransaction:begin,commitTransaction:commit,cancelTransaction:cancel,previewTransaction:preview},
+    commandForLayer:(layer:unknown)=>({execute:()=>({layers:[layer]})}),playback:{handlePause:vi.fn()},setError:vi.fn()}
+  const props={face:source,save,instanceId:'primary',driven:new Set<string>(),disabled:false,renderInput:()=>null,
+    model:model as unknown as ModelClipEditor}
+  let tree!:ReturnType<typeof create>
+  act(()=>{tree=create(<FaceBoard {...props}/>)})
+  try {
+    act(()=>tree.root.findByProps({'aria-pressed':false}).props.onClick())
+    act(()=>tree.root.findByProps({'aria-label':'Pair Left with Y'}).props.onChange({target:{value:y}}))
+    const next = save.mock.calls[0][0]
+    expect(next.board).toEqual([{input:x,y}])
+    act(()=>tree.update(<FaceBoard {...props} face={next}/>))
+    const pad=tree.root.findByProps({'aria-label':'Left × Right'}).props
+    const point={pointerId:2,button:0,clientX:30,clientY:25,currentTarget:{
+      focus:vi.fn(),setPointerCapture:vi.fn(),closest:()=>null,getBoundingClientRect:()=>({left:0,top:0,width:100,height:100})}}
+    act(()=>{pad.onPointerDown(point);pad.onPointerMove({...point,clientX:60});pad.onPointerUp({...point,clientX:80})})
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(preview).toHaveBeenCalledTimes(2)
+    expect(commit.mock.calls[0][0].execute().layers[0].model3d.content.instances.primary.face.values).toMatchObject({[x]:.8,[y]:.75})
+    act(()=>{pad.onPointerDown(point);pad.onKeyDown({key:'Escape',stopPropagation:vi.fn()})})
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(commit).toHaveBeenCalledOnce()
+    expect(source.values[x]).toBe(0)
+  } finally {act(()=>tree.unmount())}
 })

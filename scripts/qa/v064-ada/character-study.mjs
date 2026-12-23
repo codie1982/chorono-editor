@@ -12,6 +12,7 @@ import { sampleBakedCharacter } from '../../../src/lib/model3d/character/bakedCh
 import { acquireCharacterPackageDownload, acquireCharacterPackageFile, acquireEditableCharacterDownload }
   from '../../../src/lib/model3d/character/characterPackageIO'
 
+import { editJoint } from '../../../src/lib/model3d/animation/jointEditing'
 import { jointPosition } from '../../../src/lib/model3d/animation/jointLink'
 import { modelAssetService } from '../../../src/lib/model3d/resources/ModelAssetService'
 import { Vector3 } from 'three'
@@ -23,7 +24,16 @@ async function fingerCheck(movie,asset,pose) {
   const lease = await modelAssetService.acquire(asset)
   const lookup = id=>id===asset.id ? lease.value : undefined
   try {
-    const errors=[], original=[]
+    const errors=[], original=[], preserved=[]
+    const revision=movie.layers.find(l=>l.id==='ada').model3d.content.instances.primary.revision
+    const attached=editJoint(movie,{kind:'attach',layerId:'ates',keepMotion:true,link:{
+      ownerId:'ada',instanceId:'primary',assetRevision:revision,jointId:'n44',socket:{x:0,y:0,z:0},
+    }},lookup)
+    if (attached.timelines!==movie.timelines) throw Error('Flight keys replaced')
+    const saved=parseSceneJson(JSON.stringify(attached),true)
+    const restored=editJoint(saved,{kind:'clear_link',layerId:'ates'},lookup)
+    if (JSON.stringify(restored.timelines)!==JSON.stringify(movie.timelines)) throw Error('Flight keys changed on reopen')
+    window.preservedFlight=JSON.stringify(saved)
     for(let i=0;i<192;i++) {
       const time = i*1000/24
       const {scene,overrides,index} = prepareRenderFrame(movie,time)
@@ -43,10 +53,14 @@ async function fingerCheck(movie,asset,pose) {
       if (!pin.visible) throw Error('Offscreen finger at '+i)
       errors.push(Math.hypot(x-pin.x-g.anchorX,y-pin.y-g.anchorY))
       original.push(Math.hypot(g.x-pin.x,g.y-pin.y))
+      const evaluated=prepareRenderFrame(saved,time)
+      const kept=jointPosition(evaluated.scene,evaluated.index.get('ates'),time,evaluated.overrides,lookup)
+      if (!kept.visible) throw Error('Hidden preserved flight at '+i)
+      preserved.push(Math.hypot(g.x-kept.x,g.y-kept.y))
     }
-    const report = {frames:errors.length,maxErrorPx:Math.max(...errors),oldMaxPx:Math.max(...original),
+    const report = {frames:errors.length,preservedMaxPx:Math.max(...preserved),maxErrorPx:Math.max(...errors),oldMaxPx:Math.max(...original),
       oldMeanPx:original.reduce((a,b)=>a+b,0)/original.length}
-    if (!(report.maxErrorPx<=.5)) throw Error('Finger projection mismatch '+JSON.stringify(report))
+    if (!(report.maxErrorPx<=.5 && report.preservedMaxPx<1e-6)) throw Error('Finger projection mismatch '+JSON.stringify(report))
     return report
   } finally {lease.release()}
 }

@@ -73,7 +73,7 @@ export function sampleJointPointLights(scene: ChronoScene, ownerId: string, data
       throw Error('Choose an existing point light in the bound scene.')
     const glow = layers.get(glowLayerId)
     const link = glow?.modelJoint
-    if (!glow || !link || glow.type === 'model3d' || link.ownerId !== ownerId || link.xyMode === 'offset')
+    if (!glow || !link || glow.type === 'model3d' || link.ownerId !== ownerId || (link.xyMode && link.xyMode !== 'pin'))
       throw Error('Use a pinned glow on this model. Screen offsets have no 3D depth.')
     assertJointLink(link)
     const socket = offset ? {

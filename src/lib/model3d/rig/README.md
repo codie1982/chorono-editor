@@ -173,8 +173,40 @@ direct target. The shared Wire evaluator owns dependencies, single-writer
 checks and clamping. Slider and button labels remain independent of paths.
 A driven value is excluded from pose keys. Rest geometry and a sparse
 displacement field are sampled in `face/helpers/FaceHelperDeformer.ts`.
-The transient weights overlay has no scene ID. Character Package bake
-refuses helpers because its rows contain only joint and morph values.
+The transient weights overlay has no scene ID. Character Package stores
+the evaluated helper weights and reuses the source mesh fields on playback.
+
+#### Arranging the Face board
+
+Under **Pose / Face**, add two named sliders. Use **Wire Parameters** to
+connect each independently to one or more weighted mesh helpers. Choose
+**Face board → Arrange**, pair the first with the second on Y, then choose
+**Done**. Dragging previews both normalized components in [0,1]. A release
+commits a single edit. Escape, lost capture or a changed document aborts
+the preview. Both underlying numeric controls remain accessible. Splitting
+the pad, renaming, reordering, changing width and resetting the layout keep
+the same IDs, keys and wires.
+
+An instance's optional `face.board` is a list of `{input, y?, half?}` rows.
+`face/faceBoard.ts` checks references. Only distinct sliders can form a
+full-width pad. Each ID occurs at most once. Unlisted inputs remain visible
+in creation order. Removing an endpoint keeps its surviving partner.
+Old projects without a board show their existing inputs. The layout is
+source metadata. It has no timeline, FX, Wire or state-machine channel.
+Values use existing face input channels, key ownership and Wire evaluation.
+Preview, save/reopen, clone and export do not require a board runtime.
+
+Read the IDs and revision through `get_model3d_character`. For example,
+given two existing slider IDs `x` and `y`, pass this edit to
+`edit_model3d_character` or the QuickJS host.
+
+```js
+scene.model.editCharacter({ownerId, instanceId, assetRevision,
+  edit:{kind:'face_board', rows:[{input:x, y}]}})
+```
+
+An empty list resets the layout. Neither command creates a helper or an
+implicit connection.
 
 The `face/modelFaceSource.ts` contract stores static v1 bindings and
 normalized values per instance. It requires the exact decoded asset
@@ -282,9 +314,18 @@ try {
 ```
 
 The baked layout is glTF node-local translation/rotation/scale, visibility
-and mesh-local morph weights. A frame replaces authored node evaluations
-before skinning. Live native clips, quaternion offsets, facial bindings
-IK and pose drivers are bypassed. Placement belongs to the caller. Package buffers and
+and mesh-local morph weights. The v1 envelope retains decoder
+`chorono-local-trs-morph-v1` when there are no helpers. Otherwise require
+`chorono-local-trs-morph-helpers-v2`. For each sample, append one [0,1]
+scalar per ID in `baked.helperIds` order after **all** nodes. Store the
+effective weight after Wire evaluation and jaw masking. Interpolate it
+linearly on seek. Apply the original sparse displacement field once,
+on a private copy of bind-space positions before skinning. A sampled frame
+bypasses live clips, joint offsets, face drivers, IK and the jaw mask.
+Re-bake after editing the source. A different decoder, asset revision,
+ID order, stride or invalid value fails validation. Older readers cannot
+replay v2. The 350,000-number and 32 MiB limits still apply. No per-frame
+vertex buffers or new standalone SDK playback capability are implied. Placement belongs to the caller. Package buffers and
 transport state stay outside editable source and Undo.
 
 ### Character performance and live 2D attachments
@@ -329,6 +370,31 @@ content clock. The ground anchor is in model space. A prop anchor uses
 the evaluated native prop transform. Coordinates and sole offset are in
 local metres, before placement scale. Slide interpolates to destination,
 releaseMs fades in the tail, and free or uncovered intervals use FK.
+For **Keep foot orientation**, store `preserveOrientation:true` on the
+contact. The default is false. For a supported two-bone chain, capture
+the incoming world rotation before solving. After blending the hip and
+knee, compute the tip's local quaternion as the inverse solved parent
+world rotation times the captured tip world rotation. The contact release
+already affects the parent. This compensates that change once. The
+incoming FK orientation can change between frames. A tilting prop does
+not determine the sole normal. The solver positions the ankle and does
+not fit or collide the skinned shoe.
+
+Nearly uniform imports may change link lengths after rotation. When the
+contact residual exceeds the existing length-relative tolerance (1e-6
+with 1e-8 absolute floor), solve once more with the measured lengths
+before blending. Still reject shear and nonuniform transforms outside
+the existing bounds. IK setup copies only missing chain poses from the
+revision-matched inventory through `content/nodePose.ts`. Existing edits
+are never replaced. Preview, guides and delivery use the evaluated model
+for prop transforms and local time.
+
+Use `set_model3d_ik` or `scene.model.setIk` with the verified revision
+and the same contact record in `ik.contacts`. Inspect using
+`inspect_model3d_ik`. This is a static cue option. The timeline samples
+the cue interval and IK influence. It creates no independent FX, Wire,
+state machine or Web Player channel.
+
 Without a contact list the existing offset IK remains active. Plant IDs
 are cues at startMs. Consumers can enumerate (previous,current] without
 duplicating a paused contact. No sound asset or particle event is created.
@@ -339,7 +405,27 @@ bone-local offset and original XY. Canvas projection uses the evaluated
 model pose, active camera, box bounds and inverse parent transform.
 **Pin to joint** (the default, `xyMode: "pin"`) suspends prior XY curves
 without deleting keys. **Add XY as offset** (`xyMode: "offset"`) adds the
-change from the original base in parent-local pixels. Other animation stays
+change from the original base in parent-local pixels.
+
+**Keep position at playhead** captures the projected socket as the offset
+origin at one composition time. **Keep original motion** captures the
+socket path from zero through the endpoint at composition rate. For an
+unlinked layer the displayed parent-local XY equals authored XY plus the
+current projected socket translation minus its stored reference. The
+translation already accounts for the follower anchor. Rebinding accounts
+for the existing link at each sample. At fractional times the stored
+projection is linearly interpolated, including the final short interval.
+Outside the capture duration it holds the nearest endpoint. Original keys
+and the reference are independent. Camera and pose edits affect the live
+part only. Capture rejects clipped samples, rates outside 1–120 fps or
+more than 1,800 intervals before changing the layer.
+
+For the MCP and QuickJS character edit `kind:'attach'`, pass exactly one
+of `keepTimeMs` (finite composition time in milliseconds) or
+`keepMotion:true` for these modes. Omit both for the legacy modes. A client
+cannot inject a raw reference array. Only a pinned socket defines the
+depth for a linked 3D point light. The offset modes affect 2D only.
+The binding is source data, not a new keyable property. Other animation stays
 independent. With timeMs, get_model3d_character returns the follower's
 sampled parent-local translation and visibility. Add the anchor to recover
 the socket point when pinned. Off-frustum samples are hidden. A stale target requires

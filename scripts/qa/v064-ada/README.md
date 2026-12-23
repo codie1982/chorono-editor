@@ -118,8 +118,9 @@ denetler. Kayıtlı düğümler seyrek olabilir. Türetilen dizinin düğüm ve 
 çözülmüş GLB ile hem yazarken hem okurken birebir uyuşmalıdır. Her kareyi ters
 sırada yeniden oynatır. Yönelim farkı radyan, konum farkı yerel varlık birimi ve
 ağırlık farkı birimsizdir. Her biri en çok 1e-6 olabilir. Son poz örneği videoya
-fazladan bir kare eklemez. Kaynaktaki ağırlıklı köşe helper'ları bu aktarım
-profilinde desteklenmez. Tam proje bunları korur.
+fazladan bir kare eklemez. Ağırlıklı köşe helper'ı içeren projeler
+`chorono-local-trs-morph-helpers-v2` çözücüsünde etkin ağırlıkları saklar. Eski
+çözücü yalnız eklem ve morph verisi kullanan projelerde korunur.
 
 Aynı doğrulayıcı iki konuşma projesinin bellekteki kopyasında gülüşün iki
 anahtarını iki kare ileri alır, nokta ışığının ilk anahtarını 0,1 artırır ve
@@ -145,3 +146,98 @@ Uzun testte tek kodlayıcıya 720 saniye boyunca 64 × 64 RGBA ile 10 saniyelik 
 PCM pencereleri gönderilir. 24 kare/sn için 44,1 ve 48 kHz, 30 kare/sn için 48 kHz
 ölçülür. Kodlanmış dosya tekrar çözülür. 71 sınırın iki yanındaki karelerde
 ses enerjisi ile aydınlık eşleşir. UHD testi 24 karelik ayrı bir denemedir.
+
+### 23 Aralık · Yeni adayın tekrar deneyi
+
+Render kaynağı `d074ec1`. Eski sonuçlarla aynı dizine yazmayın. Komutları editör
+deposunun kökünde çalıştırın. Yerel sahneler ve kullanıcının medya dosyaları Git
+dışında kalır. Her komut yeni bir çıktı dizini kullanır. İki depoyu kardeş dizinlerde
+tutun. Playwright Chromium, FFmpeg, Node, NumPy ve yerel CPU motoru gerekir.
+
+```sh
+OUT="$PWD/artifacts/QA64-Depth"
+OLD="$PWD/artifacts/QA64-Final"
+R="$PWD/../chorono-render"
+QA=scripts/qa/v064-ada
+mkdir -p "$OUT/Shots"
+for shot in P44 P94 P69-71
+do
+  mkdir "$OUT/Shots/$shot"
+  cp "$OLD/Shots/$shot/$shot.chorono.json" "$OUT/Shots/$shot/"
+done
+node "$QA/check-character.mjs" "$OUT/Shots"
+node "$QA/check-board.mjs" artifacts/QA64-03-Helpers/Pip-Ears/Pip-Ears.chorono.json "$OUT/Pip"
+node "$QA/check-stone.mjs" "$OUT/Shots/P69-71/P69-71.chorono.json" "$OUT/Foot"
+```
+
+- Pip’te iki kulak alanı ve iki ayrı kontrolü yeniden düzenleyin. Hareketi sekiz
+  Wire bağlantısı aktarır. 24 kare/sn hızında 48 kare ve son pozda beş helper'ın
+  etkilediği yerel köşeler kontrol edildi. Canlı ve örneklenmiş kaynaklar arasındaki
+  en büyük fark 0. MP4, yeniden okunan düzenlenebilir modelin editör raster çıktısıdır.
+- Ada’da üç projede 504 kare ve 79 düğüm karşılaştırıldı. Dere çekiminin ayrı
+  kopyasında `n44` hareket referansı, 192 karede 0 px ek kayma ile kaydedildi.
+  Parmak hareketi değiştirildiğinde yeni fark özgün 2D eğriye eklenir.
+- Düz destek iki saniyede yatay −40 ile +40 mm arasında hareket eder. Ada'nın
+  sabit giriş pozunda sol ayak, ayak parmakları ve uç kemiğine toplam ağırlığı
+  0,5’i geçen 617 köşe kullanıldı. `sole` yüklü orta pozdan bir kez ölçüldü.
+  Kayma ilk anda tabana değen aynı köşenin taş uzayındaki XZ farkıdır.
+  Giriş ve açıklık her örnekte en düşük seçili köşenin üst yüzeye Y mesafesidir.
+  İlk kare dahil geriye doğru 49 ayrı anda ve ilk kareye dönünce ölçüldü.
+  Yön koruma kapalı → açık iken kayma 15,977 → 0,754 mm, giriş 47,631 → 0,228 mm,
+  açıklık 0 → 0,317 mm. Kabul sınırı 1 mm. Bunlar düz zeminde temas ölçümleridir.
+  Hareketli iskelet yürüyüşü, eğimli zemin ve bütün mesh çarpışması incelenmedi.
+  Projede 3D taş ve temas kimliği birlikte tutulur.
+
+#### Render ve depolama
+
+`HDR` ve `ADA_GLB` özgün referanslardan gelen mutlak yollardır. Ana motorda
+OIDN etkin olmalıdır. Önceki dizin 4.096 parlak örnekli `Max` çiftlerini,
+`QA64-R3/ref` bağımsız 2008–2015 örneklerini içermelidir.
+
+```sh
+(
+  cd "$R" || exit 1
+  for N in $(seq 1000 1015)
+  do
+    for SIDE in a b
+    do
+      node --import tsx scripts/measure-hdri.ts build/chorono-render "$HDR" "$ADA_GLB" "$OUT/Max/$N/$SIDE" 64 8 0 "diagnose-$SIDE" pilot "$N" 2 4096
+    done
+  done
+)
+python3 "$QA/compare-glossy.py" "$OUT" artifacts/QA64-R3 --previous "$OLD"
+node --import tsx "$QA/night-controls.mjs" artifacts/tb/pairs/270authored "$OUT/Controls"
+node_modules/.bin/electron "$QA/check-toon.cjs" "$RUNTIME" "$OUT/Controls" "$OUT/Measured" "$R/build/chorono-render" night silhouette depth normal noInk noPoint noEmission neither
+```
+
+`RUNTIME` yerel render işçilerinin, eşleşen motorun ve kitaplıkların bulunduğu
+dizindir. Electron gerçek GPU doğrulamasını geçmelidir. Her iki tarafta aynı
+geometri ve poz kullanılır. Özgün 1080p kontur kalınlığı test yüksekliği ile
+orantılıdır. Sekiz ayarda da 320 × 180 görüntünün alfa farkı sıfırdır. Tam
+görünümde ortalama mutlak RGB farkı 6,618/255, kontursuz 5,444, nokta ışığı
+kapalıyken 4,059. Bu sonuç tek kareye aittir.
+
+Sol ve sağ 64 × 64 kesitlerde 16’şar tohumun tümünde yansıma konumu ≤0,5 px,
+enerji hatası ≤%5. Aynı bütçeli eski sürümde 31/32. Doğrusal filtreli RGB
+RMSE solda 0,000515 → 0,000492 ve sağda 0,000338 → 0,000325.
+Ayrı ölçülen ortalama hamdan filtreliye kazanç solda %15,38 ve sağda %9,75.
+Sağda %15 koşulu açık. Referans yarılarının hatası filtre kazanımının %10’una
+inmedi. Süreler aynı makinede başka işler çalışırken alındı.
+
+```sh
+ADA_SOURCE="$PWD/artifacts/tb-next/ada-IVZwKr/package"
+(
+  cd "$R" || exit 1
+  CHORONO_TRIAL_STORAGE=gzip node --import tsx scripts/measure-production.ts ada "$ADA_SOURCE" "$OUT/Production" 6
+)
+node scripts/qa/v063-production-summary.mjs "$OUT/Production" > "$OUT/production-stats.json"
+node "$QA/depth-view.mjs" "$OUT"
+```
+
+Sayı 0 iken yalnız plan yazılır. Pozitif sayı bir çalıştırmada kaç **yeni** iş
+yapılacağını sınırlar. Aynı dizinle devam edilirse doğrulanmış işler atlanır.
+Gzip ve özet hesabı zamanlayıcının dışındadır. Açılan her kare 33.177.600 bayt
+olmalı ve kaydedilen özetle eşleşmelidir. Bir ısınma ve beş Ada 1080p 32 SPP
+GI kapalı koşusunda aynı kare üretildi. Ham verinin tek sıkıştırılmış kopyası
+1.501.760 bayttır. PNG, iş tanımı ve günlükler ayrıca yer kaplar. 288 işten
+yalnız 6’sı bu adayda ölçüldü. Farklı tohumların aynı oranda sıkışması beklenmez.

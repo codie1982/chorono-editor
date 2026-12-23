@@ -1,3 +1,4 @@
+import { helperIds, helperWeight } from '../face/helpers/source'
 import { Mesh } from 'three'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from '../render/ModelPose'
@@ -30,10 +31,9 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
   const instance = model.content?.instances.primary
   if (!instance || Object.keys(model.content!.instances).length !== 1 || !CHARACTER_SAMPLE_RATES.includes(rate))
     throw new Error('Bake requires one imported character and a supported sample rate.')
-  if (Object.keys(instance.face?.helpers ?? {}).length)
-    throw Error('Character bake cannot store vertex helpers. Save an editable 3D project instead.')
+  const channels = helperIds(instance.face)
   assertInstanceInventory(instance, source.inventory)
-  const nodes = bakedCharacterNodes(source.inventory), stride = bakedCharacterStride(nodes)
+  const nodes = bakedCharacterNodes(source.inventory), stride = bakedCharacterStride(nodes, channels)
   const schedule = characterBakeSchedule(model)
   const total = schedule.reduce((sum, clip) => sum + bakedCharacterSampleCount(clip.durationMs, rate), 0)
   if (stride < 1 || total * stride > MAX_BAKED_CHARACTER_VALUES)
@@ -65,6 +65,10 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
             for (let i = 0; i < node.morphs; i++) values[offset + BAKED_TRANSFORM_STRIDE + i] = object.morphTargetInfluences[i]
           offset += BAKED_TRANSFORM_STRIDE + node.morphs
         }
+        // Capture the evaluated Wire result and jaw mask once. Geometry
+        // remains shared with the editable asset, outside the sample rows.
+        const face = sampled.content!.instances.primary.face
+        for (const id of channels) values[offset++] = helperWeight(face!, id)
         completed++
         if (completed % 8 === 0 || completed === total) {
           progress?.(completed, total)
@@ -74,6 +78,6 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
       clips.push({ ...clip, samples, values })
     }
     check()
-    return { revision: source.inventory.revision, rate, nodes, clips }
+    return { revision: source.inventory.revision, rate, nodes, clips, ...(channels.length && { helperIds: channels }) }
   } finally { pose.dispose() }
 }

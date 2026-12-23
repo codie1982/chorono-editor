@@ -9,7 +9,7 @@ import {
   type ModelCharacterPose,
 } from '../../model3d/animation/modelCharacterPose'
 import { boundModelFaceChannels, modelFaceValuePath } from '../../model3d/animation/modelCharacterPath'
-import { editJoint, type JointEdit } from '../../model3d/animation/jointEditing'
+import { editJoint, type JointEdit, type JointAlignment } from '../../model3d/animation/jointEditing'
 import { jointPosition, type JointLink } from '../../model3d/animation/jointLink'
 import type { BoxShots } from '../../model3d/animation/boxShots'
 import { withModelContent } from '../../model3d/content/modelContent'
@@ -31,6 +31,7 @@ interface Address {
 }
 type Edit =
   | ({ kind: 'bind_face' } & Omit<ModelFaceSettings, 'values'>)
+  | { kind:'face_board'; rows:NonNullable<ModelFaceSettings['board']> }
   | { kind:'face_input'; id:InputId; control:'slider'|'button'; name:string; value:number }
   | ({kind:'face_helper'; id:HelperId; jawRange?: FaceHelper['jawRange'] | null} & Partial<Pick<FaceHelper,'strength'|'falloff'|'close'|'x'|'y'|'z'>>)
   | { kind:'remove_face_endpoint'; id:HelperId|InputId }
@@ -43,7 +44,7 @@ type Edit =
   | { kind: 'pose'; values?: ModelCharacterPose['face']; joints?: ModelCharacterPose['joints'] }
   | ({ kind: 'driver' } & Omit<ModelPoseDriver, 'version' | 'assetRevision'>)
   | ({ kind: 'camera_cuts' } & BoxShots)
-  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket' | 'xyMode'>)
+  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket'> & JointAlignment & { xyMode?:'offset'|'pin' })
   | Exclude<JointEdit, { kind: 'attach' }>
 
 /** Return detached revision-scoped controls. Sample private face keys with
@@ -135,6 +136,8 @@ export async function editCharacter(
           ? {
               kind: 'attach',
               layerId: edit.layerId,
+              keepTimeMs: edit.keepTimeMs,
+              keepMotion: edit.keepMotion,
               link: { ownerId, instanceId, assetRevision, jointId: edit.jointId, socket: edit.socket, xyMode: edit.xyMode },
             }
           : edit,
@@ -156,6 +159,10 @@ export async function editCharacter(
       if (!current || current.frozen) throw Error('Choose an unfrozen character instance.')
       const driven = modelWireTargetPaths(model)
       const source = current.face ?? {morphs:{},values:neutralFaceValues()}
+      if (edit.kind==='face_board') {
+        if (!current.face) throw Error('Create face inputs before arranging a board.')
+        return withModelFace(model, instanceId, inventory, { ...current.face, board:edit.rows })
+      }
       if (edit.kind==='face_input') {
         const path = modelFaceValuePath(instanceId,edit.id)
         if (driven.has(path) || model.animation?.clips.some(c=>c.tracks.some(t=>t.target==='layers.content.'+path)))
@@ -187,7 +194,7 @@ export async function editCharacter(
             : {
                 ...(edit.jaw && { jaw: edit.jaw }),
                 ...(edit.eyes && { eyes: edit.eyes }),
-                helpers: current.face?.helpers, inputs: current.face?.inputs,
+                helpers: current.face?.helpers, inputs: current.face?.inputs, board: current.face?.board,
                 morphs: edit.morphs ?? {},
                 values: { ...neutralFaceValues(), ...values },
               }

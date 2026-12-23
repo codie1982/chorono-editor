@@ -9,6 +9,7 @@ import { FACE_LABELS, faceLabel } from '@/lib/model3d/animation/modelTrackPresen
 import { boundModelFaceChannels, modelFaceValuePath, writeModelCharacterValue } from '@/lib/model3d/animation/modelCharacterPath'
 import { matchFaceTargets } from '@/lib/model3d/face/faceRigTools'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
+import { FaceBoard } from './FaceBoard'
 import { ModelWirePanel } from '../ModelWirePanel'
 import type { useModelWireEditor } from '../useModelWireEditor'
 import { ModelKeyButton } from '../ModelAnimationKeyContext'
@@ -123,13 +124,14 @@ export function FaceInputs({instanceId,model,wires,face,save,disabled,edit}:Host
       <button type="button" disabled={!valid} onClick={()=>add('slider')}>+ Add slider</button>
       <button type="button" disabled={!valid} onClick={()=>add('button')}>+ Add button</button>
     </div>
-    {sources.map(id=>{
+    <FaceBoard face={face} instanceId={instanceId} save={save} disabled={disabled} model={model} driven={wires.driven}
+      renderInput={(id,compact)=>{
       const c = face.inputs![id]!, value = face.values[id], driven = wires.driven.has(path(id))
       const write = (v:number)=>model.updateLayer(writeModelCharacterValue(model.previewLayer,path(id),v))
       const assigned = wires.data.wires?.connections.filter(w=>w.enabled && w.source===path(id)).length ?? 0
       return <div className={rig.vectors} key={id}>
         {c.kind==='slider' ? <>
-          <ModelNumber keyPath={path(id)} value={value} label={c.name} step={.01} min={0} max={1} resetValue={0} onChange={write}/>
+          <ModelNumber layout={compact?'column':'row'} disabled={driven} keyPath={path(id)} value={value} label={c.name} step={.01} min={0} max={1} resetValue={0} onChange={write}/>
           <input type="range" min={0} max={1} step={.01} value={value} aria-label={c.name} disabled={driven}
             onChange={e=>write(e.target.valueAsNumber)}/>
         </> : <div className="flex items-center gap-1">
@@ -143,7 +145,7 @@ export function FaceInputs({instanceId,model,wires,face,save,disabled,edit}:Host
             aria-label={'Remove '+c.name} onClick={()=>remove(id)}>Remove</button>
         </div>
       </div>
-    })}
+    }}/>
     <details className={rig.bindings}>
       <summary>Wire Parameters</summary>
       <div className={rig.bindingFields}>

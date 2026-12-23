@@ -9,6 +9,9 @@ export interface FootContact {
   releaseMs: number
   weight: number
   sole: number
+  /** Compensate IK-induced rotation at the tip, keeping the sampled FK
+   * orientation in world space. Does not align to a sloped platform. */
+  preserveOrientation?: boolean
   anchor: ModelVector
   destination?: ModelVector
   /** Omitted for the scene ground. Otherwise a stable native prop ID. */
@@ -30,6 +33,7 @@ export function assertFootContacts(items: readonly FootContact[], model?: Model3
       item.id.length > 128 ||
       seen.has(item.id) ||
       !['plant', 'free', 'slide'].includes(item.mode) ||
+      (item.preserveOrientation !== undefined && typeof item.preserveOrientation !== 'boolean') ||
       !vector(item.anchor) ||
       ((item.mode === 'slide' || item.destination !== undefined) && !vector(item.destination)) ||
       ![item.startMs, item.endMs, item.weight, item.sole, item.releaseMs].every(Number.isFinite) ||
@@ -74,6 +78,7 @@ export function sampleFootContact(rows: readonly FootContact[], timeMs: number) 
   return {
     id: r.id,
     propId: r.propId,
+    preserveOrientation: r.preserveOrientation,
     x: axis('x'),
     y: axis('y') + r.sole,
     z: axis('z'),

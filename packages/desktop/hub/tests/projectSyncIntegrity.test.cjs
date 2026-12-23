@@ -16,6 +16,18 @@ async function temporaryRoot(t) {
   return folder
 }
 
+test('Hub HDR addresses round trip to an empty profile and reject unrelated payloads', async t => {
+  const root = await temporaryRoot(t), data = Buffer.from('hdr fixture'), other = Buffer.from('changed')
+  const path = 'assets/other/chorono-hdr-' + hash(data) + '.hdr'
+  await assert.rejects(installRemote(root,path,other,null,hash(other),()=>{}),/immutable/)
+  await installRemote(root,path,data,null,hash(data),()=>{})
+  assert.deepEqual(await readLocal(root,path),data)
+  assert.equal((await snapshot(root)).files.get(path).hash,hash(data))
+  await writeFile(join(root,path), other)
+  assert.ok((await snapshot(root)).ignored.includes(path))
+  await assert.rejects(readLocal(root,path),/changed/)
+})
+
 for (const path of files) {
   const initial = Buffer.from('original'), revised = Buffer.from('revision')
   for (const action of ['first download','update','local edit','hash mismatch','account change']) {

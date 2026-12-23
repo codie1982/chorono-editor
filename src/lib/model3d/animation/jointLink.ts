@@ -12,7 +12,10 @@ export interface JointLink {
   jointId: string
   socket: ModelVector
   /** Pin suspends existing XY curves. Offset adds their delta from origin. */
-  xyMode?: 'pin' | 'offset'
+  xyMode?: 'pin' | 'offset' | 'motion'
+  /** Frozen socket projections in follower-parent pixels at the composition
+   * rate, including the exact end. No authored XY channels are replaced. */
+  reference?: { fps:number; durationMs:number; points:readonly {x:number;y:number}[] }
   origin: { x: number; y: number }
 }
 
@@ -21,7 +24,7 @@ export interface JointLink {
 export function assertJointLink(link: JointLink) {
   if (
     link?.version !== 1 ||
-    (link.xyMode !== undefined && link.xyMode !== 'pin' && link.xyMode !== 'offset') ||
+    (link.xyMode !== undefined && link.xyMode !== 'pin' && link.xyMode !== 'offset' && link.xyMode !== 'motion') ||
     ![link.ownerId, link.instanceId, link.jointId].every(
       (k) => typeof k === 'string' && k.length > 0 && k.length <= 256
     ) ||
@@ -30,6 +33,38 @@ export function assertJointLink(link: JointLink) {
     ![link.origin?.x, link.origin?.y, link.socket?.x, link.socket?.y, link.socket?.z].every(Number.isFinite)
   )
     throw Error('Invalid 3D joint link. Rebind the target.')
+  const ref = link.reference
+  if (link.xyMode === 'motion') {
+    if (!ref || !Number.isFinite(ref.fps) || ref.fps < 1 || ref.fps > 120 ||
+      !Number.isFinite(ref.durationMs) || ref.durationMs <= 0 || !Array.isArray(ref.points) ||
+      ref.points.length > 1801 || ref.points.length !== jointSampleCount(ref.durationMs,ref.fps)+1 ||
+      ref.points.some(p=>!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)))
+      throw Error('Invalid joint motion reference. Capture the path again.')
+  } else if (ref !== undefined) throw Error('Only preserved motion can store a joint path.')
+}
+
+/** Count full and fractional frame intervals, capping synchronous
+ * projection work at the same 1800 intervals as a detached XY bake. */
+export function jointSampleCount(durationMs:number,fps:number) {
+  const count = Math.ceil(durationMs*fps/1000)
+  if (!(count>=1 && count<=1800 && Number.isFinite(fps) && fps>=1 && fps<=120))
+    throw Error('Joint sampling requires 1–120 fps and at most 1800 intervals.')
+  return count
+}
+
+/** Interpolate the captured projection at composition time. Endpoint
+ * clamping permits edits to composition length without reading past the
+ * stored sample array. A final fractional frame uses its true duration. */
+function jointOrigin(link:JointLink,timeMs:number) {
+  const ref=link.reference
+  if (!ref) return link.origin
+  const ms=Math.max(0,Math.min(timeMs,ref.durationMs)), last=ref.points.length-1
+  if (ms===ref.durationMs) return ref.points[last]
+  const i=Math.min(last-1,Math.floor(ms*ref.fps/1000))
+  const begin=i*1000/ref.fps, end=Math.min(ref.durationMs,(i+1)*1000/ref.fps)
+  const t=(ms-begin)/(end-begin)
+  const a=ref.points[i], b=ref.points[i+1]
+  return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}
 }
 
 /** Project an already-sampled box to the follower parent's local plane.
@@ -60,8 +95,10 @@ export function jointPosition(
   const absolute = world(box).applyToPoint(point)
   const p = parent ? world(parent).invert().applyToPoint(absolute) : absolute
   const t = layer.transform
-  const dx = link.xyMode === 'offset' ? t.x - link.origin.x : 0
-  const dy = link.xyMode === 'offset' ? t.y - link.origin.y : 0
+  const origin = jointOrigin(link,timeMs)
+  const offset = link.xyMode === 'offset' || link.xyMode === 'motion'
+  const dx = offset ? t.x - origin.x : 0
+  const dy = offset ? t.y - origin.y : 0
   return { x: p.x - t.anchorX + dx, y: p.y - t.anchorY + dy, visible: true }
 }
 

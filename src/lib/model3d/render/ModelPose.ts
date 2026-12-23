@@ -156,7 +156,7 @@ export class ModelPose {
     if (face) this.limitedEyes = applyModelFace(face, id => this.getNode(id))
     this.helpers.apply(this.root,face)
     const nodeFor = (id: string) => this.getNode(id)
-    const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
+    const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face, frameModel)
       : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved,frameModel) : undefined
     const invalidSolve = guides?.status === 'unsupported-transform' || guides?.status === 'degenerate-chain'
     if (!test && saved && (!guides || !inspection && invalidSolve))
@@ -192,6 +192,14 @@ export class ModelPose {
       offset += BAKED_TRANSFORM_STRIDE + morphs
     }
     this.samplePlacement(instance, false, 'primary', stacks)
+    // Interpolate solved weights. Evaluating the jaw gate a second time
+    // would attenuate a corrective field twice during offline playback.
+    const ids = Object.keys(instance.face?.helpers ?? {})
+    const weights = frame.helperWeights ?? {}
+    if (ids.length !== Object.keys(weights).length || Object.entries(weights).some(([id, v]) =>
+      !ids.includes(id) || !Number.isFinite(v) || v < 0 || v > 1))
+      throw Error('Baked helper weights do not match the character.')
+    if (ids.length) this.helpers.apply(this.root, instance.face, false, frame.helperWeights)
   }
   /** Reset owned nodes and unbind the previous frame's native mixer action. */
   private resetSample(): void {

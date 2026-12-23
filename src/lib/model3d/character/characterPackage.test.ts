@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { Mesh, Vector3 } from 'three'
+import { withModelWire } from '../wiring/modelWireSource'
+import { bindHelper } from '../face/helpers/source'
+import { HELPER_CHARACTER_DECODER, CHARACTER_DECODER } from './bakedCharacter'
+import { Matrix4, Mesh, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { emptyScene, newTimeline } from '../../defaults'
 import type { Asset } from '../../types'
@@ -95,6 +98,58 @@ describe('A6 Character Package', () => {
         await expect(acquireCharacterPackageFile(new Blob([JSON.stringify(wrong)]))).rejects.toThrow(/revision/)
         expect(JSON.stringify(editable)).toBe(before)
       } finally { baked.dispose(); live.dispose(); disposeModelTrees([source.root]); input.release() }
+    } finally { output.release() }
+  })
+
+  it('preserves keyed wire and jaw weights on a detached helper field, including reverse seeks', async () => {
+    const { model, inventory } = await characterFixture()
+    const id = 'helper_11111111111111111111111111111111', input = 'input_22222222222222222222222222222222'
+    const mesh = inventory.uvMeshes!.n0[0]
+    const face = bindHelper({ ...model.content!.instances.primary.face!, jaw: { nodeId:'n1', axis:'x', degrees:-40 },
+      inputs: { [input]: { name:'Fold', kind:'slider' } },
+      values: { ...neutralFaceValues(), jawOpen:.5, [input]:0 } }, id,
+      { name:'Fold', nodeId:'n0', meshId:mesh.id, vertexCount:mesh.vertexCount, triangle:0,
+        frame:new Matrix4().makeScale(4,4,4).toArray(), x:1, y:0, z:0,
+        close:0, strength:100, falloff:100, jawRange:{ start:10, end:30 } })
+    const path = modelFaceValuePath('primary', input)
+    const bound = withModelWire(withModelFace(withModelIk(model,'primary',inventory,null), 'primary', inventory, face), {
+      id:'wireFold', source:path, target:modelFaceValuePath('primary', id), multiplier:1, offset:0, enabled:true })
+    const clip = bound.animation!.clips[0]
+    const keyed = { ...bound, animation:{ ...bound.animation!, clips:[{...clip,tracks:[
+      { ...clip.tracks[0], target:'layers.content.'+path },
+    ]}] } }
+    const editable = projectCharacterScene(keyed, { assets:[asset] }, 'primary')
+    const output = await acquireCharacterPackageDownload(editable, { rate:30 })
+    try {
+      const inputFile = await acquireCharacterPackageFile(output.value.blob)
+      try {
+        const pkg = inputFile.value
+        expect(pkg.decoder).toBe(HELPER_CHARACTER_DECODER)
+        const gltf = await new GLTFLoader().parseAsync(bytes,'')
+        const source = prepareModelSource(gltf.scene,gltf.animations,gltf.parser,inventory.revision)
+        const live = new ModelPose(source), baked = new ModelPose(source)
+        try {
+          const layer = projectModelDraftOwner(pkg.editable.projectModelScenes![0])
+          const scene = {...emptyScene(),layers:[layer]}
+          const positions = (pose: ModelPose) => Array.from((pose.getNode('n0') as Mesh).geometry.attributes.position.array)
+          const rest = positions(live)
+          for (const ms of [0,1000,525,125,0]) {
+            const frame = sampleBakedCharacter(pkg.baked,'smile',ms)
+            expect(frame.helperWeights?.[id]).toBeCloseTo(ms/2000,7)
+            live.sample(prepareRenderFrame(scene,ms).index.get(layer.id)!.model3d!.content!.instances.primary)
+            baked.sampleBaked(layer.model3d!.content!.instances.primary,frame)
+            expect(positions(baked)).toEqual(positions(live))
+            if (ms) expect(positions(baked)).not.toEqual(rest)
+          }
+          expect(positions(baked)).toEqual(rest)
+        } finally { live.dispose(); baked.dispose(); disposeModelTrees([source.root]) }
+        expect(() => validateCharacterPackage({...pkg,decoder:CHARACTER_DECODER})).toThrow(/helper/)
+        const bad = structuredClone(pkg)
+        const rows = bad.baked.clips[0].values as number[]
+        rows[rows.length-1] = 1.1
+        expect(() => validateCharacterPackage(bad)).toThrow(/helper weight/)
+        expect(() => validateCharacterPackage({...pkg,baked:{...pkg.baked,helperIds:[]}})).toThrow(/helper/)
+      } finally { inputFile.release() }
     } finally { output.release() }
   })
 

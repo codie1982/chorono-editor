@@ -34,6 +34,7 @@ export function applyModelIk(frame: Object3D, tip: Object3D | undefined, setting
   if (!weight) return { ...guides, status: 'disabled' }
   if (!root.parent || !uniformWorldFrame(root.parent) || !uniformWorldFrame(root) || !uniformWorldFrame(middle))
     return { ...guides, status: 'unsupported-transform' }
+  const orientation = contact?.preserveOrientation ? tip.getWorldQuaternion(new Quaternion()).normalize() : undefined
   if (!pole) {
     if (origin.distanceTo(tipPosition) < 1e-8) return { ...guides, status: 'degenerate-chain' }
     const before = root.quaternion.clone()
@@ -46,9 +47,27 @@ export function applyModelIk(frame: Object3D, tip: Object3D | undefined, setting
     const beforeRoot = root.quaternion.clone(), beforeMiddle = middle.quaternion.clone()
     aimJoint(root, midPosition, solved.elbow)
     aimJoint(middle, worldPoint(tip), solved.goal)
+    // An imported bone can be nearly uniform yet change its world link
+    // length by a few micrometres after rotation. Re-measure both lengths
+    // once before blending. Exact rigid chains need no correction.
+    if (contact) {
+      const bent=worldPoint(middle), end=worldPoint(tip)
+      const residual=end.distanceTo(new Vector3(solved.goal.x,solved.goal.y,solved.goal.z))
+      if (residual>Math.max(1e-8,(origin.distanceTo(bent)+bent.distanceTo(end))*1e-6)) {
+        const correction=solveTwoBoneIk3D(origin,bent,end,target,pole)
+        if (correction) {
+          aimJoint(root,bent,correction.elbow)
+          aimJoint(middle,worldPoint(tip),correction.goal)
+        }
+      }
+    }
     root.quaternion.slerp(beforeRoot, 1 - weight)
     middle.quaternion.slerp(beforeMiddle, 1 - weight)
   }
+  // Parent rotations already include influence and the release envelope.
+  // Cancel only that rotation at the ankle. The tip position is unchanged.
+  if (orientation)
+    tip.quaternion.copy(middle.getWorldQuaternion(new Quaternion()).normalize().invert().multiply(orientation)).normalize()
   const actual = worldPoint(tip), elbow = worldPoint(middle)
   const tolerance = Math.max(1e-8, (origin.distanceTo(elbow) + elbow.distanceTo(actual)) * 1e-6)
   const reached = actual.distanceTo(target) <= tolerance

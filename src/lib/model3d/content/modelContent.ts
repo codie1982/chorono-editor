@@ -1,3 +1,4 @@
+import { copyModelNodePose } from './nodePose'
 import { modelCapacity } from '@/lib/resources/modelLimits'
 import { assertImportedSkinSource } from '../modeling/organic/importedSkinSource'
 import { assertModelCharacterSource } from '../animation/modelCharacterPose'
@@ -20,7 +21,7 @@ const color = (v: unknown): boolean => typeof v === 'string' && /^#[0-9a-f]{6}$/
  * indices, scoped to the SHA-256 of the exact imported bytes, never node names. */
 export function contentInstance(assetId: string, inventory: Pick<ModelInventory, 'revision' | 'nodes' | 'materials'>, name = 'Model'): ModelContentInstance {
   return { assetId, revision: inventory.revision, name, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1,
-    nodes: Object.fromEntries(inventory.nodes.map(n => [n.id, { position: { ...n.position }, rotation: { ...n.rotation }, scale: { ...n.scale }, visible: n.visible }])),
+    nodes: Object.fromEntries(inventory.nodes.map(n => [n.id, copyModelNodePose(n)])),
     materials: structuredClone(inventory.materials) }
 }
 /** Explicit v3 promotion is a detail edit, not an automatic import migration. */

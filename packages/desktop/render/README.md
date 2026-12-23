@@ -8,6 +8,18 @@
 4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
 5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
 
+**HDR dosyalarını taşıma.** Desktop klasör projesinde HDR dosyası
+`assets/other/chorono-hdr-<sha256>.hdr` adıyla saklanır. Kopyalama sırasında etkin
+ve pasif 2D sahnelerdeki 3D katmanlarla proje içindeki 3D sahneler taranır.
+Bayt özeti yeniden doğrulanır. Kaynak dosya bulunamazsa eksik kopya teslim
+edilmez. Yalnız sahne JSON'unu taşımak HDR baytlarını taşımaz.
+
+**İnce saydam yüzeyler.** CPU PBR diffuseGlossy ışık yollarında üst üste
+gelen iki %50 kapatıcı kartın doğrudan görünürlüğü 0,25 olur. Maskeli
+yüzeyler eşik kuralını korur. Bu model cam kırılması veya hacim hesabı
+yapmaz. V5 doğrusal Toon konturlarında kısmi piksel kapsamı kenarları
+yumuşatır. Bu davranış yeni bir Timeline alanı açmaz.
+
 `settings.transport` sahneye kaydedilir. Eski projeler alan yokken aynı şekilde çalışır. Seçenekler render işi boyunca sabittir. Timeline, FX, Wire Parameters, State Machine ve canlı Player'da ışık hesaplaması eklenmedi. Uygulanmış PNG ve sekanslar mevcut oynatma yolunu izler. GPU, Toon, eski GI ve sunucu için bu profil kullanılamaz. Eski motorda veya eksik filtrede açık hata döner. [MCP ve Script örneği](../../../skills/chorono/references/media-and-output.md#desktop-cpu-transport) yerel yetenek sorgusunu ve girişleri gösterir.
 
 Masaüstü derlemesi [sabitlenen Render kaynağını](revision.mjs) ve onun `build/install` dizinini kullanır. OIDN için motoru `-DCHORONO_OIDN_ROOT=/mutlak/yol/sdk` ile derleyip kurun. `transport-capabilities` çıktısında `oidn` değeri `2.5.0` olmalıdır. Bağımlılık ve lisanslar masaüstü paketine kopyalanır. `CHORONO_TEST_TRANSPORT=/mutlak/yol/runtime npx vitest run src/lib/model3d/render/transport.native.test.ts` gerçek işçi, HDRI, malzeme bağlama, CPU motoru ve ham kanal denetimini çalıştırır.

@@ -108,5 +108,9 @@ export function removeEndpoint(face:ModelFaceSettings,id:HelperId|InputId): Mode
   if (isHelperId(id)) delete helpers[id]
   else delete inputs[id]
   delete values[id]
-  return {...face,helpers,inputs,values}
+  const board = face.board?.flatMap(row => {
+    if (row.input === id) return row.y ? [{ input:row.y }] : []
+    return [row.y === id ? { input:row.input } : row]
+  })
+  return {...face,helpers,inputs,values,...(board && {board})}
 }

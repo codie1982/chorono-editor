@@ -157,6 +157,14 @@ export const characterTools = [
             },
             []
           ),
+          op('face_board', {
+            rows: { type:'array', maxItems:64, description:'Display order. Pair two distinct sliders for XY. Unlisted inputs follow.',
+              items:{ type:'object', additionalProperties:false, required:['input'], properties:{
+                input:{...id,pattern:'^input_[a-f0-9]{32}$',description:'Existing button, slider or horizontal slider ID.'},
+                y:{...id,pattern:'^input_[a-f0-9]{32}$',description:'Existing vertical slider ID.'},
+                half:{type:'boolean',description:'Request half width for a single control.'},
+              }} },
+          }),
           op('face_input', {
             id: { ...id, pattern: '^input_[a-f0-9]{32}$', description: 'Stable face input ID. Reuse it to update an existing control.' },
             control: { enum: ['slider','button'], description: 'Independent Wire Parameters input.' },
@@ -201,6 +209,8 @@ export const characterTools = [
           op('attach', {
             layerId: id,
             jointId: node,
+            keepTimeMs: { ...ms, description:'Preserve the displayed position at this composition time. Omit xyMode and keepMotion.' },
+            keepMotion: { type:'boolean', description:'Preserve XY motion at composition frames. Omit xyMode and keepTimeMs.' },
             xyMode: { enum: ['pin', 'offset'], description: 'Pin suspends prior XY animation (default). Offset adds the change from the original XY.' },
             socket: { ...xyz, description: 'Offset in glTF bone-local coordinates.' },
           }, ['layerId', 'jointId', 'socket']),

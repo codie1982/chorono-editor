@@ -3,10 +3,13 @@ import { prepareRenderFrame } from '../../render/prepareRenderFrame'
 import { assertTimelineEditTarget } from '../../timeline/authoring/timelinePropertyScope'
 import type { ChronoScene, Layer, Track } from '../../types'
 import type { ModelResourceLookup } from '../inspection/types'
-import { assertJointLink, jointPosition, type JointLink } from './jointLink'
+import { assertJointLink, jointPosition, jointSampleCount, type JointLink } from './jointLink'
 
+/** Preserve a single frame using an additive offset, or the whole
+ * original path using a sampled reference. Both keep all original keys. */
+export type JointAlignment = { keepTimeMs?:number; keepMotion?:boolean }
 export type JointEdit =
-  | { kind: 'attach'; layerId: string; link: Omit<JointLink, 'version' | 'origin'> }
+  | ({ kind: 'attach'; layerId: string; link: Omit<JointLink, 'version' | 'origin' | 'reference'> } & JointAlignment)
   | { kind: 'detach'; layerId: string; timeMs: number }
   | { kind: 'bake_link'; layerId: string; timelineId: string; fps: number }
   | { kind: 'clear_link'; layerId: string }
@@ -62,6 +65,33 @@ export function editJoint(scene: ChronoScene, edit: JointEdit, lookup: ModelReso
       throw Error('Rebind the missing or changed 3D joint.')
     const { x, y } = layer.transform
     const link: JointLink = { ...edit.link, xyMode: edit.link.xyMode ?? 'pin', version: 1, origin: modelJoint?.origin ?? { x, y } }
+    if (edit.keepMotion || edit.keepTimeMs!==undefined) {
+      if ((edit.keepMotion && edit.keepTimeMs!==undefined) || edit.link.xyMode && edit.link.xyMode!=='pin')
+        throw Error('Choose one joint alignment mode.')
+      const {durationMs,frameRate:fps}=scene.composition
+      const projection=(ms:number)=>{
+        if (!Number.isFinite(ms) || ms<0 || ms>durationMs) throw Error('Choose a time inside the composition.')
+        const frame=prepareRenderFrame(scene,ms)
+        const original=frame.index.get(edit.layerId)!
+        const pin=jointPosition(frame.scene,{...original,modelJoint:link},ms,frame.overrides,lookup)
+        if (!pin.visible) throw Error('Cannot capture a clipped or behind-camera joint at '+ms+' ms.')
+        // For a rebind, preserve the old evaluated link, not its suspended keys.
+        if (!modelJoint) return {x:pin.x,y:pin.y}
+        const old=jointPosition(frame.scene,original,ms,frame.overrides,lookup)
+        if (!old.visible) throw Error('Restore the original path before rebinding an invisible joint.')
+        return {x:pin.x+original.transform.x-old.x,y:pin.y+original.transform.y-old.y}
+      }
+      if (edit.keepMotion) {
+        const count=jointSampleCount(durationMs,fps)
+        const points=Array.from({length:count+1},(_,i)=>projection(i===count?durationMs:i*1000/fps))
+        link.xyMode='motion'
+        link.reference={fps,durationMs,points}
+        link.origin=points[0]
+      } else {
+        link.origin=projection(edit.keepTimeMs!)
+        link.xyMode='offset'
+      }
+    }
     assertJointLink(link)
     return replace({ ...layer, modelJoint: link })
   }
@@ -83,8 +113,7 @@ export function editJoint(scene: ChronoScene, edit: JointEdit, lookup: ModelReso
   const clip = scene.timelines.find((t) => t.id === edit.timelineId)
   if (!clip || !Number.isFinite(edit.fps) || edit.fps < 1 || edit.fps > 120)
     throw Error('Choose a timeline and 1–120 fps.')
-  const count = Math.ceil((clip.durationMs * edit.fps) / 1000)
-  if (count > 1800) throw Error('Joint bake exceeds 1800 intervals.')
+  const count = jointSampleCount(clip.durationMs,edit.fps)
   const tracks: Track[] = targets.map((target) => {
     assertTimelineEditTarget(scene, clip.id, target)
     return { target, keyframes: [] }

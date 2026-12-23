@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyScene } from '../../defaults'
+import { emptyScene, newRectLayer } from '../../defaults'
 import { animatedModelBytes, facialModelBytes } from '../../model3d/__tests__/animatedModel'
 import { modelAssetService } from '../../model3d/resources/ModelAssetService'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
@@ -252,6 +252,15 @@ describe('character tools with a decoded skinned asset', () => {
       await edit({kind:'bind_face',morphs:{'eyeBlink.L':{nodeId,index}}})
       const id = 'input_1234567890abcdef1234567890abcdef'
       await edit({kind:'face_input',id,control:'slider',name:'Test closure',value:.6})
+      const y = 'input_abcdef0123456789abcdef0123456789'
+      await edit({kind:'face_input',id:y,control:'slider',name:'Vertical',value:.2})
+      const rows = [{input:id,y}]
+      const layout = {...primary,assetRevision,edit:{kind:'face_board',rows}}
+      await editor.call('run_script',{code:'scene.model.editCharacter('+JSON.stringify(layout)+')'})
+      expect((await read()).face.board).toEqual(rows)
+      await expect(edit({kind:'face_board',rows:[...rows,{input:id}]})).rejects.toThrow(/distinct/)
+      await edit({kind:'bind_face',morphs:{'eyeBlink.L':{nodeId,index}}})
+      expect((await read()).face.board).toEqual(rows)
       expect((await read()).face.values['eyeBlink.L']).toBe(0)
       const prefix = 'model3d.content.instances.primary.face.values.'
       const connection = {id:'testBlink',source:prefix+id,target:prefix+'eyeBlink.L',multiplier:1,offset:0,enabled:true}
@@ -268,6 +277,36 @@ describe('character tools with a decoded skinned asset', () => {
       await editor.call('edit_model3d_wire',{ownerId:'box',edit:{operation:'remove',id:connection.id}})
       await edit({kind:'remove_face_endpoint',id})
       expect((await read()).face.values[id]).toBeUndefined()
+      expect((await read()).face.board).toEqual([{input:y}])
+    } finally {await editor.close()}
+  })
+
+  it('keeps authored 2D motion through QuickJS, samples it in MCP and restores the original on Undo',async()=>{
+    // The media lease requests a canvas even for geometry-only inspection.
+    // No rasterization is allowed here. Exercise the real decoder and projection.
+    vi.stubGlobal('document',{createElement:(name:string)=>{
+      if (name!=='canvas') throw Error('Unexpected DOM access')
+      return {getContext:(kind:string)=>kind==='2d'?{}:null}
+    }})
+    const editor=rigEditor(facialModelBytes())
+    try {
+      const scene=editor.host.editor.getScene()
+      const follower=newRectLayer()
+      follower.transform={...follower.transform,x:72,y:65}
+      editor.replaceDocument({...scene,layers:[...scene.layers,follower]})
+      const read=()=>editor.call('get_model3d_character',{...primary,timeMs:500})
+      const {assetRevision}=await read()
+      const request={...primary,assetRevision,edit:{kind:'attach',layerId:follower.id,jointId:'n1',
+        socket:{x:0,y:0,z:0},keepMotion:true}}
+      await editor.call('run_script',{code:'scene.model.editCharacter('+JSON.stringify(request)+')'})
+      const result=(await read()).followers[0]
+      expect(result.link.xyMode).toBe('motion')
+      expect(result.position.x).toBeCloseTo(72)
+      expect(result.position.y).toBeCloseTo(65)
+      await editor.call('undo')
+      expect((await read()).followers).toEqual([])
+      await editor.call('edit_model3d_character',{...request,edit:{...request.edit,keepMotion:false,keepTimeMs:500}})
+      expect((await read()).followers[0].position.x).toBeCloseTo(72)
     } finally {await editor.close()}
   })
 
@@ -323,6 +362,12 @@ it('preflights a raw rig and round-trips contact edits without losing the pose',
     const plant={mode:'plant',id:'left',anchor:{x:0,y:-1,z:0},sole:.05,startMs:100,endMs:300,releaseMs:50,weight:.9}
     const save=(contacts?:object[])=>editor.call('set_model3d_ik',{...address,ik:{...ik,...(contacts&&{contacts})}})
     await save([plant])
+    const orient={...address,ik:{...ik,contacts:[{...plant,preserveOrientation:true}]}}
+    await editor.call('run_script',{code:'scene.model.setIk('+JSON.stringify(orient)+')'})
+    expect((await editor.call('inspect_model3d_ik',primary)).ik.contacts).toEqual(orient.ik.contacts)
+    await expect(save([{...plant,preserveOrientation:1}])).rejects.toThrow()
+    await editor.call('undo')
+    expect((await editor.call('inspect_model3d_ik',primary)).ik.contacts).toEqual([plant])
     await expect(save([{...plant,propId:'gone'}])).rejects.toThrow()
     await save()
     expect((await editor.call('inspect_model3d_ik',primary)).contactCues).toEqual([{id:'left',timeMs:100}])

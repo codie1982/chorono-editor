@@ -11,7 +11,7 @@ import type { ChronoScene } from '../../types'
 import { assertInstanceInventory } from '../content/assertInstanceInventory'
 import { modelAssetService } from '../resources/ModelAssetService'
 import { assertTextureSetInventory } from '../texture/modelTextureSets'
-import { CHARACTER_DECODER, type CharacterSampleRate } from './bakedCharacter'
+import { CHARACTER_DECODER, HELPER_CHARACTER_DECODER, type CharacterSampleRate } from './bakedCharacter'
 import { CHARACTER_PACKAGE_FORMAT, MAX_CHARACTER_PACKAGE_BYTES, assertBakedCharacterInventory, characterPackageAsset,
   validateCharacterPackage, type CharacterPackage } from './characterPackage'
 
@@ -33,7 +33,7 @@ export function acquireCharacterPackageDownload(scene: ChronoScene, options: Cha
         if (!modelLease.value.bakeCharacter) throw new Error('This model backend cannot bake animation.')
         const baked = await modelLease.value.bakeCharacter(model, { rate: options.rate, signal, progress: options.progress,
           allocateValues: count => temporary.own(count * 8, () => new Array<number>(count)).value })
-        const packageValue: CharacterPackage = { format: CHARACTER_PACKAGE_FORMAT, version: 1, decoder: CHARACTER_DECODER, editable, baked }
+        const packageValue: CharacterPackage = { format: CHARACTER_PACKAGE_FORMAT, version: 1, decoder: baked.helperIds ? HELPER_CHARACTER_DECODER : CHARACTER_DECODER, editable, baked }
         validateCharacterPackage(packageValue)
         assertBakedCharacterInventory(baked,modelLease.value.inventory)
         scope.check(signal)

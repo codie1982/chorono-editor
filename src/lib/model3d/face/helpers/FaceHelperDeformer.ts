@@ -76,14 +76,15 @@ export class FaceHelperDeformer {
   }
 
   /** Resolve stable primitive IDs, optionally keeping the neutral field
-   * for the weight overlay. A failed sample leaves no partial deformation. */
-  apply(root:Object3D,face?:ModelFaceSettings,inspect=false) {
+   * for the weight overlay. Solved weights bypass jaw gating and must match
+   * the complete helper layout. A failed sample leaves no partial deformation. */
+  apply(root:Object3D,face?:ModelFaceSettings,inspect=false,solved?:Readonly<Record<HelperId,number>>) {
     if (!this.entries.size && !face?.helpers) return
     this.reset()
     const groups = new Map<Mesh,Binding[]>()
     try {
       for (const id of helperIds(face)) {
-        const helper = face!.helpers![id]!, value = helperWeight(face!,id)
+        const helper = face!.helpers![id]!, value = solved ? solved[id] : helperWeight(face!,id)
         const mesh = importedMeshIn(root,helper.nodeId,helper.meshId)
         if (!mesh) throw Error('The selected face mesh is missing.')
         const bindings = groups.get(mesh) ?? []

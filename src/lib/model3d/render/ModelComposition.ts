@@ -195,7 +195,7 @@ export class ModelComposition {
     if (!instance?.nodes[nodeId]) return
     this.applyPlacement(data)
     const { pose } = this.poseEntry(instanceId, instance, lookup)
-    pose.sample(instance, data.content?.explode ?? 0, true, instanceId)
+    pose.sample(instance, data.content?.explode ?? 0, true, instanceId, undefined, undefined, undefined, undefined, data)
     const node = pose.getNode(nodeId)
     if (!node?.parent || !visibleInHierarchy(node)) return
     const { x, y, z } = node.getWorldPosition(new Vector3())

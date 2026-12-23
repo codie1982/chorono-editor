@@ -90,8 +90,20 @@ unconnected. In **Wire Parameters**, select a Face input as source and a
 helper or mapped role as target. Add a wire per eyelid for a shared slider.
 Use multiplier 1 and offset 0 for direct motion, or −1 and 1 to invert.
 A button alternates between 0 and 1. A wired target cannot also own keys.
-Use Apply & return to publish the draft. Keep helpers in the editable
-project since Character Package bake cannot store their vertex motion.
+Use Apply & return to publish the draft. Arrange existing controls in
+**Face board → Arrange**. Pair two independent sliders for an XY pad.
+Use `edit_model3d_character` or `scene.model.editCharacter` with
+`edit:{kind:'face_board',rows:[{input:xId,y:yId},{input:buttonId,half:true}]}`
+using actual input IDs, the owner, instance and current assetRevision.
+The axes remain separate [0,1] Wire sources. Omitted inputs remain visible.
+A button can occupy half a row and cannot be an axis. IDs must be unique.
+Use empty rows to restore the default layout. Read back `face.board`.
+
+For a 2D joint follower use `edit:{kind:'attach',layerId,jointId,socket,keepMotion:true}`
+to retain the original XY curve at composition samples. For one still
+position use `keepTimeMs` instead. Both require a live 3D box. Capture
+requires visible points and allows at most 1,800 intervals for a path.
+Inspect followers at several times. Use a pin for a linked 3D point light.
 
 Read inputs, helpers and evaluated values with `get_model3d_character`.
 Use `edit_model3d_character` or `scene.model.editCharacter` with
@@ -163,8 +175,11 @@ local joint quaternion offsets at its playhead. **Pose library** stores
 named control poses. **Motion → Crossfade** previews an overlap between two
 authored clips. Key and pose authoring uses the native editor. In its
 Motion Inspector, **Character Package** exports the selected imported
-character's original assets, editable rig/keys and baked joint/morph
-clips. **Open Character Package** verifies an offline file. **Save
+character's original assets, editable rig/keys and sampled pose clips.
+Projects with helpers need decoder `chorono-local-trs-morph-helpers-v2`.
+It samples effective helper weights and replays the original fields. Keep
+the editable source to change the bindings. Without helpers the original
+decoder remains in use. **Open Character Package** verifies an offline file. **Save
 editable 3D scene** extracts ordinary portable scene JSON.
 
 ### Pose Driver on imported skeletons
@@ -203,6 +218,15 @@ fresh source authority. Call `set_model3d_ik` directly with `ownerId`,
 `ik: {tipId, targetOffset: {x, y, z}, poleOffset: {x, y, z}, influence}`.
 Offsets use normalized instance XYZ axes from the sampled FK tip and chain
 root, respectively. Influence is 0–1. Pass `ik: null` to remove the control.
+For foot contacts, `set_model3d_ik` and `scene.model.setIk` accept
+`ik.contacts` with ordered, non-overlapping intervals. On a level moving
+platform choose a plant with its native `propId`, local `anchor`, `sole`
+in metres and `preserveOrientation:true`. Also specify a unique ID,
+`startMs`, exclusive `endMs`, `releaseMs` and `weight`. This preserves the
+sampled FK ankle orientation during IK. Calibrate the sole in a loaded
+pose. Check sliding and penetration separately in a preview. It does not
+follow the slope of a rotating platform. Keep prop contacts in the full
+project. Use a ground anchor for a standalone character.
 Each changed edit is one Undo step. The scene source and Animation inspector
 use the same imported-chain validation and 3D pose evaluator. Edit a thin
 layer through its source owner.

@@ -45,6 +45,7 @@ export const MODEL_RIG_TOOLS = [
             id:{type:'string',maxLength:128,minLength:1,description:'Stable cue ID.'},mode:{enum:['free','plant','slide'],description:'FK, fixed anchor or linear sliding.'},
             startMs:{type:'number',minimum:0,description:'First active local millisecond.'},endMs:{type:'number',minimum:0,description:'Exclusive local end.'},
             releaseMs:{type:'number',minimum:0,description:'Tail fade to FK, milliseconds.'},weight:{type:'number',minimum:0,maximum:1,description:'Multiplier for IK influence.'},
+            preserveOrientation:{type:'boolean',description:'Preserve the incoming FK foot orientation in world space as IK moves the ankle. Defaults to false.'},
             sole:{type:'number',minimum:0,maximum:10,description:'Sole height along target Y in metres.'},
             propId:{type:'string',description:'Optional native platform ID, omit for ground.'},
             anchor:{...offset,description:'Ground or platform-local XYZ in metres.'},destination:{...offset,description:'Required end point for sliding.'}

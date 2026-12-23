@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+import { readFileSync, unlinkSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -27,6 +28,24 @@ function fixture(t) {
   }
   return { root, record }
 }
+
+test('verifies compact frame contents even after removal of the timed copy', t => {
+  const { root, record } = fixture(t)
+  record(1, 10)
+  const dir = join(root, 'ada-32-0-sample-1')
+  const path = join(dir, 'result.json'), receipt = JSON.parse(readFileSync(path))
+  const raw = join(dir, 'run-1/frame_000000.rgba32f')
+  const data = gzipSync(readFileSync(raw))
+  mkdirSync(join(root, 'frames'))
+  const file = join(root, 'frames', receipt.raw + '.gz')
+  writeFileSync(file, data)
+  writeFileSync(path, JSON.stringify({ ...receipt, storage: 'sha256-gzip-v1', compressedBytes: data.length }))
+  unlinkSync(raw)
+  assert.equal(summarize(root).timings.length, 1)
+  data[data.length - 6] ^= 1
+  writeFileSync(file, data)
+  assert.throws(() => summarize(root))
+})
 
 test('excludes warmup from nearest-rank p50 and p95 and withholds estimates for a partial run', t => {
   const { root, record } = fixture(t)

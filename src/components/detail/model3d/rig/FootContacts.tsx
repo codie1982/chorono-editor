@@ -88,6 +88,13 @@ export function FootContacts({
               </option>
             ))}
           </select>
+          {input.mode !== 'free' && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={input.preserveOrientation ?? false}
+                onChange={e=>set({...input,preserveOrientation:e.currentTarget.checked})}/>
+              Keep foot orientation
+            </label>
+          )}
           {(['startMs', 'endMs', 'releaseMs', 'weight', 'sole'] as const).map((k) => (
             <ModelNumber
               key={k}

@@ -161,7 +161,9 @@ class ProjectStore {
       if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
       const serialized = JSON.stringify(scene, null, 2)
       await mirrorProjectScenes(root, prepareProjectSceneMirrors(scene), input.previews, sourceRevision(serialized))
-      await this.renderEnvironments.mirror(root, scene)
+      const missing = await this.renderEnvironments.mirror(root, scene, [],
+        input.copyKey !== undefined ? this.#active?.folder : undefined)
+      if (input.copyKey !== undefined && missing.length) throw Error('Project copy is missing a referenced HDR environment.')
       await writeAtomic(projectPath(root, SCENE, true), serialized)
       await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
       return { project: await this.#remember(root, manifest), scene: serialized, diskRevision: sourceRevision(serialized) }
