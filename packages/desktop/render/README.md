@@ -8,6 +8,17 @@
 4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
 5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
 
+**HDRI kaynaklı tekil parlak noktalar.** CPU v2, çok parlak bir HDRI
+pikselinin komşulara yayılan ışığını örnekleme yoğunluğuna da katar.
+Bu işlem OIDN kapalıyken de çalışır. **Adaptive sampling** açık ve
+taban örnek sayısı 256'nın altındaysa etkin HDRI altında, dağınık
+katkısı olan pürüzlü yüzeye ulaşan ilk dolaylı yansımanın çok dar
+parlaklık dağılımı genişleyebilir. Bu yaklaşım yoğunlaşmış dolaylı ışığın
+şeklini yumuşatabilir. Keskin ışık desenlerini karşılaştırmak için sabit
+örnekleme kullanın. Doğrudan görülen yüzeyin pürüzlülüğü ve kayıtlı
+malzemeler korunur. Eski ve yeni motor farklı ışınlar seçer. Aynı çekimin
+karelerini tek motor sürümüyle oluşturun.
+
 **Parlak yüzeyde gürültü azaltma.** CPU PBR'de **Adaptive sampling**,
 **Extra samples for glossy surfaces** ve **Full-frame denoise · OIDN**
 birlikte etkinse filtre dağınık ışığı ayrı hesaplar. Aynı yüzeydeki karşılıklı

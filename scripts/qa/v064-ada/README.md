@@ -335,3 +335,88 @@ solda %15,38 → %22,48. Tohumlar arası RMS gürültü sağda %31,79, solda
 Ek sağ göz denemelerinde kazanç %18,54 ve %17,45. Bağımsız referansın
 yarıları arasındaki hata 32 kesitte de kazancın %10'u sınırına inmedi.
 Bu deney tek karedeki filtreyi ölçer. Hareketli görüntü için geçerli değildir.
+
+### R1, R2 ve R5 · Ada’nın saç ve yüzündeki ışık sıçramaları
+
+Bu deneyde değişken CPU motorudur. Render `70fe61e` ve `938fbbd` aynı
+durağan kopyayı, HDRI’yi, ışık ayarlarını ve OIDN 0,8 kuvvetini kullanır.
+Sürekli HDRI dağılımı aynı tohumla farklı yönler üretir. Yeni uyarlamalı
+örnekleyici düşük taban SPP’de ilk dolaylı yansımanın çok dar GGX lobunu
+genişletebilir. Bu nedenle örnekleri veya farklı motorların ham alfa
+kanallarını bayt bayt eşleştirme. Her işte ham ve filtreli alfa aynı olmalı.
+
+Önceki R3 dizinindeki iki `Max/1006` kesiti ve sekiz bağımsız referans
+gerekir. `OLD_CPU` bu kesitleri üreten eski çalıştırılabilir dosyadır.
+Yerel karşılaştırmada `../chorono-render/build/firefly-before` kullanıldı.
+`HDR` ve `ADA_GLB` önceki deneydeki mutlak dosya yollarıdır. Farklı bir
+derleme kullanırsan eski motorun 1006 kesitlerini de aynı derlemeyle
+yeni bir dizinde üret. O dizini `PREV` olarak ver.
+
+```sh
+ROOT="$PWD"
+QA="$ROOT/scripts/qa/v064-ada"
+R="$ROOT/../chorono-render"
+PREV="$ROOT/artifacts/QA64-Eye"
+REF="$ROOT/artifacts/QA64-R3"
+OUT="$ROOT/artifacts/QA64-Firefly"
+OLD_CPU="$R/build/firefly-before"
+NEW_CPU="$R/build/chorono-render"
+mkdir "$OUT" || exit 1
+(
+  set -e
+  cd "$R"
+  render_firefly_trial() {
+    CHORONO_MEASURE_BINARY="$1" node --import tsx scripts/measure-hdri.ts \
+      "$OLD_CPU" "$HDR" "$ADA_GLB" "$OUT/$2" "$3" "$4" 0 "${5}" "${6}" "${7}" 2 "${8:-}"
+  }
+  for stage in Before After
+  do
+    if test "$stage" = Before
+    then
+      engine="$OLD_CPU"
+      control=4041
+    else
+      engine="$NEW_CPU"
+      control=4040
+    fi
+    for seed in 1006 3101 3102
+    do
+      render_firefly_trial "$engine" "$stage/$seed" 384 8 portrait pilot "$seed" 4096
+    done
+    render_firefly_trial "$engine" "Large/$stage" 768 8 portrait pilot 1006 1024
+    render_firefly_trial "$engine" "Control/$control" 384 128 portrait fixed "$control"
+  done
+  for side in a b
+  do
+    render_firefly_trial "$NEW_CPU" "Max/1006/$side" 64 8 "diagnose-$side" pilot 1006 4096
+  done
+) || exit 1
+python3 "$QA/verify-firefly.py" "$OUT" "$PREV" "$REF"
+node "$QA/firefly-view.mjs" "$OUT"
+```
+
+- `verify-firefly.py` motor kimliğini, giriş ve çıktı özetlerini, iş ayarlarını,
+  katman toplamlarını ve filtrelenmiş alfayı kontrol eder. 384 karelerinin
+  RGB hatası iki ayrı sabit 128 SPP ham kontrolün ortalamasına göredir.
+  Bu ortalama da gürültülüdür. 768 portresine düşük çözünürlüklü bir
+  referans uygulanmaz.
+- İki göz kutusu dışında, 384 ölçeğinde 14 ≤ y < 272 aralığındaki ortak
+  tam örtülü 3 × 3 pencereler kullanılır. Yüz dikdörtgeni [111,269) ×
+  [134,261). Saç ve baş çevresi kalan alanı kapsar. Merkezde doğrusal
+  Rec.709 parlaklığı 0,05’i geçiyor ve sekiz komşunun en parlak değerini
+  %25’ten fazla aşıyorsa tekil parlak nokta sayılır. Bu eşik sayım içindir.
+  Motorun parlaklık sınırı yoktur. %10, %20 ve %50 sonuçları da
+  `firefly.json` içinde bulunur. Ham ve filtreli toplamların her bölgede
+  azalması ve ortalama ışık değişiminin %2 içinde kalması beklenir.
+- 23 Aralık 2026’da 768² portrede 226.417 pikselde ham sayı 3.119 → 88,
+  filtreli sayı 451 → 0 oldu. Baş bölgesinde ortalama ışık +%0,12 değişti.
+  Üç 384² denemesinde 286 → 2. Aynı 1006 tohumunun ayrı göz kesitlerinde
+  her iki parlama da 0,5 px ve %5 sınırları içinde kaldı. Filtrenin kendi ham
+  girdisine göre ek kazancı sol %2,76, sağ %1,19. İki gözde de son
+  renk hatası azaldı. Bu iki kesit önceki 32 denemelik R3 kabulünün
+  tamamını yenilemez.
+- `firefly-view.mjs` dört PNG çiftini çevrimdışı açılan `index.html` içine
+  gömer. Playwright boyutları, sayıları, sürgüyü ve dar görünümü denetler.
+  `portraits.png` ve `detail.png` aynı görüntüleri yan yana gösterir.
+  Karşılaştırmalar durağan kareler içindir. Hareket kararlılığı, süre ve
+  başka donanımlar bu deneyin kapsamı dışındadır.
