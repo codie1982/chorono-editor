@@ -241,3 +241,97 @@ olmalı ve kaydedilen özetle eşleşmelidir. Bir ısınma ve beş Ada 1080p 32 
 GI kapalı koşusunda aynı kare üretildi. Ham verinin tek sıkıştırılmış kopyası
 1.501.760 bayttır. PNG, iş tanımı ve günlükler ayrıca yer kaplar. 288 işten
 yalnız 6’sı bu adayda ölçüldü. Farklı tohumların aynı oranda sıkışması beklenmez.
+
+### R3 · Parlak yüzeyin dağınık ışık katkısı
+
+Bu deneyde tek değişken CPU görüntü filtresidir. Önceki motor `d074ec1`,
+yeni motor `70fe61e`. Görüntünün sağı b, solu a. Ana örnek grubu her gözde
+1000–1015, karşılaştırma referansları `QA64-R3/ref` altındaki 2008–2015.
+Doğrusal RGB maskeleri ve parlama eşiği ortak Render puanlayıcısından gelir.
+Ekran PNG'leri ölçüme girmez.
+
+Aynı odağı yeniden üretmek için iki yerel ikiliyi ve yukarıdaki HDR, ADA_GLB
+yollarını kullanın. `OLD_CPU` eski çalıştırılabilir dosyanın mutlak yoludur.
+Eski 32 kesit eksiksizse yeni bir eski sonuç klasörü oluşturmayı atlayın.
+Yeni bir deneme klasörü kullanın. Komutlar uygulama paketi oluşturmaz.
+
+```sh
+ROOT="$PWD"
+QA="$ROOT/scripts/qa/v064-ada"
+R="$ROOT/../chorono-render"
+OUT="$ROOT/artifacts/QA64-Eye"
+PREV="$ROOT/artifacts/QA64-Depth"
+REF="$ROOT/artifacts/QA64-R3"
+NEW_CPU="$R/build/chorono-render"
+mkdir "$OUT" || exit 1
+(
+  set -e
+  cd "$R"
+  render_eye_trial() {
+    CHORONO_MEASURE_BINARY="$1" node --import tsx scripts/measure-hdri.ts \
+      "$OLD_CPU" "$HDR" "$ADA_GLB" "$2" "$3" 8 0 "$4" pilot "$5" 2 "$6"
+  }
+  for seed in $(seq 1000 1015)
+  do
+    for side in a b
+    do
+      if ! test -f "$PREV/Max/$seed/$side/measurements.json"
+      then
+        render_eye_trial "$OLD_CPU" "$PREV/Max/$seed/$side" 64 "diagnose-$side" "$seed" 4096
+      fi
+      render_eye_trial "$NEW_CPU" "$OUT/Max/$seed/$side" 64 "diagnose-$side" "$seed" 4096
+    done
+  done
+  for key in Before After
+  do
+    if test "$key" = Before
+    then
+      engine="$OLD_CPU"
+    else
+      engine="$NEW_CPU"
+    fi
+    render_eye_trial "$engine" "$OUT/Portrait/$key" 384 portrait 1006 4096
+    for seed in 1006 3101
+    do
+      render_eye_trial "$engine" "$OUT/Budget/$key/$seed/b" 64 diagnose-b "$seed" 1024
+    done
+  done
+  for seed in 3101 3102
+  do
+    render_eye_trial "$NEW_CPU" "$OUT/Holdout/$seed/b" 64 diagnose-b "$seed" 4096
+  done
+) || exit 1
+python3 "$QA/verify-denoise.py" "$OUT" "$PREV" "$REF"
+node "$QA/denoise-view.mjs" "$OUT" "$PREV"
+```
+
+`verify-denoise.py` önce iki ikiliyi ve önceki deneye ait sahne, kamera,
+ayarlar, ham kare ve beş ışık katmanını karşılaştırır. Yanlış ikili, filtre
+kuvveti veya tek baytlık ham veri farkı deneyi durdurur. Çıkışta alfa da
+aynı kalmalı ve ham RGB + denoiseDelta filtreli RGB’yi yeniden kurmalıdır.
+İki ek sağ göz kontrolü ve düşük bütçeli çiftler ana ortalamaya katılmaz.
+
+- Her tohumun filtre kazancı 1 − RMSE(filtreli, referans) / RMSE(ham,
+  referans) olarak hesaplanır. İki göz için ortalamalar ayrı ayrı en az %15,
+  her kesitte yansıma kayması ≤0,5 px ve enerji farkının mutlak değeri ≤%5.
+  Referans belirsizliği ayrıca raporlanır. Geçmeyen hassasiyet eşiği saklanmaz.
+- `spread.json` için her pikselin üç doğrusal renk kanalında 16 tohumu
+  kapsayan örnek varyansı hesaplanır. Maske ve kanallar üzerinde ortalama
+  varyansın karekökü tek gürültü değerini verir. Bu ölçümde referans resmi
+  kullanılmaz. Uzamsal doku değişimi veya hareketli kareler arası fark ölçülmez.
+- `denoise-view.mjs` özgün motor PNG'lerini HTML dosyasına gömer. Haritalar,
+  her iki grup için aynı 0–0,0004 aralığıyla görselleştirilen standart
+  sapmalardır. Göz seçimi, 32 kesit çifti ve dar ekran düzeni Playwright ile
+  denetlenir. `portraits.png` ve `right-eye.png` raporun iki ekran çıktısıdır.
+  Ham motor görüntüleri `Portrait/{Before,After}/filtered.png` ve her
+  `Max/<tohum>/<göz>/filtered.png` yolunda kalır. Portre, kesitlerle aynı
+  çözünürlükte değildir. Kesitler ayrı kamera işleri olarak hesaplanır.
+
+23 Aralık 2026 tarihli yerel karşılaştırmada eski ve yeni 32 kesit çiftinin
+ham kareleri ile beş ışık katmanı bayt bayt eşleşti. Her iki gözde 16/16
+kazanç, merkez ve enerji kontrolü geçti. Sağda filtre kazancı %9,75 → %18,09,
+solda %15,38 → %22,48. Tohumlar arası RMS gürültü sağda %31,79, solda
+%21,17 azaldı. Sağda en büyük merkez kayması 0,350 → 0,425 px oldu.
+Ek sağ göz denemelerinde kazanç %18,54 ve %17,45. Bağımsız referansın
+yarıları arasındaki hata 32 kesitte de kazancın %10'u sınırına inmedi.
+Bu deney tek karedeki filtreyi ölçer. Hareketli görüntü için geçerli değildir.

@@ -8,6 +8,21 @@
 4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
 5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
 
+**Parlak yüzeyde gürültü azaltma.** CPU PBR'de **Adaptive sampling**,
+**Extra samples for glossy surfaces** ve **Full-frame denoise · OIDN**
+birlikte etkinse filtre dağınık ışığı ayrı hesaplar. Aynı yüzeydeki karşılıklı
+komşuların ışık farklarını kullanır. Yansıma, merkez pikseldeki örnekten
+alınır. Piksel farklı malzemeler içeriyorsa veya kapsamı kısmi ise renk
+korunur. Yalnızca ayna gibi davranan alanlar önceki OIDN hesabını sürdürür.
+Ek kılavuz 6 bayt/piksel tutar. Toplam film bütçesi 512 MiB sınırını
+aşacaksa önceki hesap kullanılır. Kılavuz verisi proje dosyasına kaydedilmez.
+
+Filtre kuvveti son farkı bir kez çarpar. Kapalıyken ek işlem yapılmaz.
+Aynı ayar ve ışınlarla kaydedilen ham görüntü, alfa ve ışık kanalları
+değişmez. Yeni bir Inspector, Timeline, Wire, FX, State Machine veya SDK
+alanı yoktur. Desktop'ın hazırladığı işler, MCP ve Script ile oluşturulmuş
+mevcut render ayarlarını aynı motor üzerinden uygular.
+
 **HDR dosyalarını taşıma.** Desktop klasör projesinde HDR dosyası
 `assets/other/chorono-hdr-<sha256>.hdr` adıyla saklanır. Kopyalama sırasında etkin
 ve pasif 2D sahnelerdeki 3D katmanlarla proje içindeki 3D sahneler taranır.
