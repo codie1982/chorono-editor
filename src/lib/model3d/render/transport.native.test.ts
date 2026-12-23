@@ -65,6 +65,20 @@ it.runIf(!!process.env.CHORONO_TEST_TRANSPORT)('delivers transport v2 through th
       }
     }
     expect(err).toBeLessThan(1e-5)
+    const { shotHistory } = require(resolve('packages/desktop/render/shotHistory.cjs'))
+    const ordered = { ...settings, transport: { ...settings.transport, temporal: true } }
+    await checkTransport(runtime, ordered.transport)
+    const state = { id:'ordered', settings:ordered, frameCount:2 }
+    for (const index of [0,1]) {
+      const folder = await mkdtemp(join(output,'ordered-'))
+      const pose = join(folder,'source.glb')
+      await writeFile(pose,new Uint8Array(binaryModelBytes(scene,binary)))
+      const result = await renderFrame({vendor,runtime,source:pose,temporary:folder,output:folder,index,
+        settings:ordered,history:shotHistory(state,index,join(output,'history.ink')),fps:24,passes,
+        environment,hdr,ao:{samples:2,radius:1},signal:new AbortController().signal})
+      expect(result.planes.rawBeauty.sha256).toBe(frame.planes.rawBeauty.sha256)
+      expect(result.raw.sha256).toBe(frame.raw.sha256)
+    }
   } finally {
     await rm(output,{recursive:true,force:true})
   }

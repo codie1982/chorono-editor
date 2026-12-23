@@ -6,7 +6,7 @@ import { defaultTransport } from '@/lib/model3d/renderSettings/transport'
 import { ModelNumber } from './ModelNumber'
 import { TransportFields } from './TransportFields'
 
-it('offers an explicit glossy floor and forgets it when adaptation is switched off', () => {
+it('clears dependent glossy and temporal options when their prerequisites are disabled', () => {
   const initial = { ...defaultModelRenderSettings(), transport: { ...defaultTransport } }
   /** Exercise the real panel with a fresh settings object after every edit. */
   function Panel() {
@@ -39,6 +39,13 @@ it('offers an explicit glossy floor and forgets it when adaptation is switched o
     toggle(extra, false)
     expect(value()).not.toHaveProperty('glossyMinSamples')
     expect(value().adaptive).toBe(true)
+    expect(checkbox('Temporal denoise')).toBeUndefined()
+    toggle('Full-frame denoise · OIDN', true)
+    expect(checkbox('Temporal denoise')?.props.checked).toBe(false)
+    toggle('Temporal denoise', true)
+    expect(value().temporal).toBe(true)
+    toggle('Full-frame denoise · OIDN', false)
+    expect(value()).not.toHaveProperty('temporal')
     expect(initial.transport).toEqual(defaultTransport)
   } finally {
     act(() => { view.unmount() })

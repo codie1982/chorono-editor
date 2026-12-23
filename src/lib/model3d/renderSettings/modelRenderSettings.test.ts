@@ -9,7 +9,7 @@ import '../../registry/bootstrap'
 
 describe('Chorono Render settings contract', () => {
   it('persists the exclusive CPU transport profile and rejects unknown or unsafe combinations', () => {
-    const transport = { ...defaultTransport, denoise:.8, adaptive:true, glossyMinSamples:1024, contact:{instanceId:'primary',nodeId:'n1',slotId:'p0',strength:.4} }
+    const transport = { ...defaultTransport, denoise:.8, temporal:true, adaptive:true, glossyMinSamples:1024, contact:{instanceId:'primary',nodeId:'n1',slotId:'p0',strength:.4} }
     const settings = { ...defaultModelRenderSettings(), device:'cpu' as const, transport }
     const scene = emptyScene(), layer = newModelLayer('model','asset')
     layer.model3d!.render = settings
@@ -19,9 +19,11 @@ describe('Chorono Render settings contract', () => {
     expect(changeRenderDevice({...settings,device:'gpu'}).transport).toBeUndefined()
     expect(changeRenderDevice({...settings,shader:'toon'}).transport).toBeUndefined()
     expect(() => assertModelRenderSettings({...settings,device:'gpu'})).toThrow(/CPU/)
+    expect(() => assertModelRenderSettings({...settings,width:2049,height:1080})).toThrow(/Invalid 3D render settings/)
+    expect(() => assertModelRenderSettings({...settings,width:2048,height:2048})).not.toThrow()
     for (const patch of [{version:1},{maxBounces:5},{environmentSamples:0},{lightSamples:65},{guides:'clean'},
       {adaptive:false},{glossyMinSamples:0},{glossyMinSamples:2.5},{glossyMinSamples:4097},{glossyMinSamples:undefined},
-      {denoise:NaN},{contact:{}},{sobol:1},{extra:true}])
+      {denoise:NaN},{temporal:1},{temporal:undefined},{denoise:0},{contact:{}},{sobol:1},{extra:true}])
       expect(() => assertModelRenderSettings({...settings, transport:{...transport,...patch}} as typeof settings)).toThrow()
   })
   it('opts in to WebGL geometry contours without migrating existing ramp jobs', () => {

@@ -310,6 +310,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
             denoise:{type:'number',minimum:0,maximum:1,description:'Full-frame OIDN strength or zero to disable.'},
             guides:{type:'string',enum:['none','preview','prefilter'],description:'Color only, noisy or prefiltered albedo and normal.'},
             adaptive:{type:'boolean',description:'Four independent pilots choose up to four times the base samples before the optional glossy minimum.'},
+            temporal:{type:'boolean',description:'Reuse denoised CPU PBR surfaces within each shot. Requires positive denoise strength, a compatible runtime and at most 2048 pixels per axis.'},
             glossyMinSamples:{type:'integer',minimum:1,maximum:4096,description:'Requires adaptive sampling. Minimum samples for roughness ≤ 0.2, even above the fourfold limit.'},
             sobol:{type:'boolean',description:'Enable Owen-scrambled Sobol lighting samples.'},
             contact:{type:'object',additionalProperties:false,required:['instanceId','nodeId','slotId','strength'],description:'Extra indirect diffuse shading from one imported occlusion map.',properties:{

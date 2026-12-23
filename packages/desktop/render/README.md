@@ -4,9 +4,40 @@
 
 1. **3D Modeling → Render → Local → CPU · Embree → PBR** altında **HDRI + Specular GI** seçin. HDRI ekleyin veya sahne ışığı kullanın. HDRI bulunmazsa ortam siyahtır. Ortam aydınlatması şeffaf arka planda da çalışır. Vekil güneş ve stüdyo göğü devre dışıdır.
 2. Ek yüzey sayısı 0–4, HDRI ve dikdörtgen ışık örnekleri 1–64 aralığındadır. Başlangıç değerleri 2, 2 ve 1. Sobol örneklemesi ve dört bağımsız ön örnekle kamera bütçesini en çok dört katına çıkaran **Adaptive sampling** ayrı seçeneklerdir. Uyarlama açıkken **Extra samples for glossy surfaces** ile 1–4096 arasında alt sınır seçilebilir. Başlangıçta kapalıdır. Etkinleştirildiğinde önerilen değer 1024’tür. Ön ışınlardan biri pürüzlülüğü 0,2 veya daha düşük bir yüzeye ulaşırsa alt sınır dört katı aşabilir. Geniş parlak yüzeylerde süre belirgin biçimde artabilir. OIDN açıkken filtre, aynı yüzeydeki kararlı parlama ayrıntısını korumak için yerel renk farkını da kullanır. Uyarlamayı kapatmak kayıtlı alt sınırı kaldırır.
-3. **Full-frame denoise · OIDN** için yerel motorun 2.5.0 CPU desteği gerekir. Kuvvet 0–1, açılışta 0,8. Ön filtrelenmiş albedo ve normal, hızlı rehber ve yalnız renk modları vardır. Filtre hareket geçmişi kullanmaz. Küçük parlak noktalar değişebilir. **Render Layers → Raw Beauty** ile karşılaştırma karesini saklayın.
+3. **Full-frame denoise · OIDN** için yerel motorun 2.5.0 CPU desteği gerekir. Kuvvet 0–1, açılışta 0,8. Ön filtrelenmiş albedo ve normal, hızlı rehber ve yalnız renk modları vardır. Varsayılan işlem her kareyi bağımsız filtreler. **Temporal denoise** aynı planın önceki karesini de kullanır. Küçük parlak noktalar değişebilir. **Render Layers → Raw Beauty** ile karşılaştırma karesini saklayın.
 4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
 5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
+
+### Hareketli görüntüde Temporal denoise
+
+**HDRI + Specular GI → Full-frame denoise · OIDN → Temporal denoise**
+seçeneğini açıp bir kare aralığı veya kamera sırası işleyin. Kayıtlı işte
+`transport.temporal: true` ve sıfırdan büyük `transport.denoise`
+gerekir. Kuvvet sıfırlanınca panel geçmiş seçimini kaldırır. Eski dosyalar
+ve kapalı seçim kareleri bağımsız işler. Sadece yerel CPU PBR desteklenir.
+Eski motorlar destek bildirmez ve istek render başlamadan reddedilir.
+
+- İlk karede, her kamera kesiminde ve tek karede yalnız uzamsal filtre
+  uygulanır. Aynı kameraya dönüşte de yeni plan başlar. Yarım iş sürdürülürken
+  sıra, eksik planın ilk pozundan yeniden hesaplanır. Tamamlanan önceki
+  planlar korunur. Geçici dosyalar iş sonlandığında kaldırılır.
+- Önceki poza geri yansıtma, kararlı nesne, malzeme yuvası ve grup kimliğine
+  dayanır. Yeni görünen alan, yüzey sınırı, saydamlık ve kuvvetli değişimler
+  geçmiş katkısını sınırlar. Yavaş değişen ışıkta küçük bir gecikme olabilir.
+  Hızlı parlamaları ve göz kapaklarını **Render Queue** üzerinden denetleyin.
+- `Raw Beauty` ve alfa korunur. `denoiseDelta` iki adımın toplam RGB
+  düzeltmesini içerir. Yalnız zamansal etkiyi karşılaştırmak için aynı
+  örnekleme ve OIDN ayarlarıyla kutuyu kapatıp aynı planı işleyin.
+- Kamera, dünya uzayındaki köşeler ve piksel başına 40 bayt için kare başına
+  192 MiB geçici kayıt sınırı vardır. Yerel veri geçişi kare başına en fazla
+  4.194.304 piksel kabul eder. 4K UHD bu sınırları aşar. Daha küçük çıktı
+  seçin veya özelliği kapatın. Önceki ve güncel kayıt bellekte birlikte
+  bulunabilir. Modelin kaynak hareketi ve malzemeleri değiştirilmez.
+- Ayar sahneyle kaydedilir. MCP `start_model3d_render` ve QuickJS
+  `scene.render` bu iş profilini paylaşır. Bu seçimde Timeline, FX,
+  Wire Parameters ve State Machine kanalı yoktur. Canlı görünüm, GPU,
+  sunucu ve Player filtreyi çalıştırmaz. Hesaplanmış kare dizisi mevcut
+  dışa aktarma ve oynatma yolunu kullanır. Toon geçmişi ayrı kalır.
 
 **HDRI kaynaklı tekil parlak noktalar.** CPU v2, çok parlak bir HDRI
 pikselinin komşulara yayılan ışığını örnekleme yoğunluğuna da katar.

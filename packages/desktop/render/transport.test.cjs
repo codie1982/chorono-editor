@@ -22,3 +22,14 @@ test('glossy sample floor survives preparation and must match before dispatch', 
   assert.throws(() => verifyTransport(quality, profile), /preserve/)
   assert.doesNotThrow(() => verifyTransport(quality, legacy))
 })
+
+/** Temporal accumulation belongs to the ordered frame sidecar. It must
+ * never change transport inputs, lighting or samples in the pose package. */
+test('temporal denoise keeps all per-pose spatial settings unchanged', async () => {
+  const environment = { hdrHash:null, rotationDegrees:0, strength:1, visible:false }
+  const spatial = { maxBounces:2, environmentSamples:2, lightSamples:1, denoise:.8, guides:'prefilter' }
+  const temporal = { ...spatial, temporal:true }
+  const profile = await prepareTransport(null, null, spatial, environment)
+  assert.deepEqual(await prepareTransport(null, null, temporal, environment), profile)
+  assert.deepEqual(profile.denoise, {method:'oidnRT',strength:.8,guides:'prefilter'})
+})

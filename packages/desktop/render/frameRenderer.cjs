@@ -67,6 +67,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     const job = join(root, 'job.json')
     const threads = require('../project/pressure.cjs').renderThreads(prepared.job.threads)
     await writeFile(job, JSON.stringify({ ...prepared.job, threads }))
+    if(Boolean(settings.transport?.temporal) !== (history?.spec.method === 'pbr-denoise'))
+      throw Error('Temporal denoise requires an ordered CPU PBR job.')
     if(settings.history && !history)throw Error('Stabilization requires an ordered CPU Toon job.')
     if(history && !history.spec.cut)await rename(history.file,join(root,'previous.ink'))
     const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao, history?.spec, processing)

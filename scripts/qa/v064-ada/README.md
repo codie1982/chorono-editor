@@ -420,3 +420,83 @@ node "$QA/firefly-view.mjs" "$OUT"
   `portraits.png` ve `detail.png` aynı görüntüleri yan yana gösterir.
   Karşılaştırmalar durağan kareler içindir. Hareket kararlılığı, süre ve
   başka donanımlar bu deneyin kapsamı dışındadır.
+
+## P44 · Zamansal filtreyi yeniden ölçmek
+
+Kaynak projeyi değiştirmeden 144 pozu dışa aktarır. Her iki kolda aynı
+geçici kopya ışığa tepki verir. Işıksız dışa aktarmadaki 0,9 değerinin
+yerine düzenlenebilir GLB içindeki her malzemenin kendi pürüzlülüğü kullanılır.
+Kamera, ağız, göz kırpma, bakış ve hareketli nokta ışığı P44 kaydından gelir.
+2D ateş böceği parıltısı 3D ölçümüne girmez. Çekimin mevcut altı saniyelik
+sesi iki kola ve karşılaştırmaya aynı zaman tabanında eklenir.
+
+Editor kökünde Playwright Chromium, FFmpeg, ffprobe, NumPy ve kardeş
+Render kaynağı gereklidir. `RT`, OIDN 2.5.0 destekli masaüstü render
+dizini olmalı. İçinde `native/chorono-render`, kitaplıklar,
+`renderVendor.cjs` ve `render-prepare-worker.cjs` bulunur.
+`BASE` aynı dizin veya önceki uzamsal motor olabilir. Girdi özetleri ve ham
+ışık tüm karelerde birebir eşleşmelidir. `HDR` StinsonBeach.hdr dosyasının
+tam yolu olmalı. Taze bir çıktı klasörü kullanın.
+
+```sh
+set -e
+QA="$PWD/scripts/qa/v064-ada"
+SHOT="$PWD/artifacts/QA64-Final/Shots/P44"
+export GLB="$PWD/artifacts/Ada-64-03/Ada-Face64.glb"
+export HDR
+test -f "$HDR"
+BASE="${BASE:-$RT}"
+OUT=$(mktemp -d "$PWD/artifacts/Temporal-P44.XXXXXX")
+LOADER=../chorono-render/node_modules/tsx/dist/loader.mjs
+node --import "$LOADER" "$QA/temporal-capture.mjs" "$SHOT/P44.chorono.json" "$OUT/poses"
+node --import "$LOADER" "$QA/temporal-render.mjs" "$OUT" "$BASE" Before
+node --import "$LOADER" "$QA/temporal-render.mjs" "$OUT" "$RT" After
+node --import "$LOADER" "$QA/temporal-render.mjs" "$OUT" "$RT" ControlBefore
+node --import "$LOADER" "$QA/temporal-render.mjs" "$OUT" "$RT" ControlAfter
+python3 "$QA/verify-temporal.py" "$OUT"
+node "$QA/temporal-video.mjs" "$OUT" "$SHOT/P44.wav"
+node "$QA/temporal-review.mjs" "$OUT"
+```
+
+- Ana çekim 448 × 252 piksel, 24 kare/sn, 4 SPP, Sobol, iki sekme,
+  iki HDRI örneği, ortam kuvveti 3 ve ön filtreli OIDN 0,8 kullanır.
+  Zamansal filtre dışında iki kolda ayarlar aynıdır. İki ayrı kontrol
+  grubunda sadece 24. poz, sabit ışıkla 1000–1011 tohumlarında ölçülür.
+  Çekimin olağan örnekleme dizisi değişmez. Kontrol kareleri videoya girmez.
+- `verify-temporal.py` poz, uyarlanmış GLB, ham ışık, ilk kare, görüntü
+  özetleri, malzeme ve alfa eşleşmelerini denetler. Her kare yazılırken
+  `Raw Beauty + denoiseDelta` yeniden kurulur. Her iki yöntem için aynı
+  maskede, üç ardışık karenin 3 × 3 komşuluğunda aynı opak yuvada kalan
+  pikseller kullanılır. `n66` baş ve gövde, `n71` sol, `n73` sağ göz küresidir.
+- Doğrusal Y = 0,2126 R + 0,7152 G + 0,0722 B ve L = ln(1 + Y) için
+  E(t) = L(t) − (L(t−1) + L(t+1))/2. Rapor E'nin kareli ortalama kökünü
+  ve 100 × (1 − RMS_sonra/RMS_önce) değerini verir. Sıfır sabit veya
+  doğrusal bir L dizisi için beklenen sonuçtur. Hareketli sahnede gerçek
+  ışık ve hareket de ölçüme girer. Gözler ve baş için ayrı ayrı kamera ve ilgili eklem matrislerinin
+  sabit kaldığı ve değiştiği üçlüler ayrıca raporlanır. Yalnızca sabit poz
+  kontrolü örnekleme kaynaklı dalgalanmayı ayırır.
+- Önce ve sonra MP4 dosyaları iki kat gösterim boyutundadır. Karşılaştırma
+  videosu aynı zamanlı portreleri ve (140,104) başlangıçlı 168 × 60 göz
+  kesitini 4 kat gösterir. FFmpeg uzunluk, hız, kare sayısı ve ses denetiminden
+  sonra videoları tamamen çözer. `index.html` her iki PNG dizisini gömer.
+  Boşluk tuşu ve ayırıcı ile kayıpsız kareler arasında geçiş yapılabilir.
+
+### 24 Aralık 2026 · P44 sonucu
+
+Render `938fbbd3` ile `88957d2e` arasında 144 eşleşmiş ham kare ve
+değişmeyen alfa ile ölçüldü. Aşağıdaki yüzde, uzamsal OIDN'ye eklenen
+zamansal adımın dalgalanmayı ne kadar azalttığını gösterir.
+
+| Ölçüm | Baş ve gövde | İki göz | Sağ göz | Sol göz |
+| --- | ---: | ---: | ---: | ---: |
+| 144 kare, hareket ve ışık birlikte | %10,38 | %17,88 | %18,65 | %14,19 |
+| 12 sabit poz, farklı tohumlar | %34,35 | %25,74 | %23,53 | %38,49 |
+
+Baş ve gövde ölçümü çene sabitken %34,99 düştü, hareketliyken %3,72 arttı.
+Göz ölçümü bakış hareketliyken %19,01 düştü, sabitken %2,14 arttı.
+Bu alt gruplarda sahnenin nokta ışığı hareket etmeyi sürdürüyor.
+Toplam doğrusal parlaklık %0,16 azaldı. Gözlerin en parlak pikselinin
+ortanca Y değeri 21,09'dan 20,85'e indi. 44 ve 47. karelerde kapanan
+gözlerin görünür iç yüzeyleri iki renderda da kayboldu. Sonuçlar tek
+çekime aittir. Sabit örnekleme hatası, başka ışık düzenleri ve ani
+yansımalardaki gecikme için ayrı değerlendirme gerekir.

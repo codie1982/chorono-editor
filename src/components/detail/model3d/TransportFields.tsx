@@ -16,6 +16,7 @@ export function TransportFields({ settings, selection, onChange }: {
   const patch = (change: Partial<TransportSettings>) => {
     const transport = { ...defaultTransport, ...t, ...change }
     if (!transport.adaptive || transport.glossyMinSamples === undefined) delete transport.glossyMinSamples
+    if (!transport.temporal || !transport.denoise) delete transport.temporal
     if (!transport.contact) delete transport.contact
     onChange({ ...settings, transport })
   }
@@ -57,6 +58,9 @@ export function TransportFields({ settings, selection, onChange }: {
         {t.denoise > 0 && <>
           <ModelNumber label="Denoise strength" value={t.denoise} min={0} max={1} step={.05} resetValue={.8}
             onChange={denoise => patch({ denoise })}/>
+          <label className={styles.check}><input type="checkbox" checked={!!t.temporal}
+            onChange={e => patch({ temporal: e.target.checked })}/>Temporal denoise</label>
+          {t.temporal && <p className={styles.hint}>Reuses earlier frames in each shot. Cuts and stills use full-frame denoise alone. Maximum 2048 × 2048.</p>}
           <label className={styles.field}>Guides
             <select value={t.guides} onChange={e => patch({ guides: e.target.value as TransportSettings['guides'] })}>
               <option value="prefilter">Albedo + normal · prefiltered</option>

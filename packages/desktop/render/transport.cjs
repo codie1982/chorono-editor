@@ -16,6 +16,7 @@ async function transportCapabilities(runtime) {
   }
   if (caps?.version !== 2 || caps.rectangle !== 'mis' || caps.sequence !== 'owen-sobol-v1' || caps.adaptive !== 'pilot-v1') return null
   return { version:2, oidn: caps.oidn === '2.5.0',
+    ...(caps.temporal === 'pbr-denoise-v1' && { temporal:true }),
     ...(caps.glossyMinSamples === 4096 && { glossyMinSamples:4096 }) }
 }
 
@@ -29,6 +30,9 @@ async function checkTransport(runtime, profile) {
       (!profile.adaptive || !Number.isInteger(profile.glossyMinSamples) || profile.glossyMinSamples < 1 ||
        profile.glossyMinSamples > (caps.glossyMinSamples ?? 0)))
     throw Error('The requested glossy minimum needs adaptive sampling and a compatible local renderer.')
+  if (profile.temporal !== undefined && (typeof profile.temporal !== 'boolean' ||
+      (profile.temporal && (!caps.temporal || !(profile.denoise > 0)))))
+    throw Error('Temporal denoise requires full-frame OIDN and a compatible CPU runtime.')
   if (profile.denoise > 0 && !caps.oidn)
     throw Error('Full-frame denoise requires a local OIDN 2.5.0 CPU build.')
 }

@@ -8,6 +8,8 @@ export type TransportSettings = {
   environmentSamples: number
   lightSamples: number
   denoise: number
+  /** Ordered OIDN frames reuse compatible surfaces within each shot. */
+  temporal?: boolean
   guides: 'none' | 'preview' | 'prefilter'
   sobol: boolean
   adaptive?: boolean
@@ -21,7 +23,7 @@ export const defaultTransport: Readonly<TransportSettings> = {
   denoise: 0, guides: 'prefilter', sobol: false,
 }
 
-export type TransportCapabilities = { version: 2; oidn: boolean; glossyMinSamples?: number }
+export type TransportCapabilities = { version: 2; oidn: boolean; temporal?: boolean; glossyMinSamples?: number }
 
 /** Return the same actionable rejection for the production panel and scripted
  * requests. An older CPU runtime can still render profiles without a floor. */
@@ -31,6 +33,8 @@ export function transportSupportError(t?: TransportSettings, caps?: TransportCap
   if (t.glossyMinSamples !== undefined && t.glossyMinSamples > (caps.glossyMinSamples ?? 0))
     return 'The local renderer cannot apply this glossy sample minimum. Update the runtime or turn off the minimum.'
   if (t.denoise > 0 && !caps.oidn) return 'Full-frame denoise requires an OIDN build. Turn it off or update the runtime.'
+  if (t.temporal && (!caps.temporal || !(t.denoise > 0)))
+    return 'Temporal denoise requires full-frame denoise and an updated CPU runtime.'
   return ''
 }
 
@@ -43,11 +47,13 @@ export function assertTransport(settings: ModelRenderSettings) {
   if (settings.device !== 'cpu' || settings.shader !== 'pbr' || settings.gi || settings.toonGI?.enabled ||
       settings.history || settings.toonFinish)
     throw Error('Transport v2 requires exclusive local CPU PBR lighting.')
-  if (!t || Object.keys(t).some(key => key !== 'contact' && key !== 'adaptive' && key !== 'glossyMinSamples' && !Object.hasOwn(defaultTransport, key)) ||
+  if (!t || Object.keys(t).some(key => key !== 'contact' && key !== 'temporal' && key !== 'adaptive' && key !== 'glossyMinSamples' && !Object.hasOwn(defaultTransport, key)) ||
       t.version !== 2 || !Number.isInteger(t.maxBounces) || t.maxBounces < 0 || t.maxBounces > 4 ||
       !count(t.environmentSamples) || !count(t.lightSamples) || !unit(t.denoise) ||
       !['none','preview','prefilter'].includes(t.guides) || typeof t.sobol !== 'boolean' || ('adaptive' in t && typeof t.adaptive !== 'boolean'))
     throw Error('Invalid CPU PBR transport settings.')
+  if ('temporal' in t && (typeof t.temporal !== 'boolean' || (t.temporal && !t.denoise)))
+    throw Error('Temporal denoise requires positive full-frame denoise strength.')
   if ('glossyMinSamples' in t) {
     const n = t.glossyMinSamples
     if (!t.adaptive || typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 4096)

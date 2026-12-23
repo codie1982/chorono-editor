@@ -395,7 +395,7 @@ class RenderJobs {
       signal.throwIfAborted()
       state.state = 'rendering'
       await this.#save(job)
-      if(state.settings.history)scratch=await mkdtemp(join(directory,'.ink-'))
+      if(state.settings.history || state.settings.transport?.temporal)scratch=await mkdtemp(join(directory,'.ink-'))
       const hdr = state.environment?.hdrHash ? await readBounded(projectPath(directory, 'environment.hdr'), 64 * 1024 ** 2) : null
       // Verify the contiguous prefix before deciding where to warm up motion.
       const planes = deliveredPasses(state).filter(isDataPass)
