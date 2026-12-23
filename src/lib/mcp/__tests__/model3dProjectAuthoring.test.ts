@@ -36,6 +36,22 @@ function addCube(scene: ChronoScene) {
 }
 
 describe('3D project MCP authoring', () => {
+  it('validates the Look At schema, reads links, moves a shared point and removes a rotation driver', async () => {
+    const source = { instanceId: '@primitive', nodeId: 'Cube' }, target = { instanceId:'@scene', nodeId:'focus' }
+    const point = { operation:'add_point', id:'focus', name:'Focus', position:{x:0,y:1,z:3} }
+    const aim = { operation:'look_at', sources:[source], target, axis:'+Z' }
+    const move = { operation:'move_point', id:'focus', position:{x:1,y:2,z:4} }
+    const remove = { operation:'unlink_look_at', source }
+    const validate = (edit: object) => validateToolCall('edit_model3d_wire', {ownerId:projectId,edit}, {withinBatch:true})
+    for (const action of [point,aim,move,remove]) await validate(action)
+    await expect(validate({...aim,axis:'x'})).rejects.toThrow()
+    const added = edit(addCube(fixture()), 'edit_model3d_wire', point)
+    const linked = edit(added,'edit_model3d_wire',aim)
+    const moved = edit(linked,'edit_model3d_wire',move)
+    expect(inspect(moved,'get_model3d_wires')).toMatchObject({lookAt:[{source,target,axis:'+Z'}],points:[{position:move.position}]})
+    expect(edit(moved,'edit_model3d_wire',remove).projectModelScenes![0].model3d.lookAt).toBeUndefined()
+  })
+
   it('publishes exact advertised tools and closes remote writes with the normal source-read contract', async () => {
     const capabilities = await getCapabilities('standard', { summary: true })
     expect(capabilities).toMatchObject({ model3dAuthoring: { sceneCreation: 'create_model3d_scene',

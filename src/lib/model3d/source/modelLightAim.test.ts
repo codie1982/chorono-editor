@@ -18,12 +18,15 @@ describe('authored light aim', () => {
     const authored = addSceneObject(modelDefaults(), light)
     const selection = { instanceId: '@scene', nodeId: light.id }
     const moved = transformSelection(authored, selection, 'move', 'x', 1).sceneObjects!.objects[0]
+    if (moved.kind !== 'light') throw Error('Expected light')
     expect(moved.position.x).toBe(2)
     expect(moved.target).toBe(light.target)
     const aimed = moveModelScenePivot(moved, 'target', { ...light.target, y: 4 })
+    if (aimed.kind !== 'light') throw Error('Expected light')
     expect(aimed.target.y).toBe(4)
     expect(aimed.position).toBe(moved.position)
     const rotated = transformSelection(authored, selection, 'rotate', 'y', 90).sceneObjects!.objects[0]
+    if (rotated.kind !== 'light') throw Error('Expected light')
     expect(rotated.position).toBe(light.position)
     expect(rotated.target.x).toBeCloseTo(-2)
     expect(rotated.target.y).toBe(2)

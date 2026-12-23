@@ -33,6 +33,40 @@ const ik = { tipId: 'n4', targetOffset: { x: -.35, y: 0, z: .3 },
 const primary = { ownerId: 'box', instanceId: 'primary' }
 const project = { ...primary, ownerId: 'projectModel' }
 
+it('exposes a movable Point helper via QuickJS and restores its coordinates with Undo', async () => {
+  const editor = rigEditor()
+  try {
+    const position = {x:0,y:1,z:2}
+    await editor.call('run_script',{code:`scene.model.editWire({ownerId:"box",edit:{operation:"add_point",id:"focus",name:"Focus",position:{x:0,y:1,z:2}}})`})
+    const points = async () => JSON.parse((await editor.call('run_script',{code:'scene.model.wires({ownerId:"box"})'})).content).points
+    expect(await points()).toMatchObject([{id:'focus',position}])
+    await editor.call('edit_model3d_wire',{ownerId:'box',edit:{operation:'move_point',id:'focus',position:{...position,x:1}}})
+    expect(await points()).toMatchObject([{position:{x:1}}])
+    await editor.call('undo')
+    expect(await points()).toMatchObject([{position}])
+  } finally { await editor.close() }
+})
+
+it('binds a prepared imported bone, rejects its own descendant and restores the binding with Undo', async () => {
+  const editor = rigEditor()
+  try {
+    const {assetRevision} = await editor.call('inspect_model3d_ik',primary)
+    await editor.call('set_model3d_ik',{...primary,assetRevision,ik})
+    const source = {instanceId:'primary',nodeId:'n2'}, target = {instanceId:'@scene',nodeId:'focus'}
+    const edit = (edit:object) => editor.call('edit_model3d_wire',{ownerId:'box',edit})
+    const read = async () => JSON.parse((await editor.call('run_script',{code:'scene.model.wires({ownerId:"box"})'})).content).lookAt
+    await edit({operation:'add_point',id:'focus',name:'Focus',position:{x:0,y:1,z:2}})
+    const request = {ownerId:'box',edit:{operation:'look_at',sources:[source],target,axis:'+Z'}}
+    await editor.call('run_script',{code:'scene.model.editWire('+JSON.stringify(request)+')'})
+    expect(await read()).toMatchObject([{source:{...source,revision:assetRevision},target}])
+    await expect(edit({...request.edit,target:{...source,nodeId:'n4'}})).rejects.toThrow(/descendant/)
+    await edit({operation:'unlink_look_at',source})
+    expect(await read()).toEqual([])
+    await editor.call('undo')
+    expect(await read()).toHaveLength(1)
+  } finally { await editor.close() }
+})
+
 describe('read-only face inspection', () => {
   it('pages the decoded inventory and samples the addressed layer at scene time in MCP and QuickJS', async () => {
     const editor = rigEditor(facialModelBytes(), 250)

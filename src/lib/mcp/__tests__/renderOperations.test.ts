@@ -32,7 +32,8 @@ it('checks layers without reserving an output and rejects mixed and forged reque
     const legacyTransport = {...budget,transport:{version:2,oidn:true}}
     capacity.mockResolvedValueOnce(legacyTransport)
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/glossy sample minimum/)
-    capacity.mockResolvedValueOnce({...budget,transport:{...budget.transport,temporal:false}})
+    const withoutTemporal = {...budget,transport:{...budget.transport,temporal:false}}
+    capacity.mockResolvedValueOnce(withoutTemporal)
     await expect(app.call('start_model3d_render',quality)).rejects.toThrow(/Temporal denoise/)
     const withoutFilter = {...budget,transport:{...budget.transport,oidn:false}}
     capacity.mockResolvedValueOnce(withoutFilter)

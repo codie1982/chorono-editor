@@ -32,8 +32,8 @@ export function useModelWireEditor(content: ModelClipDraft, draft: EditorStateRe
     options.onOpen()
   }
   /** Retain the current draft and Undo on a failed or stale source edit. */
-  const editWire = (label: string, edit: (data: Model3DData) => Model3DData): string | undefined => {
-    if (options.disabled || draft.isTransactionActive()) return 'Finish the current edit before changing wires.'
+  const editConnection = (label: string, edit: (data: Model3DData) => Model3DData): string | undefined => {
+    if (options.disabled || draft.isTransactionActive()) return 'Finish the current edit before editing connections.'
     try {
       const scene = draft.getCommittedScene(), layer = scene.layers[0]
       const model3d = edit(layer.model3d!)
@@ -49,8 +49,8 @@ export function useModelWireEditor(content: ModelClipDraft, draft: EditorStateRe
   }
   const save = (wire: ModelWireConnection) => {
     if (wire.enabled && unavailableTargets.has(wire.target)) return 'This target already has an authored driver.'
-    return editWire('Save 3D Wire', source => withModelWire(source, wire))
+    return editConnection('Save 3D Wire', source => withModelWire(source, wire))
   }
-  const remove = (id: string) => editWire('Remove 3D Wire', source => withoutModelWire(source, id))
-  return { data, request, available, driven, unavailableTargets, disabled: options.disabled, open, save, remove }
+  const remove = (id: string) => editConnection('Remove 3D Wire', source => withoutModelWire(source, id))
+  return { data, request, available, driven, unavailableTargets, disabled: options.disabled, open, save, remove, editConnection }
 }

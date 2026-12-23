@@ -51,10 +51,10 @@ export class ModelSceneObjectView {
   marker(id: string): Object3D | undefined { return this.byId.get(id)?.marker }
 
   /** Return the visible aim point for framing both ends of a light or camera. */
-  frameTarget(id: string): Readonly<ModelSceneObject['target']> | undefined {
+  frameTarget(id: string): Readonly<ModelSceneObject['position']> | undefined {
     const object = this.byId.get(id)?.source
     if (object?.kind === 'light') return effectiveSceneLightTarget(object)
-    return object?.kind === 'camera' && object.aim === 'free' ? undefined : object?.target
+    return object?.kind === 'camera' && object.aim !== 'free' ? object.target : undefined
   }
 
   /** Copy authored light records into a detached export group. */

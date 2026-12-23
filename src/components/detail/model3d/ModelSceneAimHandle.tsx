@@ -6,7 +6,7 @@ import type { ProjectedScenePoint } from '@/lib/model3d/inspection/sceneTargetPr
 /** Pick a selected camera/light's body or aim point on screen.
  * Pointer capture and source edits belong to the viewport transaction owner. */
 export function ModelSceneAimHandle({ kind, point, active, dragEnabled, onSelect, onBegin, onNudge, body }: {
-  kind: 'camera' | 'light'; body: boolean; active: boolean; dragEnabled: boolean
+  kind: 'camera' | 'light' | 'point'; body: boolean; active: boolean; dragEnabled: boolean
   point: ProjectedScenePoint
   onSelect(): void; onBegin(event: PointerEvent<HTMLButtonElement>): void; onNudge(dx: number, dy: number): void
 }) {

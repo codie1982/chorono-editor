@@ -1,3 +1,6 @@
+import { copyModelLookAt } from '../../links/modelLookAt'
+import { PRIMITIVE_SELECTION_INSTANCE } from '../poly/primitiveSource'
+import { SHAPE_SELECTION_INSTANCE } from '../creation/nativeShapeSource'
 import { assertNativeShapes, type NativeShapeObject } from '../creation/nativeShapeSource'
 import type { PrimitiveObject } from '../poly/primitiveSource'
 import { cloneNamedRecord } from '../../../clone/cloneNamedRecord'
@@ -81,5 +84,7 @@ export function copyModelObjects(data: Model3DData, copies: readonly ModelObject
   })
   if (appended.length) result = { ...result, textureSets: { version: 1, sets: [...sets, ...appended] } }
   assertModelingSource(result.modeling!); assertModelTextureSets(result)
-  return result
+  return copyModelLookAt(result, ref =>
+    (ref.instanceId === PRIMITIVE_SELECTION_INSTANCE || ref.instanceId === SHAPE_SELECTION_INSTANCE) && ids[ref.nodeId]
+      ? { ...ref, nodeId: ids[ref.nodeId] } : undefined)
 }

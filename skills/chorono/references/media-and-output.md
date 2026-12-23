@@ -115,6 +115,37 @@ Surface picking is interactive. Read `get_model3d_wires` or
 `scene.model.wires` for the exact paths. Save one model connection per
 `edit_model3d_wire` or `scene.model.editWire` call.
 
+### Look At
+
+Read `get_model3d_wires` or `scene.model.wires({ownerId})` for the current
+`lookAt`, `points` and numeric channels. The 3D editor exposes **Link · Look At**
+in Modeling, Animation and Rig → Pose / Face. Point helpers are viewport-only.
+In the source owner's scene use `edit_model3d_wire` or `scene.model.editWire`.
+The following examples use existing, editable imported nodes. Substitute
+actual IDs from the owner's inventory. Use a fresh, unique helper ID.
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"add_point",id:"gaze",
+  name:"Gaze",position:{x:0,y:1.5,z:2}}})
+```
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"look_at",axis:"+Z",
+  sources:[{instanceId:"primary",nodeId:"n4"},{instanceId:"primary",nodeId:"n5"}],
+  target:{instanceId:"@scene",nodeId:"gaze"}}})
+```
+
+Each example is a separate write. Follow the normal read and apply protocol.
+Use `move_point` with `id` and a full world-metre XYZ `position` or drive
+`model3d.sceneObjects.objectsById.gaze.position.x` and its Y/Z siblings.
+Use `unlink_look_at` with one `source` address to restore its sampled rotation.
+Each source has a single outgoing aim. Linking again replaces it. Axes are
+`+X`, `-X`, `+Y`, `-Y`, `+Z`, `-Z`. Native IDs use `@primitive` or `@shape`.
+Imported addresses use a content instance ID with a node ID or `@instance`.
+Cameras, lamps and helpers use `@scene` and can only be targets. Check
+nearby frames and both pupils. Use a portable editor project or rendered
+frames for delivery. A GLB freezes the current pose.
+
 ### Face masks, gaze and speech notes
 
 In **Pose library**, select a face mask before saving or applying a partial pose.

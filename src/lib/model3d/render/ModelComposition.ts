@@ -1,3 +1,4 @@
+import { applyModelLookAt } from '../links/applyModelLookAt'
 import { IMPORTED_LOOP_PLANAR_DEVIATION } from '../modeling/organic/importedSkinSource'
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
@@ -133,6 +134,7 @@ export class ModelComposition {
     this.shapes.configure(data.shapes, !!editView, isolation && new Set(isolation.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
     this.primitives.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    applyModelLookAt(data, ref => this.nodeFor(ref))
     const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
       outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
@@ -209,6 +211,30 @@ export class ModelComposition {
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
+  }
+  /** Place an initial world-metre target along the mean sampled forward ray.
+   * For paired sources allow at least six pivot separations for convergence.
+   * Opposing directions use the first ray. No pose or selection is changed. */
+  lookAtPoint(sources: readonly ModelSelection[], axis: import('../links/modelLookAt').LookAtAxis) {
+    const forward = new Vector3(), center = new Vector3(), first = new Vector3()
+    const pivots = sources.map((source, index) => {
+      const node = this.nodeFor(source)
+      if (!node) throw Error('Load the Look At source before adding a Point.')
+      const pivot = node.getWorldPosition(new Vector3())
+      const direction = new Vector3()
+      direction[axis[1].toLowerCase() as 'x' | 'y' | 'z'] = axis[0] === '+' ? 1 : -1
+      direction.transformDirection(node.matrixWorld)
+      if (!index) first.copy(direction)
+      forward.add(direction)
+      center.add(pivot)
+      return pivot
+    })
+    if (!pivots.length) throw Error('Choose a Look At source first.')
+    center.divideScalar(pivots.length)
+    if (forward.lengthSq() < 1e-20) forward.copy(first)
+    const distance = Math.max(1, ...pivots.map(p => p.distanceTo(center) * 12))
+    const { x, y, z } = center.addScaledVector(forward.normalize(), distance)
+    return { x, y, z }
   }
   /** Resolve a socket in the configured pose, before camera projection. The
    * detached world position includes scene placement, instance and bone scale.

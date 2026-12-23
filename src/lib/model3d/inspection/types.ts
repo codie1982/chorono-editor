@@ -116,6 +116,9 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): import('../simulation/modelEmitterGeometry').EmitterPoint | undefined
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
+  /** Seed a Point helper from sampled source pivot(s) and their signed local forward axis. */
+  lookAtPoint?(data: Model3DData, sources: readonly ModelSelection[], axis: import('../links/modelLookAt').LookAtAxis,
+    resources?: ModelResourceLookup): ModelVector
   /** Read the visible imported node's pose without configuring the viewport or drawing. */
   importedPositionFrame?(data: Model3DData, selection: ModelSelection, resources?: ModelResourceLookup): ModelImportedPositionFrame | undefined
   /** Borrow the evaluated model resources for one synchronous pose. Results

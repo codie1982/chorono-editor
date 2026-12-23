@@ -1,3 +1,4 @@
+import { checkLookAtHierarchy } from '../../model3d/links/applyModelLookAt'
 import { contactCues } from '../../model3d/rig/footContacts'
 import { withModelContent } from '../../model3d/content/modelContent'
 import type { ModelInventory } from '../../model3d/content/types'
@@ -45,6 +46,25 @@ function resolveTarget(scene: ChronoScene, { ownerId }: ModelRigAddress) {
   if (project) return { data: project.model3d, project }
   const layer = scene.layers.find(item => item.id === ownerId && item.type === 'model3d' && !item.instanceOf)
   return layer?.model3d ? { data: layer.model3d, layer } : undefined
+}
+
+/** Before publishing a scripted or batched Look At edit, check the decoded
+ * parent graph. Each inventory lease is released after copying its node and
+ * revision metadata. The editor rechecks the document revision at commit. */
+export async function verifyLookAtEdits(before: ChronoScene, scene: ChronoScene, signal: AbortSignal) {
+  for (const owner of [...scene.layers, ...(scene.projectModelScenes ?? [])]) {
+    const data = owner.model3d
+    if (!data?.lookAt || JSON.stringify(data.lookAt) === JSON.stringify(resolveTarget(before,
+      {ownerId:owner.id,instanceId:'primary'})?.data.lookAt)) continue
+    const ids = new Set(data.lookAt.links.flatMap(l => [l.source.instanceId, l.target.instanceId]))
+    const inventory = new Map<string, ModelInventory>()
+    for (const instanceId of Array.from(ids)) {
+      if (!data.content?.instances[instanceId]) continue
+      inventory.set(instanceId, await withModelInventory(scene, {ownerId:owner.id, instanceId}, signal,
+        (_, info) => ({ ...info, nodes: [...info.nodes] })))
+    }
+    checkLookAtHierarchy(data, id => inventory.get(id))
+  }
 }
 
 /** Return detached eligible chain IDs and saved IK and pose driver settings.

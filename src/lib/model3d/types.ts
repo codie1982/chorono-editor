@@ -8,6 +8,8 @@ export interface Model3DData {
   shapes?: import('./modeling/creation/nativeShapeSource').NativeShapeSource
   version: 1 | 2 | 3 | 4 | 5 | 6
   content?: import('./content/types').ModelContent
+  /** Optional scene-local constraints, evaluated after pose sampling. */
+  lookAt?: import('./links/modelLookAt').ModelLookAtSource
   /** Scene-local numeric drivers, independent of imported model content. */
   wires?: import('./wiring/modelWireSource').ModelWireSource
   /** Unbound skeletons authored in the scene's placement-local coordinates. */

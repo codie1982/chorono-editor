@@ -79,6 +79,10 @@ export class ThreeModelBackend {
         } catch (error) { pose.dispose(); throw error }
       },
       inspector: {
+        lookAtPoint: (data, sources, axis, lookup) => {
+          configure(data, 1, 1, lookup)
+          return world.lookAtPoint(sources, axis)
+        },
         jointSockets: (data, links, lookup) => {
           configure(data, 1, 1, lookup)
           return links.map(link => world.jointWorld(link))

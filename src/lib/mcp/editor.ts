@@ -311,7 +311,17 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const scene=await portableSceneInScope(before,scope,signal);assertScene(scene)
       return {...snapshot(),scene}
     }
-    if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
+    const verifyLinks = async (next: ChronoScene) => {
+      if (!next.layers.some(l => l.model3d?.lookAt) && !next.projectModelScenes?.some(l => l.model3d.lookAt)) return
+      const { verifyLookAtEdits } = await import('./model3d/modelRigAuthoring')
+      const document = editor.getDocumentSignal()
+      await verifyLookAtEdits(before, next, signal ? AbortSignal.any([signal, document]) : document)
+    }
+    if (method === 'apply_scene') {
+      assertScene(args.scene)
+      await verifyLinks(args.scene)
+      return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
+    }
     const guardDelivery=()=>{
       scope.check(signal)
       if(editor.getRevision()!==revision||editorDocumentEpoch(editor)!==documentEpoch)
@@ -897,6 +907,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       }
       assertScene(working)
     }
+    if (includes3D) await verifyLinks(working)
     const workspace = includes3D && !includes2D ? '3d' : '2d'
     const result = commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints,
       viewportProjection, analyticsCommand, workspace)

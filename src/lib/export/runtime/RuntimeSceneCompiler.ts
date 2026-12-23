@@ -70,11 +70,11 @@ function stripLayerEditorMetadata(layer: Layer): Layer {
   if (!runtimeLayer.model3d) return runtimeLayer
   const { rigSkeletons, ...model } = runtimeLayer.model3d
   const objects = model.sceneObjects
-  if (!objects?.objects.some(object => object.kind === 'camera' ? object.aim !== undefined : object.lightType === 'area')) {
+  if (!objects?.objects.some(object => object.kind === 'camera' ? object.aim !== undefined : object.kind === 'light' && object.lightType === 'area')) {
     return rigSkeletons ? { ...runtimeLayer, model3d: model } : runtimeLayer
   }
   return { ...runtimeLayer, model3d: { ...model, sceneObjects: { ...objects,
-    objects: objects.objects.filter(object => object.kind === 'camera' || object.lightType !== 'area').map(object => {
+    objects: objects.objects.filter(object => object.kind !== 'light' || object.lightType !== 'area').map(object => {
       if (object.kind !== 'camera' || object.aim === undefined) return object
       const { aim: _aim, ...camera } = object
       return camera

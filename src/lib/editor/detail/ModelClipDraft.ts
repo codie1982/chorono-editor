@@ -17,6 +17,7 @@ import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
 import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
 import type { EditorCommand } from '../commands-keyframe'
+import { pruneModelLookAt } from '../../model3d/links/modelLookAt'
 import { pruneModelWires } from '../../model3d/wiring/modelWireSource'
 
 /** Owns the projection/conversion boundary for one model detail draft. The main
@@ -125,7 +126,7 @@ export class ModelClipDraft {
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
     // The draft owns both collections, including removal of their last entry.
-    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, boxShots: _previousShots, ...previousModel } = this.owner.model3d!
+    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, lookAt: _previousLookAt, boxShots: _previousShots, ...previousModel } = this.owner.model3d!
     const model = { ...previousModel, ...draft.layers[0].model3d!,
       ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
@@ -149,7 +150,8 @@ export function modelClipCommand(session: ModelClipDraft, label: string, change:
     const layer = next.layers[0]
     // Structural edits may remove a channel while retaining the existing wire list.
     const source = layer?.model3d
-    const model3d = source && source !== previous && source.wires === previous?.wires ? pruneModelWires(source) : source
+    const linked = source && source !== previous && source.lookAt === previous?.lookAt ? pruneModelLookAt(source) : source
+    const model3d = linked && linked !== previous && linked.wires === previous?.wires ? pruneModelWires(linked) : linked
     const normalized = model3d === source ? next : { ...next, layers: [{ ...layer, model3d }, ...next.layers.slice(1)] }
     session.model(normalized)
     before = scene

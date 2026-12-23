@@ -161,6 +161,7 @@ import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
 import { MODELING_TOOLBOX_PANEL, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
 import { ModelWireFieldContext } from './model3d/ModelWireFieldContext'
+import { ModelLookAtPanel } from './model3d/ModelLookAtPanel'
 import { ModelWirePanel } from './model3d/ModelWirePanel'
 import { useModelWireEditor } from './model3d/useModelWireEditor'
 import { useModelObjectTools, modelObjectToolLabels } from './model3d/ModelObjectToolsPanel'
@@ -1432,7 +1433,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (key) setSceneTargetKey(undefined)
     if (key && !selected.selectedIds.has(key)) setSelected(createLayerSelection(keys))
     setMenu({ kind: 'scene', x, y, keys, target, anchor, actions, visibility: visibility ?? (target ? visibilityFor(target) : keys.length === 1 ? visibilityFor(modelSelectionFromKey(keys[0])) : undefined),
-      rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light')
+      rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light' || item.kind === 'point')
         ? { id: item.id, name: item.name } : undefined })
   }
   const selectAll = () => selectMany(visibleTargets, 'replace', true)
@@ -1457,7 +1458,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     shapeIds: target.kind === 'shape' && target.nodeId ? [target.nodeId] : [],
     primitiveIds: target.kind === 'primitive' && target.nodeId ? [target.nodeId] : [],
     instanceIds: target.kind === 'instance' && target.instanceId !== 'primary' ? [target.instanceId] : [],
-    sceneObjectIds: (target.kind === 'camera' || target.kind === 'light') && target.nodeId ? [target.nodeId] : [],
+    sceneObjectIds: (target.kind === 'camera' || target.kind === 'light' || target.kind === 'point') && target.nodeId ? [target.nodeId] : [],
   })
   const contextSelections = contextMenu?.keys.map(modelSelectionFromKey) ?? []
   /** Object Copy uses the same command for toolbar, keyboard and captured menu
@@ -2269,6 +2270,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     onOpen: () => openPanel('modeling', MODEL_WIRE_PANEL),
     pause: pauseModel,
   })
+  const lookAtPanel = <ModelLookAtPanel data={wires.data} sampled={data} primary={primary} lookup={lookup}
+    selection={selection} selections={selections} disabled={wires.disabled || !!activeRigPreview || !!editSelection}
+    edit={wires.editConnection} select={target => {
+      if (workspace === 'rig') setWorkspace('modeling')
+      setIsolatedKeys(undefined)
+      select(target)
+      if (target.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) setSceneObjectToFrame(target.nodeId)
+    }} />
   const contextMaterialSlot = workspace === 'modeling' && meshMenuTarget
     ? resolveModelMaterialSlot(inspectorData, meshMenuTarget,
       selection && modelSelectionKey(meshMenuTarget) === modelSelectionKey(selection) ? activeSlot?.id : undefined,
@@ -2884,6 +2893,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             <ModelAnimatedRigControls instance={instance} instanceId={instanceId} model={model} />
             {characterPoseControls}
           </>}
+          {(workspace === 'modeling' || workspace === 'animation') && lookAtPanel}
           {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
           {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedNativeMesh && (workspace === 'modeling' || workspace === 'animation')
             ? <ModelPrimitiveInspector data={data} object={selectedNativeMesh} onChange={change} />
@@ -2895,11 +2905,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           </>}
       </fieldset></ModelAnimationKeyProvider></ModelWireFieldContext.Provider>
       return <div className={styles.modelPanelScroll}>
+        {workspace === 'rig' && rigTask === 'pose' && lookAtPanel}
         {renderTaskInspector ? renderTaskInspector() : <>
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
             <h2>{activeSelectionName ?? 'No object selected'}</h2>
             {selections.length > 1 && <p>{selections.length} objects selected</p>}
-            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : selectedAssembly ? 'Imported model' : 'Model node'}</p>}
+            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedSceneObject?.kind === 'point' ? 'Point helper' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : selectedAssembly ? 'Imported model' : 'Model node'}</p>}
             <div className="flex flex-wrap gap-2">
               {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
                 disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}

@@ -227,7 +227,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const inspectionFocusKey = inspectTarget ? modelSelectionKey(inspectTarget) : undefined
   const framedInspectionTarget = useRef<string>()
   const sources = (uvWorkspace || rigView ? undefined : sourceData.sceneObjects?.objects) ?? []
-  const previewSource = sources.find(object => object.id === (sequencePreview?.cameraId ?? pane.sourceId))
+  const previewSource = sources.find(object => object.kind !== 'point' && object.id === (sequencePreview?.cameraId ?? pane.sourceId))
   const sourceClipping = previewSource?.kind === 'camera'
     ? previewSource.clipping ?? (safeFrame ? MODEL_CAMERA_CLIPPING_DEFAULTS : undefined) : undefined
   const clipNear = sourceClipping?.near ?? viewNear
@@ -905,7 +905,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const settingsPanel = (embedded = false) => <ModelViewportSettings settings={measurement} effective={effective} embedded={embedded} gridMode={gridMode} gridAvailable={gridAvailable}
     gridShortcut={shortcutRegistry.displayString('model3d.nav.cycleGrid')} onGridMode={value => onPaneChange({ gridMode: value })}
     onChange={onMeasurementChange} disabled={sourceDisabled || !resource?.inventory}
-    pane={pane} sources={sources} onView={chooseView} layout={controls.layout} onLayout={controls.layoutLocked ? undefined : controls.onLayout}
+    pane={pane} sources={sources.filter(o => o.kind !== 'point')} onView={chooseView} layout={controls.layout} onLayout={controls.layoutLocked ? undefined : controls.onLayout}
     onToolbar={toolbar => onPaneChange({ toolbar })} onPointDirection={pointDirection => onPaneChange({ pointDirection })}
     safeArea={safeArea} onSafeArea={setSafeArea} safeFrame={safeFrame} safeFrameShortcut={safeFrameShortcut} onSafeFrame={setSafeFrame}
     clipNear={clipNear} clipFar={clipFar} authoredClipping={!!sourceClipping} onClipNear={setClipNear} onClipFar={setClipFar}

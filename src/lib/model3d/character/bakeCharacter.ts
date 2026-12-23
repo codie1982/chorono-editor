@@ -28,6 +28,7 @@ export async function bakeCharacter(source: ModelPreparedSource, model: Model3DD
   const { rate, signal, progress, allocateValues } = options
   const check = () => { if (signal?.aborted) throw cancelledJobError() }
   check()
+  if (model.lookAt) throw Error('Unlink scene Look At constraints before baking an isolated character.')
   const instance = model.content?.instances.primary
   if (!instance || Object.keys(model.content!.instances).length !== 1 || !CHARACTER_SAMPLE_RATES.includes(rate))
     throw new Error('Bake requires one imported character and a supported sample rate.')

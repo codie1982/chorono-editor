@@ -24,6 +24,13 @@ export function createSceneGuideGeometry(object: ModelSceneObject, outputAspect:
     const angle = i * Math.PI / 16
     return pointAt(Math.cos(angle), Math.sin(angle))
   }))
+  if (object.kind === 'point') {
+    const r = .12
+    loop([[r,0,0],[0,r,0],[-r,0,0],[0,-r,0]])
+    loop([[r,0,0],[0,0,r],[-r,0,0],[0,0,-r]])
+    loop([[0,r,0],[0,0,r],[0,-r,0],[0,0,-r]])
+    return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  }
   const aim = object.kind === 'light' ? effectiveSceneLightTarget(object) : object.target
   const distance = Math.hypot(object.position.x - aim.x, object.position.y - aim.y, object.position.z - aim.z)
 
@@ -78,6 +85,7 @@ export function createSceneGuideGeometry(object: ModelSceneObject, outputAspect:
 /** Return the same rolled world basis as the source camera or light view.
  * Local +Z points back toward the viewer, including at Y-up poles. */
 export function sceneGuideBasis(object: ModelSceneObject): [Vector3, Vector3, Vector3] {
+  if (object.kind === 'point') return [new Vector3(1,0,0), new Vector3(0,1,0), new Vector3(0,0,1)]
   const view = object.kind === 'camera' ? viewFromCamera(object) : viewFromSceneLight(object, lightFallback)
   const { right, up } = cameraScreenAxes(view)
   const x = new Vector3(right.x, right.y, right.z), y = new Vector3(up.x, up.y, up.z)

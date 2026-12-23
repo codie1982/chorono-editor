@@ -41,13 +41,15 @@ interface SceneLightBase extends SceneObjectBase {
 export type ModelPunctualLight = SceneLightBase & { lightType: Exclude<ModelLightType, 'area'>; area?: never }
 export type ModelAreaLight = SceneLightBase & { lightType: 'area'; area: ModelAreaLightCoverage }
 export type ModelSceneLight = ModelPunctualLight | ModelAreaLight
-export type ModelSceneObject = ModelSceneCamera | ModelSceneLight
+/** Viewport-only helper. The animated pivot is in world metres and emits no light or geometry. */
+export interface ModelScenePoint extends SceneObjectBase { kind: 'point'; position: ScenePoint }
+export type ModelSceneObject = ModelSceneCamera | ModelSceneLight | ModelScenePoint
 export interface ModelSceneObjects { objects: ModelSceneObject[]; activeCameraId?: string }
 
 /** Whether the object's authored aim is available as an editor target. Older
  * cameras with no explicit aim mode use a target, as do all light types. */
 export function hasModelSceneTarget(object: ModelSceneObject | undefined): boolean {
-  return !!object && (object.kind === 'light' || object.aim !== 'free')
+  return !!object && (object.kind === 'light' || object.kind === 'camera' && object.aim !== 'free')
 }
 
 /** Create or convert a light while preserving source identity and transform.
@@ -131,10 +133,16 @@ export function assertSceneObjects(scene: ModelSceneObjects): void {
   const ids = new Set<string>()
   for (const object of scene.objects) {
     if (!object || !/^[\w-]{1,100}$/.test(object.id) || ids.has(object.id) || !object.name?.trim() || object.name.length > 80
-      || !['camera', 'light'].includes(object.kind)
+      || !['camera', 'light', 'point'].includes(object.kind)
       || ['visible', 'frozen', 'renderable'].some(flag => object[flag as keyof ModelSceneObject] !== undefined && typeof object[flag as keyof ModelSceneObject] !== 'boolean'))
       throw new Error('Invalid 3D scene object identity.')
     ids.add(object.id)
+    if (object.kind === 'point') {
+      if ('target' in object || [object.position?.x, object.position?.y, object.position?.z]
+        .some(value => !Number.isFinite(value) || Math.abs(value) > MODEL_SCENE_COORDINATE_LIMIT))
+        throw new Error('Invalid 3D Point position.')
+      continue
+    }
     const numbers = object.kind === 'camera'
       ? [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.roll, object.fov, object.orthoHeight]
       : [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.intensity]

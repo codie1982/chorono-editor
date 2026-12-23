@@ -1,3 +1,4 @@
+import { copyModelLookAt } from '../links/modelLookAt'
 import { modelLimits } from '@/lib/resources/modelLimits'
 import type { ChronoScene, Track } from '../../types'
 import { emptyScene, nextKfId } from '../../defaults'
@@ -42,7 +43,9 @@ export function projectCharacterScene(model: Model3DData, source: Pick<ChronoSce
   if (instance.rig?.ik.contacts?.length && (instance.scale !== 1 ||
     [...Object.values(instance.position), ...Object.values(instance.rotation)].some(value => value !== 0)))
     throw Error('Reset instance placement and recheck foot anchors before packaging ground contacts.')
-  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
+  if (model.lookAt?.links.some(link => link.source.instanceId === instanceId))
+    throw Error('Unlink Look At before isolating this character, or save the full 3D scene.')
+  const { lookAt: _lookAt, modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
     measurement, ...presentation } = model
   const sets = characterTextureSets(model, instanceId, 'primary')
   const clipSource = model.animation
@@ -103,7 +106,8 @@ export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId
       parameters: { ...content.parameters, ...Object.fromEntries(parameters) } },
     ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...model.textureSets!.sets, ...copied] } }),
   }
-  return { ...scene, layers: [{ ...layer, model3d: next }], timelines: scene.timelines.map(clip => ({
+  const linked = copyModelLookAt(next, ref => ref.instanceId === instanceId ? { ...ref, instanceId: newId } : undefined)
+  return { ...scene, layers: [{ ...layer, model3d: linked }], timelines: scene.timelines.map(clip => ({
     ...clip, tracks: [...clip.tracks, ...clip.tracks.flatMap(track => remapCharacterTrack(track, instanceId, newId)
       .map(track => {
         const copy = structuredClone(track)

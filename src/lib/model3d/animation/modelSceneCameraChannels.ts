@@ -15,8 +15,8 @@ const light = /^(color|intensity)$/
 export function sceneCameraChannelPaths(data?: Model3DData): string[] {
   return (data?.sceneObjects?.objects ?? []).flatMap(object => [
     ...axes.map(axis => `position.${axis}`),
-    ...(object.target ? axes.map(axis => `target.${axis}`) : []),
-    ...(object.kind === 'camera' ? ['roll', 'fov', 'orthoHeight'] : ['intensity', 'color']),
+    ...(object.kind !== 'point' ? axes.map(axis => `target.${axis}`) : []),
+    ...(object.kind === 'camera' ? ['roll', 'fov', 'orthoHeight'] : object.kind === 'light' ? ['intensity', 'color'] : []),
   ].map(field => `${root}${object.id}.${field}`))
 }
 
@@ -29,7 +29,8 @@ function address(data: Model3DData | undefined, path: string): { object: ModelSc
   const id = suffix.slice(0, dot), property = suffix.slice(dot + 1)
   const index = data?.sceneObjects?.objects.findIndex(object => object.id === id) ?? -1
   const object = data?.sceneObjects?.objects[index]
-  return object && (position.test(property) || (object.kind === 'camera' ? camera : light).test(property))
+  return object && (object.kind === 'point' ? /^position\.[xyz]$/.test(property) :
+    position.test(property) || (object.kind === 'camera' ? camera : light).test(property))
     && readPropertyPath(object, property) !== undefined ? { object, index, property } : null
 }
 
@@ -56,7 +57,7 @@ export function writeSceneCameraChannel(layer: Layer, path: string, value: unkno
   const found = address(layer.model3d, path)
   if (!found || !layer.model3d?.sceneObjects) throw new Error(`The animated 3D scene target is missing: ${path}`)
   const [field, axis] = found.property.split('.')
-  const replacement = axis ? { ...found.object, [field]: { ...found.object[field as 'position' | 'target'], [axis]: value } }
+  const replacement = axis ? { ...found.object, [field]: { ...(field === 'target' && found.object.kind !== 'point' ? found.object.target : found.object.position), [axis]: value } }
     : { ...found.object, [field]: value }
   return { ...layer, model3d: { ...layer.model3d, sceneObjects: { ...layer.model3d.sceneObjects,
     objects: layer.model3d.sceneObjects.objects.map((object, index) => index === found.index ? replacement as ModelSceneObject : object) } } }
