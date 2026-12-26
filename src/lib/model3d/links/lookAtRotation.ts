@@ -10,11 +10,22 @@ function axisVector(axis: LookAtAxis, node?: Object3D) {
   return result
 }
 
+/** Rotate the perpendicular reference onto the projected up about a unit
+ * heading. Projections shorter than 1e-6 have no reliable roll at the pole. */
+function alignRoll(rotation: Quaternion, heading: Vector3, reference: Vector3, up: Vector3) {
+  const wanted = up.clone().projectOnPlane(heading)
+  if (wanted.lengthSq() <= 1e-12 || reference.lengthSq() <= 1e-12) return
+  const angle = Math.atan2(heading.dot(reference.clone().cross(wanted)), reference.dot(wanted))
+  rotation.premultiply(new Quaternion().setFromAxisAngle(heading, angle)).normalize()
+}
+
 /** Clamp the final heading in the sampled pose's orthonormal basis, after
  * offset and interpolation. At a pole, yaw is undefined and defaults to zero.
- * Preserve the remaining twist by applying the minimal correction. */
+ * Free roll uses the shortest arc. With a signed world up, transport its
+ * projection between headings so the blended pose's relative roll survives
+ * clipping. This retains an intentional offset and partial influence. */
 function constrain(rotation: Quaternion, base: Quaternion, forward: Vector3, up: Vector3,
-  limits: NonNullable<ModelLookAtLink['limits']>) {
+  limits: NonNullable<ModelLookAtLink['limits']>, worldUp?: Vector3) {
   const heading = forward.clone().applyQuaternion(rotation)
   const f = forward.clone().applyQuaternion(base), u = up.clone().applyQuaternion(base)
   const side = u.clone().cross(f)
@@ -24,7 +35,10 @@ function constrain(rotation: Quaternion, base: Quaternion, forward: Vector3, up:
   const v = MathUtils.clamp(Math.atan2(heading.dot(u), radius), -pitch, pitch)
   const bounded = f.multiplyScalar(Math.cos(h)).addScaledVector(side, Math.sin(h))
     .multiplyScalar(Math.cos(v)).addScaledVector(u, Math.sin(v)).normalize()
-  rotation.premultiply(new Quaternion().setFromUnitVectors(heading, bounded)).normalize()
+  if (heading.distanceToSquared(bounded) < 1e-24) return
+  const swing = new Quaternion().setFromUnitVectors(heading, bounded)
+  rotation.premultiply(swing).normalize()
+  if (worldUp) alignRoll(rotation, bounded, worldUp.clone().projectOnPlane(heading).applyQuaternion(swing), worldUp)
 }
 
 /** Solve in source-parent space using the complete affine inverse. At the up
@@ -47,15 +61,8 @@ export function aimLookAt(node: Object3D, point: Vector3, link: ModelLookAtLink,
   const base = node.quaternion
   const current = forward.clone().applyQuaternion(base).normalize()
   const desired = new Quaternion().setFromUnitVectors(current, direction).multiply(base).normalize()
-  if (link.up && up.lengthSq()) {
-    const wanted = axisVector(link.up).transformDirection(inverse).projectOnPlane(direction)
-    if (wanted.lengthSq() > 1e-12) {
-      wanted.normalize()
-      const actual = up.clone().applyQuaternion(desired)
-      const angle = Math.atan2(direction.dot(actual.clone().cross(wanted)), actual.dot(wanted))
-      desired.premultiply(new Quaternion().setFromAxisAngle(direction, angle))
-    }
-  }
+  const worldUp = link.up && axisVector(link.up).transformDirection(inverse)
+  if (worldUp && up.lengthSq()) alignRoll(desired, direction, up.clone().applyQuaternion(desired), worldUp)
   if (capture) {
     const { x, y, z, w } = desired.invert().multiply(base).normalize()
     return { kind: 'quaternion', x, y, z, w }
@@ -65,7 +72,7 @@ export function aimLookAt(node: Object3D, point: Vector3, link: ModelLookAtLink,
     desired.multiply(new Quaternion(x, y, z, w)).normalize()
   }
   desired.slerpQuaternions(base, desired.clone(), weight).normalize()
-  if (link.limits && up.lengthSq()) constrain(desired, base, forward, up, link.limits)
+  if (link.limits && up.lengthSq()) constrain(desired, base, forward, up, link.limits, worldUp)
   node.quaternion.copy(desired)
   node.updateMatrix()
   node.updateWorldMatrix(false, true)

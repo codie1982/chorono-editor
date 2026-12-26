@@ -161,3 +161,10 @@ profilinde kendi durumunu ve yeniden başlatma kurallarını taşır.
   portlarıyla geçici viewport araçları arasında açık yetenek tanımı olur.
   Uygulama sırasında gerçek şema, skill ve runtime desteği birlikte kayda
   alınır. Uçtan uca masaüstü kabulünde rig'in tamamı yeniden açılıp oynatılır.
+
+## İleri bakış kontrolleri · sonraki sürüm için adaylar
+
+- **L6 · Head Follow.** Gözler dönüş sınırına yaklaşınca başın hedefe kademeli yönelmesi. Başa bağlı hedefle geri besleme önlenmeli.
+- **L7 · Eyelid Follow.** Dikey bakış açısıyla göz kapağı ağırlıklarının ilişkilendirilmesi. Göz kırpma ve elle verilen pozla birlikte çalışmalı.
+
+Bu iki öneriye sürüm atanmadı. Kaynak bağlantı altyapısı [Look At](../../../src/lib/model3d/links/README.md) içinde açıklanır.

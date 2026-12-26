@@ -113,10 +113,12 @@ export function ModelLookAtPanel({ data, sampled, primary, lookup, selection, se
   const previous = links.find(l => source?.refs.some(ref => modelSelectionKey(ref) === modelSelectionKey(l.source)))
   const direction = axis ?? previous?.axis ?? source?.axis ?? '+Z'
   const options = objects.filter(o => !source?.refs.some(ref => modelSelectionKey(ref) === o.key))
-  const target = options.find(o => o.key === (targetId || (selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE
-    ? picked : previous && modelSelectionKey(previous.target))))
-  const choose = (key: string, target = '') => {
-    setSource(key); setAxis(undefined); setTarget(target); setIssue(undefined)
+  // Undo can remove a newly created Point, or restore a previous target.
+  // Prefer an explicit draft only while it still resolves in this scene.
+  const savedTarget = previous ? modelSelectionKey(previous.target) : picked
+  const target = options.find(o => o.key === targetId) ?? options.find(o => o.key === savedTarget)
+  const choose = (key: string) => {
+    setSource(key); setAxis(undefined); setTarget(''); setIssue(undefined)
   }
   const createPoint = () => {
     const id = 'point_' + crypto.randomUUID().replaceAll('-', '')
@@ -153,8 +155,7 @@ export function ModelLookAtPanel({ data, sampled, primary, lookup, selection, se
   }
   const save = (settings: LookAtSettings, keep: boolean) => {
     if (!source || !target) return
-    setIssue(undefined)
-    setIssue(edit('Link Look At', current => {
+    const error = edit('Link Look At', current => {
       const imported = [...source.refs, ...target.refs].some(ref => ref.instanceId === 'primary')
       const model = imported && inventory ? withModelContent(current, inventory) : current
       const existing = (ref: ModelSelection) => weightLink(model, lookAtWeightPath(ref))
@@ -176,7 +177,14 @@ export function ModelLookAtPanel({ data, sampled, primary, lookup, selection, se
         const offset = offsets.get(modelSelectionKey(ref))
         return offset ? { ...binding(ref), offset } : binding(ref)
       })
-    }))
+    })
+    setIssue(error)
+    if (!error) {
+      // The history snapshot now owns both values. Leaving a local override
+      // here masks Undo/Redo and can write the wrong axis on the next edit.
+      setAxis(undefined)
+      setTarget('')
+    }
   }
   const option = (item: Choice) => <option key={item.key} value={item.key}>{item.label}</option>
   const byId = new Map(objects.map(o => [o.key, o]))
@@ -225,7 +233,7 @@ export function ModelLookAtPanel({ data, sampled, primary, lookup, selection, se
           return <li className="grid min-w-0 gap-1" key={key} aria-label={description}>
             <div className="flex min-w-0 items-center gap-2">
               <button type="button" className={styles.listButton + ' flex-1'} aria-label={'Edit ' + description}
-                title={description} aria-pressed={active} onClick={() => choose(key, modelSelectionKey(link.target))}>
+                title={description} aria-pressed={active} onClick={() => choose(key)}>
                 <span className="truncate">{from?.shortName ?? link.source.nodeId}</span>
                 <WelcomeIcon name="chevron" size={12} />
                 <span className="truncate">{to?.shortName ?? link.target.nodeId}</span>

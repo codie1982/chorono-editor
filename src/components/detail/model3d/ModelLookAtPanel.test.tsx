@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { CheckboxControl, SelectControl } from '@/components/inputs/NativeFieldControls'
 import ScrubInput from '@/components/inputs/ScrubInput'
 import { modelDefaults } from '@/lib/model3d/source/modelDefaults'
+import { modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { addSceneObject } from '@/lib/model3d/source/modelSceneObjects'
 import { addPrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { linkModelLookAt } from '@/lib/model3d/links/modelLookAt'
@@ -57,6 +58,36 @@ it('stages shared controls and submits one edit with the chosen limits', () => {
     act(() => tree.root.findAllByType('button').find(b => b.children.includes('Update Look At'))!.props.onClick())
     expect(edit).toHaveBeenCalledOnce()
     expect(edit.mock.calls[0][1](data).lookAt.links[0].limits).toEqual({ yaw:8, pitch:25 })
+  } finally { act(() => tree.unmount()) }
+})
+
+it('follows the saved axis and target across retarget, Undo and Redo without discarding failed edits', () => {
+  const { tree, edit, data } = mount()
+  const alternate = { ...target, nodeId: 'other' }
+  const initial = addSceneObject(data, { id: 'other', name: 'Other', kind: 'point', position: { x: 1, y: 0, z: 0 } })
+  const props = tree.root.findByType(ModelLookAtPanel).props
+  const restore = (model: typeof initial) => act(() => tree.update(<ModelLookAtPanel {...props} data={model} sampled={model} />))
+  const controls = () => tree.root.findAllByType(SelectControl)
+  const submit = () => act(() => tree.root.findAllByType('button').find(b => b.children.includes('Update Look At'))!.props.onClick())
+  const check = (ref: typeof target, axis: string) => {
+    expect(controls()[1].props.value).toBe(modelSelectionKey(ref))
+    expect(controls()[3].props.value).toBe(axis)
+  }
+  try {
+    restore(initial)
+    act(() => controls()[1].props.onChange({ target: { value: modelSelectionKey(alternate) } }))
+    act(() => controls()[3].props.onChange({ target: { value: '-X' } }))
+    edit.mockReturnValueOnce('Finish the current edit.')
+    submit()
+    check(alternate, '-X')
+    submit()
+    const saved = edit.mock.calls[1][1](initial)
+    restore(saved)
+    check(alternate, '-X')
+    restore(initial)
+    check(target, '+Z')
+    restore(saved)
+    check(alternate, '-X')
   } finally { act(() => tree.unmount()) }
 })
 

@@ -265,7 +265,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const content = session.animation!
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const analyticsWorkspace = desktop ? `3d_${workspace}` as const : undefined
-  const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY, analyticsWorkspace)
+  // ModelClipDraft.model enforces an immutable project asset prefix. The
+  // parent owns it until Apply/Cancel, even across private Undo and Redo.
+  const historyPolicy = useMemo(() => ({ ...DRAFT_HISTORY, borrowedAssets: content.initial.assets }), [content])
+  const draft = useEditorState(content.initial, undefined, historyPolicy, analyticsWorkspace)
   useEffect(() => { onModelWorkspaceChange?.(workspace) }, [onModelWorkspaceChange, workspace])
   const [simulationTask, setSimulationTask] = useState<ModelSimulationTask>('particles')
   const simulationPanelId = useId()

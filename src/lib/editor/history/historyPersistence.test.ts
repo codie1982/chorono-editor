@@ -72,6 +72,33 @@ describe('bounded persistent Undo/Redo', () => {
     const limited = limitHistory({ present: a, past: [b], future: [] }, { maxSteps: 50, maxBytes: 1024 ** 2, maxNodes: 100000, assetBytes: () => 700000 })
     expect(limited.history.present).toBe(a); expect(limited.history.past).toEqual([])
   })
+  it('charges a private draft only for assets outside its immutable project prefix', () => {
+    const scene = fixture()
+    scene.assets = [
+      { id: 'model', name: 'Imported', type: 'model3d', url: 'data:model/gltf-binary;base64,' + 'A'.repeat(150000) },
+      { id: 'texture', name: 'Image', type: 'image', url: 'blob:original' },
+    ]
+    const state = undoHistory(move(move(initHistory(scene), 10), 20))
+    const policy = { maxSteps: 20, maxBytes: 128 * 1024, maxNodes: 100000, assetBytes: () => 256 * 1024 }
+    expect(limitHistory(state, policy).presentExceedsBudget).toBe(true)
+    const draft = { ...policy, borrowedAssets: scene.assets }
+    const result = prepareHistory(state, draft)
+    expect(result.retainedSteps).toBe(2)
+    expect(redoHistory(result.history).present.layers[0].transform.x).toBe(20)
+    expect(undoHistory(result.history).present.assets).toBe(scene.assets)
+    const graph = encodeHistory(result.history)
+    expect(JSON.stringify(graph)).not.toContain(scene.assets[0].url)
+    expect(decodeHistory(state.present, graph)).toEqual(state)
+    for (const assets of [
+      [{ ...scene.assets[0] }, scene.assets[1]],
+      [scene.assets[0], { ...scene.assets[1], url: 'blob:changed' }],
+      [...scene.assets, { ...scene.assets[1], id: 'new', url: 'blob:new' }],
+    ]) {
+      const extra = { ...scene, assets }
+      expect(limitHistory(initHistory(extra), draft).presentExceedsBudget).toBe(true)
+      expect(limitHistory({ ...state, past: [extra] }, draft).history.past).toHaveLength(0)
+    }
+  })
   it('preserves present even if it alone exceeds memory policy', () => {
     const state = move(initHistory(fixture()), 20)
     const result = limitHistory(state, { maxSteps: 50, maxBytes: 128, maxNodes: 100 })

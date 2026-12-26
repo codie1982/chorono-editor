@@ -77,6 +77,37 @@ describe('Look At controls', () => {
     expect(node.quaternion.angleTo(base)).toBeCloseTo(Math.PI/2,8)
   })
 
+  it.each(LOOK_AT_AXES)('keeps the signed %s up vector aligned after diagonal clamping', up => {
+    const node = new Group()
+    const frame = updateSceneObject(pair(), helper.id, o => ({ ...o, position: { x: 4, y: 3, z: 1 } }))
+    applyModelLookAt(linkModelLookAt(frame, [left], target, '+Z', { up, limits: { yaw: 7, pitch: 8 } }), () => node)
+    const heading = direction(node)
+    const actual = direction(node, new Vector3(0, 1, 0))
+    const axis = new Vector3().setComponent('XYZ'.indexOf(up[1]), up[0] === '-' ? -1 : 1)
+    const expected = axis.addScaledVector(heading, -axis.dot(heading)).normalize()
+    expect(Math.atan2(heading.x, heading.z) * 180 / Math.PI).toBeCloseTo(7, 8)
+    expect(Math.asin(heading.y) * 180 / Math.PI).toBeCloseTo(8, 8)
+    expect(actual.distanceTo(expected)).toBeLessThan(1e-9)
+  })
+
+  it.each([.5, 1])('preserves the intentional roll after clipping at weight %s', weight => {
+    const node = new Group()
+    const frame = updateSceneObject(pair(), helper.id, o => ({ ...o, position: { x: 4, y: 3, z: 1 } }))
+    const offset = { kind: 'quaternion' as const, x: 0, y: 0, z: Math.sin(.2), w: Math.cos(.2) }
+    const sample = (limited: boolean) => {
+      node.quaternion.identity()
+      const settings = { up: '+Y' as const, weight, offset, limits: limited ? { yaw: 7, pitch: 8 } : undefined }
+      applyModelLookAt(linkModelLookAt(frame, [left], target, '+Z', settings), () => node)
+      const f = direction(node)
+      const u = direction(node, new Vector3(0, 1, 0))
+      const right = new Vector3(f.z, 0, -f.x).normalize()
+      return Math.atan2(-u.dot(right), u.dot(f.cross(right)))
+    }
+    const roll = sample(false)
+    if (weight === 1) expect(roll).toBeCloseTo(.4, 10)
+    expect(sample(true)).toBeCloseTo(roll, 10)
+  })
+
   it('keeps a local Point in the evaluated parent frame and rejects feedback', () => {
     const parent = new Group(), eye = new Group()
     parent.position.set(1,0,0)

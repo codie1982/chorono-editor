@@ -500,3 +500,50 @@ ortanca Y değeri 21,09'dan 20,85'e indi. 44 ve 47. karelerde kapanan
 gözlerin görünür iç yüzeyleri iki renderda da kayboldu. Sonuçlar tek
 çekime aittir. Sabit örnekleme hatası, başka ışık düzenleri ve ani
 yansımalardaki gecikme için ayrı değerlendirme gerekir.
+
+## 26 Aralık · Temel Look At ve Toon kontrolleri
+
+### L1–L5
+
+Aşağıdaki iki senaryo önceden hazırlanmış Desktop test uygulamasında
+çalışır. `CHORONO_DESKTOP_OUTPUT_ROOT` ile adayın yerel test dizinini
+belirtin. Her çağrı ayrı ve geçici bir profil açar. Açılan projenin üzerine
+yazmaz. İlk komut dış model gerektirmez. İkinci komut n69/n70 gözleri ve
+n2 baş kemiğiyle hazırlanmış, Point konumu anahtarlı P44 test kopyasını kullanır.
+
+```sh
+node scripts/qa/v064-look-at.mjs
+node scripts/qa/v064-look-at.mjs artifacts/QA64-Core/Ada/Ada-LookAt-Limits.chorono.json
+npm test -- src/lib/model3d/links src/components/detail/model3d/ModelLookAtPanel.test.tsx src/lib/editor/history/historyPersistence.test.ts
+```
+
+- **L1 ve L2.** Pozun ileri ekseni +Z, hedef (4, 3, 1), sınırlar 7° ve
+  8° olduğunda sonuç yatay 7°, dikey 8° olmalı. Dünya yönü U ve son
+  birim bakış F için beklenen yukarı eksen normalize(U − F dot(U,F)).
+  Altı ayrı yön seçeneğinde vektör farkı 1e−9 altında kalmalı.
+- **L3 ve L4.** Yarım ve tam ağırlıkta eksen etrafındaki göreli dönüş,
+  sınırlandırmadan önce ve sonra aynı kalmalı. Kutuda 0,4 Weight ve
+  ikinci hedefle −X kaydedilir. Undo önceki hedef ve +Z'ye döner.
+  Redo ikinci hedefi ve −X'i getirir. İki adım da 0,4 değerini korur.
+- **L5.** Ada kopyasında Point'in XYZ anahtarları varken n2'den World'e
+  geçiş reddedilir. Reddedilen işlem Undo adımı oluşturmaz. İki gözdeki
+  Wire düğmeleri ve tek işlemle değişen yatay sınır doğrulanır.
+- P44 üzerinde 768 × 432, 24 fps ve 144 karelik sessiz önizleme,
+  10 yeniden açma örneği ve iki gözün anlık GLB dönüşleri kontrol edildi.
+  Test kopyasında kullanılan açı sınırları diğer modellere atanmaz.
+
+### TB-10 · Lamba ve nokta ışığı
+
+Yukarıdaki gece deneyiyle üretilen dört eşlenik doğrusal kareyi karşılaştırın.
+
+```sh
+node scripts/qa/v064-ada/check-toon-energy.mjs "$OUT/Measured"
+```
+
+Araç tamamlanmış CPU karelerinin özetini, motoru, iş ayarlarını ve izin
+verilen iki anahtar dışındaki bütün sahne alanlarını denetler. Her renk
+kanalında `night − noPoint − noEmission + neither` sıfıra yakın olmalıdır.
+İzin verilen yuvarlama farkı, kanaldaki en büyük mutlak değer ile 1'in
+büyüğünün sekiz float32 epsilon katıdır. Alfa eşit olmalıdır. Doğrudan
+ışık ile emisyonun ayrı ayrı pozitif katkı vermesi gerekir. Bu kontrol
+ton eşlemeden önce yapılır. GPU PNG farkı ve WebGPU GI ayrı deneylerdir.

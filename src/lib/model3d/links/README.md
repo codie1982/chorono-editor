@@ -77,7 +77,12 @@ bir kaynağın bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemey
   eksenlerindeki yön bileşenleri x, y, z ise yatay açı `atan2(x,z)`,
   dikey açı `atan2(y,hypot(x,z))` olur. Kutuplarda yatay açı sıfırdır.
   Radyana çevrilen limitlerden sonra yön en kısa yay ile düzeltilir.
-  Sınıra ulaşıldığında ileri eksen hedeften ayrılabilir.
+  Serbest dönüşte bu düzeltme yeterlidir. Up seçiliyse dünya ekseni önce
+  ebeveyn uzayına taşınır. Başlangıç ve sınırlanmış yönlere dik düzlemlere
+  izdüşürülür. İlk izdüşüm aynı yayla döndürüldükten sonra son izdüşüme
+  hizalanır. İki izdüşümden biri 1e−6 veya daha kısaysa ek dönüş atlanır.
+  Böylece çapraz sınırlamada Weight ve Keep offset ile verilen göreli
+  dönüş korunur. Sınıra ulaşıldığında ileri eksen hedeften ayrılabilir.
 - `pointFrame.ts` ve `applyModelLookAt.ts` tam afin dönüşümü paylaşır.
   Dünya noktası `M × local`, yeni yerel konum `inverse(M_new) × world`
   olur. Sürükleme farkı çevrilirken öteleme atılır. Tekil matris ile
@@ -99,7 +104,12 @@ bir kaynağın bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemey
   alanında etkin klipte anahtarlanabilen alanların yanında anahtar düğmesi görünür.
 - `ModelLookAtPanel` değişiklikleri mevcut 3D taslak komutuna verir. Point
   ekleme ve bağlama ayrı geri alma adımlarıdır. Çift göz bağlantısı tek
-  adımdır. Yerel nesne kopyası, referans kopyası ve karakter kopyası
+  adımdır. Başarılı güncellemeden sonra hedef ve eksen etkin geçmiş
+  kaydından okunur. Reddedilen güncellemede girilen değerler düzeltmek
+  için korunur. Model taslağı ana projenin aynı sıradaki değişmez varlık
+  nesnelerini ödünç alır. 20 adım ve 16 MiB sınırı, eklenen varlıklar
+  ve düzenlenen kaynaklar için geçerlidir. Ana proje bütçesi değişmez.
+  Yerel nesne kopyası, referans kopyası ve karakter kopyası
   bağlantıları devralır. Birlikte kopyalanan hedefin yeni kimliği kullanılır.
 - Point XYZ için `model3d.sceneObjects.objectsById.<id>.position.x` türünde
   kanallar kullanılır. Weight adreslerini `lookAtWeightPath` üretir.

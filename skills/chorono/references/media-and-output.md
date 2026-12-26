@@ -159,7 +159,10 @@ Wires before `unlink_look_at` with one `source` address to restore its sampled
 rotation. A new `look_at` replaces all options. Omit `settings` for shortest
 arc, full influence, no correction and no angle limits. Optional `up` is a
 signed world axis. Limits use symmetric yaw 0–180° and pitch 0–90° relative
-to the sampled pose. The Inspector captures **Keep offset** per source.
+to the sampled pose. Clamping preserves the roll relative to the projected
+up vector, including a partial Weight or an intentional offset. A degenerate
+up projection uses only the shortest rotation. Undo and Redo restore the
+saved target and forward axis. The Inspector captures **Keep offset** per source.
 For script and MCP edits pass the equivalent normalized local
 `settings.offset` as `{kind:"quaternion",x:0,y:0,z:0,w:1}` for identity or the
 measured inverse aim times sampled orientation. Use separate edits when
