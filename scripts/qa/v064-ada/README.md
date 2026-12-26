@@ -547,3 +547,56 @@ kanalında `night − noPoint − noEmission + neither` sıfıra yakın olmalıd
 büyüğünün sekiz float32 epsilon katıdır. Alfa eşit olmalıdır. Doğrudan
 ışık ile emisyonun ayrı ayrı pozitif katkı vermesi gerekir. Bu kontrol
 ton eşlemeden önce yapılır. GPU PNG farkı ve WebGPU GI ayrı deneylerdir.
+
+### TB-10 · Düşük örnekli CPU Toon
+
+Yeni CPU Embree Toon işleri, kenar yumuşatma seçimi uygulandıktan sonra
+piksel başına 2–16 örnekte `toon-tent-v1` kullanır. Dört ışın farklı
+çeyreklere dağılır. Motor yarım piksel aralıklı mevcut kontur hücrelerini
+görünür yüzey kimliğine göre ağırlıklandırır. Renk ve alfa komşu
+piksellerden kopyalanmaz. Çizgi alanı Beauty, Outline ve açıkta kalan
+dolaylı ışık katkısında ortaktır. Eski iş dosyasının örnekleyicisi korunur.
+
+Bu seçim render işi hazırlanırken yapılır. Inspector, Timeline, FX, Wire,
+State Machine, MCP ve SceneAPI için yeni bir sahne alanı eklenmedi.
+Editörün CPU tek kare ve sekans çıktısı ile Render CLI aynı hazırlığı
+kullanır. Kaydedilmiş sahnenin yeni render işi yeni seçimi alır. Player
+ve SDK hazır kareleri oynatır. GPU önizleme, PBR, yüksek AA ve açıkça
+seçilen analitik kontur çözücüsü kendi davranışlarını korur. İş düzeyindeki
+yeni enum eski motorlarla açılamaz. Editor ve Render sürümünü eşleyin.
+
+`NIGHT` yukarıdaki `night-controls.mjs` çıktısının 320 × 180 `night`
+dizinidir. Yeni sonuç için boş bir üst dizin kullanın. İkinci komut
+aynı karelerin kayıtlarını tekrar ölçer. 720p için aynı kontrol paketini
+1280 × 720 hazırlayın. Sahne özeti hesaplanmadan önce tüm etkin kontur
+kalınlıklarını 180p değerlerinin dört katına çıkarın. Kaynak 1080p ise
+`night-controls.mjs` bu ölçeği iş yüksekliğinden zaten hesaplar.
+
+```sh
+QA=scripts/qa/v064-ada
+CPU=../chorono-render/build/chorono-render
+node "$QA/check-toon-tent.mjs" "$OUT/Low" "$CPU" "$NIGHT" > "$OUT/low.json"
+node "$QA/check-toon-tent.mjs" "$OUT/Low"
+node "$QA/check-toon-tent.mjs" --hd "$OUT/HD" "$CPU" "$NIGHT_HD" > "$OUT/hd.json"
+```
+
+Kabulde önceki sürüm `88957d2`, yeni sürüm `134ebfd`. Eski 4 örnekli
+iş yeni motorda bayt düzeyinde aynı RGBA32F kareyi üretti. Araç iki
+örnekleyiciyi tek yeni motorla da çalıştırır. Sahne, kamera, ışık,
+poz, filtre ve iş ayarları eşit olmalıdır. Denetim tamamlanmış iş
+kayıtlarını, kare özetlerini ve fiilen kullanılan örnekleyiciyi okur.
+
+| Hata azalması | Tüm kare | Saç | Yüz | Lamba |
+|---|---:|---:|---:|---:|
+| 1280 × 720, 4 örnek, 32 örnekli referans | %56,64 | %53,82 | %58,25 | %56,73 |
+| 320 × 180, 4 örnek, 128 örnekli referans | %60,07 | %57,00 | %64,59 | %59,10 |
+
+Ölçüt görüntü dönüşümünden önce doğrusal, önceden alfa ile çarpılmış RGB
+kanallarının ortalama mutlak hatasıdır. 720p çiftinde tohum 1, 180p
+çiftlerinde 1, 19, 64 ve 132, referansta 912642 kullanıldı. Yeni kamera
+örüntüsü bu pozda dört tohumda aynı çıktıyı verdi. 180p taramasında
+2, 8 ve 16 örnek de her bölgede hata azalttı. 720p'de ortalama doğrusal
+RGB referansın %0,52 altında, lamba bölgesinde %0,74 altında kaldı.
+Tek kare deneyi, hareketli çekimlerdeki titreşimi veya her küçük parlak
+detayın korunacağını garanti etmez. Nokta ışığı ve emisyon kontrolünde
+en büyük doğrusal kalıntı 7,31 × 10⁻⁷ altındaydı. Alfa sabit kaldı.
