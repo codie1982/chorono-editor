@@ -3890,7 +3890,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                       }}
                       pickingMotionPath={pathPickMode?.targetLayerId === selectedLayerId}
                       onAssignMotionPath={assignMotionPathToLayer}
-                      onOpenRig={openRig}
                       onOpenModelPreview={modelPreview.open}
                       expressionFrame={frame}
                       expressionExternalTime={expressionAuthoringClock}
