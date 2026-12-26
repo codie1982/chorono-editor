@@ -56,9 +56,11 @@ it('binds a prepared imported bone, rejects its own descendant and restores the 
     const edit = (edit:object) => editor.call('edit_model3d_wire',{ownerId:'box',edit})
     const read = async () => JSON.parse((await editor.call('run_script',{code:'scene.model.wires({ownerId:"box"})'})).content).lookAt
     await edit({operation:'add_point',id:'focus',name:'Focus',position:{x:0,y:1,z:2}})
-    const request = {ownerId:'box',edit:{operation:'look_at',sources:[source],target,axis:'+Z'}}
+    const settings = { weight:.25, limits:{yaw:25,pitch:15}, up:'+Y' }
+    const request = {ownerId:'box',edit:{operation:'look_at',sources:[source],target,axis:'+Z',settings}}
     await editor.call('run_script',{code:'scene.model.editWire('+JSON.stringify(request)+')'})
-    expect(await read()).toMatchObject([{source:{...source,revision:assetRevision},target}])
+    expect(await read()).toMatchObject([{source:{...source,revision:assetRevision},target,...settings}])
+    await expect(edit({operation:'point_space',id:'focus',parent:{...source,nodeId:'n4'},position:{x:0,y:0,z:1}})).rejects.toThrow(/descendant/)
     await expect(edit({...request.edit,target:{...source,nodeId:'n4'}})).rejects.toThrow(/descendant/)
     await edit({operation:'unlink_look_at',source})
     expect(await read()).toEqual([])

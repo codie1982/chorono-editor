@@ -6,8 +6,36 @@ nesneyi veya **Both eyes** grubunu seçin. Bir hedef seçin ya da **+ Point**
 ile yardımcı oluşturun. **Local forward** modelin bakacağı yerel eksendir.
 **Link Look At** bağlantıyı kaydeder. **Select target** ile hedefe geçin ve
 Move aracını kullanın. Rig görünümünden bu komut Modeling'e döner.
-**Update Look At** hedefi veya ekseni değiştirir. **Unlink** bir kaynağın
-bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemeye devam eder.
+**Update Look At** seçili kaynakların yönelim ayarlarını kaydeder. **Unlink**
+bir kaynağın bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemeye devam eder.
+
+## Dönüş ve hedef ayarları · L1–L5
+
+1. **Rotation limits** örneklenen yerel poza göre simetrik yatay ve dikey
+   sınırlar uygular. Yaw 0–180°, Pitch 0–90° alır. Sınırlar başlangıçta
+   kapalıdır. Açıldığında ilk değerler 35° ve 25° olur. Göz yuvasına göre
+   ayarlayın. Örneğin Ada P44 testinde ±7° ve ±8° iki göz bebeğini de
+   görünür tuttu. Bunlar modele özgü örnek değerlerdir.
+2. **Up vector** için **Free roll** en kısa dönüşü kullanır.
+   Dünya eksenlerinden biri seçilirse ileri eksen etrafındaki dönüş,
+   yerel yukarı yönü o eksenin izdüşümüyle hizalar. Yerel yukarı +Y,
+   ileri eksen ±Y olduğunda +Z kabul edilir. Hedef yukarı yönle çakışınca
+   (izdüşüm uzunluğu ≤ 1e−6) serbest dönüş geçerlidir.
+3. **Keep offset** ilk bağlamada her kaynak için ayrı düzeltme kaydeder.
+   Hedef, ileri veya yukarı ekseni değiştirilirse düzeltme yeniden hesaplanır.
+   Yalnızca açı sınırını değiştirmek düzeltmeyi korur. Tekrar yakalamak için
+   seçeneği kapatıp güncelleyin, sonra yeniden açıp güncelleyin.
+4. **Weight** her etkin bağlantı altında 0 ile 1 arasında ayarlanır. Sıfır,
+   klip, Face ve IK sonucunu korur. Bir, kısıtlı bakışı tamamen uygular.
+   İki göz için bir kaynağın Weight kanalını diğerine Wire ile bağlayabilir
+   veya ayrı anahtarlar verebilirsiniz. Bağlantıyı kaldırmadan önce ağırlığı
+   kullanan anahtarları ve Wire bağlantılarını kaldırın.
+5. **Point space** ortak Point'in bütün kullanıcılarını etkiler. World
+   varsayılandır. Kemik, nesne veya model pivotu seçildiğinde o karedeki
+   dünya konumu korunur. Ardından XYZ, üst nesnenin yerel birimleridir.
+   Taşıma, ekran tutamacı ve hareket yolu düzenleyicisi ters dönüşümü kullanır.
+   Önce uzayı seçin, sonra konum anahtarlarını veya Wire bağlantılarını ekleyin.
+   Üst nesneyi silmeden önce Point'i ayırın veya birlikte silin.
 
 ## Kaynak ve değerlendirme
 
@@ -19,8 +47,8 @@ bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemeye devam eder.
 - Kaynak ve hedef olarak yerel `@primitive`, `@shape`, içe aktarılmış
   `@instance` pivotu veya model düğümü kullanılabilir. Kemikler dahildir.
   `@scene` içindeki kameralar, ışıklar ve Point yardımcıları konum hedefidir.
-  Point dünya koordinatlarında metre kullanır ve 64 sahne nesnesi sınırına
-  dahildir. Tek başına render geometrisi ya da ışık üretmez.
+  Point dünya uzayında metre, bağlıyken üst nesnenin yerel birimini kullanır.
+  64 sahne nesnesi sınırına dahildir. Tek başına render geometrisi ya da ışık üretmez.
 - `ModelComposition.configure` her örnekte klip, Wire, Face, IK ve nesne
   dönüşümlerinden sonra `applyModelLookAt` çağırır. Üst düğüm bağımlılıkları
   çözülür. Kaynağın kendi alt düğümünü hedeflemesi ve döngüler reddedilir.
@@ -30,10 +58,28 @@ bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemeye devam eder.
   Hedef tam karşı yöndeyken Three.js kararlı bir dik eksen seçer. Tekil
   dönüşümde ve 1e-10 yerel birimden yakın hedefte mevcut poz korunur.
 - Bakış her karede yeniden hesaplanır. Konum, ölçek, özgün model, anahtarlar
-  ve kayıtlı Face profili değişmez. Genel Look At tam yönelim uygular.
-  Anatomik açı sınırları isteyen kullanıcı Face içindeki sınırlı göz odağını
-  kullanabilir. İki göz için iki ayrı pivot gerekir. Ayrı düğümleri olmayan
+  ve kayıtlı Face profili değişmez. İki göz için iki ayrı pivot gerekir. Ayrı düğümleri olmayan
   tek parça bir göz yüzeyi için önce kemik veya düğüm hazırlanmalıdır.
+
+## Hesap ve veri akışı
+
+- `lookAtRotation.ts` bağlama anında normalize edilmiş
+  `offset = inverse(aim) × base` değerini hesaplar. Her örnekte
+  `q = slerp(base, aim × offset, weight)` kullanılır. Düzeltmesiz ve
+  ağırlıksız eski kayıtlarda birim quaternion ve tam etki varsayılır.
+  Örneğin 90° tek eksenli dönüş, 0,5 ağırlık ve açık sınırlar olmadan 45° olur.
+- Sınırlar en son uygulanır. Örneklenen pozun sağ, yukarı ve ileri
+  eksenlerindeki yön bileşenleri x, y, z ise yatay açı `atan2(x,z)`,
+  dikey açı `atan2(y,hypot(x,z))` olur. Kutuplarda yatay açı sıfırdır.
+  Radyana çevrilen limitlerden sonra yön en kısa yay ile düzeltilir.
+  Sınıra ulaşıldığında ileri eksen hedeften ayrılabilir.
+- `pointFrame.ts` ve `applyModelLookAt.ts` tam afin dönüşümü paylaşır.
+  Dünya noktası `M × local`, yeni yerel konum `inverse(M_new) × world`
+  olur. Sürükleme farkı çevrilirken öteleme atılır. Tekil matris ile
+  ters düzenleme reddedilir. Bağlı Point, üst nesnesi çözüldükten sonra
+  değerlendirilir. Kendi kaynağının altındaki Point'e bakış reddedilir.
+  Seyrek poz kaydında kemik için yeni anahtar veya poz eklenmez.
+  Düğümün kimliği ve varlık revizyonu çözümlenmiş envanterle doğrulanır.
 
 ## Yüzeyler ve kontrol
 
@@ -42,8 +88,11 @@ bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemeye devam eder.
   adımdır. Yerel nesne kopyası, referans kopyası ve karakter kopyası
   bağlantıları devralır. Birlikte kopyalanan hedefin yeni kimliği kullanılır.
 - Point XYZ için `model3d.sceneObjects.objectsById.<id>.position.x` türünde
-  kanallar kullanılır. Inspector, 3D Timeline ve Wire Parameters aynı metre
-  değerlerini okur. Bağlantı adresleri ve eksen statiktir. FX ve State
+  kanallar kullanılır. Weight adreslerini `lookAtWeightPath` üretir.
+  Örnek adres `model3d.lookAt.bySource.instance_primary.n69.weight`.
+  Inspector, 3D Timeline (klip v2+) ve Wire Parameters aynı kaynağı okur.
+  `modelChannelRenderPath` her karede güncel dizi sırasını çözer.
+  Adres, üst nesne, eksenler, limitler ve düzeltme statiktir. FX ve State
   Machine için doğrudan bağlantı değiştirme, eylem veya koşul eklenmedi.
   State Machine mevcut oynatma kanallarından bir hedefi hareket ettirebilir.
 - MCP `get_model3d_wires` ve `edit_model3d_wire`, QuickJS

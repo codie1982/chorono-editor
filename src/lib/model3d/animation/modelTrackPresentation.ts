@@ -1,3 +1,4 @@
+import { isLookAtWeight, weightLink } from '../links/lookAtWeight'
 import { isHelperId, isInputId, type FaceKey } from '../face/helpers/source'
 import type { ModelFaceSettings } from '../face/modelFaceSource'
 import { modelFaceAddress } from './modelCharacterPath'
@@ -38,6 +39,13 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
       : /\.rotation\.|\.(yaw|pitch|roll|fov)$/.test(path) ? 'deg'
         : path.endsWith('.timeMs') ? 'ms' : ''
   const finish = (group: string, section: string, label: string): ModelTrackPresentation => ({ group, section, label, color, unit })
+  if (isLookAtWeight(path)) {
+    const ref = weightLink(data, path)?.source
+    const instance = ref && data?.content?.instances[ref.instanceId]
+    const native = (ref?.instanceId === '@primitive' ? data?.modeling : data?.shapes)?.objects.find(o => o.id === ref?.nodeId)
+    const group = instance && ref ? instance.name + ' / ' + (instance.nodes[ref.nodeId]?.name || ref.nodeId) : native?.name ?? parts[4]
+    return finish(group, 'Look At', 'Weight')
+  }
   if (parts[1] === 'modeling' && parts[2] === 'objectsById') {
     const object = data?.modeling?.objects.find(item => item.id === parts[3])
     const section = parts[4] === 'geometry' ? 'Geometry' : title(parts[4])
@@ -47,6 +55,7 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
     parts[2].startsWith('target') ? parts[2].slice(-1).toUpperCase() : title(parts[2]))
   if (parts[1] === 'sceneObjects' && parts[2] === 'objectsById') {
     const object = data?.sceneObjects?.objects.find(item => item.id === parts[3])
+    if (object?.kind === 'point' && object.parent) return { ...finish(object.name, 'Point', 'Local position ' + title(axis)), unit: 'local' }
     return finish(object?.name ?? parts[3], title(object?.kind ?? 'Scene'), parts[5] ? `${title(parts[4])} ${title(parts[5])}` : title(parts[4]))
   }
   if (parts[1] === 'content' && parts[2] === 'view') return finish('Output camera', 'Projection', title(parts.at(-1) ?? ''))

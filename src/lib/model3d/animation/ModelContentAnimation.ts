@@ -31,7 +31,7 @@ export function assertModelContentAnimation(value: ModelContentAnimation, data?:
   if (!value || ![1, 2, 3].includes(value.version) || !Array.isArray(value.clips) || value.clips.length > MAX_MODEL_CLIPS) throw new Error('Invalid or oversized model clips.')
   const affectedByWire = modelWireTargetPaths(data)
   const allowed = new Set(modelChannels(data))
-  const v1 = new Set(Array.from(allowed).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.sceneObjects.') && !path.startsWith('model3d.lighting.')
+  const v1 = new Set(Array.from(allowed).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.lookAt.') && !path.startsWith('model3d.sceneObjects.') && !path.startsWith('model3d.lighting.')
     && !path.includes('.materials.') && !path.includes('.light.') && !path.includes('.environment.')))
   const clips = new Set<string>(), keys = new Set<string>()
   for (const clip of value.clips) {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { Vector3 } from 'three'
 import { EditorPointerSession, type EditorPointerSessionHost, type EditorPointerStart } from '@/components/canvas/interactions/EditorPointerSession'
 import { makeKeyframeLayerSnapshotCmd, type EditorCommand } from '@/lib/editor/commands-keyframe'
+import { attachedPoint, sampledPointFrame } from '@/lib/model3d/links/pointFrame'
 import { modelMotionKeyTimes, modelMotionPositionPaths, modelMotionWorldPoint, usesImportedMotionPosition, writeModelMotionWorldPoint } from '@/lib/model3d/animation/modelMotionPath'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { moveScenePointInView, projectScenePoint, type ProjectedScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
@@ -69,7 +70,7 @@ function sampleMotionPath(model: ModelClipEditor, source: ChronoScene, timelineI
   if (!timeline || !layer) return { curve: [], controls: [] }
   const times = modelMotionKeyTimes(timeline, layer.id, paths)
   if (!times.length) return { curve: [], controls: [] }
-  const imported = usesImportedMotionPosition(selection)
+  const imported = usesImportedMotionPosition(selection) || !!attachedPoint(layer.model3d, selection)
   const maxIntervals = imported ? 24 : 48
   const maxControls = imported ? 60 : 120
   const cache = new Map<number, PathSample | undefined>()
@@ -79,7 +80,9 @@ function sampleMotionPath(model: ModelClipEditor, source: ChronoScene, timelineI
     let result: PathSample | undefined
     try {
       const sampled = model.sampleAt(timeMs, source)
-      const frame = imported && sampled.model3d ? resource?.inspector?.importedPositionFrame?.(sampled.model3d, selection, lookup) : undefined
+      const helper = attachedPoint(sampled.model3d, selection)
+      const frame = helper && sampled.model3d ? sampledPointFrame(helper, sampled.model3d, resource, lookup)
+        : imported && sampled.model3d ? resource?.inspector?.importedPositionFrame?.(sampled.model3d, selection, lookup) : undefined
       const world = modelMotionWorldPoint(sampled, paths, selection, frame)
       if (world) result = { timeMs, world, imported: frame }
     } catch { /* Leave a visible break when an intermediate pose is unavailable. */ }

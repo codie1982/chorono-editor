@@ -8,10 +8,18 @@ import { MODEL_INSTANCE_NODE_ID, modelSelectionKey } from '@/lib/model3d/inspect
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { SHAPE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { addSceneObject, SCENE_OBJECT_SELECTION_INSTANCE } from '@/lib/model3d/source/modelSceneObjects'
-import { linkModelLookAt, unlinkModelLookAt, LOOK_AT_AXES, type LookAtAxis } from '@/lib/model3d/links/modelLookAt'
+import { linkModelLookAt, unlinkModelLookAt, setPointSpace, type LookAtSettings, type LookAtAxis } from '@/lib/model3d/links/modelLookAt'
 import { checkLookAtHierarchy } from '@/lib/model3d/links/applyModelLookAt'
 
+import { lookAtWeightPath, weightLink } from '@/lib/model3d/links/lookAtWeight'
+import { pointInFrame } from '@/lib/model3d/links/pointFrame'
+import { ModelLookAtSettings, lookAtInput as input, lookAtButton as button } from './ModelLookAtSettings'
+import { ModelNumber } from './ModelNumber'
+
 interface Props {
+  protectedPaths: ReadonlySet<string>
+  driven: ReadonlySet<string>
+  changeWeight(path: string, value: number): void
   data: Model3DData
   sampled: Model3DData
   primary?: Model3DResource
@@ -28,7 +36,7 @@ interface Choice { key: string; label: string; refs: ModelSelection[]; axis?: Lo
 /** Enumerate actual scene pivots by stable ID. The paired entry uses the Face
  * binding and its signed H × V basis, independent of names and model species. */
 function choices(data: Model3DData, lookup: ModelResourceLookup, selected: readonly ModelSelection[]) {
-  const objects: Choice[] = [], groups: Choice[] = []
+  const objects: Choice[] = [], groups: Choice[] = [], frames: Choice[] = []
   const add = (instanceId: string, nodeId: string, label: string, frozen?: boolean) => {
     const ref = { instanceId, nodeId }
     objects.push({ key: modelSelectionKey(ref), label, refs: [ref], frozen })
@@ -51,7 +59,12 @@ function choices(data: Model3DData, lookup: ModelResourceLookup, selected: reado
     }
     for (const node of inventory.nodes) {
       const pose = instance.nodes[node.id]
-      if (pose) add(id, node.id, (pose.name || node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id, instance.frozen || pose.frozen)
+      // Sparse projects store overrides for edited nodes only. A Point may
+      // also inherit an unedited bone without creating a transform override.
+      if (!pose) {
+        const ref = { instanceId: id, nodeId: node.id }
+        frames.push({ key: modelSelectionKey(ref), refs: [ref], label: (node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id })
+      } else add(id, node.id, (pose.name || node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id, instance.frozen || pose.frozen)
     }
   }
   const labels = new Set<string>()
@@ -63,11 +76,8 @@ function choices(data: Model3DData, lookup: ModelResourceLookup, selected: reado
   const sources = objects.filter(item => item.refs[0].instanceId !== SCENE_OBJECT_SELECTION_INSTANCE)
   const refs = selected.filter(ref => sources.some(item => !item.frozen && item.key === modelSelectionKey(ref)))
   if (refs.length > 1) groups.unshift({ key: 'selected', label: 'Selected objects (' + refs.length + ')', refs })
-  return { objects, sources: [...groups, ...sources] }
+  return { objects, sources: [...groups, ...sources], parents: [...sources, ...frames] }
 }
-
-const input = 'block min-h-9 w-full min-w-0 rounded border border-slate-600 bg-slate-800 px-2 text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
-const button = input + ' hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed'
 
 /** Keep the imported node menus unmounted while collapsed. Expanding, picking
  * and selecting a target are view state and never mutate a project. */
@@ -84,11 +94,11 @@ export function ModelLookAtPanel(props: Props) {
 }
 
 /** Edit one scene constraint or a shared target as one Undo command. The
- * preview pose is only read when computing a new helper's starting position. */
-function LookAtFields({ data, sampled, primary, lookup, selection, selections, disabled, edit, select }: Props) {
+ * sampled pose supplies initial pivots, parent frames and local corrections. */
+function LookAtFields({ data, sampled, primary, lookup, selection, selections, disabled, edit, select, changeWeight, driven, protectedPaths }: Props) {
   const inventory = !primary?.isExplicitEmptyScene ? primary?.inventory : undefined
   const base = useMemo(() => inventory ? withModelContent(data, inventory) : data, [data, inventory])
-  const { objects, sources } = useMemo(() => choices(base, lookup, selections), [base, lookup, selections])
+  const { objects, sources, parents } = useMemo(() => choices(base, lookup, selections), [base, lookup, selections])
   const [sourceId, setSource] = useState('')
   const [targetId, setTarget] = useState('')
   const [axis, setAxis] = useState<LookAtAxis>()
@@ -102,8 +112,8 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
   const options = objects.filter(o => !source?.refs.some(ref => modelSelectionKey(ref) === o.key))
   const target = options.find(o => o.key === (targetId || (selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE
     ? picked : previous && modelSelectionKey(previous.target))))
-  const choose = (key: string) => {
-    setSource(key); setAxis(undefined); setTarget(''); setIssue(undefined)
+  const choose = (key: string, target = '') => {
+    setSource(key); setAxis(undefined); setTarget(target); setIssue(undefined)
   }
   const createPoint = () => {
     const id = 'point_' + crypto.randomUUID().replaceAll('-', '')
@@ -117,15 +127,53 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
     setIssue(error)
     if (!error) setTarget(modelSelectionKey({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id }))
   }
-  const save = () => {
-    if (!source || !target) return
-    setIssue(edit('Link Look At', current => {
-      const imported = [...source.refs, ...target.refs].some(ref => ref.instanceId === 'primary')
-      const model = imported && inventory ? withModelContent(current, inventory) : current
-      const next = linkModelLookAt(model, source.refs, target.refs[0], direction)
+  const pivot = target?.refs[0].instanceId === SCENE_OBJECT_SELECTION_INSTANCE
+    ? base.sceneObjects?.objects.find(o => o.id === target.refs[0].nodeId) : undefined
+  const point = pivot?.kind === 'point' ? pivot : undefined
+  const setParent = (key: string) => {
+    if (!point) return
+    setIssue(edit('Change Point space', current => {
+      if (Array.from(protectedPaths).some(path => path.startsWith('model3d.sceneObjects.objectsById.' + point.id + '.position.')))
+        throw Error('Remove the Point position keys and inputs before changing its space.')
+      const parent = parents.find(o => o.key === key)?.refs[0]
+      const model = parent?.instanceId === 'primary' && inventory ? withModelContent(current, inventory) : current
+      const frame = (ref?: ModelSelection) => {
+        if (!ref) return
+        if (!primary?.inspector?.pointParentMatrix) throw Error('Load the parent before changing space.')
+        return primary.inspector.pointParentMatrix(inventory ? withModelContent(sampled, inventory) : sampled, ref, lookup)
+      }
+      const world = pointInFrame(point.position, frame(point.parent))
+      const next = setPointSpace(model, point.id, pointInFrame(world, frame(parent), true), parent)
       checkLookAtHierarchy(next, owner => lookup(next.content!.instances[owner].assetId)?.inventory)
       return next
     }))
+  }
+  const save = (settings: LookAtSettings, keep: boolean) => {
+    if (!source || !target) return
+    setIssue(undefined)
+    return edit('Link Look At', current => {
+      const imported = [...source.refs, ...target.refs].some(ref => ref.instanceId === 'primary')
+      const model = imported && inventory ? withModelContent(current, inventory) : current
+      const existing = (ref: ModelSelection) => weightLink(model, lookAtWeightPath(ref))
+      const binding = (ref: ModelSelection): LookAtSettings => {
+        const old = existing(ref)
+        const reuse = keep && old?.offset && old.axis === direction && old.up === settings.up && modelSelectionKey(old.target) === target.key
+        return { ...settings, ...(old?.weight !== undefined && { weight: old.weight }), ...(reuse && { offset: old.offset }) }
+      }
+      const next = linkModelLookAt(model, source.refs, target.refs[0], direction, binding)
+      checkLookAtHierarchy(next, owner => lookup(next.content!.instances[owner].assetId)?.inventory)
+      if (!keep) return next
+      const capture = new Set(source.refs.filter(ref => !binding(ref).offset).map(modelSelectionKey))
+      if (!capture.size) return next
+      const pose = inventory ? withModelContent(sampled, inventory) : sampled
+      const candidate = linkModelLookAt(pose, source.refs, target.refs[0], direction, binding)
+      const offsets = primary?.inspector?.captureLookAtOffsets?.(candidate, capture, lookup)
+      if (!offsets || offsets.size !== capture.size) throw Error('Load the linked objects to capture their offsets.')
+      return linkModelLookAt(model, source.refs, target.refs[0], direction, ref => {
+        const offset = offsets.get(modelSelectionKey(ref))
+        return offset ? { ...binding(ref), offset } : binding(ref)
+      })
+    })
   }
   const option = (item: Choice) => <option key={item.key} value={item.key}>{item.label}</option>
   const label = (ref: ModelSelection) => objects.find(item => item.key === modelSelectionKey(ref))?.label ?? ref.nodeId
@@ -145,22 +193,33 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
       <button type="button" className={button} onClick={createPoint}>+ Point</button>
       <button type="button" className={button} disabled={!target || target.frozen} onClick={() => target && select(target.refs[0])}>Select target</button>
     </div>
-    <label className="flex items-center justify-between gap-2">Local forward
-      <select aria-label="Local forward" className={input + ' max-w-[45%]'} value={direction} onChange={e => setAxis(e.target.value as LookAtAxis)}>
-        {LOOK_AT_AXES.map(value => <option key={value}>{value}</option>)}
+    {point && <label className="block space-y-1"><span>Point space</span>
+      <select aria-label="Point space" className={input} disabled={point.frozen} value={point.parent ? modelSelectionKey(point.parent) : ''}
+        onChange={event => setParent(event.target.value)}>
+        <option value="">World</option>
+        {parents.map(option)}
       </select>
-    </label>
-    <p className="leading-relaxed text-slate-300">{source ? 'Only rotation follows the target. Unlink to restore the sampled pose.' : 'Add an object or unlock a source to link it.'}</p>
+    </label>}
+    {!source && <p className="text-slate-300">Add an object or unlock a source to link it.</p>}
     {issue && <p role="alert" className="break-words text-rose-300">{issue}</p>}
-    <button type="button" onClick={save} disabled={!source || source.frozen || !target}
-      className={button + ' border-sky-500 bg-sky-900 font-semibold hover:bg-sky-800'}>{previous ? 'Update Look At' : 'Link Look At'}</button>
-    <ul aria-label="Active Look At links" aria-live="polite">
-      {links.map(link => <li className="flex min-w-0 items-center gap-1 border-t border-slate-700 py-1" key={modelSelectionKey(link.source)}>
+    <ModelLookAtSettings key={JSON.stringify([source?.key, previous?.up, previous?.limits, previous?.offset])}
+      previous={previous} axis={direction} changeAxis={setAxis} disabled={!source || source.frozen || !target} save={save} />
+    <ul aria-label="Active Look At links">
+      {links.map(link => {
+        const path = lookAtWeightPath(link.source)
+        const locked = objects.find(item => item.key === modelSelectionKey(link.source))?.frozen
+        return <li className="min-w-0 space-y-1 border-t border-slate-700 py-2" key={modelSelectionKey(link.source)}>
+        <div className="flex min-w-0 items-center gap-1">
         <button type="button" className="min-h-9 min-w-0 flex-1 break-words text-left hover:text-sky-200"
-          onClick={() => choose(modelSelectionKey(link.source))}>{label(link.source)} ({link.axis}) → {label(link.target)}</button>
-        <button type="button" aria-label={'Unlink ' + label(link.source)} className="min-h-9 rounded px-2 text-rose-200 hover:bg-slate-800"
-          onClick={() => setIssue(edit('Unlink Look At', d => unlinkModelLookAt(d, link.source)))}>Unlink</button>
-      </li>)}
+          onClick={() => choose(modelSelectionKey(link.source), modelSelectionKey(link.target))}>{label(link.source)} ({link.axis}) → {label(link.target)}</button>
+        <button type="button" disabled={locked} aria-label={'Unlink ' + label(link.source)} className="min-h-9 rounded px-2 text-rose-200 hover:bg-slate-800"
+          onClick={() => setIssue(protectedPaths.has(path) ? 'Remove the Weight keys before unlinking Look At.'
+            : edit('Unlink Look At', d => unlinkModelLookAt(d, link.source)))}>Unlink</button>
+        </div>
+        <ModelNumber label="Weight" keyPath={path} value={weightLink(sampled, path)?.weight ?? link.weight ?? 1}
+          min={0} max={1} step={.01} resetValue={1} disabled={locked || driven.has(path)}
+          onChange={value => changeWeight(path, value)} />
+      </li>})}
     </ul>
   </fieldset>
 }

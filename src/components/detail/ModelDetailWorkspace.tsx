@@ -161,6 +161,7 @@ import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
 import { MODELING_TOOLBOX_PANEL, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
 import { ModelWireFieldContext } from './model3d/ModelWireFieldContext'
+import { lookAtWeightPaths, writeLookAtWeight } from '@/lib/model3d/links/lookAtWeight'
 import { ModelLookAtPanel } from './model3d/ModelLookAtPanel'
 import { ModelWirePanel } from './model3d/ModelWirePanel'
 import { useModelWireEditor } from './model3d/useModelWireEditor'
@@ -1441,9 +1442,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (draft.isTransactionActive() || stale || !targets.primitiveIds.length && !targets.instanceIds.length && !targets.sceneObjectIds?.length && !targets.shapeIds?.length) return
     const removeFromDraft = (scene: typeof draft.scene) => {
       const source = scene.layers[0].model3d!, next = removeModelSceneObjects(source, targets)
+      const remaining = new Set(lookAtWeightPaths(next))
+      const removedWeights = lookAtWeightPaths(source).filter(path => !remaining.has(path))
       return { ...scene, layers: [{ ...scene.layers[0], model3d: next }],
-        timelines: targets.instanceIds.length || targets.primitiveIds.length || targets.sceneObjectIds?.length
-          ? removeModelObjectTracks(scene.timelines, targets.instanceIds, targets.primitiveIds, targets.sceneObjectIds) : scene.timelines }
+        timelines: removeModelObjectTracks(scene.timelines, targets.instanceIds, targets.primitiveIds, targets.sceneObjectIds, removedWeights) }
     }
     try {
       content.model(removeFromDraft(draft.getCommittedScene()))
@@ -2272,6 +2274,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   })
   const lookAtPanel = <ModelLookAtPanel data={wires.data} sampled={data} primary={primary} lookup={lookup}
     selection={selection} selections={selections} disabled={wires.disabled || !!activeRigPreview || !!editSelection}
+    protectedPaths={wires.unavailableTargets} driven={wires.driven}
+    changeWeight={(path, value) => model.updateLayer(writeLookAtWeight(model.previewLayer, path, value))}
     edit={wires.editConnection} select={target => {
       if (workspace === 'rig') setWorkspace('modeling')
       setIsolatedKeys(undefined)

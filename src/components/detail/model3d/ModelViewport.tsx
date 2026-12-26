@@ -45,6 +45,7 @@ import { ModelViewCube } from './ModelViewCube'
 import { isModelNavigationTool, MODEL_VIEWPORT_TOOLS, modelPrimaryNavigation, modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import { appendPolyEdit } from '@/lib/model3d/modeling/poly/editPolyActions'
 import { modelMovePlaneDelta, modelMovePlanes, type ModelMovePlane } from '@/lib/model3d/inspection/modelMovePlane'
+import { pointInFrame, sampledPointFrame } from '@/lib/model3d/links/pointFrame'
 import { modelScenePivot, moveModelScenePivot, transformSelection, type ModelAxis, type ModelScenePivot, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 
 import { modelAxes, modelGizmoOffset, modelSceneBasis, modelTransformSpaces, type ModelTransformSpace } from '@/lib/model3d/inspection/modelTransformSpace'
@@ -233,12 +234,18 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const clipNear = sourceClipping?.near ?? viewNear
   const clipFar = sourceClipping?.far ?? viewFar
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? sources.find(object => object.id === selection.nodeId) : undefined
+  const localPoint = selectedSceneObject?.kind === 'point' && selectedSceneObject.parent ? selectedSceneObject : undefined
+  const pointFrame = useMemo(() => {
+    if (!localPoint) return
+    try { return sampledPointFrame(localPoint, sourceData, resource, lookup) }
+    catch { return undefined } // The renderer reports unavailable parent resources.
+  }, [localPoint, sourceData, resource, lookup])
   const hasSceneTarget = hasModelSceneTarget(selectedSceneObject)
   const targetSelected = hasSceneTarget && sceneTargetSelected === true
   const availableTools = (inspectionTask || editSelection && editSelection.mode !== 'object') && !uvGizmo
     ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tools = selectedSceneObject
-    ? availableTools.filter(item => item.id !== 'scale' && !(targetSelected && item.id === 'rotate'))
+    ? availableTools.filter(item => item.id !== 'scale' && !((targetSelected || selectedSceneObject.kind === 'point') && item.id === 'rotate'))
     : availableTools
   const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const projectionTool = tool === 'rotate' || tool === 'scale' ? tool : 'move'
@@ -486,7 +493,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     const inset = Math.min(82, size.width / 4, size.height / 4)
     const fields: readonly ModelScenePivot[] = hasSceneTarget ? ['position', 'target'] : ['position']
     const fits = fields.every(field => {
-      const p = projectScenePoint(modelScenePivot(selectedSceneObject, field), viewedCamera, size.width, size.height, clipNear, clipFar)
+      const p = projectScenePoint(pointFrame?.world ?? modelScenePivot(selectedSceneObject, field), viewedCamera, size.width, size.height, clipNear, clipFar)
       return !!p && p.x >= inset && p.x <= size.width - inset && p.y >= inset && p.y <= size.height - inset
     })
     if (fits || frame([selection])) sceneFrameRequest.complete()
@@ -661,13 +668,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   ] }
   const transformTool: ModelTransformTool | null = uvGizmo ? null
     : vertexGizmoIds?.length || tool === 'select' ? 'move' : isModelNavigationTool(tool) ? null : tool
-  const editableSceneObject = !inspectionTask && !sourceDisabled && selectedSceneObject
+  const editableSceneObject = (!localPoint || pointFrame?.editable) && !inspectionTask && !sourceDisabled && selectedSceneObject
     && selectedSceneObject.visible !== false && !selectedSceneObject.frozen && selectedSceneObject.id !== previewSource?.id
     && (!isolated || isolated.some(item => item.instanceId === SCENE_OBJECT_SELECTION_INSTANCE && item.nodeId === selectedSceneObject.id))
     ? selectedSceneObject : undefined
   const scenePivotProjection = (field: ModelScenePivot) => {
     if (!editableSceneObject || uvGizmo || field === 'target' && !hasSceneTarget) return
-    return projectScenePoint(modelScenePivot(editableSceneObject, field), viewedCamera, size.width, size.height, clipNear, clipFar)
+    return projectScenePoint(pointFrame?.world ?? modelScenePivot(editableSceneObject, field), viewedCamera, size.width, size.height, clipNear, clipFar)
   }
   const projectedBody = scenePivotProjection('position'), projectedTarget = scenePivotProjection('target')
   const projectedPivot = targetSelected ? projectedTarget : projectedBody
@@ -699,7 +706,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       const component = (axis: ModelAxis) => Math.max(-1e6, Math.min(1e6, from[axis] + (offsets[axis] ?? 0)))
       return moveModelScenePivot(object, 'target', { x: component('x'), y: component('y'), z: component('z') })
     })
-    const offset = modelGizmoOffset(offsets, basis)
+    const worldOffset = modelGizmoOffset(offsets, basis)
+    const offset = pointInFrame(worldOffset, pointFrame?.parentToWorld, true, true)
     return Math.hypot(offset.x, offset.y, offset.z) > 1e-9 ? transformSelection(source, target, 'move', 'x', 1, transformInventory, { direction: offset }) : source
   }
   /** Bake the weighted component gesture into the existing logical vertex offset operation. */
@@ -723,7 +731,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       const direction = gizmo?.sourceAxes?.[axis]
       const target = modelGizmoSource(gizmo, transformTool, axis)
       const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, direction)
-      const next = targetSelected ? translate(data, selection, { [axis]: resolve(delta) }, `move_${crypto.randomUUID().replaceAll('-', '')}`, activeGizmo)
+      const next = targetSelected || pointFrame ? translate(data, selection, { [axis]: resolve(delta) }, `move_${crypto.randomUUID().replaceAll('-', '')}`, activeGizmo)
         : vertexGizmoIds ? editComponents(data, selection, transformTool, axis, transformTool === 'move' ? delta : resolve(delta), `move_${crypto.randomUUID().replaceAll('-', '')}`)
         : transformSelection(data, selection, transformTool, target.axis, resolve(delta), transformInventory, target.basis)
       model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: next }); setError(null)
@@ -817,9 +825,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         return
       }
       const id = `move_${crypto.randomUUID().replaceAll('-', '')}`
-      const edit = vertexGizmoIds || targetSelected ? (source: Model3DData, dx: number, dy: number) => {
+      const edit = vertexGizmoIds || targetSelected || pointFrame ? (source: Model3DData, dx: number, dy: number) => {
         const delta = gizmoAxisDelta(transformTool, axis, projected, dx, dy)
-        return targetSelected ? translate(source, selection, { [axis]: resolve(delta) }, id) : editComponents(source, selection, transformTool, axis, transformTool === 'move' ? delta : resolve(delta), id, projected)
+        return targetSelected || pointFrame ? translate(source, selection, { [axis]: resolve(delta) }, id, projected) : editComponents(source, selection, transformTool, axis, transformTool === 'move' ? delta : resolve(delta), id, projected)
       } : modelGizmoEdit(selection, transformTool, axis, projected, resolve, transformInventory)
       beginEdit(event, edit, () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo')
       if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
@@ -852,7 +860,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const scenePointHandle = (field: ModelScenePivot, point: typeof projectedPivot) => {
     if (!editableSceneObject || !point) return
     const edit: ModelViewportEdit = (source, dx, dy) => updateSceneObject(source, editableSceneObject.id, object =>
-      moveModelScenePivot(object, field, moveScenePointInView(modelScenePivot(object, field), point, dx, dy)))
+      moveModelScenePivot(object, field, pointInFrame(moveScenePointInView(pointFrame?.world ?? modelScenePivot(object, field),
+        point, dx, dy), pointFrame?.parentToWorld, true)))
     return { field, point, edit, active: field === 'target' ? targetSelected : !targetSelected }
   }
   const bodyHandle = scenePointHandle('position', projectedBody), targetHandle = scenePointHandle('target', projectedTarget)

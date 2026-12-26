@@ -1,3 +1,4 @@
+import { isLookAtWeight, lookAtWeightPaths } from '../links/lookAtWeight'
 import { dependencyOrder } from '../../core/graph/dependencyOrder'
 import { primitiveChannelPaths } from '../animation/modelPrimitiveChannels'
 import { sceneCameraChannelPaths } from '../animation/modelSceneCameraChannels'
@@ -63,6 +64,7 @@ function modelWirePaths(data: Model3DData): readonly string[] {
   return [
     ...Object.entries(data.content?.instances ?? {}).flatMap(([id,instance]) =>
       boundModelFaceChannels(instance.face).map(channel=>modelFaceValuePath(id,channel))),
+    ...lookAtWeightPaths(data),
     ...primitiveChannelPaths(data).filter(path => !/\.(visible|color)$/.test(path)),
     ...modelContentPaths(data.content).filter(path => supportedImportedPath(data, path)),
     ...Object.entries(data.content?.instances ?? {}).flatMap(([id, instance]) => instance.poseDriver
@@ -82,7 +84,7 @@ export function modelWireChannels(data: Model3DData): readonly ModelWireChannel[
     const display = section === label || /^model3d\.sceneObjects\./.test(path) ? label : `${section} ${label}`
     if (section.startsWith('Face ')) return { path, group: group+' · '+section,
       groupKey:path.split('.').slice(0,4).join('.')+'.'+section,label,unit }
-    const groupKey = path.split('.').slice(0, importedTransform.exec(path)?.[2] ? 6 : 4).join('.')
+    const groupKey = path.split('.').slice(0, isLookAtWeight(path) ? 5 : importedTransform.exec(path)?.[2] ? 6 : 4).join('.')
     return { path, group, groupKey, label: display === 'Fov' ? 'Field of view' : display, unit: scalePath.test(path) ? '' : unit }
   })
 }

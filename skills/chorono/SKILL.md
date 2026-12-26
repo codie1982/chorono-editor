@@ -104,8 +104,10 @@ read-only face diagnosis, sampled values and channel ownership. Follow the
 [inventory workflow](references/tool-choice.md#character-animation).
 
 For [Look At rotation links](references/media-and-output.md#look-at), choose
-the signed local forward axis and a stable shared target. Animate the target
-position through the existing 3D Timeline or Wire Parameters.
+the signed local forward axis and a stable shared target. Choose world or
+parent-local Point space before authoring keys. Inspect each eye's yaw, pitch
+and roll. Animate the target or per-source Weight using the 3D Timeline or
+Wire Parameters. Use the reference for offset capture and angle limits.
 
 For [masked poses, near gaze and speech notes](references/media-and-output.md#face-masks-gaze-and-speech-notes),
 read the bound roles, saved pose IDs and private clip notes first. Preserve

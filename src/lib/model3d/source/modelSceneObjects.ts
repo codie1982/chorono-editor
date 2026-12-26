@@ -41,8 +41,8 @@ interface SceneLightBase extends SceneObjectBase {
 export type ModelPunctualLight = SceneLightBase & { lightType: Exclude<ModelLightType, 'area'>; area?: never }
 export type ModelAreaLight = SceneLightBase & { lightType: 'area'; area: ModelAreaLightCoverage }
 export type ModelSceneLight = ModelPunctualLight | ModelAreaLight
-/** Viewport-only helper. The animated pivot is in world metres and emits no light or geometry. */
-export interface ModelScenePoint extends SceneObjectBase { kind: 'point'; position: ScenePoint }
+/** Viewport-only helper. The pivot uses world metres or the bound parent’s local coordinates and emits no light or geometry. */
+export interface ModelScenePoint extends SceneObjectBase { kind: 'point'; position: ScenePoint; parent?: import('../links/modelLookAt').LookAtRef }
 export type ModelSceneObject = ModelSceneCamera | ModelSceneLight | ModelScenePoint
 export interface ModelSceneObjects { objects: ModelSceneObject[]; activeCameraId?: string }
 

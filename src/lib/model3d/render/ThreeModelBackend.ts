@@ -52,11 +52,12 @@ export class ThreeModelBackend {
     const clustered = new ModelClusteredPreview()
     this.users++; this.worlds.add(world)
     let disposed = false
-    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, glb = false, bakedFrame?: BakedCharacterFrame) => {
+    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, glb = false, bakedFrame?: BakedCharacterFrame,
+      capture?: import('../links/applyModelLookAt').LookAtCapture) => {
       if (disposed) throw new Error('3D resource lease has expired.')
       validateModelPlacement(data)
       if (!(width > 0 && height > 0 && width <= MAX_MODEL_BOX_SIDE && height <= MAX_MODEL_BOX_SIDE)) throw new Error(`3D layer size must be 1..${MAX_MODEL_BOX_SIDE} px.`)
-      world.configure(data, width, height, resources, inspection, glb || resources?.requireTextureImages, glb ? 'atlas' : 'sparse-pages', bakedFrame)
+      world.configure(data, width, height, resources, inspection, glb || resources?.requireTextureImages, glb ? 'atlas' : 'sparse-pages', bakedFrame, capture)
     }
     const placements = new Set<() => void>()
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
@@ -79,6 +80,15 @@ export class ThreeModelBackend {
         } catch (error) { pose.dispose(); throw error }
       },
       inspector: {
+        pointParentMatrix: (data, ref, lookup) => {
+          configure(data, 1, 1, lookup)
+          return world.pointParentMatrix(ref)
+        },
+        captureLookAtOffsets: (data, sources, lookup) => {
+          const offsets = new Map<string, import('../../geometry/UnitQuaternion').UnitQuaternion>()
+          configure(data, 1, 1, lookup, undefined, false, undefined, { sources, offsets })
+          return offsets
+        },
         lookAtPoint: (data, sources, axis, lookup) => {
           configure(data, 1, 1, lookup)
           return world.lookAtPoint(sources, axis)

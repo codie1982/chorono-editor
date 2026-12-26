@@ -11,8 +11,8 @@ export function removeModelInstanceTracks(timelines: readonly Timeline[], instan
 /** Remove private clip tracks owned by deleted scene objects. Stable ID
  * prefixes prevent reordering or a similarly named ID from changing ownership. */
 export function removeModelObjectTracks(timelines: readonly Timeline[], instanceIds: readonly string[],
-  primitiveIds: readonly string[], sceneObjectIds: readonly string[] = []): Timeline[] {
-  return removeModelTrackPrefixes(timelines, [...instanceIds.map(id => `model3d.content.instances.${id}.`),
+  primitiveIds: readonly string[], sceneObjectIds: readonly string[] = [], removedWeights: readonly string[] = []): Timeline[] {
+  return removeModelTrackPrefixes(timelines, [...removedWeights, ...instanceIds.map(id => `model3d.content.instances.${id}.`),
     ...primitiveIds.map(id => `model3d.modeling.objectsById.${id}.`),
     ...sceneObjectIds.map(id => `model3d.sceneObjects.objectsById.${id}.`)])
 }

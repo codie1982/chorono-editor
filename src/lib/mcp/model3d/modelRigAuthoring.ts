@@ -1,3 +1,4 @@
+import { pointParents } from '../../model3d/links/modelLookAt'
 import { checkLookAtHierarchy } from '../../model3d/links/applyModelLookAt'
 import { contactCues } from '../../model3d/rig/footContacts'
 import { withModelContent } from '../../model3d/content/modelContent'
@@ -54,9 +55,14 @@ function resolveTarget(scene: ChronoScene, { ownerId }: ModelRigAddress) {
 export async function verifyLookAtEdits(before: ChronoScene, scene: ChronoScene, signal: AbortSignal) {
   for (const owner of [...scene.layers, ...(scene.projectModelScenes ?? [])]) {
     const data = owner.model3d
-    if (!data?.lookAt || JSON.stringify(data.lookAt) === JSON.stringify(resolveTarget(before,
-      {ownerId:owner.id,instanceId:'primary'})?.data.lookAt)) continue
-    const ids = new Set(data.lookAt.links.flatMap(l => [l.source.instanceId, l.target.instanceId]))
+    if (!data) continue
+    const parents = pointParents(data)
+    if (!data.lookAt && !parents.size) continue
+    const old = resolveTarget(before, {ownerId:owner.id,instanceId:'primary'})?.data
+    if (JSON.stringify(data.lookAt) === JSON.stringify(old?.lookAt) && old
+      && JSON.stringify(Array.from(parents)) === JSON.stringify(Array.from(pointParents(old)))) continue
+    const ids = new Set((data.lookAt?.links ?? []).flatMap(l => [l.source.instanceId, l.target.instanceId]))
+    parents.forEach(ref => ids.add(ref.instanceId))
     const inventory = new Map<string, ModelInventory>()
     for (const instanceId of Array.from(ids)) {
       if (!data.content?.instances[instanceId]) continue

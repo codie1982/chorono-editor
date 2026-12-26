@@ -15,8 +15,11 @@ import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
 import { addSceneObject, updateSceneObject } from '../source/modelSceneObjects'
 import { modelDefaults, newModelLayer, validateModel } from '../source/modelDefaults'
 import { removeModelSceneObjects } from '../source/modelSceneDeletion'
-import { applyModelLookAt } from './applyModelLookAt'
-import { linkModelLookAt, unlinkModelLookAt, LOOK_AT_AXES } from './modelLookAt'
+import { applyModelLookAt, checkLookAtHierarchy } from './applyModelLookAt'
+import { modelSelectionKey } from '../inspection/modelSelection'
+import { lookAtWeightPath, readLookAtWeight, writeLookAtWeight } from './lookAtWeight'
+import { pointInFrame } from './pointFrame'
+import { linkModelLookAt, setPointSpace, unlinkModelLookAt, LOOK_AT_AXES } from './modelLookAt'
 
 const left = { instanceId: '@primitive', nodeId: 'left' }
 const right = { ...left, nodeId: 'right' }
@@ -34,6 +37,107 @@ function pair() {
   const first = addPrimitive(modelDefaults('mesh'), inventory, 'box', 'left')
   return addSceneObject(addPrimitive(first, inventory, 'box', 'right'), helper)
 }
+
+describe('Look At controls', () => {
+  it.each([0, .5, 1])('blends a quarter turn at weight %s and locks roll to world up', weight => {
+    const node = new Group()
+    node.rotation.y = -Math.PI / 2
+    const linked = linkModelLookAt(pair(), [left], target, '+Z', { up: '+Y', weight })
+    applyModelLookAt(linked, () => node)
+    const expected = Math.PI / 2 * (weight - 1)
+    expect(direction(node).x).toBeCloseTo(Math.sin(expected), 10)
+    expect(direction(node).z).toBeCloseTo(Math.cos(expected), 10)
+    node.rotation.set(0, 0, .7)
+    applyModelLookAt(linked, () => node)
+    expect(node.rotation.z).toBeCloseTo(.7 * (1 - weight), 10)
+  })
+
+  it('bounds signed yaw and pitch, handles the up pole and preserves the base at capture', () => {
+    const node = new Group()
+    const linked = linkModelLookAt(pair(), [left], target, '+Z', { limits: { yaw: 30, pitch: 20 }, up: '+Y' })
+    for (const x of [-4, 0, 4]) {
+      node.rotation.set(0,0,0)
+      const frame = updateSceneObject(linked, helper.id, o => ({ ...o, position:{x,y:5,z:0} }))
+      applyModelLookAt(frame, () => node)
+      const ray = direction(node)
+      expect(Math.atan2(ray.x,ray.z)).toBeCloseTo(Math.sign(x)*Math.PI/6, 9)
+      expect(Math.asin(ray.y)).toBeCloseTo(Math.PI/9, 9)
+    }
+    node.rotation.set(-.14,.5,.2)
+    const base = node.quaternion.clone()
+    const capture = { sources:new Set([modelSelectionKey(left)]), offsets:new Map() }
+    applyModelLookAt(linked, () => node, capture)
+    expect(node.quaternion.equals(base)).toBe(true)
+    const offset = capture.offsets.get(modelSelectionKey(left))
+    expect(offset.kind).toBe('quaternion')
+    const corrected = linkModelLookAt(pair(),[left],target,'+Z',{offset,up:'+Y'})
+    applyModelLookAt(corrected, () => node)
+    expect(Math.abs(node.quaternion.dot(base))).toBeCloseTo(1,10)
+    applyModelLookAt(updateSceneObject(corrected, helper.id, o => ({ ...o, position:{x:3,y:0,z:0} })), () => node)
+    expect(node.quaternion.angleTo(base)).toBeCloseTo(Math.PI/2,8)
+  })
+
+  it('keeps a local Point in the evaluated parent frame and rejects feedback', () => {
+    const parent = new Group(), eye = new Group()
+    parent.position.set(1,0,0)
+    parent.scale.set(2,1,3)
+    parent.rotation.y = Math.PI/2
+    const attached = setPointSpace(pair(),helper.id,{x:0,y:0,z:1},right)
+    const linked = linkModelLookAt(attached,[left],target,'+Z')
+    const resolve = (ref: typeof left) => ref.nodeId === left.nodeId ? eye : parent
+    const guide = applyModelLookAt(linked, resolve)[0]
+    expect(guide.position.x).toBeCloseTo(4)
+    expect(direction(eye).x).toBeCloseTo(1)
+    const matrix = parent.matrixWorld.toArray()
+    expect(pointInFrame(guide.position,matrix,true).z).toBeCloseTo(1)
+    expect(pointInFrame({x:1,y:0,z:0},matrix,true,true).z).toBeCloseTo(1/3)
+    expect(linked.sceneObjects!.objects[0].position.z).toBe(1)
+    expect(() => setPointSpace(linked,helper.id,helper.position,left)).toThrow(/cycle/)
+    eye.add(parent)
+    expect(() => applyModelLookAt(linked, resolve)).toThrow(/descendant/)
+  })
+
+  it('accepts a read-only sparse bone only when the revision and decoded hierarchy agree', () => {
+    const bone = {instanceId:'primary',nodeId:'n2'}
+    const data = setPointSpace(pair(),helper.id,helper.position,bone)
+    expect(data.content!.instances.primary.nodes).not.toHaveProperty('n2')
+    expect(() => checkLookAtHierarchy(data, () => inventory)).toThrow(/missing/)
+    const node = {id:'n2',name:'Head',kind:'Bone',materialIds:[],parentId:null,visible:true,
+      position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}
+    expect(() => checkLookAtHierarchy(data, () => ({...inventory,nodes:[node]}))).not.toThrow()
+    expect(() => setPointSpace(data,helper.id,helper.position,{...bone,revision:'f'.repeat(64)})).toThrow(/parent/)
+    const scene = modelBoxScene(0)
+    scene.layers[0].model3d = data
+    expect(parseSceneJson(JSON.stringify(scene),true).layers[0].model3d?.sceneObjects).toEqual(data.sceneObjects)
+    const detached = setPointSpace(data,helper.id,helper.position)
+    expect(detached.sceneObjects!.objects[0]).not.toHaveProperty('parent')
+  })
+
+  it('addresses weight by source across retargeting, saved clips, Wires and source reordering', () => {
+    const layer = newModelLayer('model','mesh')
+    const path = lookAtWeightPath(left), other = lookAtWeightPath(right)
+    const linked = linkModelLookAt(pair(),[left,right],target,'+Z')
+    layer.model3d = linked
+    expect(readLookAtWeight(layer,path)).toBe(1)
+    expect(readLookAtWeight(writeLookAtWeight(layer,path,.6),path)).toBe(.6)
+    const reordered = linkModelLookAt(linked,[left],target,'+X')
+    const wired = withModelWire(reordered,{id:'follow',source:path,target:other,multiplier:2,offset:0,enabled:true})
+    layer.model3d = { ...wired, animation:{version:2, activeClipId:'blend',clips:[{id:'blend',name:'Weight',durationMs:1000,
+      autoplay:false,loop:false,tracks:[{target:'layers.content.'+path,keyframes:[0,1].map(i=>({
+        id:'key'+i,timeMs:1000*i,value:i,easing:{type:'linear' as const}
+      }))}]}]} }
+    validateModel(layer.model3d)
+    expect(() => unlinkModelLookAt(layer.model3d!,left)).toThrow(/Weight keys/)
+    const scene = { ...emptyScene(),layers:[layer] }
+    for (const t of [250,750,0,1000]) {
+      const frame = prepareRenderFrame(scene,t).scene.layers[0]
+      expect(readLookAtWeight(frame,path)).toBeCloseTo(t/1000)
+      expect(readLookAtWeight(frame,other)).toBeCloseTo(Math.min(1,t/500))
+    }
+    expect(() => linkModelLookAt(pair(),[left],target,'+X',{weight:-1})).toThrow(/weight/)
+    expect(() => linkModelLookAt(pair(),[left],target,'+X',{limits:{yaw:0,pitch:91}})).toThrow(/limits/)
+  })
+})
 
 describe('Link → Look At', () => {
   it('aims both eyes at a moving point through rotated, nonuniform parents while preserving local translation', () => {
@@ -123,6 +227,7 @@ describe('Link → Look At', () => {
     const linked = linkModelLookAt(data,[left],target,'+Z')
     expect(modelWireChannels(linked).filter(c=>c.path.includes('focus')).map(c=>c.path)).toEqual(['x','y','z'].map(k=>path+k))
     const wired = withModelWire(linked,{id:'wire',source:path+'x',target:path+'y',multiplier:2,offset:0,enabled:true})
+    expect(() => setPointSpace(wired,helper.id,helper.position,right)).toThrow(/keys and Wires/)
     layer.model3d = { ...wired, animation: {version:2, activeClipId:'move',clips:[{id:'move',name:'Sweep',durationMs:1000,
       autoplay:false,loop:false,tracks:[{target:'layers.content.'+path+'x',keyframes:[0,1].map(i=>({
         id:'key'+i,timeMs:1000*i,value:2*i,easing:{type:'linear' as const}

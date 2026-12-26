@@ -131,14 +131,36 @@ scene.model.editWire({ownerId:"actor",edit:{operation:"add_point",id:"gaze",
 
 ```js
 scene.model.editWire({ownerId:"actor",edit:{operation:"look_at",axis:"+Z",
+  settings:{limits:{yaw:12,pitch:10},up:"+Y",weight:1},
   sources:[{instanceId:"primary",nodeId:"n4"},{instanceId:"primary",nodeId:"n5"}],
   target:{instanceId:"@scene",nodeId:"gaze"}}})
 ```
 
+To attach an existing Point, supply its position in the **new** parent's local
+units. Choose a verified parent outside the driven subtrees. Omit `parent`
+to detach and pass world metres. The Inspector's **Point space** selector
+converts the position automatically. Set the space before adding XYZ keys
+or Wires, since a change with existing drivers is rejected.
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"point_space",id:"gaze",
+  parent:{instanceId:"primary",nodeId:"n2"},position:{x:0,y:0,z:1}}})
+```
+
 Each example is a separate write. Follow the normal read and apply protocol.
-Use `move_point` with `id` and a full world-metre XYZ `position` or drive
+Use `move_point` with `id` and a full XYZ `position` in the active frame or drive
 `model3d.sceneObjects.objectsById.gaze.position.x` and its Y/Z siblings.
-Use `unlink_look_at` with one `source` address to restore its sampled rotation.
+Read the per-source Weight channel from the returned numeric channels.
+Its value is 0–1. Use it for a private clip or Wire. Remove Weight keys and
+Wires before `unlink_look_at` with one `source` address to restore its sampled
+rotation. A new `look_at` replaces all options. Omit `settings` for shortest
+arc, full influence, no correction and no angle limits. Optional `up` is a
+signed world axis. Limits use symmetric yaw 0–180° and pitch 0–90° relative
+to the sampled pose. The Inspector captures **Keep offset** per source.
+For script and MCP edits pass the equivalent normalized local
+`settings.offset` as `{kind:"quaternion",x:0,y:0,z:0,w:1}` for identity or the
+measured inverse aim times sampled orientation. Use separate edits when
+corrections differ.
 Each source has a single outgoing aim. Linking again replaces it. Axes are
 `+X`, `-X`, `+Y`, `-Y`, `+Z`, `-Z`. Native IDs use `@primitive` or `@shape`.
 Imported addresses use a content instance ID with a node ID or `@instance`.

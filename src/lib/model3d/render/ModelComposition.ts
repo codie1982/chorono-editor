@@ -102,7 +102,8 @@ export class ModelComposition {
   detachPlacement(): Group { return this.placement.removeFromParent() }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame,
+    capture?: import('../links/applyModelLookAt').LookAtCapture): void {
     requireModelCapacity(data.content ? Object.keys(data.content.instances).length : 1)
     this.particles.configure(lookup?.simulationFrames)
     const editView = inspection?.display === 'realtime' ? undefined : inspection
@@ -134,9 +135,9 @@ export class ModelComposition {
     this.shapes.configure(data.shapes, !!editView, isolation && new Set(isolation.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
     this.primitives.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    applyModelLookAt(data, ref => this.nodeFor(ref))
+    const guides = applyModelLookAt(data, ref => this.nodeFor(ref), capture)
     const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
-    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
+    this.sceneObjects.configure(guides, editView && {
       outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
       selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
       isolated: isolation && new Set(isolation.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
@@ -484,6 +485,14 @@ export class ModelComposition {
   }
   /** Resolve a selection to its own transform pivot, including the assembly's
    * placement group above the normalized glTF hierarchy. */
+  /** Detach a sampled world frame. Use after configure, including Look At
+   * and skeletal sampling. Never expose a live object or matrix to the UI. */
+  pointParentMatrix(ref: ModelSelection) {
+    const node = this.nodeFor(ref)
+    if (!node) throw Error('Point parent unavailable.')
+    node.updateWorldMatrix(true, false)
+    return node.matrixWorld.toArray()
+  }
   private nodeFor(s: ModelSelection) {
     if (s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return this.sceneObjects.marker(s.nodeId)
     if (s.instanceId === SHAPE_SELECTION_INSTANCE) return this.shapes.getNode(s.nodeId)

@@ -39,16 +39,24 @@ describe('3D project MCP authoring', () => {
   it('validates the Look At schema, reads links, moves a shared point and removes a rotation driver', async () => {
     const source = { instanceId: '@primitive', nodeId: 'Cube' }, target = { instanceId:'@scene', nodeId:'focus' }
     const point = { operation:'add_point', id:'focus', name:'Focus', position:{x:0,y:1,z:3} }
-    const aim = { operation:'look_at', sources:[source], target, axis:'+Z' }
+    const settings = { weight:.4, up:'+Y', limits:{yaw:32,pitch:18}, offset:{kind:'quaternion',x:0,y:0,z:0,w:1} }
+    const aim = { operation:'look_at', sources:[source], target, axis:'+Z', settings }
     const move = { operation:'move_point', id:'focus', position:{x:1,y:2,z:4} }
     const remove = { operation:'unlink_look_at', source }
     const validate = (edit: object) => validateToolCall('edit_model3d_wire', {ownerId:projectId,edit}, {withinBatch:true})
     for (const action of [point,aim,move,remove]) await validate(action)
     await expect(validate({...aim,axis:'x'})).rejects.toThrow()
+    await expect(validate({...aim,settings:{weight:1.1}})).rejects.toThrow()
+    await expect(validate({...aim,settings:{limits:{yaw:20,pitch:91}}})).rejects.toThrow()
     const added = edit(addCube(fixture()), 'edit_model3d_wire', point)
+    const attach = { operation:'point_space', id:'focus', position:point.position, parent:source }
+    await validate(attach)
+    const bound = edit(added,'edit_model3d_wire',attach)
+    expect(inspect(bound,'get_model3d_wires')).toMatchObject({points:[{parent:source}]})
+    expect(() => edit(bound,'edit_model3d_wire',aim)).toThrow(/cycle|itself/)
     const linked = edit(added,'edit_model3d_wire',aim)
     const moved = edit(linked,'edit_model3d_wire',move)
-    expect(inspect(moved,'get_model3d_wires')).toMatchObject({lookAt:[{source,target,axis:'+Z'}],points:[{position:move.position}]})
+    expect(inspect(moved,'get_model3d_wires')).toMatchObject({lookAt:[{source,target,axis:'+Z',...settings}],points:[{position:move.position}]})
     expect(edit(moved,'edit_model3d_wire',remove).projectModelScenes![0].model3d.lookAt).toBeUndefined()
   })
 

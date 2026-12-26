@@ -1,3 +1,4 @@
+import { isLookAtWeight, lookAtWeightPaths, readLookAtWeight, writeLookAtWeight } from '../links/lookAtWeight'
 import type { ModelContent } from '../content/types'
 import { isUnitQuaternion, type UnitQuaternion } from '../../geometry/UnitQuaternion'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
@@ -22,6 +23,7 @@ import { modelWireTargetPaths } from '../wiring/modelWireSource'
  * roll, whose mathematical default is zero degrees. Other missing leaves stay
  * missing so removed assembly content cannot be accidentally re-created. */
 export function readModelChannelValue(layer: Layer, path: string): unknown {
+  if (isLookAtWeight(path)) return readLookAtWeight(layer, path)
   if (isPrimitiveChannel(path)) return readPrimitiveChannel(layer, path)
   if (isSceneCameraChannel(path)) return readSceneCameraChannel(layer, path)
   const value = readModelCharacterValue(layer, path)
@@ -39,6 +41,7 @@ export function sameModelChannelValue(a: unknown, b: unknown): boolean {
 /** Restore an authored fallback. Primitive ID paths are virtual and must never
  * be written as array properties into source JSON. */
 export function writeModelChannelValue(layer: Layer, path: string, value: unknown): Layer {
+  if (isLookAtWeight(path)) return writeLookAtWeight(layer, path, value)
   if (isPrimitiveChannel(path)) return writePrimitiveChannel(layer, path, value)
   if (isSceneCameraChannel(path)) return writeSceneCameraChannel(layer, path, value)
   return writeModelCharacterValue(layer, path, value)
@@ -47,6 +50,7 @@ export function writeModelChannelValue(layer: Layer, path: string, value: unknow
 /** Supported numerical interval, shared by source validation and sampled-frame
  * projection. Bounds are presentation units/degrees, never composition pixels. */
 export function channelRange(path: string): readonly [number, number] {
+  if (isLookAtWeight(path)) return [0, 1]
   const face = modelFaceAddress(path)
   if (face) return faceChannelRange(face.channel)
   if (path.endsWith('.geometry.radius')) return [.001, 500]
@@ -104,7 +108,7 @@ export function sampleModelChannel(path: string, value: unknown): number | boole
     if (!color) throw new Error('Invalid sampled model color.')
     return `#${[color.r, color.g, color.b].map(component => Math.round(component).toString(16).padStart(2, '0')).join('')}`
   }
-  if (!(MODEL_CONTENT_PATHS.includes(path) || /^model3d\.(content|modeling|lighting|sceneObjects)\./.test(path)) || typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid sampled model clip value.')
+  if (!(MODEL_CONTENT_PATHS.includes(path) || isLookAtWeight(path) || /^model3d\.(content|modeling|lighting|sceneObjects)\./.test(path)) || typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid sampled model clip value.')
   const [min, max] = channelRange(path)
   return Math.max(min, Math.min(max, value))
 }
@@ -112,7 +116,7 @@ export function sampleModelChannel(path: string, value: unknown): number | boole
 /** Enumerate exact existing 3D leaves before driver ownership filtering. */
 export function modelChannelPaths(data?: Model3DData): readonly string[] {
   const content = data?.content
-  const paths = [...MODEL_CONTENT_PATHS, ...modelContentPaths(content), ...primitiveChannelPaths(data), ...sceneCameraChannelPaths(data),
+  const paths = [...MODEL_CONTENT_PATHS, ...modelContentPaths(content), ...primitiveChannelPaths(data), ...sceneCameraChannelPaths(data), ...lookAtWeightPaths(data),
     'model3d.lighting.ambient', 'model3d.lighting.key']
   if (content) {
     paths.push(...['x', 'y', 'z'].map(axis => `model3d.content.light.position.${axis}`),

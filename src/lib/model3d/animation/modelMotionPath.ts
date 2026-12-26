@@ -1,3 +1,4 @@
+import { attachedPoint } from '../links/pointFrame'
 import { Matrix4, Vector3 } from 'three'
 import type { Layer, Timeline } from '../../types'
 import type { ModelImportedPositionFrame, ModelSelection } from '../inspection/types'
@@ -39,7 +40,7 @@ export function modelMotionKeyTimes(timeline: Timeline, layerId: string, paths: 
  * inherit the same scene matrix as the renderer. */
 export function modelMotionWorldPoint(layer: Layer, paths: readonly string[], selection: ModelSelection,
   imported?: ModelImportedPositionFrame): Vector3 | undefined {
-  if (usesImportedMotionPosition(selection)) return imported ? new Vector3(imported.world.x, imported.world.y, imported.world.z) : undefined
+  if (usesImportedMotionPosition(selection) || attachedPoint(layer.model3d, selection)) return imported ? new Vector3(imported.world.x, imported.world.y, imported.world.z) : undefined
   const values = paths.map(path => readModelChannelValue(layer, path))
   if (!layer.model3d || values.length !== 3 || !values.every(value => typeof value === 'number' && Number.isFinite(value))) return
   const point = new Vector3(...values as [number, number, number])
@@ -53,7 +54,7 @@ export function modelMotionWorldPoint(layer: Layer, paths: readonly string[], se
 export function writeModelMotionWorldPoint(layer: Layer, paths: readonly string[], selection: ModelSelection,
   data: Model3DData, point: Vector3, imported?: ModelImportedPositionFrame): Layer {
   const local = point.clone()
-  if (usesImportedMotionPosition(selection)) {
+  if (usesImportedMotionPosition(selection) || attachedPoint(data, selection)) {
     if (!imported?.editable) throw new Error('The imported object is no longer editable.')
     const parent = new Matrix4().fromArray(imported.parentToWorld)
     const determinant = parent.determinant()

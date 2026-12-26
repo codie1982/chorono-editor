@@ -116,6 +116,12 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): import('../simulation/modelEmitterGeometry').EmitterPoint | undefined
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
+  /** Detached column-major affine matrix from parent-local to world metres. */
+  pointParentMatrix?(data: Model3DData, ref: ModelSelection, resources?: ModelResourceLookup): readonly number[]
+  /** Capture normalized local corrections for selected source keys, using the
+   * sampled pose before those constraints. No authored state is changed. */
+  captureLookAtOffsets?(data: Model3DData, sources: ReadonlySet<string>, resources?: ModelResourceLookup):
+    ReadonlyMap<string, import('../../geometry/UnitQuaternion').UnitQuaternion>
   /** Seed a Point helper from sampled source pivot(s) and their signed local forward axis. */
   lookAtPoint?(data: Model3DData, sources: readonly ModelSelection[], axis: import('../links/modelLookAt').LookAtAxis,
     resources?: ModelResourceLookup): ModelVector
