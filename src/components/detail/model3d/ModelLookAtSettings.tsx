@@ -1,59 +1,60 @@
 'use client'
 
 import { useState } from 'react'
+import { CheckboxControl, SelectControl } from '@/components/inputs/NativeFieldControls'
 import { LOOK_AT_AXES, type LookAtAxis, type LookAtSettings, type ModelLookAtLink } from '@/lib/model3d/links/modelLookAt'
 import { ModelNumber } from './ModelNumber'
-
-export const lookAtInput = 'block min-h-9 w-full min-w-0 rounded border border-slate-600 bg-slate-800 px-2 text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
-export const lookAtButton = lookAtInput + ' hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed'
+import styles from './ModelTaskWorkspace.module.css'
 
 interface Props {
   previous?: ModelLookAtLink
   axis: LookAtAxis
   disabled: boolean
   changeAxis(axis: LookAtAxis): void
-  save(settings: LookAtSettings, keep: boolean): string | undefined
+  save(settings: LookAtSettings, keep: boolean): void
 }
 
-/** Stage static alignment options until Link/Update. Remount on source or
- * persisted setting changes, keeping target and axis edits in the same draft. */
+const defaults = { yaw: 35, pitch: 25 }
+
+/** Stage static options until Link/Update. Only source or persisted setting
+ * changes reset the controls. A new target retains this draft. */
 export function ModelLookAtSettings({ previous, axis, disabled, changeAxis, save }: Props) {
   const [up, setUp] = useState<LookAtAxis | ''>(previous?.up ?? '')
   const [bounded, setBounded] = useState(!!previous?.limits)
-  const [limits, setLimits] = useState(previous?.limits ?? { yaw: 35, pitch: 25 })
+  const [limits, setLimits] = useState(previous?.limits ?? defaults)
   const [keep, setKeep] = useState(!!previous?.offset)
-  const [error, setError] = useState<string>()
-  const row = 'flex min-h-9 items-center justify-between gap-2'
-  const select = lookAtInput + ' max-w-[50%]'
-  return <>
-    <label className={row}>Local forward
-      <select aria-label="Local forward" className={select} value={axis} onChange={e => changeAxis(e.target.value as LookAtAxis)}>
-        {LOOK_AT_AXES.map(value => <option key={value}>{value}</option>)}
-      </select>
-    </label>
-    <label className={row}>Up vector
-      <select aria-label="Up vector" className={select} value={up} onChange={e => setUp(e.target.value as LookAtAxis | '')}>
-        <option value="">Free roll</option>
-        {LOOK_AT_AXES.map(value => <option key={value} value={value}>World {value}</option>)}
-      </select>
-    </label>
-    <div className="rounded border border-slate-700 px-2">
-      <label className={row}>Rotation limits
-        <input type="checkbox" checked={bounded} onChange={e => setBounded(e.target.checked)} className="size-4 accent-sky-400" />
+  return <div className={styles.section}>
+    <div className="grid min-w-0 gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 7rem), 1fr))' }}>
+      <label className={styles.field}>Local forward
+        <SelectControl className="w-full" value={axis} onChange={event => changeAxis(event.target.value as LookAtAxis)}>
+          {LOOK_AT_AXES.map(value => <option key={value}>{value}</option>)}
+        </SelectControl>
       </label>
-      {bounded && <div className="space-y-2 pb-2">
-        <ModelNumber label="Yaw ±" value={limits.yaw} min={0} max={180} unit="deg" step={1} resetValue={35}
-          onChange={yaw => setLimits({ ...limits, yaw })} />
-        <ModelNumber label="Pitch ±" value={limits.pitch} min={0} max={90} unit="deg" step={1} resetValue={25}
-          onChange={pitch => setLimits({ ...limits, pitch })} />
-      </div>}
-      <label className={row + ' border-t border-slate-700'}>Keep offset
-        <input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} className="size-4 accent-sky-400" />
+      <label className={styles.field}>Up vector
+        <SelectControl className="w-full" value={up} onChange={event => setUp(event.target.value as LookAtAxis | '')}>
+          <option value="">Free roll</option>
+          {LOOK_AT_AXES.map(value => <option key={value} value={value}>World {value}</option>)}
+        </SelectControl>
       </label>
-      {keep && <p className="pb-2 text-slate-300">Preserve the sampled rotation when binding a new target or axis.</p>}
     </div>
-    {error && <p role="alert" className="break-words text-rose-300">{error}</p>}
-    <button type="button" disabled={disabled} onClick={() => setError(save({ ...(up && { up }), ...(bounded && { limits }) }, keep))}
-      className={lookAtButton + ' border-sky-500 bg-sky-900 font-semibold hover:bg-sky-800'}>{previous ? 'Update Look At' : 'Link Look At'}</button>
-  </>
+    <label className="flex min-h-7 cursor-pointer items-center gap-2">
+      <CheckboxControl checked={bounded} onChange={event => setBounded(event.target.checked)} />
+      Rotation limits
+    </label>
+    {bounded && <>
+      <ModelNumber label="Yaw ±" value={limits.yaw} min={0} max={180} unit="deg" step={1} resetValue={defaults.yaw}
+        onChange={yaw => setLimits({ ...limits, yaw })} />
+      <ModelNumber label="Pitch ±" value={limits.pitch} min={0} max={90} unit="deg" step={1} resetValue={defaults.pitch}
+        onChange={pitch => setLimits({ ...limits, pitch })} />
+    </>}
+    <label className="flex min-h-7 cursor-pointer items-center gap-2">
+      <CheckboxControl checked={keep} onChange={event => setKeep(event.target.checked)} />
+      Keep offset
+    </label>
+    {keep && <p className={styles.muted}>Preserve the sampled rotation when binding a new target or axis.</p>}
+    <button type="button" disabled={disabled} className={styles.primary}
+      onClick={() => save({ ...(up && { up }), ...(bounded && { limits }) }, keep)}>
+      {previous ? 'Update Look At' : 'Link Look At'}
+    </button>
+  </div>
 }

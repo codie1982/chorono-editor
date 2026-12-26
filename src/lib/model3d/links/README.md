@@ -1,8 +1,13 @@
 # 3D Link → Look At
 
-Modeling ve Animation çalışma alanlarında Inspector içindeki **Link · Look At**
-bölümünü açın. Rig → Pose / Face içinde de aynı bölüm bulunur. Kaynak
-nesneyi veya **Both eyes** grubunu seçin. Bir hedef seçin ya da **+ Point**
+Modeling, Animation veya Rig → Pose / Face içinde Inspector'daki
+**Link · Look At** düğmesi, Inspector'ın yanına **Look At** sekmesini açar.
+Masaüstünde **Graph Editors → Look At** ve **Window → Look At** aynı panele
+ulaşır. Sekmeyi sürükleyebilir, gizleyebilir veya **Open Look At in Window**
+ile ayrı pencereye taşıyabilirsiniz. **Dock panel** ile geri getirin. Dar
+görünümde üstteki panel sekmelerini kullanın. Ana düzen değişmez.
+
+Kaynak nesneyi veya **Both eyes** grubunu seçin. Bir hedef seçin ya da **+ Point**
 ile yardımcı oluşturun. **Local forward** modelin bakacağı yerel eksendir.
 **Link Look At** bağlantıyı kaydeder. **Select target** ile hedefe geçin ve
 Move aracını kullanın. Rig görünümünden bu komut Modeling'e döner.
@@ -83,6 +88,15 @@ bir kaynağın bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemey
 
 ## Yüzeyler ve kontrol
 
+- `modelPanelLayout` ve `ModelPanelDock` yerleşimi yönetir. Paneli açmak
+  veya taşımak sahne geçmişini değiştirmez. Kaydedilmemiş alanlar normal
+  dock sekmeleri arasında korunur. Pencere değiştirirken önce **Update Look At**
+  ile ayarları uygulayın.
+- `SelectControl`, `CheckboxControl` ve `ModelNumber` standart alanlardır.
+  `ScrubInput` sayı, adım okları, sağ tıkla sıfırlama ve FX hesaplayıcısını
+  yönetir. Weight alanındaki bağlantı simgesi ilgili Wire Parameters
+  kanalını açar. Wire denetimli değer salt okunur kalır. Animation çalışma
+  alanında etkin klipte anahtarlanabilen alanların yanında anahtar düğmesi görünür.
 - `ModelLookAtPanel` değişiklikleri mevcut 3D taslak komutuna verir. Point
   ekleme ve bağlama ayrı geri alma adımlarıdır. Çift göz bağlantısı tek
   adımdır. Yerel nesne kopyası, referans kopyası ve karakter kopyası

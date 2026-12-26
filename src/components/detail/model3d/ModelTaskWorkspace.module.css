@@ -6,8 +6,10 @@
 .panelHeader p,.muted,.facts dt { color:var(--desktop-muted,#a9b8cc); }
 .facts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 8px; align-items:baseline; overflow-wrap:anywhere; }
 .facts dd { text-align:right; font-variant-numeric:tabular-nums; }
-.panel :is(select,input:not([type='checkbox'],[type='color'])) { min-height:29px; max-width:100%; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 7px; background-color:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); }
-.panel input[inputmode='decimal'] { padding-inline-end:36px; }
+/* ScrubInput reserves its own end padding for the steppers and FX button.
+   Generic panel padding would put the numeric value under those controls. */
+.panel :is(select,input:not([type='checkbox'],[type='color'],[data-scrub-input])) { min-height:29px; max-width:100%; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 7px; background-color:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); }
+.panel input[inputmode='decimal']:not([data-scrub-input]) { padding-inline-end:36px; }
 .panel select { padding-inline-end:22px; }
 .field { display:grid; gap:5px; min-width:0; }
 .materialRowActions { display:flex; flex-wrap:wrap; gap:4px; }

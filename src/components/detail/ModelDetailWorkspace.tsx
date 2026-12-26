@@ -159,10 +159,10 @@ import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
-import { MODELING_TOOLBOX_PANEL, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
+import { MODELING_TOOLBOX_PANEL, MODEL_LOOK_AT_PANEL, modelDriverWorkspace, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
 import { ModelWireFieldContext } from './model3d/ModelWireFieldContext'
 import { lookAtWeightPaths, writeLookAtWeight } from '@/lib/model3d/links/lookAtWeight'
-import { ModelLookAtPanel } from './model3d/ModelLookAtPanel'
+import { ModelLookAtLauncher, ModelLookAtPanel } from './model3d/ModelLookAtPanel'
 import { ModelWirePanel } from './model3d/ModelWirePanel'
 import { useModelWireEditor } from './model3d/useModelWireEditor'
 import { useModelObjectTools, modelObjectToolLabels } from './model3d/ModelObjectToolsPanel'
@@ -2267,17 +2267,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     openModelingPanel(MODELING_OBJECT_TOOL_PANEL)
   }
   const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
+  const driverWorkspace = modelDriverWorkspace(workspace)
+  const openLookAt = () => openPanel(driverWorkspace, MODEL_LOOK_AT_PANEL)
   const wires = useModelWireEditor(content, draft, {
     disabled: menuBlocked || manualRigPending || !!model.crossfade,
-    onOpen: () => openPanel('modeling', MODEL_WIRE_PANEL),
+    onOpen: () => openPanel(driverWorkspace, MODEL_WIRE_PANEL),
     pause: pauseModel,
   })
+  const lookAtLauncher = <ModelLookAtLauncher count={wires.data.lookAt?.links.length ?? 0} onOpen={openLookAt} />
   const lookAtPanel = <ModelLookAtPanel data={wires.data} sampled={data} primary={primary} lookup={lookup}
     selection={selection} selections={selections} disabled={wires.disabled || !!activeRigPreview || !!editSelection}
     protectedPaths={wires.unavailableTargets} driven={wires.driven}
     changeWeight={(path, value) => model.updateLayer(writeLookAtWeight(model.previewLayer, path, value))}
     edit={wires.editConnection} select={target => {
-      if (workspace === 'rig') setWorkspace('modeling')
+      openPanel(workspace === 'rig' ? 'modeling' : workspace, 'properties')
       setIsolatedKeys(undefined)
       select(target)
       if (target.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) setSceneObjectToFrame(target.nodeId)
@@ -2371,6 +2374,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   const renderTaskInspector = nativeRigObject && rigTask ? () => <>
     {rigTask==='pose' && <section className="grid gap-2 p-3 text-xs" aria-label="Native face tools">
+      {lookAtLauncher}
       <div role="group" aria-label="Rig tool" className="flex gap-2">
         <button type="button" className={detailButton} aria-pressed={rigTool!=='face'} onClick={()=>setRigTool('motion')}>Motion Rig</button>
         <button type="button" className={detailButton} aria-pressed={rigTool==='face'} onClick={()=>setRigTool('face')}>Face Rig</button>
@@ -2397,6 +2401,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
     : rigTask ? () => <>{manualSkeletonControls}<ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length + (importedSkin.source?.bones.length ?? 0)}>
+    {rigTask === 'pose' && lookAtLauncher}
     {importedTarget && <fieldset disabled={!importedRigEnabled} className="min-w-0 space-y-2" data-model-command-preview>
       {rigTask === 'pose' && manualRig.issue && <p role="alert" className="text-amber-200">{manualRig.issue}</p>}
       {rigTask === 'skeleton' && <>
@@ -2770,6 +2775,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       {particleTask && <ModelSimulationTransport model={model} runtime={simulation} />}
     </>}
     </div> },
+    { id: MODEL_LOOK_AT_PANEL, title: 'Look At', keepMounted: true, render: () => <div className={styles.modelPanelScroll}>
+      <ModelWireFieldContext.Provider value={wires}>
+        <ModelAnimationKeyProvider value={keyActions}>{lookAtPanel}</ModelAnimationKeyProvider>
+      </ModelWireFieldContext.Provider>
+    </div> },
     { id: MODEL_WIRE_PANEL, title: 'Wire Parameters', render: () => <div className={styles.modelPanelScroll}>
       <ModelWirePanel key={wires.request.revision} data={wires.data} targetHint={wires.request.target}
         disabled={wires.disabled} unavailableTargets={wires.unavailableTargets} onSave={wires.save} onRemove={wires.remove} />
@@ -2897,7 +2907,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             <ModelAnimatedRigControls instance={instance} instanceId={instanceId} model={model} />
             {characterPoseControls}
           </>}
-          {(workspace === 'modeling' || workspace === 'animation') && lookAtPanel}
+          {(workspace === 'modeling' || workspace === 'animation') && lookAtLauncher}
           {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
           {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedNativeMesh && (workspace === 'modeling' || workspace === 'animation')
             ? <ModelPrimitiveInspector data={data} object={selectedNativeMesh} onChange={change} />
@@ -2909,7 +2919,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           </>}
       </fieldset></ModelAnimationKeyProvider></ModelWireFieldContext.Provider>
       return <div className={styles.modelPanelScroll}>
-        {workspace === 'rig' && rigTask === 'pose' && lookAtPanel}
         {renderTaskInspector ? renderTaskInspector() : <>
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
             <h2>{activeSelectionName ?? 'No object selected'}</h2>
@@ -2993,7 +3002,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             inventory={primary?.inventory} onChange={next => { if (!measurementBlocked && !draft.isTransactionActive()) change(next) }} />
         </fieldset>}
       </>} />}
-    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} openWires={wires.open} editMesh={() => {
+    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} openLookAt={openLookAt} openWires={wires.open} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
     }} inspectModifiers={inspectModifiers} addModifier={type => {

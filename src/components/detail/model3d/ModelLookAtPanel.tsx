@@ -1,6 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { SelectControl } from '@/components/inputs/NativeFieldControls'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { detailButton } from '../DetailWorkspaceShell'
+import styles from './ModelTaskWorkspace.module.css'
 import { withModelContent } from '@/lib/model3d/content/modelContent'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup, ModelSelection } from '@/lib/model3d/inspection/types'
@@ -13,7 +17,7 @@ import { checkLookAtHierarchy } from '@/lib/model3d/links/applyModelLookAt'
 
 import { lookAtWeightPath, weightLink } from '@/lib/model3d/links/lookAtWeight'
 import { pointInFrame } from '@/lib/model3d/links/pointFrame'
-import { ModelLookAtSettings, lookAtInput as input, lookAtButton as button } from './ModelLookAtSettings'
+import { ModelLookAtSettings } from './ModelLookAtSettings'
 import { ModelNumber } from './ModelNumber'
 
 interface Props {
@@ -31,17 +35,17 @@ interface Props {
   select(target: ModelSelection): void
 }
 
-interface Choice { key: string; label: string; refs: ModelSelection[]; axis?: LookAtAxis; frozen?: boolean }
+interface Choice { key: string; label: string; shortName?: string; refs: ModelSelection[]; axis?: LookAtAxis; frozen?: boolean }
 
 /** Enumerate actual scene pivots by stable ID. The paired entry uses the Face
  * binding and its signed H × V basis, independent of names and model species. */
 function choices(data: Model3DData, lookup: ModelResourceLookup, selected: readonly ModelSelection[]) {
   const objects: Choice[] = [], groups: Choice[] = [], frames: Choice[] = []
-  const add = (instanceId: string, nodeId: string, label: string, frozen?: boolean) => {
+  const add = (instanceId: string, nodeId: string, label: string, frozen?: boolean, shortName = label) => {
     const ref = { instanceId, nodeId }
-    objects.push({ key: modelSelectionKey(ref), label, refs: [ref], frozen })
+    objects.push({ key: modelSelectionKey(ref), label, shortName, refs: [ref], frozen })
   }
-  for (const o of data.sceneObjects?.objects ?? []) add(SCENE_OBJECT_SELECTION_INSTANCE, o.id, o.name + ' · ' + o.kind)
+  for (const o of data.sceneObjects?.objects ?? []) add(SCENE_OBJECT_SELECTION_INSTANCE, o.id, o.name + ' · ' + o.kind, o.frozen, o.name)
   for (const o of data.modeling?.objects ?? []) add(PRIMITIVE_SELECTION_INSTANCE, o.id, o.name, o.frozen)
   for (const o of data.shapes?.objects ?? []) add(SHAPE_SELECTION_INSTANCE, o.id, o.name, o.frozen)
   for (const [id, instance] of Object.entries(data.content?.instances ?? {})) {
@@ -64,7 +68,7 @@ function choices(data: Model3DData, lookup: ModelResourceLookup, selected: reado
       if (!pose) {
         const ref = { instanceId: id, nodeId: node.id }
         frames.push({ key: modelSelectionKey(ref), refs: [ref], label: (node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id })
-      } else add(id, node.id, (pose.name || node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id, instance.frozen || pose.frozen)
+      } else add(id, node.id, (pose.name || node.name || node.kind) + ' · ' + instance.name + ' / ' + node.id, instance.frozen || pose.frozen, pose.name || node.name || node.id)
     }
   }
   const labels = new Set<string>()
@@ -79,23 +83,20 @@ function choices(data: Model3DData, lookup: ModelResourceLookup, selected: reado
   return { objects, sources: [...groups, ...sources], parents: [...sources, ...frames] }
 }
 
-/** Keep the imported node menus unmounted while collapsed. Expanding, picking
- * and selecting a target are view state and never mutate a project. */
-export function ModelLookAtPanel(props: Props) {
-  const [open, setOpen] = useState(false)
-  const count = props.data.lookAt?.links.length ?? 0
-  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}
-    className="min-w-0 rounded border border-slate-700 bg-slate-950/30 text-xs text-slate-200">
-    <summary className="cursor-pointer px-2 py-2.5 font-semibold text-sky-200 hover:bg-slate-800 focus-visible:outline focus-visible:outline-sky-300">
-      Link · Look At{count > 0 && <span className="float-right font-normal">{count} active</span>}
-    </summary>
-    {open && <LookAtFields {...props} />}
-  </details>
+/** The Inspector is a shortcut. The shared dock owns visibility, placement
+ * and detached windows, so each scene has one editable Look At surface. */
+export function ModelLookAtLauncher({ count, onOpen }: { count: number; onOpen(): void }) {
+  return <button type="button" className={detailButton + ' flex w-full min-w-0 items-center gap-2'} onClick={onOpen}>
+    <WelcomeIcon name="link" size={14} />
+    <span className="flex-1 text-left">Link · Look At</span>
+    {count > 0 && <span>{count} active</span>}
+    <WelcomeIcon name="chevron" size={14} />
+  </button>
 }
 
 /** Edit one scene constraint or a shared target as one Undo command. The
  * sampled pose supplies initial pivots, parent frames and local corrections. */
-function LookAtFields({ data, sampled, primary, lookup, selection, selections, disabled, edit, select, changeWeight, driven, protectedPaths }: Props) {
+export function ModelLookAtPanel({ data, sampled, primary, lookup, selection, selections, disabled, edit, select, changeWeight, driven, protectedPaths }: Props) {
   const inventory = !primary?.isExplicitEmptyScene ? primary?.inventory : undefined
   const base = useMemo(() => inventory ? withModelContent(data, inventory) : data, [data, inventory])
   const { objects, sources, parents } = useMemo(() => choices(base, lookup, selections), [base, lookup, selections])
@@ -103,6 +104,8 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
   const [targetId, setTarget] = useState('')
   const [axis, setAxis] = useState<LookAtAxis>()
   const [issue, setIssue] = useState<string>()
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (issue) errorRef.current?.focus() }, [issue])
   const links = data.lookAt?.links ?? []
   const picked = selection && modelSelectionKey(selection)
   const source = sources.find(o => o.key === sourceId) ?? sources.find(o => o.key === picked && !o.frozen)
@@ -151,7 +154,7 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
   const save = (settings: LookAtSettings, keep: boolean) => {
     if (!source || !target) return
     setIssue(undefined)
-    return edit('Link Look At', current => {
+    setIssue(edit('Link Look At', current => {
       const imported = [...source.refs, ...target.refs].some(ref => ref.instanceId === 'primary')
       const model = imported && inventory ? withModelContent(current, inventory) : current
       const existing = (ref: ModelSelection) => weightLink(model, lookAtWeightPath(ref))
@@ -173,53 +176,71 @@ function LookAtFields({ data, sampled, primary, lookup, selection, selections, d
         const offset = offsets.get(modelSelectionKey(ref))
         return offset ? { ...binding(ref), offset } : binding(ref)
       })
-    })
+    }))
   }
   const option = (item: Choice) => <option key={item.key} value={item.key}>{item.label}</option>
-  const label = (ref: ModelSelection) => objects.find(item => item.key === modelSelectionKey(ref))?.label ?? ref.nodeId
-  return <fieldset aria-label="Look At" disabled={disabled} className="min-w-0 space-y-2 border-t border-slate-700 p-2">
-    <label className="block space-y-1"><span>Source</span>
-      <select aria-label="Source" className={input} value={source?.key ?? ''} onChange={e => choose(e.target.value)}>
-        {sources.map(o => <option key={o.key} value={o.key} disabled={o.frozen}>{o.label}{o.frozen && ' (locked)'}</option>)}
-      </select>
-    </label>
-    <label className="block space-y-1"><span>Target</span>
-      <select aria-label="Target" className={input} value={target?.key ?? ''} onChange={e => { setTarget(e.target.value); setIssue(undefined) }}>
-        <option value="" disabled>Choose a target</option>
-        {options.map(option)}
-      </select>
-    </label>
-    <div className="grid grid-cols-2 gap-2">
-      <button type="button" className={button} onClick={createPoint}>+ Point</button>
-      <button type="button" className={button} disabled={!target || target.frozen} onClick={() => target && select(target.refs[0])}>Select target</button>
+  const byId = new Map(objects.map(o => [o.key, o]))
+  return <fieldset aria-label="Look At" disabled={disabled} className={styles.panel}>
+    <div className={styles.section}>
+      <label className={styles.field}>Source
+        <SelectControl aria-label="Source" className="w-full" value={source?.key ?? ''} disabled={!source}
+          title={source?.label} onChange={event => choose(event.target.value)}>
+          {!source && <option value="">No editable source</option>}
+          {sources.map(o => <option key={o.key} value={o.key} disabled={o.frozen}>{o.label}{o.frozen && ' (locked)'}</option>)}
+        </SelectControl>
+      </label>
+      {!source && <p className={styles.muted}>Add an object or unlock a source to link it.</p>}
+      <label className={styles.field}>Target
+        <SelectControl aria-label="Target" className="w-full" value={target?.key ?? ''} title={target?.label}
+          onChange={event => { setTarget(event.target.value); setIssue(undefined) }}>
+          <option value="" disabled>Choose a target</option>
+          {options.map(option)}
+        </SelectControl>
+      </label>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <button type="button" className={detailButton + ' grow'} onClick={createPoint}>+ Point</button>
+        <button type="button" className={detailButton + ' grow'} disabled={!target || target.frozen}
+          onClick={() => target && select(target.refs[0])}>Select target</button>
+      </div>
+      {point && <label className={styles.field}>Point space
+        <SelectControl aria-label="Point space" className="w-full" disabled={point.frozen}
+          value={point.parent ? modelSelectionKey(point.parent) : ''} onChange={event => setParent(event.target.value)}>
+          <option value="">World</option>
+          {parents.map(option)}
+        </SelectControl>
+      </label>}
     </div>
-    {point && <label className="block space-y-1"><span>Point space</span>
-      <select aria-label="Point space" className={input} disabled={point.frozen} value={point.parent ? modelSelectionKey(point.parent) : ''}
-        onChange={event => setParent(event.target.value)}>
-        <option value="">World</option>
-        {parents.map(option)}
-      </select>
-    </label>}
-    {!source && <p className="text-slate-300">Add an object or unlock a source to link it.</p>}
-    {issue && <p role="alert" className="break-words text-rose-300">{issue}</p>}
     <ModelLookAtSettings key={JSON.stringify([source?.key, previous?.up, previous?.limits, previous?.offset])}
       previous={previous} axis={direction} changeAxis={setAxis} disabled={!source || source.frozen || !target} save={save} />
-    <ul aria-label="Active Look At links">
-      {links.map(link => {
-        const path = lookAtWeightPath(link.source)
-        const locked = objects.find(item => item.key === modelSelectionKey(link.source))?.frozen
-        return <li className="min-w-0 space-y-1 border-t border-slate-700 py-2" key={modelSelectionKey(link.source)}>
-        <div className="flex min-w-0 items-center gap-1">
-        <button type="button" className="min-h-9 min-w-0 flex-1 break-words text-left hover:text-sky-200"
-          onClick={() => choose(modelSelectionKey(link.source), modelSelectionKey(link.target))}>{label(link.source)} ({link.axis}) → {label(link.target)}</button>
-        <button type="button" disabled={locked} aria-label={'Unlink ' + label(link.source)} className="min-h-9 rounded px-2 text-rose-200 hover:bg-slate-800"
-          onClick={() => setIssue(protectedPaths.has(path) ? 'Remove the Weight keys before unlinking Look At.'
-            : edit('Unlink Look At', d => unlinkModelLookAt(d, link.source)))}>Unlink</button>
-        </div>
-        <ModelNumber label="Weight" keyPath={path} value={weightLink(sampled, path)?.weight ?? link.weight ?? 1}
-          min={0} max={1} step={.01} resetValue={1} disabled={locked || driven.has(path)}
-          onChange={value => changeWeight(path, value)} />
-      </li>})}
-    </ul>
+    {issue && <p ref={errorRef} tabIndex={-1} role="alert" className="break-words text-amber-200">{issue}</p>}
+    {!!links.length && <section className={styles.section}>
+      <h3>Active links ({links.length})</h3>
+      <ul aria-label="Active Look At links" className="grid min-w-0 gap-3">
+        {links.map(link => {
+          const key = modelSelectionKey(link.source), path = lookAtWeightPath(link.source)
+          const from = byId.get(key), to = byId.get(modelSelectionKey(link.target))
+          const name = from?.label ?? link.source.nodeId
+          const description = name + ' (' + link.axis + ') → ' + (to?.label ?? link.target.nodeId)
+          const active = !!source?.refs.some(ref => modelSelectionKey(ref) === key)
+          return <li className="grid min-w-0 gap-1" key={key} aria-label={description}>
+            <div className="flex min-w-0 items-center gap-2">
+              <button type="button" className={styles.listButton + ' flex-1'} aria-label={'Edit ' + description}
+                title={description} aria-pressed={active} onClick={() => choose(key, modelSelectionKey(link.target))}>
+                <span className="truncate">{from?.shortName ?? link.source.nodeId}</span>
+                <WelcomeIcon name="chevron" size={12} />
+                <span className="truncate">{to?.shortName ?? link.target.nodeId}</span>
+              </button>
+              <button type="button" disabled={from?.frozen} aria-label={'Unlink ' + name} className={detailButton}
+                onClick={() => setIssue(protectedPaths.has(path) ? 'Remove the Weight keys before unlinking Look At.'
+                  : edit('Unlink Look At', d => unlinkModelLookAt(d, link.source)))}>Unlink</button>
+            </div>
+            <ModelNumber label="Weight" keyPath={path} value={weightLink(sampled, path)?.weight ?? link.weight ?? 1}
+              min={0} max={1} step={.01} resetValue={1} disabled={from?.frozen}
+              onChange={value => changeWeight(path, value)} />
+            {driven.has(path) && <span className={styles.muted}>Driven by Wire Parameters</span>}
+          </li>
+        })}
+      </ul>
+    </section>}
   </fieldset>
 }

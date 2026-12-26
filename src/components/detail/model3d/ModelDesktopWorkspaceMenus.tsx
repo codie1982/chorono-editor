@@ -21,9 +21,10 @@ const categories = Array.from(new Set(modifierChoices.map(item => item.category)
 
 /** Routes 3D application menus to the same workspaces and stack operations
  * as the scene tabs. The dock owns visibility, including detached windows. */
-export function ModelDesktopWorkspaceMenus({ open, editMesh, inspectModifiers, addModifier, blocked, meshDisabled, addDisabled, objectArray, openWires }: {
+export function ModelDesktopWorkspaceMenus({ open, editMesh, inspectModifiers, addModifier, blocked, meshDisabled, addDisabled, objectArray, openWires, openLookAt }: {
   open(workspace: ModelWorkspace, panel: string, animationView?: ModelAnimationView): void
   openWires(): void
+  openLookAt(): void
   editMesh(): void
   inspectModifiers(): void
   addModifier(type: string): void
@@ -50,7 +51,10 @@ export function ModelDesktopWorkspaceMenus({ open, editMesh, inspectModifiers, a
     <DesktopMenuSlot name="Graph Editors" sections={[{ label: 'Animation Tracks', items: [
       route('Curve Editor', 'animation', 'timeline', 'curve'),
       route('Dope Sheet', 'animation', 'timeline', 'dope'),
-    ] }, { label: 'Scene Drivers', items: [editorMenuAction('Wire Parameters', openWires, blocked)] }]} />
+    ] }, { label: 'Scene Drivers', items: [
+      editorMenuAction('Look At', openLookAt, blocked),
+      editorMenuAction('Wire Parameters', openWires, blocked),
+    ] }]} />
     <DesktopMenuSlot name="Rendering" sections={[
       { label: 'Scene Output', items: [route('Render Settings', 'render', 'properties'), route('Render View', 'render', 'viewport'),
         route('3D Export', 'export', 'properties')] },

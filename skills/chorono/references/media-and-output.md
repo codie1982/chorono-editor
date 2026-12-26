@@ -118,8 +118,11 @@ Surface picking is interactive. Read `get_model3d_wires` or
 ### Look At
 
 Read `get_model3d_wires` or `scene.model.wires({ownerId})` for the current
-`lookAt`, `points` and numeric channels. The 3D editor exposes **Link · Look At**
-in Modeling, Animation and Rig → Pose / Face. Point helpers are viewport-only.
+`lookAt`, `points` and numeric channels. Use **Link · Look At** in the Modeling, Animation or
+Rig → Pose / Face Inspector to open the dockable **Look At** panel. Desktop
+users can also use **Graph Editors → Look At** or **Window → Look At**.
+The Weight link icon opens Wire Parameters in the current workspace.
+Point helpers are viewport-only.
 In the source owner's scene use `edit_model3d_wire` or `scene.model.editWire`.
 The following examples use existing, editable imported nodes. Substitute
 actual IDs from the owner's inventory. Use a fresh, unique helper ID.
