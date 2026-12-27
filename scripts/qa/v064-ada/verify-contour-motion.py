@@ -10,6 +10,7 @@ import sys
 
 import cv2 as cv
 import numpy as np
+from motion_guide import warp
 
 if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--plush"], ["--fast"], ["--fast1080"]):
     raise SystemExit("Usage: verify-contour-motion.py ROOT REPORT [--plush|--fast|--fast1080]")
@@ -48,18 +49,6 @@ def frame(index):
     return gray, ink
 
 
-def warp(guide, neighbor, forward, backward):
-    """Sample the neighbor in guide space with a 0.75 px round-trip veto."""
-    x, y = X + forward[:, :, 0], Y + forward[:, :, 1]
-    def sample(a):
-        return cv.remap(a, x, y, cv.INTER_LINEAR)
-    error = forward + sample(backward)
-    good = (x >= 1) & (x < W-1) & (y >= 1) & (y < H-1)
-    good &= error[:, :, 0]**2 + error[:, :, 1]**2 <= .75**2
-    good &= cv.absdiff(guide, sample(neighbor[0])) <= 14
-    return good, [sample(a) for a in neighbor[1]]
-
-
 def metrics(index, current, prev, nxt, active):
     """Use a shared active mask. Count one-frame losses and positive spikes."""
     row = {"frame": index, "pixels": int(active.sum())}
@@ -82,7 +71,7 @@ def measure(start, end):
         f = flow.calc(first[0], second[0], None)
         r = flow.calc(second[0], first[0], None)
         if i > start+1:
-            nxt = warp(first[0], second, f, r)
+            nxt = warp(first[0], second, f, r, X, Y)
             active = prev[0] & nxt[0]
             active &= np.maximum.reduce([*prev[1], *first[1], *nxt[1]]) >= 32
             rows.append(metrics(i-1, first, prev, nxt, active))
@@ -93,7 +82,7 @@ def measure(start, end):
                 mask = np.zeros_like(active)
                 mask[box] = active[box]
                 regions[key].append(metrics(i-1, first, prev, nxt, mask))
-        prev = warp(second[0], first, r, f)
+        prev = warp(second[0], first, r, f, X, Y)
         first = second
     return rows, mass / 255
 

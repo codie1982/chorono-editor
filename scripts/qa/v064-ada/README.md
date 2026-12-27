@@ -1120,3 +1120,94 @@ kullanır. Kayıt ve yeniden açma biçimi, Inspector, Timeline, FX, Wire
 Parameters, State Machine, MCP, Script ve Player alanları değişmez.
 Bu kabul yönlü ışığın öz gölgesini kapsar. Tüm çekimlerde doğrudan
 ışık eşliği, hareketli gölge kararlılığı ve WebGPU GI ayrı ölçümlerdir.
+
+## C12 · Hareketli Toon gölgeleri
+
+Render `962763a` ve `f1a4e8f` için aynı sekiz plan, 312 kare ve 24 fps
+kullanılır. `CIZGI` C10'daki doğrulanmış özgün film klasörüdür. Tam
+film iki sürümde de aynı kamera, ışıklar, kapalı yarı saydam cam, göz
+hareketi, karakter paleti, toz ve görüntü işlemlerini kullanır. Yüzdeki
+ana ışığın gölgesi kaynakta kapalıdır. Gölgeli pencere ışığının 2048²
+haritası ve 4 texel yarıçapı sabittir. Bu kol iki farklı yönlü gölge
+filtresini karşılaştırır. 64 eşit alanlı Vogel disk örneği üçüncü bir
+kontroldür. Karşılaştırma sadece yüzü kapsamaz.
+
+İkinci kol 63–101 ve 137–185 aralıklarındaki 88 özgün hareketli pozu
+ve kamerayı kullanır. Test kopyasında çevre geometrisi kaldırılır.
+Yalnız Ada, göz hareketleri, özgün kaplama ve Linear Toon malzemesi kalır.
+Ana ışığın yönü korunur, gölge verme açılır, şiddeti 1,05 ve dolgu 0,16
+yapılır. Ortam rengi [0.826, 0.789, 0.9]. Aynı ayarlarla gölgesiz, C11
+1024², C11 2048², C11 4096² referans ve C12 2048² kolları alınır.
+C11 2048² kolu harita boyutundan bağımsız katkıyı ölçer. Başlangıç
+ve bitiş pozlarında kesme üzerinden hareket tahmini yapılmaz.
+
+```sh
+set -e
+QA=scripts/qa/v064-ada
+OUT=$(mktemp -d "$PWD/build/shadow-motion.XXXXXX")
+mkdir "$OUT/video"
+for folder in film studio key equal tight off ref replay
+do
+  mkdir "$OUT/$folder"
+done
+for side in Before After
+do
+  node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/film" "$side" shadow
+  node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/off" "$side" fringeOff
+done
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/studio" Before shadowRef
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/key" Before fringe
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/equal" Before fringe2x
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/ref" Before fringeRef
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/tight" After fringe
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/replay" After fringe
+for image in "$OUT/tight/After/frames/"*.png*
+do
+  cmp "$image" "$OUT/replay/After/frames/$(basename "$image")"
+done
+for mode in film portrait
+do
+  python3 -B "$QA/verify-shadow-motion.py" "$OUT" "$OUT/video/$mode.json" "$mode"
+done
+node "$QA/contour-videos.mjs" "$OUT/film" "$CIZGI/Ada-Cizgi.mp4" "$OUT/video" --shadow
+node "$QA/shadow-detail.mjs" "$OUT" "$OUT/video"
+```
+
+### Ölçüm
+
+Donanım Apple M2, WebGL2 Linear v5, standart AA, 1280 × 720.
+`motion_guide.py` önceki kontur kontrolünün çift yönlü hareket
+doğrulamasını paylaşır. Her kolun kontur öncesi parlaklığı ile referans
+arasındaki işaretli fark e olsun. Ölçülen değer
+`RMS(e[t] − (warp(e[t−1]) + warp(e[t+1])) / 2)`. Birim 0–255 ekran
+seviyesidir. Aynı OpenCV DIS akışı iki kola uygulanır. Gidiş dönüş hatası
+0,75 pikseli veya parlaklık farkı 14 seviyeyi aşan eşleşmeler dışlanır.
+En az 8 seviye değişim bir sıçrama sayılır. Tam filmde referans kılavuz
+kullanılır. Portrede kılavuz gölgesiz pozdur. [290,675) × [220,495)
+penceresinde cilt rengine yakın, 3 × 3 komşuluğunda referans gölge
+aralığı en az 12 olan pikseller ölçülür. Bu bölge saçın yüz üzerindeki
+etkisini örnekler. Elle etiketlenmiş saç maskesi değildir. Gölge sınırı
+uyuşmazlığı, 16 seviyelik kararma eşiğinde referanstan farklı sınıfa
+düşen piksel-kare sayısıdır.
+
+| Ölçüm | C11 | C11 aynı boyut | C12 |
+| --- | ---: | ---: | ---: |
+| Tam film titreşim RMS | 0,17124 | 0,17124 | 0,08347 |
+| Tam film sıçrama | 504 | 504 | 0 |
+| Portre titreşim RMS | 7,656 | 5,323 | 4,204 |
+| Portre sıçrama | 25.318 | 13.048 | 8.723 |
+| Portre gölge sınırı uyuşmazlığı | 17.807 | 7.019 | 4.735 |
+
+Her planın titreşim RMS değeri ayrıca karşılaştırılır. Gölgesiz 88 PNG,
+iki filmde 312 kontur düzlemi ve test portrelerinin kontur düzlemleri
+birebir eşleşti. C12 tekrarında 88 görüntü ve kontur verisi aynı.
+`Ada-Golge-Yakin.mp4` her pozu üç kez gösterir. Alt şeritlerde
+4096² gölge haritasına göre mutlak parlaklık farkı altı kat gösterilir.
+Tam filmler ve yan yana video aynı 13 saniyelik AAC akışını kopyalar.
+
+Yönlü gölgelerin WebGL2 önizleme ve video yolları aynı malzeme izinlerine
+uyar. Geçmiş yalnız sıralı video çıkışında tutulur. CPU, WebGPU, noktasal
+ışıklar, sahne biçimi, Inspector, Timeline, FX, Wire Parameters, State
+Machine, MCP, Script ve Player yüzeylerinde yeni alan veya işlem yoktur.
+Düşük cihaz sınırı 1024² haritada kalır. Eşzamanlı testler nedeniyle bu
+koşular sabit süreli performans karşılaştırması sayılmaz.

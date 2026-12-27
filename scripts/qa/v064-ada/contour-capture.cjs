@@ -7,9 +7,13 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs'),
   p = require('node:path')
 const [directory, root, group, treatment = 'linear', selection] = process.argv.slice(2)
-if (!['linear', 'toon', 'stable', 'fast', 'fast1080'].includes(treatment)) throw Error('Unknown treatment')
+// C12 compares the full authored film and two isolated, animated key-shadow shots.
+const portrait = ['fringe', 'fringeOff', 'fringeRef', 'fringe2x'].includes(treatment)
+const shadows = treatment === 'shadow' || treatment === 'shadowRef' || portrait
+if (!shadows && !['linear', 'toon', 'stable', 'fast', 'fast1080'].includes(treatment))
+  throw Error('Unknown treatment')
 const hd = treatment === 'fast1080'
-const fast = treatment === 'fast' || hd
+const fast = treatment === 'fast' || hd || shadows
 const stable = fast || treatment === 'stable'
 const height = hd ? 1080 : 720
 const toon = stable || treatment === 'toon'
@@ -19,20 +23,23 @@ const D = p.resolve(directory),
   B = p.resolve(root),
   R = p.resolve('../chorono-render')
 const { build } = require(p.join(R, 'node_modules/esbuild'))
-const baseline = fast
-  ? '3f1158e59ae5e4983d1c6ddc84af34b3538a9a0f'
-  : stable
-    ? '7806137f70fd569d9aa0cbbe26f5fd12f0957363'
-    : toon
-      ? '788a2099ee5187335832f762190d7b1d2c15dae9'
-      : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
+const baseline = shadows
+  ? '962763a6b8aa65733c2ccbb9324740e8b7aa137b'
+  : fast
+    ? '3f1158e59ae5e4983d1c6ddc84af34b3538a9a0f'
+    : stable
+      ? '7806137f70fd569d9aa0cbbe26f5fd12f0957363'
+      : toon
+        ? '788a2099ee5187335832f762190d7b1d2c15dae9'
+        : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
 const film = Array.from({ length: 312 }, (_, i) => i)
 if (hd && selection) throw Error('fast1080 uses the two complete portrait shots')
-const frames = hd
-  ? [...film.slice(63, 102), ...film.slice(137, 186)]
-  : selection
-    ? selection.split(',').map(Number)
-    : film
+const frames =
+  hd || (portrait && !selection)
+    ? [...film.slice(63, 102), ...film.slice(137, 186)]
+    : selection
+      ? selection.split(',').map(Number)
+      : film
 if (!frames.every((n) => Number.isInteger(n) && n >= 0 && n < 312)) throw Error('Invalid pose')
 const out = p.join(B, group),
   output = p.join(out, 'frames'),
@@ -49,12 +56,33 @@ function fixture(file, hash) {
 const scene = JSON.parse(
   fixture('Sahne/scene.json', 'ad79e51ea68b959e72990e22b7bed3467db7286e6730a1e5bf3776d647654a4b'),
 )
+if (portrait) {
+  // Keep the source skeleton, eye animation, key direction and original camera.
+  // Remove other casters for a measurable hair shadow independent of the set.
+  scene.nodes = scene.nodes.filter((n) => n.id === 'Ada' || !n.assetId)
+  scene.materials = scene.materials.filter((m) => m.id === 'Material_0')
+  scene.clips = scene.clips.filter((c) => c.instanceRootId === 'Ada')
+  scene.assets = scene.assets.filter((a) => a.id === 'ada' || a.id === 'ada-ten')
+  for (const l of scene.lights) {
+    l.castShadow = l.role === 'key' && treatment !== 'fringeOff'
+    l.intensity = l.role === 'key' ? 1.05 : l.id === 'dolgu' ? 0.16 : 0
+  }
+  scene.ambientColor = [0.826, 0.789, 0.9]
+}
 fs.mkdirSync(out)
 fs.mkdirSync(output)
 fs.mkdirSync(packageRoot)
 fs.symlinkSync(p.join(R, 'node_modules'), p.join(out, 'node_modules'), 'dir')
-const shared = p.join(B, 'Before', 'scene', 'assets')
-if (group === 'After' && fs.existsSync(shared)) {
+const shared = p.join(B, ...(treatment === 'shadowRef' ? ['..', 'film'] : []), 'Before', 'scene', 'assets')
+if (portrait) {
+  fs.mkdirSync(p.join(packageRoot, 'assets'))
+  for (const asset of scene.assets)
+    fs.copyFileSync(
+      p.join(D, 'Sahne', asset.path),
+      p.join(packageRoot, asset.path),
+      fs.constants.COPYFILE_FICLONE,
+    )
+} else if ((group === 'After' || treatment === 'shadowRef') && fs.existsSync(shared)) {
   fs.mkdirSync(p.join(packageRoot, 'assets'))
   for (const name of fs.readdirSync(shared)) {
     fs.linkSync(p.join(shared, name), p.join(packageRoot, 'assets', name))
@@ -118,28 +146,36 @@ const source = fixture(
   '22e8f3bfc89d6fbf663d4c2cfe3d1063009ca924067f40250975e5c6d5c9cff1',
 )
 const directing = (
-  toon ? source : source.split(' if(!world.userData.motes)')[0].replace(' cizgiFilm(world,cam)', '') + '\n}'
+  portrait
+    ? source.split(" world.getObjectByName('root-pencere')")[0] + '\n}'
+    : toon
+      ? source
+      : source.split(' if(!world.userData.motes)')[0].replace(' cizgiFilm(world,cam)', '') + '\n}'
 )
   .replace(
     '__KAMERA__',
     fixture('Kaynak/Kamera.json', 'aed54083d3daf9b0371736da92e2908284f127616888a63ff94a91d85b95c099'),
   )
   .replace('__PROVA__', JSON.stringify(frames))
-const attic = toon
-  ? [
-      'const rawItems=' +
-        JSON.stringify(
-          JSON.parse(
-            fixture('Duzeltme/Ham.json', '9e855b37061076f9ba979a7693be30600137033c66349c8695552789e6ca6e19'),
+const attic =
+  toon && !portrait
+    ? [
+        'const rawItems=' +
+          JSON.stringify(
+            JSON.parse(
+              fixture(
+                'Duzeltme/Ham.json',
+                '9e855b37061076f9ba979a7693be30600137033c66349c8695552789e6ca6e19',
+              ),
+            ),
           ),
-        ),
-      fixture('Kaynak/Temas.ts', '78c476999113bf4cab8dde8e25a906272fb7d479c0710c328c60391cac77100a'),
-      fixture('Kaynak/attic.ts', '31594e3e264b7fcbf7149931de9454174476a4b35a54e3ee695c89d7418382ba').replace(
-        /  \/\/ Detect silhouette breaks[\s\S]*?(?=  c=mix\(vec3\(dot\(c,)/,
-        '',
-      ),
-    ].join('\n')
-  : ''
+        fixture('Kaynak/Temas.ts', '78c476999113bf4cab8dde8e25a906272fb7d479c0710c328c60391cac77100a'),
+        fixture(
+          'Kaynak/attic.ts',
+          '31594e3e264b7fcbf7149931de9454174476a4b35a54e3ee695c89d7418382ba',
+        ).replace(/  \/\/ Detect silhouette breaks[\s\S]*?(?=  c=mix\(vec3\(dot\(c,)/, ''),
+      ].join('\n')
+    : ''
 const plugin = {
   name: 'ada-proof',
   setup(b) {
@@ -153,12 +189,18 @@ const plugin = {
           'geometry-outline.ts',
           'continuous-ink.ts',
           'ink-history.ts',
+          'toon-shadow.ts',
+          'gpu-toon-ramp.ts',
+          'ink-motion.ts',
         ].includes(file)
       )
         return
       let s =
         group === 'Before' &&
-        (['geometry-outline.ts', 'continuous-ink.ts'].includes(file) || (fast && file === 'ink-history.ts'))
+        (shadows
+          ? ['viewport.ts', 'toon-shadow.ts', 'gpu-toon-ramp.ts', 'ink-motion.ts'].includes(file)
+          : ['geometry-outline.ts', 'continuous-ink.ts'].includes(file) ||
+            (fast && file === 'ink-history.ts'))
           ? execFileSync('git', ['-C', R, 'show', baseline + ':companion/' + file], {
               encoding: 'utf8',
             })
@@ -174,10 +216,17 @@ const plugin = {
           // The film shader was authored in ramp-v3 light units. Use the original
           // source values before applying the animated lamp. Do not re-scale v5 jobs.
           '      const pose=framesToCheck[Math.round(time*24)]/24; this.setTime(pose); ' +
-            (toon ? 'for(const [l,power] of this.lightDefaults)l.intensity=power; ' : '') +
+            (toon && !portrait ? 'for(const [l,power] of this.lightDefaults)l.intensity=power; ' : '') +
             'yonet(this.world,this.camera as T.PerspectiveCamera,this.renderer,pose);',
         )
-        if (toon) {
+        if (portrait) {
+          patch('this.setTime(pose);', 'this.setTime(pose); this.world.background=new T.Color(0xe7e2ef);')
+          if (treatment === 'fringe2x')
+            patch('light.shadow.mapSize.set(1024, 1024)', 'light.shadow.mapSize.set(2048, 2048)')
+          if (treatment === 'fringeRef')
+            patch('light.shadow.mapSize.set(1024, 1024)', 'light.shadow.mapSize.set(4096, 4096)')
+        }
+        if (toon && !portrait) {
           patch(
             'c.left = c.bottom = -8; c.right = c.top = 8; c.far = 50;',
             `c.left=c.bottom=-5.75; c.right=c.top=5.75; c.far=24;
@@ -195,6 +244,19 @@ const plugin = {
           )
         }
         s += '\n' + eye + '\n' + directing + '\n' + attic
+      }
+      if (file === 'gpu-toon-ramp.ts' && treatment === 'shadowRef') {
+        // Independent 64-tap equal-area disk instead of either production filter.
+        patch(
+          'result.onBeforeCompile = (shader) => {',
+          `result.onBeforeCompile = (shader) => {
+          const source=T.ShaderChunk.shadowmap_pars_fragment;
+          const first=source.indexOf('float phi = interleavedGradientNoise( gl_FragCoord.xy )');
+          const last=source.indexOf(') * 0.2;',first);
+          if(first < 0 || last < first) throw Error('Pinned shadow disk changed');
+          const reference=source.slice(0,first)+'shadow=0.; for(int tap=0;tap<64;tap++){shadow+=texture(shadowMap,vec3(shadowCoord.xy+vogelDiskSample(tap,64,0.)*radius,shadowCoord.z));} shadow/=64.;'+source.slice(last+8);
+          shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',reference);`,
+        )
       }
       if (file === 'geometry-outline.ts') {
         patch('    return pixels;', '    ;(window as any).__ink=pixels; return pixels;')

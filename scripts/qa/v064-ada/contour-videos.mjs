@@ -9,13 +9,14 @@ import { digest } from './rig.mjs'
  * in the two captures. Crop changes occur only on the original shot cuts. */
 const [root, film, out, comparison] = process.argv.slice(2)
 const fast = comparison === '--fast'
-const priorFrames = fast ? undefined : comparison
+const shadow = comparison === '--shadow'
+const priorFrames = fast || shadow ? undefined : comparison
 const plate = join(root, 'titles.png')
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
   const panel = (name, color) => `<section style="--accent:${color}">
-    <header><b>${name}</b><span>Ada ve Yıldızlı Zarf</span></header>
+    <header><b>${name}</b><span>${shadow ? 'Ada · Toon gölgeleri' : 'Ada ve Yıldızlı Zarf'}</span></header>
     <aside><strong>Ayrıntı</strong>2×</aside></section>`
   await page.setContent(`<!doctype html><html lang="tr"><meta charset="utf-8"><style>
     body{margin:0;background:#121823;font:24px -apple-system,BlinkMacSystemFont,sans-serif;
@@ -62,7 +63,7 @@ const audioHash = (file) =>
 
 /** Reject truncated, mistimed or undecodable deliverables and changed audio. */
 async function encode(name, inputs, graph, track) {
-  const path = join(out, 'Ada-Kontur-' + name + '.mp4')
+  const path = join(out, (shadow ? 'Ada-Golge-' : 'Ada-Kontur-') + name + '.mp4')
   run([
     ...inputs,
     '-i',
@@ -132,9 +133,9 @@ for (const [group, name] of [
 const windows = [
   [0, 420, 247],
   [22, 406, 100],
-  fast ? [63, 112, 380] : [63, 186, 206],
+  shadow ? [63, 250, 276] : fast ? [63, 112, 380] : [63, 186, 206],
   [102, 242, 201],
-  fast ? [137, 72, 396] : [137, 118, 222],
+  shadow ? [137, 236, 248] : fast ? [137, 72, 396] : [137, 118, 222],
   [186, 394, 344],
   [219, 528, 151],
   [244, 268, 274],
