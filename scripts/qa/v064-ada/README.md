@@ -674,3 +674,89 @@ Yeni işte Clean aynı kaldı. Ağızda iki boş sütun sıfıra indi. En az
 bulundu. Kontur alfa toplamı tüm karede %18,62, saçta %6,03, lamba
 çevresinde %20,29 azaldı. Bunlar çizginin kapladığı alanı ölçer.
 Gürültü oranı veya kalite puanı olarak yorumlanmamalıdır.
+
+## 27 Aralık · Yıldızlı Zarf hareketli kontur testi
+
+Tam çekim, 13 saniye ve 24 kare/sn hızdaki 312 pozun tümünü kapsar.
+Kaynak olarak `Ada-Yildiz/Cizgi` içindeki 36 GLB'li oda, Ada, ip ve zarf
+klipleri, sekiz kamera hareketi, göz kırpma ve abajur zamanları kullanılır.
+Eski filmin özel renk betiği, tozu ve alan derinliği bu testte kapalı.
+WebGL2 geometri profili yarı saydam yüzeyi kabul etmediği için iki geçici
+kopyada da `glass` opaklığı sıfır. Kaynak dosyalar salt okunur.
+Ses, yerel Ada-Cizgi.mp4 içinden aynı AAC paketleriyle alınır.
+
+İki kol da 1280 × 720, standart AA, WebGL2 Linear v5, 1080p kalınlığın
+2/3'ü, %5 derinlik ve 65° normal eşiğini kullanır. Önceki Render
+`cd045e0`, yeni Render `788a209`. Yeni sürümde her poz ±1/8 piksel
+ofsetlerin dört birleşiminde kendi geometrisini örnekler. Renk, sahip,
+derinlik ve çizgi birleştirme testleri ayrı yapılır. Aynı pozdaki dört
+örtü tek bir kontur olarak uygulanır. Ayrıntılar kardeş Render deposunun
+`docs/TOON_EDGES.md` belgesinde. Üretim yolunda kare geçmişi, optik akış
+ve ek görüntü okuması yoktur.
+
+### Tekrarlama
+
+Editor kökünden çalıştırın. Kardeş Render deposunda iki commit'e erişim,
+Electron, esbuild ve donanım WebGL2 gereklidir. Editor tarafında Playwright
+Chromium, FFmpeg, ffprobe ve Python ortamında NumPy ve OpenCV gerekir.
+Ölçümde NumPy 2.4.4 ve OpenCV 5.1.0 kullanıldı. `CIZGI` özgün film
+klasörüdür. Her çalışma için ayrı bir çıktı dizini kullanılır.
+
+```sh
+set -e
+QA="$PWD/scripts/qa/v064-ada"
+OUT=$(mktemp -d "$PWD/artifacts/InkMotion.XXXXXX")
+(cd ../chorono-render && node scripts/check-geometry.mjs)
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" Before
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" After
+python3 "$QA/verify-contour-motion.py" "$OUT" "$OUT/metrics.json"
+node "$QA/contour-videos.mjs" "$OUT" "$CIZGI/Ada-Cizgi.mp4" "$OUT"
+node "$QA/contour-detail.mjs" "$OUT" "$OUT"
+```
+
+Yakalama betiği iki geçici CLI derlemesine aynı çekim ve ölçüm kodunu
+ekler. Önceki geometri modülünü Git'ten okur. Pozlar ve çekim kaynakları
+doğrulanır. PNG, kontursuz RGBA özeti, parlaklık ve alt satırdan başlayan
+kontur alfası ayrı yazılır. Her iki paket ve sahne, ölçülen sürümlerle
+bayt düzeyinde karşılaştırıldı. Her karenin kontursuz RGBA özeti eşleşti.
+22–62 arasındaki çizgisiz yıldız planında 41 PNG de birebir aynı.
+
+### Ölçüm ve yorum
+
+- Kesmeler 22, 63, 102, 137, 186, 219 ve 244. Plan içinde kalan 296
+  üçlüden 257'sinde kontur var. Kontursuz renkten DIS Fast ile ileri
+  ve geri akış çıkarılır. En çok 0,75 px dönüş hatası ve 14/255 parlaklık
+  farkı kabul edilir. En az bir kolda üçlü boyunca en az bir kez 32/255
+  örtü görülen 21.325.993 ortak piksel konumu değerlendirilir.
+- Örtü A için komşular orta kareye taşındıktan sonra
+  `E = A(t) − (A(t−1) + A(t+1))/2`. Sabit ve doğrusal dizi için E = 0.
+  Bir karelik kayıpta iki komşu en az 102/255, orta kare en çok 30/255.
+  Ters koşul bir karelik belirmeyi ölçer. Sayım piksel ve kare çiftleri
+  üzerindedir. Akış tahmini, örtülme ve gerçek şekil değişimi sonucu
+  etkileyebilir. Ölçüm tek tek kopmuş çizgilerin sayısını vermez.
+
+| Ölçüm | Önce | Sonra | Azalma |
+| --- | ---: | ---: | ---: |
+| RMS(E) | 0,13389 | 0,09106 | %31,99 |
+| Bir karelik kayıp | 63.913 | 2.848 | %95,54 |
+| Bir karelik belirme | 80.241 | 5.400 | %93,27 |
+| Yüz ve saç çevresinde kayıp | 2.058 | 175 | %91,50 |
+| Abajur çevresinde kayıp | 3.783 | 121 | %96,80 |
+
+Son iki satır 63–101 ve 137–185 planlarında sol üst kökene göre sabit
+[x0,x1) × [y0,y1) pencereler kullanır. Portre [50,600) × [65,590),
+lamba [765,1180) × [0,450). Yakındaki nesneler dahildir.
+Toplam alfa %0,035 arttı. En fazla kalan kayıp 221. karede 53 piksel.
+Apple M2 üzerinde tek çalıştırmada yakalama ve PNG üretimi ortancası
+139,4 ms'den 200,3 ms'ye yükseldi. Süreler makine yüküne bağlıdır.
+
+Üç sesli dosya 312 kare ve 13 saniyedir. Karşılaştırmada alt sıra
+2× ayrıntıyı gösterir. Sessiz yavaş çekimde 78, 137, 219 ve 267'den
+başlayan 24'er poz üç kat süreyle gösterilir. Alt sıra doğrudan kontur
+alfasıdır. Dört dosyanın tamamı çözüldü ve kare sayısı doğrulandı.
+
+Değişiklik yalnızca mevcut WebGL2 Linear v5 geometri geçişinden geçen
+önizleme ve çıktı içindir. CPU, PBR ve diğer GPU profilleri korunur.
+Kaydedilen alan, işlem veya olay eklenmedi. Inspector, Timeline, FX,
+Wire Parameters, State Machine, MCP, SceneAPI ve Player sözleşmeleri
+aynı kalır. Kaydedilmiş sahnenin yeni v5 renderında bu hesap kullanılır.
