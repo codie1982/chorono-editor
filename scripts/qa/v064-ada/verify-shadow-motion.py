@@ -1,4 +1,4 @@
-"""C12 motion-compensated shadow error against independently sampled poses.
+"""C12 and C14 motion-compensated shadow error against independently sampled poses.
 Inputs are top-down pre-ink 8-bit luma, PNG and untouched contour bytes.
 The same guide, reprojection validity and mask are used for every candidate.
 """
@@ -10,17 +10,20 @@ import cv2 as cv
 import numpy as np
 from motion_guide import warp
 
-if len(sys.argv) != 4 or sys.argv[3] not in ("film", "portrait"):
-    raise SystemExit("Usage: verify-shadow-motion.py ROOT OUTPUT film|portrait")
+if len(sys.argv) != 4 or sys.argv[3] not in ("film", "portrait", "lamp"):
+    raise SystemExit("Usage: verify-shadow-motion.py ROOT OUTPUT film|portrait|lamp")
 ROOT, OUTPUT = map(Path, sys.argv[1:3])
 FILM = sys.argv[3] == "film"
-RUNS = (["film/Before", "film/After"] if FILM else
+LAMP = sys.argv[3] == "lamp"
+RUNS = (["film/Before", "film/After"] if FILM or LAMP else
         ["key/Before", "equal/Before", "tight/After"])
 REFERENCE = "studio/Before" if FILM else "ref/Before"
 CUTS = [0, 22, 63, 102, 137, 186, 219, 244, 312] if FILM else [0, 39, 88]
+if LAMP:
+    CUTS = [0, 35, 84, 152]  # film 102–136, 137–185, 244–311
 # The window spans both turns. Bright skin-like pixels exclude the background,
 # irises and dark hair. This is a diagnostic window, not a semantic face ID.
-ROI = np.s_[:, :] if FILM else np.s_[220:495, 290:675]
+ROI = np.s_[:, :] if FILM else np.s_[115:510, 255:719] if LAMP else np.s_[220:495, 290:675]
 Y, X = np.mgrid[:720, :1280].astype(np.float32)[:, ROI[0], ROI[1]].copy()
 X -= X[0, 0].item()
 Y -= Y[0, 0].item()
@@ -51,10 +54,14 @@ def frame(i):
     if FILM:
         return ref, residuals, np.ones(ref.shape, bool), None
     guide = gray("off/Before", i)
-    if path("off/Before", i).read_bytes() != path("off/After", i).read_bytes():
+    if not LAMP and path("off/Before", i).read_bytes() != path("off/After", i).read_bytes():
         raise ValueError(f"Changed no-shadow control at {i}")
     b, g, r = cv.split(cv.imread(str(path("off/Before", i)))[ROI])
     skin = (r > 180) & (g > 92) & (b > 65) & (r.astype(int) > g + 20.)
+    if LAMP:
+        # Saturated red channel is valid on the lamp side. Use the same
+        # no-shadow support on all arms. These are face windows, not labels.
+        skin = (r > 135) & (g > 63) & (b > 45) & (r.astype(int) > g + 20)
     attenuation = guide.astype(np.float32) - ref
     edge = (cv.dilate(attenuation, None) - cv.erode(attenuation, None)) >= 12
     return guide, residuals, skin & edge, attenuation

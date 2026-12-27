@@ -7,9 +7,12 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs'),
   p = require('node:path')
 const [directory, root, group, treatment = 'linear', selection] = process.argv.slice(2)
+// C14 exercises the film's animated lamp and real skinned mesh. Preserve
+// the shot clock. Only the close-ups and lighting controls are isolated.
+const lamp = ['lamp', 'lampOff', 'lampRef', 'lampEqual'].includes(treatment)
 // C12 compares the full authored film and two isolated, animated key-shadow shots.
 const portrait = ['fringe', 'fringeOff', 'fringeRef', 'fringe2x'].includes(treatment)
-const shadows = treatment === 'shadow' || treatment === 'shadowRef' || portrait
+const shadows = lamp || treatment === 'shadow' || treatment === 'shadowRef' || portrait
 if (!shadows && !['linear', 'toon', 'stable', 'fast', 'fast1080'].includes(treatment))
   throw Error('Unknown treatment')
 const hd = treatment === 'fast1080'
@@ -23,7 +26,7 @@ const D = p.resolve(directory),
   B = p.resolve(root),
   R = p.resolve('../chorono-render')
 const { build } = require(p.join(R, 'node_modules/esbuild'))
-const baseline = shadows
+const baseline = lamp ? 'dcfe8aa1c61b0d28c7ed2e16d512a1ec5be1c08b' : shadows
   ? '962763a6b8aa65733c2ccbb9324740e8b7aa137b'
   : fast
     ? '3f1158e59ae5e4983d1c6ddc84af34b3538a9a0f'
@@ -39,7 +42,7 @@ const frames =
     ? [...film.slice(63, 102), ...film.slice(137, 186)]
     : selection
       ? selection.split(',').map(Number)
-      : film
+      : lamp ? [...film.slice(102, 186), ...film.slice(244)] : film
 if (!frames.every((n) => Number.isInteger(n) && n >= 0 && n < 312)) throw Error('Invalid pose')
 const out = p.join(B, group),
   output = p.join(out, 'frames'),
@@ -56,6 +59,33 @@ function fixture(file, hash) {
 const scene = JSON.parse(
   fixture('Sahne/scene.json', 'ad79e51ea68b959e72990e22b7bed3467db7286e6730a1e5bf3776d647654a4b'),
 )
+if (lamp) {
+  // Match the two light roles in the night study. Exclude distant high-poly
+  // props in these three shots. The shade encloses the source, so its mesh
+  // remains emissive and receive-only. No edits are made to the project.
+  const skip = new Set(['ayi-tarcin','ayi-kestane','tavsan','koltuk','pusula','pusula-ibre','pusula-kadran'])
+  scene.nodes = scene.nodes.filter(n => !skip.has(n.assetId))
+  const used = new Set(scene.nodes.map(n => n.assetId))
+  scene.assets = scene.assets.filter(a => a.kind === 'image' || used.has(a.id))
+  for(const node of scene.nodes) if(node.assetId==='lamba') node.castShadow=false
+  // Use C13's night light placement in both arms. Preserve the string
+  // pull and time curve. Cool the background emissives to the night key.
+  scene.nodes.find(n=>n.id==='abajur-n').translation=[-.172,1.229,-.307]
+  for (const m of scene.materials) {
+    if (['outside','haze','moss','sunleaf','pineleaf','lime','tint','lilac'].includes(m.id)) {
+      m.emissiveLinear=m.emissiveLinear.map((v,i)=>v*[.012,.038,.14][i])
+      m.baseColor=[.095,.144,.295]
+    }
+    if(m.id==='Material_0') m.family='celToon'
+  }
+  scene.ambientColor=[.37,.427,.69]
+  for(const l of scene.lights){
+    l.castShadow=l.kind==='point' && treatment!=='lampOff'
+    l.role=l.kind==='point'?'key':'fill'
+    l.intensity=({ikindi:0,gok:.18,dolgu:.45,abajur:.001})[l.id]
+    if(l.kind!=='point') l.color=[.58,.7,1]
+  }
+}
 if (portrait) {
   // Keep the source skeleton, eye animation, key direction and original camera.
   // Remove other casters for a measurable hair shadow independent of the set.
@@ -74,7 +104,17 @@ fs.mkdirSync(output)
 fs.mkdirSync(packageRoot)
 fs.symlinkSync(p.join(R, 'node_modules'), p.join(out, 'node_modules'), 'dir')
 const shared = p.join(B, ...(treatment === 'shadowRef' ? ['..', 'film'] : []), 'Before', 'scene', 'assets')
-if (portrait) {
+if (lamp) {
+  // Share only the frozen QA copy, never hard-link back to the film.
+  const sharedAssets = p.resolve(B, '..', 'lamp-assets')
+  fs.mkdirSync(sharedAssets, {recursive:true})
+  fs.mkdirSync(p.join(packageRoot, 'assets'))
+  for (const asset of scene.assets) {
+    const local = p.join(sharedAssets,p.basename(asset.path))
+    if (!fs.existsSync(local)) fs.copyFileSync(p.join(D,'Sahne',asset.path),local,fs.constants.COPYFILE_FICLONE)
+    fs.linkSync(local,p.join(packageRoot,asset.path))
+  }
+} else if (portrait) {
   fs.mkdirSync(p.join(packageRoot, 'assets'))
   for (const asset of scene.assets)
     fs.copyFileSync(
@@ -146,7 +186,11 @@ const source = fixture(
   '22e8f3bfc89d6fbf663d4c2cfe3d1063009ca924067f40250975e5c6d5c9cff1',
 )
 const directing = (
-  portrait
+  lamp
+    ? source.split(' if(!world.userData.motes)')[0].replace(' cizgiFilm(world,cam)', '')
+        .replace('5.7,3.8,1.5','.012,.026,.097')
+        .replace('.001+.66*on','Math.PI*(.001+.62*on)')+'\n}'
+    : portrait
     ? source.split(" world.getObjectByName('root-pencere')")[0] + '\n}'
     : toon
       ? source
@@ -158,7 +202,7 @@ const directing = (
   )
   .replace('__PROVA__', JSON.stringify(frames))
 const attic =
-  toon && !portrait
+  toon && !portrait && !lamp
     ? [
         'const rawItems=' +
           JSON.stringify(
@@ -191,13 +235,16 @@ const plugin = {
           'ink-history.ts',
           'toon-shadow.ts',
           'gpu-toon-ramp.ts',
+          'point-visibility.ts',
+          'linear-toon-resolve.ts',
+          'temporal-shadow-grid.ts',
           'ink-motion.ts',
         ].includes(file)
       )
         return
       let s =
         group === 'Before' &&
-        (shadows
+        (lamp ? !['gpu-main.ts','gpu-renderer.ts'].includes(file) : shadows
           ? ['viewport.ts', 'toon-shadow.ts', 'gpu-toon-ramp.ts', 'ink-motion.ts'].includes(file)
           : ['geometry-outline.ts', 'continuous-ink.ts'].includes(file) ||
             (fast && file === 'ink-history.ts'))
@@ -216,9 +263,13 @@ const plugin = {
           // The film shader was authored in ramp-v3 light units. Use the original
           // source values before applying the animated lamp. Do not re-scale v5 jobs.
           '      const pose=framesToCheck[Math.round(time*24)]/24; this.setTime(pose); ' +
-            (toon && !portrait ? 'for(const [l,power] of this.lightDefaults)l.intensity=power; ' : '') +
+            (toon && !portrait && !lamp ? 'for(const [l,power] of this.lightDefaults)l.intensity=power; ' : '') +
             'yonet(this.world,this.camera as T.PerspectiveCamera,this.renderer,pose);',
         )
+        if (lamp && ['lampRef','lampEqual'].includes(treatment)) {
+          const size = treatment==='lampRef' ? 3072 : 2048
+          patch('light.shadow.mapSize.set(1024, 1024)', 'light.shadow.mapSize.set('+size+','+size+')')
+        }
         if (portrait) {
           patch('this.setTime(pose);', 'this.setTime(pose); this.world.background=new T.Color(0xe7e2ef);')
           if (treatment === 'fringe2x')
@@ -226,7 +277,7 @@ const plugin = {
           if (treatment === 'fringeRef')
             patch('light.shadow.mapSize.set(1024, 1024)', 'light.shadow.mapSize.set(4096, 4096)')
         }
-        if (toon && !portrait) {
+        if (toon && !portrait && !lamp) {
           patch(
             'c.left = c.bottom = -8; c.right = c.top = 8; c.far = 50;',
             `c.left=c.bottom=-5.75; c.right=c.top=5.75; c.far=24;

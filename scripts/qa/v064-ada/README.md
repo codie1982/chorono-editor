@@ -1285,3 +1285,132 @@ Ayrı 191. kare kontrolü `artifacts/tb/high/editor-191.glb` ile 320 × 180
 Üçünde de opak 2.424 pikselde kontursuz RGB farkı 3,590 → 2,568 ve
 konturlu fark 6,365 → 6,188. Tam kare alfa farkı 0,208 → 0,233 arttı.
 Saydam kenarların kaplaması önceki tuval küçültmesiyle birebir eşleşmez.
+
+## C14–C20 · v0.6.4 Toon ve render kapanışı
+
+Render `4f550ba1b2411d19ea3b6373a217de04e46080ee`. Karşılaştırma tabanı
+C13 `dcfe8aa1c61b0d28c7ed2e16d512a1ec5be1c08b`. Genel davranış ve matematik
+Render deposundaki `docs/TOON_EDGES.md` içinde. Bu sürümde yeni bir ışık alanı,
+panel, Wire Parameters, MCP, QuickJS veya SDK özelliği eklenmedi. Aynı
+ayarlar masaüstünde Linear Toon v5 çizim ve kare yakalama yolunu kullanır.
+Örnek sahneye özgü ışık ve kamera değişiklikleri yalnız QA kopyasındadır.
+
+### C14 · Hareketli masa lambası ışığı
+
+`D` değişkenine C12'deki özgün Cizgi klasörünü, `W` değişkenine yeni ve
+boş bir çalışma yolunu verin. `PY` NumPy ve OpenCV içeren Python yoludur.
+Kamera, animasyon, malzeme, poz sırası ve lambanın gücü iki kolda ortaktır.
+102–136, 137–185 ve 244–311 aralıkları sırasıyla zincir çekişi ve ışığın
+açılışını, profil hareketini ve önden zarf çekimini içerir. Orijinalde
+nokta gölgesi kapalıdır. Her iki QA kolunda açılır. C13 gece konumu ve soğuk
+arka plan kullanılır. Abajur gölge alır, ampulü kapatmaz. Uzak yüksek
+detaylı dekorlar çıkarılır. Burada değişenler ışığın gücü ve karakter
+pozudur. Hareketli kaynağın engelleyici etrafında gidip dönmesi ayrıca
+`check-direct-light.ts` ile ölçülür.
+
+```sh
+QA=scripts/qa/v064-ada
+R=../chorono-render
+mkdir -p "$W"/{film,off,ref,equal,review}
+node "$QA/contour-capture.cjs" "$D" "$W/film" Before lamp
+node "$QA/contour-capture.cjs" "$D" "$W/film" After lamp
+node "$QA/contour-capture.cjs" "$D" "$W/off" Before lampOff
+node "$QA/contour-capture.cjs" "$D" "$W/ref" Before lampRef
+node "$QA/contour-capture.cjs" "$D" "$W/equal" Before lampEqual
+"$PY" "$QA/verify-shadow-motion.py" "$W" "$W/review/shadow.json" lamp
+mkdir -p "$W/control/film"
+ln -s ../../equal/Before "$W/control/film/Before"
+ln -s ../../film/After "$W/control/film/After"
+ln -s ../off "$W/control/off"
+ln -s ../ref "$W/control/ref"
+"$PY" "$QA/verify-shadow-motion.py" "$W/control" "$W/review/equal.json" lamp
+node "$QA/lamp-videos.mjs" "$W/film" "$W/review" "$W"
+```
+
+Her kare için gölgesiz koldan aynı yüz penceresi ve gölge geçiş
+maskesi seçilir. Bu bölge tam bir cilt segmentasyonu değildir. Referans
+3072² C13 küpüdür. Hata, kontur öncesi luma ile referans farkıdır.
+DIS ileri/geri hareket eşlemesi ile geçerli komşu hataları aynı poza
+taşınır. Kesme geçilmez. Titreşim skoru e(t) − (e(t−1)+e(t+1))/2
+ifadesinin RMS değeridir. 586.921 eşleşmede 8 seviye ve üzeri sıçramalar
+sayılır. 872.505 örnekte gölge zayıflaması 16 seviye eşiğinin farklı
+yanlarında olan pikseller sınır uyuşmazlığıdır.
+
+| Ölçüm | C13 1024² | C13 2048² kontrol | C14 2048² |
+| --- | ---: | ---: | ---: |
+| Açılış titreşimi | 8,645 | 7,727 | 7,379 |
+| Profil titreşimi | 9,259 | 8,224 | 7,528 |
+| Zarf titreşimi | 8,266 | 7,588 | 6,584 |
+| Toplam titreşim | 8,697 | 7,850 | 7,048 |
+| Sıçrama | 144.254 | 130.594 | 109.579 |
+| Sınır uyuşmazlığı | 85.800 | 78.345 | 58.696 |
+
+152 karenin kontur baytları birebir eşleşti. 1280 × 720 sessiz videolar
+24 fps ve 6,333 s. Yan yana inceleme dosyası aynı kareleri 8 fps, 19 s
+ve 1920 × 1080 sunar. Araya kare eklenmez. Sayılar H.264 öncesi ölçülür.
+
+### C15 ve C16 · Yerel ışık ve alfa
+
+C13 yönteminden gelen `NightClean` paketini, High AA yakalama dizinlerini
+ve 191. pozun aynı sahne özetiyle üretilmiş 4 ve 128 SPP CPU çıktı
+dizinlerini kullanın. Son iki karede yalnız örnekleme kalitesini değiştirin.
+
+```sh
+"$R/node_modules/.bin/tsx" "$QA/local-light-controls.mjs" "$OUT/full/NightClean" "$W/lights"
+unset ELECTRON_RUN_AS_NODE
+node_modules/.bin/electron "$QA/check-toon.cjs" "$OLD_GPU" "$W/lights" "$W/old" \
+  "$R/build/chorono-render" Spot Area SpotOff AreaOff
+node_modules/.bin/electron "$QA/check-toon.cjs" "$NEW_GPU" "$W/lights" "$W/new" \
+  "$R/build/chorono-render" Spot Area SpotOff AreaOff
+node "$QA/verify-local-light.mjs" "$W/old" "$W/new" "$OLD_191_PNG" "$NEW_191_PNG" \
+  "$CPU_191_4" "$CPU_191_128" "$W/review/lights.json"
+```
+
+480 × 270, ortak 129.600 opak piksel. Spot 27°/49°, alan 9,7 × 6,7 cm.
+Açık ve kapalı gölgelerin farkını her motor kendi içinde alır. CPU'ya göre
+ekran RGB mutlak kanal hatası spotta 2,144 → 1,179 ve alanda 10,432 → 1,470.
+Yalnız gölge katkısında 1,325 → 0,432 ve 4,482 → 0,622. Dört alan örneği
+yumuşak gölgenin yaklaşımıdır. 320 × 180 saydam pozda alfa hatası 4 SPP'de
+0,233 → 0,223 ve 128 SPP'de 0,116 → 0,099. 128 SPP karşısında 32 seviyeyi
+aşan piksel sayısı 17 → 15. Tüm saydam kenarlar kusursuz kabul edilmez.
+
+### C17 ve C18 · WebGPU dolaylı ışık deneyi
+
+```sh
+(cd "$R" && node scripts/check-diffuse-maps.mjs) > "$W/review/cards.json"
+(cd "$R" && node scripts/check-diffuse-poses.mjs \
+  ../chorono-editor/artifacts/tb/high/editor-{3,86,191}.glb) > "$W/review/gi.json"
+```
+
+Metal üzerinde dokulu, maskeli ve yarı saydam hareketli düzlemlerde 1/2/4
+sekme için bağımsız CPU çözümü kullanıldı. 18 koşulda en yüksek doğrusal
+kanal farkı ham 1,08 × 10⁻⁵, filtreli 3,02 × 10⁻⁶. İlk konuma dönüşte
+hem ham hem filtreli çıktı aynı. Ayrı test normal, derinlik, örtüşme ve
+yansıtma sınırında sızıntıyı ve karanlık kesmede kalan ışığı denetler.
+
+Her biri 1.080.162 üçgen ve 2048² atlas içeren üç Ada pozunda 96² izleme
+ızgarası, bir yol ve ayrık 32 yollu GPU ortalaması kullanıldı. Dokuz koşulda
+filtre RMS değerini %39,86–46,59 azalttı. Mutlak bağıl enerji farkı en çok
+%1,62. Bu üretim varlığı deneyi ayrı bir WebGPU hesaplama yolunda çalışır.
+Tam kare CPU eşliği veya editörde çok sekmeli WebGPU dışa aktarma iddiası
+yoktur. Videolar mevcut WebGL2 Toon yolundan gelir.
+
+### C19 ve C20 · Maliyet, regresyon ve sınır
+
+Apple M2, 720p, her koşunun ilk karesi çıkarıldı. `gpu-backend.json`
+içindeki `frameTimingsMs.captureMs` için 151 sıcak karenin medyanı ve
+95. yüzdeliği C13'te 253,2 / 304,1 ms, eş çözünürlük kontrolünde
+256,3 / 274,7 ms, C14'te 247,2 / 267,5 ms. Kayıtlar farklı zamanlardaki
+yerel koşulardır. Donanımdan bağımsız bir hız garantisi vermez. 1536²
+denemesi daha yüksek titreşim nedeniyle seçilmedi. Bir ana kaynak için
+2048² × 6 derinlik yüzü ayrılır. Perspektif gölge sınırları kemik başına
+yeniden kullanılır. Yeni bir kare geçmişi tamponu yoktur.
+
+C12 yöntemindeki `After shadow` ile 312 karelik tam film ayrıca üretildi.
+Önceki C12 filmine göre 279 PNG birebir aynı. Kalan 33 karede toplam
+36 piksel bir renk kademesi değişti, alfa değişmedi. Bu yönlü ışık kontrolü
+152 karelik lamba çalışmasından ayrıdır. `node scripts/check-geometry.mjs`
+hareketli kaynak, spot, alanın iki yüzü, HDR ve alfa adımı ile kontur
+kararlılığını sınar. Bu sürümün Toon ve render geliştirme kapsamı burada
+kapanır. Uzun UHD, 288 koşu, bağımsız üretim kabulü, Hub ve paketleme
+bu ölçümlerden çıkarılamaz.
