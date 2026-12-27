@@ -13,7 +13,7 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. Compact Beauty keeps the linear buffer in scratch only. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory, processing }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory, processing, capture, inkCut }) {
   if (settings.toonFinish) processing = vendor.toonProcessing(settings)
   if (processing && settings.device !== 'cpu') throw Error('Native processing requires CPU rendering.')
   const binary = nativeTool(runtime, 'chorono-render')
@@ -43,8 +43,9 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
   if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
+  const inkStep = capture ? { index, fps, cut: inkCut, frozen: {} } : undefined
   if (usesToonSlots(settings))
-    await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look)
+    await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look,inkStep?.frozen)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
   if (hdrTransport) require('./transport.cjs').verifyTransport(prepared.job.quality,hdrTransport)
   if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
@@ -103,7 +104,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     const assets = prepared.scene.assets
     const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets, toonGI,
       cameraIds: scene.cameraIds, cameraNames: scene.cameraNames, nodeNames: scene.nodeNames }
-    const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+    const runCapture = capture ? capture.capture.bind(capture) : captureFrame
+    const { png,backend } = await runCapture(runtime, { source, settings: {...options,transparentToon}, hdr, environment, inkStep }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
       asset => vendor.verifyRef(root, asset))
     if(transparentToon&&!backend?.transparentToon)throw Error('GPU transparency unavailable in this runtime. Choose CPU · Embree.')
     vendor.checkPNG(png, settings.width, settings.height)

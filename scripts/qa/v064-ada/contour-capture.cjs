@@ -7,17 +7,20 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs'),
   p = require('node:path')
 const [directory, root, group, treatment = 'linear', selection] = process.argv.slice(2)
-if (!['linear', 'toon'].includes(treatment)) throw Error('Unknown treatment')
-const toon = treatment === 'toon'
+if (!['linear', 'toon', 'stable'].includes(treatment)) throw Error('Unknown treatment')
+const stable = treatment === 'stable'
+const toon = stable || treatment === 'toon'
 if (!directory || !root || !['Before', 'After'].includes(group))
   throw Error('Expected Cizgi directory, QA directory and Before or After')
 const D = p.resolve(directory),
   B = p.resolve(root),
   R = p.resolve('../chorono-render')
 const { build } = require(p.join(R, 'node_modules/esbuild'))
-const baseline = toon
-  ? '788a2099ee5187335832f762190d7b1d2c15dae9'
-  : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
+const baseline = stable
+  ? '7806137f70fd569d9aa0cbbe26f5fd12f0957363'
+  : toon
+    ? '788a2099ee5187335832f762190d7b1d2c15dae9'
+    : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
 const frames = selection ? selection.split(',').map(Number) : Array.from({ length: 312 }, (_, i) => i)
 if (!frames.every((n) => Number.isInteger(n) && n >= 0 && n < 312)) throw Error('Invalid pose')
 const out = p.join(B, group),
@@ -188,6 +191,14 @@ const plugin = {
         )
       }
       if (file === 'gpu-renderer.ts') {
+        // Keep earlier spatial comparisons reproducible. Non-consecutive
+        // samples of the film must never be treated as adjacent poses.
+        patch(
+          'settings.frameCount > 1 ? {index:settings.startFrame+index,fps:settings.fps}:undefined,',
+          stable && group === 'After'
+            ? `{index:${JSON.stringify(frames)}[index],fps:settings.fps},`
+            : 'undefined,',
+        )
         patch('...viewport.gpuInfo(),', '...viewport.gpuInfo(), frameTimingsMs:{captureMs,transferMs},')
         patch(
           'await api.writeFrame(index, data);',

@@ -832,3 +832,74 @@ Timeline, FX, Wire Parameters, State Machine, MCP, SceneAPI, Player ve
 kaydetme/açma için yeni ayar, komut veya olay yoktur. Stil uyarlaması
 Ada'nın test sahnesine aittir. Yüzey denetimi ve GPU hedeflerinin tekrar
 kullanımı Linear v5 geometrik konturları olan tüm modeller için geçerlidir.
+
+## C9 · Ardışık karelerde kontur kararlılığı
+
+C8 pelüş testindeki film, ayarlar, ışık ve renk katmanları aynıdır.
+Önceki motor `7806137f`, yeni motor `3f1158e5`. Önceki kareden
+yalnızca doğrulanmış çizgi örtüsü alınır. Kemiğin veya kameranın
+hareketiyle geriye taşınan yüzeyde kimlik, derinlik ve güncel komşu
+çizgiler denetlenir. Her planın başında yeni bir geçmiş başlar.
+Kurallar Render deposunun `docs/TOON_EDGES.md` belgesindedir.
+
+```sh
+set -e
+QA=scripts/qa/v064-ada
+OUT=$(mktemp -d "$PWD/artifacts/StableInk.XXXXXX")
+(cd ../chorono-render && node scripts/check-geometry.mjs)
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" Before stable
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" After stable
+python3 "$QA/verify-contour-motion.py" "$OUT" "$OUT/metrics.json" --plush
+node "$QA/contour-detail.mjs" "$OUT" "$OUT" motion
+node "$QA/contour-videos.mjs" "$OUT" "$CIZGI/Ada-Cizgi.mp4" "$OUT"
+```
+
+Tam film Electron ve WebGL2 ile sekiz planda donanım üzerinde
+render edildi. 312 pozun kontur öncesi RGBA özeti iki kolda eşit.
+22–62 arasındaki 41 yıldız karesi birebir aynı. C7'de tanımlanan
+hareket telafisi, veto ve parlaklık eşikleri değişmedi. 296 üçlüde
+26.401.795 geçerli piksel ve kare çifti kullanıldı. Ölçüm hareket
+tahminine dayanır. Pencereler tüm komşu nesneleri de içerir.
+
+| Bölge | Tek karelik kayıp | Tek karelik belirme | RMS azalması |
+| --- | ---: | ---: | ---: |
+| Tam film | 4.375 → 1.419 | 9.474 → 4.472 | %15,67 |
+| Portre | 458 → 281 | 2.112 → 1.759 | %9,51 |
+| Abajur | 282 → 42 | 271 → 13 | %14,29 |
+| Ayıcık | 149 → 8 | 358 → 11 | %36,79 |
+| Ayıcığın alnı | 31 → 0 | 129 → 2 | %48,20 |
+| Tavşan | 134 → 4 | 241 → 0 | %30,23 |
+
+RMS 0,09858 → 0,08313. Toplam örtü %0,091 arttı. Hızlı hareketlerde
+özellikle saç ve omuzda anlık çizgi değişimleri kalıyor. 720p'de M2
+üzerinde bir koşuda kare yakalama ve PNG hazırlama ortancası 172,65 →
+178,50 ms, toplamı 56,63 → 57,07 sn. Aktarım ve kodlama hariç.
+Üç tam video 312 kare, 13 sn, 24 kare/sn. Sesler özgün AAC ile aynı.
+Sessiz ayrıntı videosunda 78, 138, 219 ve 267'den başlayan 24'er
+poz üçer kare gösterilir. Alt sırada kontur katmanı yer alır.
+
+Bağımsız ortografik deneyde 33 adımda 1/16 px/kare hızla hareket
+eden kıvrımın beklenen merkezi 32 + (i + 0,5)/16. Toplam karesel
+ikinci fark 1,00001 → 0,04990. Merkez hatası en çok 0,057 px,
+2,5 px çizginin ölçülen genişliği 2,451–2,537 px. Kemik ve nesne
+hareketleri aynı merkezleri verdi. Bu tek çizginin sonucu bütün film
+için bir hata sınırı oluşturmaz.
+
+### Desktop kuyruk doğrulaması
+
+`RUNTIME` güncel `bundleCapture` çıktısı, preload, hazırlık işçisi,
+vendor ve yerel araçları içeren çalışma dizinidir. `POSES`, geçici
+sahneler oluşturan önceki Ada zaman testiyle kaydedilmiş sıkıştırılmış
+GLB pozlarının dizinidir. Çalıştırılabilir Electron yolunu platforma
+göre seçin. Çıktı dizini yeni olmalıdır.
+
+```sh
+node_modules/.bin/electron "$QA/check-contour-session.cjs" "$RUNTIME" "$POSES" "$OUT/frozen"
+```
+
+Bu ayrı test sekiz pozda gerçek `renderFrame`, hazırlık işçisi,
+yalıtılmış pencere ve dokuz sabit çizim grubu kullanır. Test paleti
+yalnız geçici GLB kopyalarına uygulanır. Aynı pozun geçmişli ve kesme
+sonrasındaki sonuçları farklı, tekrarlanan üç pozun PNG özetleri
+birebir aynı olmalıdır. İş, kesme ve devam etme sınırları için
+`packages/desktop/render/README.md` ve `shotHistory.test.cjs` geçerlidir.

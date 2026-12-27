@@ -27,3 +27,18 @@ test('PBR restarts accumulation and resume at the start of each cut',()=>{
   assert.equal(resumeFrame({...state,shots:[]},4),0)
   assert.equal(resumeFrame({...state,settings:{transport:{denoise:.8}}},4),4)
 })
+
+test('sequential GPU geometry ink starts fresh on cuts and replays a partial shot', () => {
+  const { gpuSequence } = require('./shotHistory.cjs')
+  const settings = { device: 'gpu', shader: 'toon', renderer: 'gpu-webgl2', toonProfile: 'linear' }
+  const state = { settings, frameCount: 6, shots: Array(2).fill({ frameCount: 3, cameraId: 'same' }) }
+  assert.equal(gpuSequence(state), true)
+  assert.deepEqual(Array.from({length:7}, (_, i) => resumeFrame(state,i)), [0,0,0,3,3,3,6])
+  assert.deepEqual([0,1,2,3,4,5].map(i => shotHistory(state,i).spec.cut), [true,false,false,true,false,false])
+  assert.equal(gpuSequence({...state, frameCount:1}), false)
+  for (const patch of [{device:'cpu'}, {shader:'pbr'}, {renderer:'remote'}, {toonProfile:'geometry'}]) {
+    const other = {...state,settings:{...settings,...patch}}
+    assert.equal(gpuSequence(other),false)
+    assert.equal(resumeFrame(other,4),4)
+  }
+})

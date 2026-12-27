@@ -1,10 +1,17 @@
 const {createHash}=require('node:crypto')
 
+/** Frozen Linear v5 video poses share one private GPU history per job.
+ * Stills, other profiles and CPU execution keep their previous lifetimes. */
+function gpuSequence({settings,frameCount}){
+  return frameCount>1 && settings.device==='gpu' && settings.renderer==='gpu-webgl2' &&
+    settings.shader==='toon' && settings.toonProfile==='linear'
+}
+
 /** Verified frames before a cut are independent. A partially rendered shot
  * needs fresh history from its own first pose, even if its prefix is intact. */
 function resumeFrame(state,verified){
   if(!Number.isSafeInteger(verified)||verified<0||verified>state.frameCount)throw Error('Invalid verified frame count.')
-  if((!state.settings.history && !state.settings.transport?.temporal)||verified===state.frameCount)return verified
+  if((!state.settings.history && !state.settings.transport?.temporal && !gpuSequence(state))||verified===state.frameCount)return verified
   let start=0
   for(const shot of state.shots??[]){
     if(verified<start+shot.frameCount)return start
@@ -29,4 +36,4 @@ function shotHistory(state,index,file){
     return {file,spec:{version:1,method:'pbr-denoise',cut:index===start,index:index-start,token}}
   return {file,spec:{...state.settings.history,cut:index===start,token}}
 }
-module.exports={shotHistory,resumeFrame}
+module.exports={shotHistory,resumeFrame,gpuSequence}

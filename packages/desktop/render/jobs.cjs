@@ -3,7 +3,7 @@ const { mkdir, mkdtemp, readdir, rm, copyFile, rename, lstat, realpath } = requi
 const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
-const { shotHistory, resumeFrame } = require('./shotHistory.cjs')
+const { shotHistory, resumeFrame, gpuSequence } = require('./shotHistory.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
 const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
@@ -390,7 +390,7 @@ class RenderJobs {
 
   async #render(job) {
     const { state, directory, controller: { signal } } = job
-    let scratch
+    let scratch, capture
     try {
       signal.throwIfAborted()
       state.state = 'rendering'
@@ -413,6 +413,7 @@ class RenderJobs {
       signal.throwIfAborted()
       const start = resumeFrame(state, verified)
       state.frames.length = start
+      if (gpuSequence(state)) capture = new (require('./capture.cjs').CaptureSession)()
       for (let index = start; index < state.frameCount; index++) {
         signal.throwIfAborted()
         await waitForMemory(signal)
@@ -424,6 +425,7 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
+            capture, inkCut: capture && shotHistory(state,index).spec.cut,
             history: scratch && shotHistory(state,index,join(scratch,'current.ink')),
             temporary, output: directory, index, focus: state.focus, ao: state.ao, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
@@ -446,6 +448,7 @@ class RenderJobs {
       state.error = String(error.message).slice(0, 3000)
     } finally {
       try {
+        capture?.dispose()
         if(scratch)await rm(scratch,{recursive:true,force:true})
         await this.#save(job)
       } finally { this.#active.delete(state.id) }

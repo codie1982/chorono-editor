@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: codie1982/chorono-render
-          ref: 7806137f70fd569d9aa0cbbe26f5fd12f0957363
+          ref: 3f1158e59ae5e4983d1c6ddc84af34b3538a9a0f
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: regression-render
           persist-credentials: false

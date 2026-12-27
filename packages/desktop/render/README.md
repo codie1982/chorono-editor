@@ -662,3 +662,35 @@ Hazırlık, kaynak klip süresini 30 saniyeye böler ve oynatma hızını bu ora
 Render aşaması iki işçide CPU Toon, 2 SPP ve 320×180 kullanır. İkinci denetim RGBA32F tamponlarının boyutunu, sonlu değerlerini, görünürlüğü, farklı içerik özetlerini ve PNG boyutlarını denetler. Poz denetimi veya benzersiz dosya özeti tek başına hareketin görsel kalitesini doğrulamaz.
 
 Video aşaması PNG’leri akışta 3840×2160’a büyütür ve Desktop’ın doğrudan kodlama yolunu kullanır. Kaynak PNG’ler kalır. Ek kare dizisi yazılmaz. Ölçülen süre, okuma ve büyütmeden MP4 kapanışına kadar geçen süredir. Sonraki bağımsız denetim H.264, kare boyutu, kare sayısı, hız ve süreyi kontrol eder. Bu süreyi 4K geometri renderı tahmininde kullanmayın.
+
+### WebGL2 Linear v5 · Hareketli geometrik konturlar
+
+`shotHistory.cjs` içindeki `gpuSequence` yalnız yerel, birden çok
+kareli GPU Linear Toon işini seçer. `RenderJobs` ilk eksik kareyi
+içeren planı baştan işler. Ardışık iki plan aynı kamerayı kullansa
+da her planın ilk karesinde geçmiş sıfırlanır. Kaynağın doğrulanmış
+pozları ve kayıt defteri mevcut işin sorumluluğunda kalır.
+
+`CaptureSession` bu iş için bir yalıtılmış pencere açar. Yeni poz
+sırayla mevcut `cli-load` üzerinden gelir. Ana süreç aynı anda tek
+istek kabul eder. `cli-finish` sonrasında o karenin okuma yetkisi
+biter. İptal, zaman aşımı, hata ve tamamlanma pencereyi kapatır.
+Tek kare ve WebP dönüştürmeleri bağımsız çalışır.
+
+Her GLB farklı içerik özetine sahip olabilir. `bindToonMaterials`
+aynı okuma sırasında `captureBindings` ve `bindPlanes` ile nesne,
+malzeme yuvası ve yinelenen çizim grubuna ait kalıcı anahtarı bulur.
+`frameRenderer` bunu yalnızca pencereye verdiği `inkStep.frozen`
+içinde taşır. Sahneye, komuta ve dosyaya yazmaz. `capture.mjs`
+eski sahne varlıklarını bırakır, uygun ardışık pozda yalnız kontur
+belleğini korur. Render motorunun `docs/TOON_EDGES.md` belgesinde
+önceki köşe konumları, derinlik ve görünürlük sınamaları açıklanır.
+Etiketlenmemiş yüzey, değişen indeksler veya aşılmış bellek bütçesi
+durumunda ilgili yüzeyin güncel kare çizgileri kullanılır. Sabit
+indeksli bir ağda köşe sırasının korunduğu varsayılır.
+
+Bu hesap yeni bir açma kapama ayarı getirmez. Mevcut Inspector,
+Timeline ve FX seçimi, Wire Parameters, State Machine, MCP, QuickJS
+SceneAPI, Player, sahne kaydetme ve yeniden açma sözleşmeleri aynı
+kalır. Tek kare önizleme ve bağımsız dışa aktarmada geçmiş yoktur.
+CPU Toon'un isteğe bağlı çizgi geçmişi ve PBR yolları bağımsızdır.

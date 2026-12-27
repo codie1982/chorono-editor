@@ -9,20 +9,28 @@ import { chromium } from 'playwright'
  * in readback order, flipped vertically and displayed as dark ink on white.
  * Uses a new working directory on the same volume as the captured PNGs. */
 const [root, out, mode] = process.argv.slice(2)
+const tracking = mode === 'motion'
 const toys = mode === 'plush'
 const count = toys ? 25 : 24
-const crops = toys
+const crops = tracking
   ? [
-      [219, 563, 117],
-      [219, 208, 140],
-      [219, 593, 306],
+      [78, 190, 175],
+      [138, 168, 321],
+      [219, 565, 127],
+      [267, 282, 282],
     ]
-  : [
-      [78, 184, 230],
-      [137, 736, 28],
-      [219, 536, 176],
-      [267, 269, 264],
-    ]
+  : toys
+    ? [
+        [219, 563, 117],
+        [219, 208, 140],
+        [219, 593, 306],
+      ]
+    : [
+        [78, 184, 230],
+        [137, 736, 28],
+        [219, 536, 176],
+        [267, 269, 264],
+      ]
 const frames = crops.length * count * 3
 const dir = join(root, toys ? 'plush' : 'detail')
 await mkdir(dir)
