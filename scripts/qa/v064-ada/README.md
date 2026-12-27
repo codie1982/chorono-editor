@@ -1033,3 +1033,90 @@ tüm isabet sayıları bağımsız CPU düzlem hesabıyla eşit. Doğrusal RGB
 kanalında en büyük mutlak hata 0,00001079. Bu deney ham yayınık
 ışığı ölçer. Üretim CPU görüntüsüyle tam eşlik, filtreli GI ve
 hareket geçmişi ayrıca doğrulanmalıdır.
+
+## C11 · CPU ve GPU Toon öz gölgesi
+
+Render `aa23305` ile `962763a` aynı poz, kamera, kontur, ışık ve malzeme
+ayarlarında sınandı. `shadow-portrait.mjs` 3. pozun özgün ışığını korur.
+86. pozda ayrı bir stüdyo kontrolü için ortam rengini [0.826, 0.789, 0.9]
+ve yönlü ana ışığı 1.05 yapar. Her iki kopyada da yüz yuvası gölge alır.
+Kaynakta gölge alma kapalıdır. Bu seçim sadece yerel sahne kopyalarını
+etkiler. Editör izinleri kendiliğinden açmaz.
+
+Önce iki sürümün CPU ikililerini ve ayrı WebGL2 çalışma klasörlerini
+hazırla. `OLD_CPU`, `NEW_CPU`, `OLD_GPU`, `NEW_GPU` bu dört yolu gösterir.
+`PAIRS` altında 3authored ve 86authored istekleri bulunur. `OUT` için
+boş bir klasör kullan. Electron donanım hızlandırması ve FFmpeg gerekir.
+
+```sh
+set -e
+unset ELECTRON_RUN_AS_NODE
+QA="$PWD/scripts/qa/v064-ada"
+TSX="$PWD/../chorono-render/node_modules/.bin/tsx"
+"$TSX" "$QA/shadow-portrait.mjs" "$PAIRS/3authored" "$OUT/portrait" 3
+"$TSX" "$QA/shadow-portrait.mjs" "$PAIRS/86authored" "$OUT/portrait86" 86
+for side in Old New; do
+  if [ "$side" = Old ]; then
+    cpu="$OLD_CPU"
+    gpu="$OLD_GPU"
+  else
+    cpu="$NEW_CPU"
+    gpu="$NEW_GPU"
+  fi
+  node_modules/.bin/electron "$QA/check-toon.cjs" "$gpu" "$OUT/portrait" "$OUT/$side" "$cpu" lit off clean cleanOff
+  node_modules/.bin/electron "$QA/check-toon.cjs" "$gpu" "$OUT/portrait86" "$OUT/${side}86" "$cpu" lit off
+  for key in lit clean cleanOff; do
+    dir="$OUT/portrait/$key"
+    mkdir -p "$OUT/${side}2/$key"
+    "$cpu" render "$dir" "$dir/job-2.json" "$OUT/${side}2/$key/cpu"
+    if [ "$side" = Old ]; then
+      "$cpu" render "$dir" "$dir/job-128.json" "$OUT/Ref-$key"
+    fi
+  done
+done
+node "$QA/compare-toon-shadows.mjs" "$OUT" "$OUT/metrics.json"
+"$TSX" "$QA/face-light-controls.mjs" "$PAIRS/3authored" "$NEW_GPU" "$NEW_CPU" "$OUT/shadow"
+```
+
+`compare-toon-shadows.mjs` önce `toon-capture.mjs` ile iş durumunu,
+sahne özetini, örnek sayısını, yerel motoru ve ham RGBA32F bütünlüğünü
+doğrular. Karşılaştırma PNG gösteriminde, ortak tam opak piksellerde
+0–255 RGB seviyelerindedir. Öz gölge farkı her motorda gölge kapalı
+renkten gölge açık rengi çıkararak ölçülür. Bu iki farkın ortalama
+mutlak sapması konturun ve temel rengin etkisini büyük ölçüde ayırır.
+CPU 2 ve 4 SPP için kontursuz öz gölge RMSE değeri aynı sahnenin 128
+SPP, tohum 9071, eski karma örnekleyicili CPU görüntüsüne göre alınır.
+Bu bir görüntü hatası ölçüsüdür. Zaman içindeki varyansı ölçmez.
+
+| Ölçüm | Önce | Sonra |
+| --- | ---: | ---: |
+| Poz 3, 560 × 448, yüz öz gölge farkı | 3,2965 | 0,7594 |
+| Poz 3, kontursuz yüz öz gölge farkı | 3,5486 | 0,8202 |
+| Poz 3, yanakta en az 8 seviye ayrılan pikseller | 142 | 3 |
+| Poz 86, 720 × 576, yüz öz gölge farkı | 3,1082 | 0,6175 |
+| Poz 3, CPU 2 SPP öz gölge RMSE | 1,7829 | 1,7021 |
+| Poz 3, CPU 4 SPP öz gölge RMSE | 1,1113 | 1,0454 |
+
+Poz 3, saç altı kesitinde x=288…299 ve y=173…201. Kontursuz farkta
+en güçlü kanalı izle. Her sütundaki en yüksek gölge değerinden sonra
+%90, %50 ve %10 seviyelerinin ilk inişlerini piksel merkezleri arasında
+doğrusal ara değerle bul. 12 sütunun ortanca %90–10 genişliği GPU'da
+16,87 → 1,49 px, CPU'da 1,59 → 1,59 px. %50 konum farkı 1,94 → 0,21 px.
+128 SPP referans genişliği 1,64 px. Bu kesitte yeni iki motor arasında
+hem genişlik hem merkez farkı 0,5 pikselin altında kalmalıdır.
+
+Her iki pozda da önceki ve yeni alfa ile gölge kapalı RGBA aynı.
+320 × 180 bağımsız izin kontrolünde model ve yuva verme/alma kapıları
+ve tam yüz koruması geçti. C10'daki 120 CPU ve 173 GPU öz gölge pikseli
+C11'de 120 ve 132 oldu. Bu küçük kontrol önceki karma örnekleyicisini
+korur. Yakın planlarda CPU `toon-tent-v1`, `continuous-ink-v1`, GPU
+Apple M2 üzerinde WebGL2 Linear v5 ve standart AA kullanır. Poz 3,
+4 SPP, 3 iş parçacığı, üçer koşuda yerel render ortancası 5,11 → 4,84 s.
+Her sürüm kendi üç koşusunda aynı ham görüntüyü verdi. Süre örnekleri
+örtüşür. Genel performans sonucu için daha geniş sahne seti gerekir.
+
+Motor düzeltmesi, önizleme ve dışa aktarımdaki mevcut gölge izinlerini
+kullanır. Kayıt ve yeniden açma biçimi, Inspector, Timeline, FX, Wire
+Parameters, State Machine, MCP, Script ve Player alanları değişmez.
+Bu kabul yönlü ışığın öz gölgesini kapsar. Tüm çekimlerde doğrudan
+ışık eşliği, hareketli gölge kararlılığı ve WebGPU GI ayrı ölçümlerdir.
