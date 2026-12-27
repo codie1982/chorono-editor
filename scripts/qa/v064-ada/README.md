@@ -600,3 +600,77 @@ RGB referansın %0,52 altında, lamba bölgesinde %0,74 altında kaldı.
 Tek kare deneyi, hareketli çekimlerdeki titreşimi veya her küçük parlak
 detayın korunacağını garanti etmez. Nokta ışığı ve emisyon kontrolünde
 en büyük doğrusal kalıntı 7,31 × 10⁻⁷ altındaydı. Alfa sabit kaldı.
+
+## 27 Aralık · C1–C6 Toon konturları
+
+Chorono Render `cd045e0` ile yeni CPU Toon işlerine, örnek sayısından
+bağımsız olarak `quality.contourVersion = "continuous-ink-v1"` yazılır.
+Önceki işte alan yoksa aynı örnekleyici ve eski kontur yöntemi kullanılır.
+Aynı sahne dosyasından yeni render başlatıldığında yeni yöntem seçilir.
+Eski motor yeni alanı kabul etmez. PBR işine, farklı filtreye veya CPU
+dışındaki yerel işe bu alanın yazılması desteklenmez.
+
+- C1 ve C4. Kalınlık çıkış pikseli cinsindendir. Yarım piksel ızgarada
+  arama sınırı yukarı yuvarlanır, boya miktarı kesirli kalır. Eksenle
+  hizalı kenarda iç bant kalınlığı `w + min(w,0.5)` olur. 0,504 piksel
+  ayarı için 1,004 piksel beklenir. 4 ve 32 örnekte 0,49 / 0,50 / 0,51
+  taraması sıçrama olmadığını sınar. Alpha ve Clean korunur.
+- C2 ve C3. Aynı yüzeydeki kısa iç çizgilerde iki uç, teğet yönleri,
+  yan boşluklar ve derinlik denetlenir. Dolgu kararı bir sonraki
+  bağlantıya kaynak olamaz. Eşik çevresinde yumuşak geçiş ve komşu
+  desteği kullanılır. Silüetler tek hücrede de kalabilir. Büyük
+  açıklıklar ve farklı yüzeyler arasında bağlantı kurulmaz. Yöntem
+  kısa, bilinçli bırakılmış boşlukları her zaman ayırt edemez.
+- C5. Önceki karenin çizgi alanı mevcut çekim geçmişi üzerinden taşınır.
+  Kesme sonrası ilk poz temiz başlar. Farklı kontur sürümlerinin geçici
+  geçmişleri uyumsuzdur. Hareket deneyinde beyaz bir şerit 17 konumda
+  kare başına 1/16 piksel ilerledi. 2 örnek ve 0,6 geçmiş ağırlığıyla
+  ölçülen bant genişliği 1,00349–1,01386 piksel, en büyük merkez sapması
+  0,173 piksel oldu. Bu ölçüm Ada animasyonunun tamamını kapsamaz.
+- C6. WebGL2 Linear v5 geometri geçişinde aynı kurallar uygulanır.
+  Mevcut v5 işlerinin yeniden renderı değişebilir. Diğer GPU profilleri
+  ve geometri geçişi kullanmayan işler korunur. 320 × 180 gece karesinde
+  Apple M2 ve CPU arasındaki ortalama mutlak fark 3,888/255, yüzde 95
+  dilimi 19/255 oldu. Gece, silüet, normal, derinlik, kontursuz ve üç
+  ışık varyantında alfa farkı sıfırdı. Görüntüler piksel düzeyinde farklıdır.
+
+Bu alan iş hazırlanırken hesaplanır. Yeni bir sahne veya animasyon kanalı
+eklenmedi. Inspector ve Timeline'daki mevcut malzeme kontrolleri geçerlidir.
+FX, Wire Parameters, State Machine, MCP ve SceneAPI üzerinden yeni bir
+profil anahtarı açılmaz. Önizleme, hazır çıktıyı kullanan Player, SDK
+ve taşınabilir sahne biçimi değişmedi. CPU tek kare ve sekans işleri
+aynı hazırlığı kullanır. İşin algoritma kaydı sürüm bilgisini taşır.
+
+### Gece karesini tekrarlama
+
+`NIGHT_HD` önceki bölümdeki 1280 × 720 paketidir. Kaynak paket
+değiştirilmez. Önceki ve yeni yerel çalıştırılabilir dosyalar için
+`OLD_CPU` ve `CPU` değerlerini belirleyin. Boş bir `CHECK` dizini kullanın.
+
+```sh
+mkdir "$CHECK"
+printf '%s\n' '{"version":1,"passes":["clean","outline"],"bindings":{}}' > "$CHECK/passes.json"
+node --input-type=module - "$NIGHT_HD" "$CHECK" <<'JS'
+import {readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+const [src,out]=process.argv.slice(2)
+const j=JSON.parse(readFileSync(join(src,'job.json')))
+Object.assign(j.quality,{spp:4,seed:1,samplerVersion:'toon-tent-v1'})
+delete j.quality.contourVersion
+writeFileSync(join(out,'old.json'),JSON.stringify(j))
+j.quality.contourVersion='continuous-ink-v1'
+writeFileSync(join(out,'new.json'),JSON.stringify(j))
+JS
+"$OLD_CPU" render-data "$NIGHT_HD" "$CHECK/old.json" "$CHECK/Before" "$CHECK/passes.json"
+"$CPU" render-data "$NIGHT_HD" "$CHECK/old.json" "$CHECK/Replay" "$CHECK/passes.json"
+"$CPU" render-data "$NIGHT_HD" "$CHECK/new.json" "$CHECK/After" "$CHECK/passes.json"
+node scripts/qa/v064-ada/check-continuous-ink.mjs "$CHECK"
+```
+
+Önceki motor `134ebfd`. Kamera, geometri, ışık, poz ve örnekleyici sabit.
+Eski işin tekrarında Beauty, Clean ve Outline bayt düzeyinde aynı.
+Yeni işte Clean aynı kaldı. Ağızda iki boş sütun sıfıra indi. En az
+%50 örtülmüş komşu pikseller üzerinden sağ ve sol köşe arasında yol
+bulundu. Kontur alfa toplamı tüm karede %18,62, saçta %6,03, lamba
+çevresinde %20,29 azaldı. Bunlar çizginin kapladığı alanı ölçer.
+Gürültü oranı veya kalite puanı olarak yorumlanmamalıdır.
