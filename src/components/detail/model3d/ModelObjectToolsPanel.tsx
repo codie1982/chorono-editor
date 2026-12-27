@@ -8,9 +8,9 @@ import { defaultModelObjectMirror, type prepareModelObjectMirror } from '@/lib/m
 import { modelArrayToolDefaults, type ModelArrayTool } from './ModelObjectArrayTool'
 import { useModelLineClone } from './useModelLineClone'
 
-export type ModelObjectTool = ModelArrayTool | 'mirror'
+export type ModelObjectTool = ModelArrayTool | 'mirror' | 'clone'
 export const modelObjectToolLabels: Record<ModelObjectTool, string> = {
-  array: 'Object Array', line: 'Line Clone', mirror: 'Object Mirror',
+  clone: 'Clone options', array: 'Object Array', line: 'Line Clone', mirror: 'Object Mirror',
 }
 
 /** Keep pending object tools and preview data with the scene workspace.
@@ -41,12 +41,12 @@ export function useModelObjectTools(data: Model3DData, scope: string) {
     cancel()
     if (next !== tool) {
       if (next === 'mirror') setMirrorSettings(defaultModelObjectMirror)
-      else setArraySettings(modelArrayToolDefaults(next, modelObjectArrayCountLimit(data, objectCount)))
+      else if(next!=='clone') setArraySettings(modelArrayToolDefaults(next, modelObjectArrayCountLimit(data, objectCount)))
       setLinePlane('xz')
       setArrayPreview(undefined)
       setMirrorPreview(undefined)
     }
-    setBasis({ data, scope })
+    setBasis(next==='clone'?undefined:{ data, scope })
     setTool(next)
   }
   return { tool, open, close, line, linePlane, setLinePlane, arraySettings, setArraySettings, mirrorSettings, setMirrorSettings,

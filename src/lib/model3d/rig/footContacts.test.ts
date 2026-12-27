@@ -15,6 +15,15 @@ const row: FootContact = {
   anchor: { x: 0, y: -1.6, z: 0 },
   sole: 0.1,
 }
+it('plants, releases to FK and replants without history or duplicate cues',()=>{
+  const rows=[row,{...row,id:'next',startMs:700,endMs:1200,engageMs:200}]
+  assertFootContacts(rows)
+  expect([700,800,900,450,500,650,800,1150,1200].map(t=>sampleFootContact(rows,t)?.weight))
+    .toEqual([0,.5,1,.5,undefined,undefined,.5,.5,undefined])
+  expect(contactCues(rows,100,800)).toEqual([{id:'next',timeMs:700}])
+  expect(()=>assertFootContacts([{...row,engageMs:301}])).toThrow()
+})
+
 it('locks in moving prop space under the scene transform with no accumulated drift', () => {
   const scene = new Group(),
     model = new Group(),

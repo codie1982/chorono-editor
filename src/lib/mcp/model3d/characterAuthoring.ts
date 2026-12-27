@@ -25,11 +25,14 @@ import { prepareRenderFrame } from '../../render/prepareRenderFrame'
 import { withModelInventory } from './modelRigAuthoring'
 import { withModelInspector } from './modelExchange'
 
+import {editImportedWeights,weightedMeshes,type WeightEdit} from '../../model3d/modeling/organic/importedWeights'
+
 interface Address {
   ownerId: string
   instanceId: string
 }
 type Edit =
+  | WeightEdit
   | ({ kind: 'bind_face' } & Omit<ModelFaceSettings, 'values'>)
   | { kind:'face_board'; rows:NonNullable<ModelFaceSettings['board']> }
   | { kind:'face_input'; id:InputId; control:'slider'|'button'; name:string; value:number }
@@ -44,7 +47,7 @@ type Edit =
   | { kind: 'pose'; values?: ModelCharacterPose['face']; joints?: ModelCharacterPose['joints'] }
   | ({ kind: 'driver' } & Omit<ModelPoseDriver, 'version' | 'assetRevision'>)
   | ({ kind: 'camera_cuts' } & BoxShots)
-  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket'> & JointAlignment & { xyMode?:'offset'|'pin' })
+  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket' | 'handoff'> & JointAlignment & { xyMode?:'offset'|'pin' })
   | Exclude<JointEdit, { kind: 'attach' }>
 
 /** Return detached revision-scoped controls. Sample private face keys with
@@ -72,6 +75,8 @@ export async function inspectCharacter(
       instanceId: args.instanceId,
       assetRevision: inventory.revision,
       bones,
+      weightedMeshes:weightedMeshes(inventory),
+      skinWeights:instance?.skinWeights??{},
       morphs,
       roles,
       diagnostic: roles.length
@@ -138,7 +143,7 @@ export async function editCharacter(
               layerId: edit.layerId,
               keepTimeMs: edit.keepTimeMs,
               keepMotion: edit.keepMotion,
-              link: { ownerId, instanceId, assetRevision, jointId: edit.jointId, socket: edit.socket, xyMode: edit.xyMode },
+              link: { ownerId, instanceId, assetRevision, jointId: edit.jointId, socket: edit.socket, xyMode: edit.xyMode, ...(edit.handoff && {handoff:edit.handoff}) },
             }
           : edit,
         lookup
@@ -159,6 +164,7 @@ export async function editCharacter(
       if (!current || current.frozen) throw Error('Choose an unfrozen character instance.')
       const driven = modelWireTargetPaths(model)
       const source = current.face ?? {morphs:{},values:neutralFaceValues()}
+      if(edit.kind==='set_weights'||edit.kind==='reset_weights')return editImportedWeights(model,instanceId,inventory,edit)
       if (edit.kind==='face_board') {
         if (!current.face) throw Error('Create face inputs before arranging a board.')
         return withModelFace(model, instanceId, inventory, { ...current.face, board:edit.rows })

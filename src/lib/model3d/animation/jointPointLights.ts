@@ -79,11 +79,14 @@ export function sampleJointPointLights(scene: ChronoScene, ownerId: string, data
     const socket = offset ? {
       x: link.socket.x + offset.x, y: link.socket.y + offset.y, z: link.socket.z + offset.z,
     } : link.socket
-    const attached = { ...link, socket }
+    const h=link.handoff
+    const attached = { ...link, socket, ...(h && offset && {handoff:{...h,socket:{
+      x:h.socket.x+offset.x,y:h.socket.y+offset.y,z:h.socket.z+offset.z
+    }}}) }
     assertJointLink(attached)
     return { index, light, attached, gain: glowStrength(glow, layers, timeMs, pulse) }
   })
-  const poses = resolver(data, samples.map(sample => sample.attached), lookup)
+  const poses = resolver(data, samples.map(sample => sample.attached), lookup,timeMs)
   if (poses.length !== samples.length) throw Error('Missing 3D joint pose.')
   const objects = source.objects.slice()
   samples.forEach(({ index, light, gain }, i) => {

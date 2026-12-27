@@ -6,7 +6,11 @@ import { usePolyEditTools } from './model3d/usePolyEditTools'
 import { MeshSoftSelectionControls } from '@/components/editorGeometry/MeshSoftSelectionControls'
 import { defaultPolySoftSelection } from '@/lib/model3d/modeling/poly/polySoftSelection'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
-import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
+import {ModelImportedWeights} from './model3d/rig/ModelImportedWeights'
+import {editImportedWeights,type WeightEdit} from '@/lib/model3d/modeling/organic/importedWeights'
+import { ModelClonePanel } from './model3d/ModelClonePanel'
+import { defaultCopySteps, copyCapacity, type CopySteps } from '@/lib/model3d/modeling/object-tools/repeatCopies'
+import { makeRepeatCopiesCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { makeModelObjectMirrorCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectMirrorCommand'
 import type { ModelObjectMirrorSettings } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
 import { makeModelObjectArrayCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectArrayActions'
@@ -38,7 +42,7 @@ import { IDENTITY_QUATERNION, multiplyUnitRotations, xyzDegreeRotation } from '@
 import type { ModelPoseDriver } from '@/lib/model3d/rig/modelPoseDriver'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import { modelWireTargetPaths } from '@/lib/model3d/wiring/modelWireSource'
-import { duplicateCharacter, projectCharacterScene } from '@/lib/model3d/character/characterSource'
+import { projectCharacterScene } from '@/lib/model3d/character/characterSource'
 import { ModelCharacterPackagePanel } from './model3d/rig/ModelCharacterPackagePanel'
 import { ModelCharacterPoseControls } from './model3d/rig/ModelCharacterPoseControls'
 import { ModelPoseDriverControls } from './model3d/rig/ModelPoseDriverControls'
@@ -982,6 +986,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     })
   }, [data, primary])
   const change = (model3d: typeof data) => model.updateLayer({ ...model.previewLayer, model3d: retainModelTextureSets(model3d) })
+  /** Read the committed pose, never bake the sampled playhead into weights. */
+  const editSkinRange=(edit:WeightEdit)=>{
+    const inventory=selectedResource?.inventory,base=primary?.inventory
+    if(!inventory||!base||stale||draft.isTransactionActive())return
+    model.playback.handlePause()
+    model.change('Edit imported skin weights',scene=>{
+      const layer=scene.layers[0]
+      if(layer.model3d!==duplicationData)throw Error('Select the model again before editing its weights.')
+      const model3d=editImportedWeights(withModelContent(layer.model3d,base),instanceId,inventory,edit)
+      return {...scene,layers:[{...layer,model3d},...scene.layers.slice(1)]}
+    })
+  }
   /** Publish only the selected imported UV stack, keeping sampled transforms
    * and unrelated instances outside the command's source changes. */
   const applyImportedUvMaps = (before: Model3DData, after: Model3DData) => {
@@ -1128,21 +1144,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     const isolated = surfaceOnly ? {...owner,wires:undefined} : owner
     return { source: projectCharacterScene(isolated, basis, instanceId), current: () =>
       basis === draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision() === session.revision && !session.document.aborted }
-  }
-  /** Clone the selected source rather than the playhead sample, with all
-   * private track/parameter remaps published in one editable draft command. */
-  const cloneCharacter = () => {
-    if (!characterReady || !primary?.inventory || stale || draft.isTransactionActive()) return
-    const primaryInventory = primary.inventory
-    const target = selectedNode?.id ?? rigNodes[0]?.id
-    const id = `part_${crypto.randomUUID().replaceAll('-', '')}`, basis = draft.getCommittedScene()
-    model.playback.handlePause()
-    model.change('Duplicate character', scene => {
-      const layer = scene.layers[0], model3d = withModelContent(layer.model3d!, primaryInventory)
-      const prepared = model3d === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d }] }
-      return duplicateCharacter(prepared, instanceId, id)
-    })
-    if (draft.getCommittedScene() !== basis && target) select({ instanceId: id, nodeId: target })
   }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen)
@@ -1480,16 +1481,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     selectMany(targets, 'replace')
     if (isolatedKeys) setIsolatedKeys(current => [...(current ?? []), ...targets.map(modelSelectionKey)])
   }
-  /** Reference Clone uses the Copy command's prepared IDs and draft history. */
-  const duplicateObjects = (targets: readonly ModelSelection[], mode: ModelObjectCloneMode = 'copy') => {
-    if (duplicateReason(targets) || draft.isTransactionActive()) return
-    try {
-      model.playback.handlePause()
-      const basis = draft.getCommittedScene(), command = makeModelObjectCopyCommand(basis, basis.layers[0].id, targets.map(target => target.nodeId), undefined, mode)
-      model.editor.dispatchCommand(command)
-      selectCreatedObjects(command.result.createdObjectIds)
-    } catch (error) { model.setError(error instanceof Error ? error.message : String(error)) }
-  }
   /** Apply the same source-read-gated native Array command as MCP. */
   const arrayObjects = (settings: Readonly<Record<string, unknown>>, previewSource: Model3DData) => {
     if (duplicateReason(selections) || draft.isTransactionActive()) return false
@@ -1523,6 +1514,46 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? { ...contextTargetSelections, instanceIds: [contextMenu.visibility.instanceId] } : contextTargetSelections
   const referenceCloneReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE)
     ? 'Select native mesh objects to create a reference clone.' : duplicateReason(targets)
+  /** Native selections use local object IDs. A mesh or bone within an imported
+   * model identifies its owning instance, once even in a multi-node selection. */
+  const copySelection = (targets: readonly ModelSelection[]) => {
+    const native = targets.every(t=>t.instanceId===PRIMITIVE_SELECTION_INSTANCE || t.instanceId===SHAPE_SELECTION_INSTANCE)
+    const kind = native?'native' as const:'instance' as const
+    const ids = native?targets.map(t=>t.nodeId):Array.from(new Set(targets.map(t=>t.instanceId)))
+    const source = !native && primary?.inventory && !primary.isExplicitEmptyScene ? withModelContent(duplicationData,primary.inventory) : duplicationData
+    const capacity=copyCapacity(source,kind,ids.length)
+    const reason = native?duplicateReason(targets):stale || editSelection || selectedSceneTargetKey?'Finish the current edit first.':
+      ids.some(id=>!source.content?.instances[id] || source.content.instances[id].frozen || source.content.instances[id].visible===false
+        || id==='primary' && primary?.isExplicitEmptyScene)?'Select visible, unlocked models together or native objects together.':
+        !capacity?'No more model slots are available.':undefined
+    return {kind,ids,capacity,reason}
+  }
+  const group = copySelection(selections)
+  const [copySteps,setCopySteps] = useState<CopySteps>(defaultCopySteps)
+  const [continuous,setContinuous]=useState(false)
+  const lastCopyTime=useRef(0)
+  useEffect(()=>{if(activeObjectTool!=='clone')setContinuous(false)},[activeObjectTool])
+  const allowReference=!referenceCloneReason(selections)
+  const copySettings:CopySteps=allowReference?copySteps:{...copySteps,cloneMode:'copy'}
+  /** Publish one prepared history entry. Keeping only the last group selected
+   * allows continuous cloning without growing the selection exponentially. */
+  const duplicateObjects = (targets: readonly ModelSelection[], mode?: ModelObjectCloneMode, batch=false) => {
+    const {kind,ids,reason}=copySelection(targets)
+    if(reason || draft.isTransactionActive() || draft.getCommittedScene().layers[0].model3d!==duplicationData)return
+    try {
+      model.playback.handlePause()
+      const basis=draft.getCommittedScene()
+      const settings={...copySteps,count:batch?copySteps.count:1,cloneMode:mode??(referenceCloneReason(targets)?'copy':copySteps.cloneMode)}
+      const command=makeRepeatCopiesCommand(basis,basis.layers[0].id,kind,ids,settings,primary?.inventory)
+      model.editor.dispatchCommand(command)
+      if(kind==='native')selectCreatedObjects(command.result.last)
+      else {
+        const next=command.result.last.map(instanceId=>({instanceId,nodeId:MODEL_INSTANCE_NODE_ID}))
+        selectMany(next,'replace')
+        if(isolatedKeys)setIsolatedKeys(current=>[...(current??[]),...command.result.createdObjectIds.map(instanceId=>modelSelectionKey({instanceId,nodeId:MODEL_INSTANCE_NODE_ID}))])
+      }
+    } catch(error){model.setError(error instanceof Error?error.message:String(error))}
+  }
   const arrayReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId === SHAPE_SELECTION_INSTANCE)
     ? 'Snapshot Shape curves into a mesh before Array.' : duplicateReason(targets)
   /** Mirror starts with visible native meshes, including reference occurrences. */
@@ -2401,7 +2432,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         editNativeSkin({ ...nativeSkin, lockedBoneIds: Array.from(locks) })
       },
     } : undefined} />}</>
-    : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
+    : rigTask === 'weights' ? () => instance && selectedResource?.inventory ?
+      <ModelImportedWeights key={instanceId+instance.revision} inventory={selectedResource.inventory} instance={instance}
+        disabled={stale||!!instance.frozen||instance.visible===false} apply={editSkinRange}/> :
+      <p className="p-3 text-xs">Select a native mesh or a model with an imported skeleton.</p>
     : rigTask ? () => <>{manualSkeletonControls}<ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length + (importedSkin.source?.bones.length ?? 0)}>
     {rigTask === 'pose' && lookAtLauncher}
@@ -2443,7 +2477,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     {rigTask === 'pose' && <ModelCharacterPackagePanel key={instanceId}
       name={characterReady ? session.layer.name : undefined}
       readSource={characterReady ? readCharacterSource : undefined}
-      duplicate={characterReady ? cloneCharacter : undefined}
+      duplicate={characterReady && !manualRigPending && !group.reason ? () => openCloneOptions() : undefined}
       disabled={stale || manualRigPending || !!activeRigPreview || !!instance?.frozen} />}
     {rigTask === 'pose' && characterPoseControls}
     {poseDriverControls}
@@ -2462,7 +2496,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const meshSections = editSelection && meshCommandOptions ? modelMeshCommandSections(editSelection, meshCommandOptions) : []
   const modelingContext = workspace === 'modeling' ? {
     activeObject: activeSelectionName, meshSections, editingLocked: stale || extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
-    duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
+    duplicateReason: group.reason, onDuplicate: () => duplicateObjects(selections), onCloneOptions:()=>openCloneOptions(),
+    onRepeatBatch:()=>duplicateObjects(selections,undefined,true),
+    onCopyDrag:(offset:CopySteps['offset'],cloneMode:ModelObjectCloneMode)=>setCopySteps(old=>({...defaultCopySteps,count:old.count,offset,cloneMode})),
     referenceCloneReason: referenceCloneReason(selections), onReferenceClone: () => duplicateObjects(selections, 'reference'),
     mirrorReason: mirrorReason(selections), onMirror: mirrorObjects,
     arrayReason: arrayReason(selections), arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
@@ -2472,7 +2508,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? modelingToolSections(modelingContext, editSelection, modelingMaterials, assignSelectedFaceMaterial) : undefined
   const selectEverything = editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked)
   const clearSelection = editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked)
-  const clone = editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections))
+  const clone = editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!group.reason)
+  const openCloneOptions=(targets: readonly ModelSelection[]=selections)=>{
+    const targetGroup=copySelection(targets)
+    if (menuBlocked||manualRigPending||editSelection||targetGroup.reason) return
+    if(targets!==selections)selectMany(targets,'replace')
+    if(workspace!=='modeling')openPanel('modeling','viewport')
+    objectToolsSession.open('clone',targetGroup.ids.length)
+    openModelingPanel(MODELING_OBJECT_TOOL_PANEL)
+  }
+  const cloneOptions={...editorMenuAction('Clone options…',()=>openCloneOptions(),menuBlocked||!!editSelection||!!group.reason),shortcut:'⇧⌘D'}
   const array = editorMenuAction('Array…', () => requestDuplication('array'), menuBlocked || !!editSelection || !!arrayReason(selections))
   const mirror = editorMenuAction('Mirror…', () => requestDuplication('mirror'), menuBlocked || !!editSelection || !!mirrorReason(selections))
   /** Restore a completed output as editable settings in a single scene edit.
@@ -2501,7 +2546,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   const releaseRender = renderScope && activeSceneCamera(data) && primary?.exportGlb && !measurementBlocked && !menuBlocked
   const toolbarActions: ModelToolbarActions = {
-    selectAll: selectEverything, clear: clearSelection, clone, array, mirror,
+    selectAll: selectEverything, clear: clearSelection, clone:cloneOptions, array, mirror,
     undo: { onSelect: draft.undo, disabled: menuBlocked || !draft.canUndo },
     redo: { onSelect: draft.redo, disabled: menuBlocked || !draft.canRedo },
     isolate: { onSelect: () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds)),
@@ -2527,7 +2572,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const meshSelectionCommands = meshSections.find(section => section.label === 'Selection')?.items
     .filter(item => item.id !== 'select-all' && item.id !== 'clear-selection') ?? []
   const editSections = [{ label: 'Selection', items: [
-    selectEverything, clearSelection,
+    selectEverything, clearSelection, clone, cloneOptions,
     ...meshSelectionCommands.map(item => ({ ...item, disabled: menuBlocked || item.disabled })),
     editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !!selectedSceneTargetKey || !selections.length),
   ] }, ...meshSections.filter(section => section.label === 'Geometry').map(section => ({
@@ -2536,7 +2581,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   // The modeling viewport already owns these commands under Tools. Other
   // workspaces route to the same operations by opening the modeling pane.
   const duplicationTools = !editSelection ? [
-    clone, editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!referenceCloneReason(selections)),
+    editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!referenceCloneReason(selections)),
     editorMenuAction('Line Clone…', () => requestDuplication('line'), menuBlocked || !!arrayReason(selections)), array, mirror,
   ] : []
   const toolboxSections = duplicationTools.length ? [...editSections, { label: 'Duplication', items: duplicationTools }] : editSections
@@ -2545,7 +2590,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     onDefaultsChange: updateViewportDefaults, onMeasurementChange: changeMeasurement,
     disabled: viewportSourceDisabled, sceneGridDisabled: measurementBlocked || menuBlocked, creationOwner,
   }
-  const objectToolPanel = activeObjectTool && (activeObjectTool === 'mirror'
+  const objectToolPanel = activeObjectTool==='clone'?
+    <ModelClonePanel continuous={continuous} setContinuous={setContinuous} settings={copySettings} update={setCopySteps} capacity={group.capacity} imported={group.kind==='instance'}
+      width={group.ids.length} reference={allowReference} reason={menuBlocked?'Finish the current edit first.':group.reason}
+      onApply={()=>duplicateObjects(selections,copySettings.cloneMode,true)} onClose={closeObjectTools}/> : activeObjectTool && (activeObjectTool === 'mirror'
     ? <ModelObjectMirrorTool data={duplicationData} objectIds={modelingContext?.arrayObjectIds ?? []}
         settings={objectToolsSession.mirrorSettings} setSettings={objectToolsSession.setMirrorSettings}
         onClose={closeObjectTools} onApply={mirrorObjects} onPreview={objectToolsSession.setMirrorPreview} />
@@ -2747,7 +2795,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           setWorkspace('modeling')
         }}
         onCreationActive={active => setCreationOwner(current => active ? index : current === index ? undefined : current)}
-        onCreated={target => { selectCreatedObjects([target.nodeId]); setWorkspace('modeling') }}
+        onCreated={target => {
+          if(target.nodeId===MODEL_INSTANCE_NODE_ID){
+            select(target)
+            if(isolatedKeys)setIsolatedKeys(keys=>[...(keys??[]),modelSelectionKey(target)])
+          }else selectCreatedObjects([target.nodeId])
+          setWorkspace('modeling')
+        }}
         onAddModel={assetId => {
           if (!primary?.inventory) throw new Error('3D scene is still preparing.')
           const resource = lookup(assetId)
@@ -2976,6 +3030,19 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ] }]}
     editSections={editSections}
     onShortcut={event => {
+      if(!event.defaultPrevented && (event.metaKey||event.ctrlKey) && !(event.altKey&&event.shiftKey) && (event.key.toLowerCase()==='d'||event.code==='KeyD') &&
+         workspace==='modeling' && !editSelection && !(event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable="true"],[role="dialog"],dialog')){
+        event.preventDefault();event.stopPropagation()
+        // Auto-repeat is opt-in, tied to this dock, and never driven by
+        // a timer that can outlive focus, a key release or a closed scene.
+        const now=performance.now()
+        if(menuBlocked||event.repeat&&(!continuous||activeObjectTool!=='clone'||event.shiftKey||now-lastCopyTime.current<350))return
+        lastCopyTime.current=now
+        if(event.altKey&&copySteps.count>group.capacity)return
+        if(event.shiftKey) openCloneOptions()
+        else duplicateObjects(selections,undefined,event.altKey)
+        return
+      }
       if (event.defaultPrevented || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       if ((event.target as HTMLElement).closest?.('input, textarea, select:not([data-model-workspace-chooser]), [contenteditable="true"], [role="dialog"]')) return
       const next = modelWorkspaceForShortcut(event.key)
@@ -3069,7 +3136,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onArray: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('array')),
         onMirror: contextMenu.actions?.openMirror, mirrorReason: mirrorReason(contextSelections),
         onLineClone: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('line')),
-        duplicateReason: duplicateReason(contextSelections), onDuplicate: () => duplicateObjects(contextSelections),
+        duplicateReason: copySelection(contextSelections).reason, onDuplicate: () => duplicateObjects(contextSelections), onCloneOptions:()=>openCloneOptions(contextSelections),
         onReferenceClone: () => duplicateObjects(contextSelections, 'reference'),
         referenceCloneReason: referenceCloneReason(contextSelections),
         deleteReason: primitiveReferenceRemovalReason(data.modeling?.objects ?? [], new Set(contextTargets.primitiveIds)),

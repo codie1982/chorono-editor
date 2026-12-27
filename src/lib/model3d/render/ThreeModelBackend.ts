@@ -93,11 +93,11 @@ export class ThreeModelBackend {
           configure(data, 1, 1, lookup)
           return world.lookAtPoint(sources, axis)
         },
-        jointSockets: (data, links, lookup) => {
+        jointSockets: (data, links, lookup,timeMs) => {
           configure(data, 1, 1, lookup)
-          return links.map(link => world.jointWorld(link))
+          return links.map(link => world.jointWorld(link,timeMs))
         },
-        projectJoint:(data,link,w,h,lookup)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h)},
+        projectJoint:(data,link,w,h,lookup,timeMs)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h,timeMs)},
         projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
         pickUvFace: (data, target, x, y, w, h, view, lookup) => {

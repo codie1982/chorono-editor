@@ -65,7 +65,7 @@ it('follows the saved axis and target across retarget, Undo and Redo without dis
   const { tree, edit, data } = mount()
   const alternate = { ...target, nodeId: 'other' }
   const initial = addSceneObject(data, { id: 'other', name: 'Other', kind: 'point', position: { x: 1, y: 0, z: 0 } })
-  const props = tree.root.findByType(ModelLookAtPanel).props
+  const props = tree.root.findByType(ModelLookAtPanel).props as React.ComponentProps<typeof ModelLookAtPanel>
   const restore = (model: typeof initial) => act(() => tree.update(<ModelLookAtPanel {...props} data={model} sampled={model} />))
   const controls = () => tree.root.findAllByType(SelectControl)
   const submit = () => act(() => tree.root.findAllByType('button').find(b => b.children.includes('Update Look At'))!.props.onClick())

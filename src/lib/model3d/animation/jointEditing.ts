@@ -60,7 +60,8 @@ export function editJoint(scene: ChronoScene, edit: JointEdit, lookup: ModelReso
     if (
       !inventory ||
       inventory.revision !== edit.link.assetRevision ||
-      !inventory.nodes.some((n) => n.id === edit.link.jointId && n.kind === 'Bone')
+      !inventory.nodes.some((n) => n.id === edit.link.jointId && n.kind === 'Bone') ||
+      (edit.link.handoff && !inventory.nodes.some(n=>n.id===edit.link.handoff?.jointId && n.kind==='Bone'))
     )
       throw Error('Rebind the missing or changed 3D joint.')
     const { x, y } = layer.transform

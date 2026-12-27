@@ -942,3 +942,35 @@ in QuickJS. The result contains `storedInstances`, `activeInstances` and
 Medium and Studio evaluate up to 8, 24 and 48 respectively. Above the
 active limit, preserve the project and switch profiles before rendering.
 Other GLB, texture and memory limits still apply.
+
+### Repeated model copies and imported weights
+
+After a fresh scene read, use `duplicate_model3d_objects` or
+`scene.model.duplicate({layerId:"actor",sourceKind:"instance",objectIds:["primary"],count:3,offset:{x:0.5,y:0,z:0},rotation:{x:0,y:15,z:0},scaleFactor:1})`.
+The owner is a layer or project 3D scene. First verify the source instance
+exists in its content. The count excludes originals and is per distinct ID.
+Offsets are local metres, rotations are XYZ degrees and scale compounds.
+Read the scene after committing to get new IDs. Continue from the last group.
+The active host capacity can be smaller than the schema limit. Use
+`sourceKind:"native"` for mesh/shape IDs. Only native meshes can use
+`cloneMode:"reference"`. No asset file is rewritten. The corresponding
+Desktop panel is **Modeling → Object Tools → Clone options…**.
+
+`get_model3d_character` and `scene.model.character` report weightedMeshes
+and edited skinWeights. An empty edited table means original GLB weights.
+Pass ownerId, instanceId and the exact assetRevision to
+`edit_model3d_character` or `scene.model.editCharacter` with an edit such as
+`{kind:"set_weights",nodeId:"n0",meshId:"g0",first:0,last:4,boneId:"n3",weight:0.25,lockedBoneIds:["n2"]}`.
+Use only actual joint IDs for that mesh. first and last are inclusive,
+zero-based glTF indices. At most 4096 vertices per instance may be overridden.
+`{kind:"reset_weights",nodeId:"n0",meshId:"g0",first:0,last:4}`
+restores the source range. Both operations are single edits.
+
+A saved IK contact can include engageMs for an onset ramp in clip
+milliseconds. Together with releaseMs it must fit within the contact.
+An attach edit may include
+`handoff:{jointId:"n2",socket:{x:0,y:0,z:0},startMs:1000,endMs:1500,lift:0.1}`.
+Use a bone on the same revision and instance, socket coordinates local to
+that bone, composition time in ms and lift in world metres along +Y.
+The camera projects the same flight used by pinned light capture. Screen
+offsets cannot drive a 3D emitter. Bake XY only when explicitly requested.

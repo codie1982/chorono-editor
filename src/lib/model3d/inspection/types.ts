@@ -130,9 +130,9 @@ export interface ModelInspector {
   /** Borrow the evaluated model resources for one synchronous pose. Results
    * are detached world metres in binding order, independent of camera clipping. */
   jointSockets?(data: Model3DData, links: readonly import('../animation/jointLink').JointLink[],
-    resources?: ModelResourceLookup): readonly { position: ModelVector; visible: boolean }[]
+    resources?: ModelResourceLookup,timeMs?:number): readonly { position: ModelVector; visible: boolean }[]
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
-  projectJoint?(data:Model3DData,link:import('../animation/jointLink').JointLink,width:number,height:number,resources?:ModelResourceLookup):{x:number;y:number;visible:boolean}
+  projectJoint?(data:Model3DData,link:import('../animation/jointLink').JointLink,width:number,height:number,resources?:ModelResourceLookup,timeMs?:number):{x:number;y:number;visible:boolean}
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
   pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,

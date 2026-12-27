@@ -1414,3 +1414,73 @@ hareketli kaynak, spot, alanın iki yüzü, HDR ve alfa adımı ile kontur
 kararlılığını sınar. Bu sürümün Toon ve render geliştirme kapsamı burada
 kapanır. Uzun UHD, 288 koşu, bağımsız üretim kabulü, Hub ve paketleme
 bu ölçümlerden çıkarılamaz.
+
+## v0.6.4 A1–A5 · İki karakter ve canlı kamera kabulü
+
+```sh
+node scripts/qa/v064-ada/check-close.mjs artifacts/QA64-Close
+python3 scripts/qa/v064-ada/check-closures.py artifacts/QA64-Close/dialogue.json
+```
+
+Her iki komut mevcut çalışma kopyalarını okur. İlki tarayıcıda gerçek
+GLB, ModelPose, canlı eklem bağlantısı ve Editor raster yolunu kullanır.
+Pip/Pip-Board, Foot/Ada-Stone ve Shots/P69-71/P69-71 projeleri
+artifacts/QA64-Depth altında olmalıdır. Özgün dosyalara yazılmaz.
+İkinci komut aynı dizindeki P44 ve P94 projelerini ve
+artifacts/QA64-Final/Dialogue içindeki mevcut iki ses dosyasını kullanır.
+FFmpeg ve NumPy gerekir. Sentez hizmeti çağrılmaz.
+
+- **A1** · 20.616 köşeli primitive için iki bağımsız kopya hazırlandı.
+  İkincisinde iki satır 0,25 olarak değiştirildi. Gerçek poz tamponunda
+  okundu. İlk kaynakta skinWeights oluşmadı. Kopyalar bu denemeye özeldir.
+- **A2** · Pip'in iki göz, iki kaş, iki yanak ve ağız kanalları sırayla
+  hareket edip nötre döndü. Sağ ve sol ağız köşesindeki alanlar 20'şer
+  köşeyi kapsadı. Yeniden bağlanan alan önceki 0,8 değeriyle açıldı.
+  Çene açısı kapısı ayrıca helpers.test.ts içindeki milimetre deneyiyle
+  sınanır. P44 ve P94 için kapalı dudak anahtarları yakınında 24 kHz sesin
+  533–5300 Hz bandı 30 ms Hann penceresiyle her 5 ms ölçülür. ±1 kare
+  aralığındaki en düşük değer yakınındaki ±3 karelik yüzde 90 değerine
+  göre en az 6 dB düşük olmalıdır. Beş aralıkta en büyük uzaklık 0,60
+  karedir. Bu yöntem bir ses tutarlılığı denetimidir. Fonem türünü
+  bağımsız olarak belirlemez.
+- **A3** · Replant.chorono.json iki yüklenme, 200 ms bırakma,
+  300 ms serbest geçiş ve 200 ms yeniden yüklenme içerir. Hareketli taş
+  üzerindeki 49 örnekte tam basışta en büyük bilek hedef hatası
+  6,47 × 10⁻¹¹ m, geri aramadaki fark 0 m. Bu ölçü bilek içindir.
+- **A4** · Creek.chorono.json birinci kameradan ikinciye 96. karede geçer.
+  n44 işaret parmağı, iki bağlantılı IK, özgün gövde ve el klibi, iki
+  gülümseme kanalı ve başın üstünde 289 köşelik elle anahtarlanmış
+  esinti alanı birlikte örneklenir. Yeni saç simülatörü yoktur.
+  72–120 arasında uçuş n2 üzerindeki kalibre edilmiş burun ofsetine
+  yönelir. 192 kare ve altı geri arama örneğinde karşılaştırılan konumlar
+  aynı çıktı. Işık bağı her kare için yakalama API'sinde örneklenir,
+  kaydedilen sahnede otomatik ışık bağı oluşmaz. 72, 96 ve 120 PNG
+  dosyaları editörün 2D kompozisyonundandır.
+- **A5** · modelRigAuthoring.test.ts ayrık test belgesinde QuickJS üzerinden
+  iki kopya üreterek geri alır, aynı kimliklerle tekrar yapar ve MCP ile
+  son kopyanın ağırlıklarını sıfırlar. Kullanıcının açık projesini değiştirmez.
+  Desktop testleri, kaynak derlemesi ve uyumluluk kontrolleri ayrıdır.
+
+### Masaüstü kopyalama senaryosu
+
+27 Aralık 2026 tarihinde derlenen kaynak, izole Electron test profili ve
+deponun Render'sız test köprüsüyle denendi. MCP bağlantısı editörün kendi
+penceresinden açıldı. Pip-Board projesi yüklenip character sahibi üzerinde
+iki kopya ve 1,5 m X adımı uygulandı. Kaydedilen Pip-Copies.chorono.json
+tek GLB, üç model, model başına beş helper, toplam 24 Wire bağlantısı ve
+12 iz içeriyor. Undo tek modeli geri getirdi. Redo kimlikleri korudu.
+
+3D çalışma alanında Model seçildi. ⌘⇧D ile açılan panele iki ek kopya ve
+1,5 m adım girildi. İkinci Create copies komutu Model Copy 4'e kadar
+ilerledi. ⌘D ve ⌘Z tek adımı ekleyip kaldırdı. Tekrar seçeneği açıldıktan
+sonra basılı tuş olayı Model Copy 6'ya kadar ilerledi. Apply & return
+sonrasında 3D sahnesi yeniden açıldığında son model bulundu.
+Yerel kanıtlar artifacts/QA64-Close altındaki Clone.png, Pip.png,
+desktop.json ve Pip-Copies.chorono.json dosyalarıdır.
+Sürüm etiketi mevcut paket bilgisinden gelir. Bu çalışma etiket üretmez.
+
+Yerel son kontrolde 1.113 Vitest dosyasında 8.105 test geçti, 6 test
+atlandı. Desktop grubunda 274 test geçti, 8 test atlandı. MCP derlemesi,
+üretim derlemesi ve kardeş depolarla uyumluluk tablosu denetimi geçti.
+Derleme mevcut import.meta ve Browserslist uyarılarını verdi.
+Canlı Hub deneyi ve paketleme bu kayda dahil değildir.

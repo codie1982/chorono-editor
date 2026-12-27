@@ -204,6 +204,30 @@ describe('authored 3D IK through the editor bridge', () => {
 })
 
 describe('character tools with a decoded skinned asset', () => {
+  it('roundtrips a batch through QuickJS and edits only its last model via MCP',async()=>{
+    const editor=rigEditor(facialModelBytes())
+    try{
+      const {assetRevision,weightedMeshes}=await editor.call('get_model3d_character',primary)
+      const {nodeId,meshId,joints}=weightedMeshes[0]
+      const change={kind:'set_weights',nodeId,meshId,first:0,last:0,boneId:joints[2],weight:.25}
+      await editor.call('edit_model3d_character',{...primary,assetRevision,edit:change})
+      const models=()=>editor.host.editor.getScene().layers[0].model3d!.content!.instances
+      const before=structuredClone(models())
+      const batch={layerId:'box',sourceKind:'instance',objectIds:['primary'],count:2,offset:{x:.4,y:0,z:0}}
+      await editor.call('run_script',{code:'scene.model.duplicate('+JSON.stringify(batch)+')'})
+      const ids=Object.keys(models())
+      expect(ids.map(id=>models()[id].position.x)).toEqual([0,.4,.8])
+      await editor.call('undo')
+      expect(models()).toEqual(before)
+      await editor.call('redo')
+      expect(Object.keys(models())).toEqual(ids)
+      const reset={kind:'reset_weights',nodeId,meshId,first:0,last:0}
+      await editor.call('edit_model3d_character',{...primary,instanceId:ids[2],assetRevision,edit:reset})
+      expect(models()[ids[2]].skinWeights).toBeUndefined()
+      expect(models().primary).toEqual(before.primary)
+      expect(models()[ids[1]].skinWeights).toEqual(before.primary.skinWeights)
+    }finally{await editor.close()}
+  })
   it('validates bindings, captures only the face and samples keys without changing body motion', async () => {
     const editor = rigEditor()
     try {

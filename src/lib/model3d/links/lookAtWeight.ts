@@ -15,6 +15,19 @@ export function lookAtWeightPath({ instanceId, nodeId }: ModelSelection): string
   return root + owner + '.' + (nodeId === MODEL_INSTANCE_NODE_ID ? 'pivot' : nodeId) + '.weight'
 }
 
+/** Remap copied rotation drivers, never a link targeting a copied object.
+ * The kind disambiguates reused source-local IDs. */
+export function copiedLookAtWeight(path:string,kind:'native'|'instance',ids:Readonly<Record<string,string>>){
+  if(!path.startsWith(root))return path
+  const [owner,node,leaf]=path.slice(root.length).split('.')
+  if(leaf!=='weight')return path
+  if(kind==='native'&&(owner==='primitive'||owner==='shape')&&Object.hasOwn(ids,node))
+    return root+owner+'.'+ids[node]+'.weight'
+  if(kind==='instance'&&owner.startsWith('instance_')&&Object.hasOwn(ids,owner.slice(9)))
+    return root+'instance_'+ids[owner.slice(9)]+'.'+node+'.weight'
+  return path
+}
+
 /** Each existing link owns exactly one animatable normalized influence. */
 export function lookAtWeightPaths(data?: Model3DData): string[] {
   return data?.lookAt?.links.map(link => lookAtWeightPath(link.source)) ?? []

@@ -17,7 +17,7 @@ import { isModelRingLoopModifier } from '@/lib/model3d/modeling/poly/meshToolSho
 import { nextModelGridMode } from '@/lib/model3d/measurement/gridSpacing'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { prepareModelObjectCopy } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
+import { prepareModelObjectCopy,prepareInstanceCopy } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { acceptTextureDrag, droppedTexture } from '@/components/panels/assets/textureAssetDrag'
 import type { Asset } from '@/lib/asset/types'
 import type { ModelTextureAssignment } from '@/lib/model3d/texture/modelTextureSets'
@@ -210,7 +210,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [gridCursor, setGridCursor] = useState<{ x: number; y: number }>()
   const previousSnap = useRef(snapSettings)
   const { tool: activeObjectTool, line, close: closeObjectTool, arrayPreview, mirrorPreview } = objectToolsSession
-  const arrayTool = activeObjectTool && activeObjectTool !== 'mirror' ? activeObjectTool : undefined
+  const arrayTool = activeObjectTool && activeObjectTool !== 'clone' && activeObjectTool !== 'mirror' ? activeObjectTool : undefined
   const mirrorOpen = activeObjectTool === 'mirror'
   const duplicationData = model.editor.getCommittedScene().layers[0].model3d!
   const displayedFrame = safeFrame ? 'output' : frameShape
@@ -557,6 +557,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const objectTools: MenuActionItem[] = modelingContext ? [
     { ...editorMenuAction('Clone', () => modelingContext.onDuplicate?.(), sourceDisabled || !!editSelection || !!modelingContext.duplicateReason),
       shortcut: '⌘D', disabledReason: modelingContext.duplicateReason },
+    { ...editorMenuAction('Clone options…', () => modelingContext.onCloneOptions?.(), sourceDisabled || !!editSelection || !!modelingContext.duplicateReason),
+      shortcut: '⇧⌘D', disabledReason: modelingContext.duplicateReason },
     { ...editorMenuAction('Reference Clone', () => modelingContext.onReferenceClone?.(), sourceDisabled || !!editSelection || !!modelingContext.referenceCloneReason),
       disabledReason: modelingContext.referenceCloneReason },
     { ...editorMenuAction('Line Clone…', () => openArray('line'), sourceDisabled || !!editSelection || !!modelingContext.arrayReason),
@@ -807,19 +809,26 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       const direction = projected.sourceAxes?.[axis]
       const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit, direction)
       const copyMode = event.button === 0 && event.shiftKey && !zHeld.current && !editSelection && transformTool === 'move'
-        && modelingContext && (selection.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection.instanceId === SHAPE_SELECTION_INSTANCE)
+        && modelingContext && uniformScale
         ? event.metaKey ? 'reference' : 'copy' : undefined
       if (copyMode && modelingContext) {
         const reason = copyMode === 'reference' ? modelingContext.referenceCloneReason : modelingContext.duplicateReason
         if (reason) { event.preventDefault(); event.stopPropagation(); setError(reason); return }
         const basis = model.editor.getCommittedScene()
-        const copy = prepareModelObjectCopy(basis, basis.layers[0].id, [selection.nodeId], copyMode)
+        const copy = assembly ? prepareInstanceCopy(basis,basis.layers[0].id,selection.instanceId,transformInventory)
+          : prepareModelObjectCopy(basis, basis.layers[0].id, [selection.nodeId], copyMode)
+        let step:ReturnType<typeof modelGizmoOffset>
         beginEdit(event, {
           prepare(dx, dy) {
             const offset = resolve(gizmoAxisDelta('move', axis, projected, dx, dy))
-            return Math.abs(offset) > 1e-9 ? copy.command(modelGizmoOffset({ [axis]: offset }, projected.sourceAxes)) : undefined
+            step=modelGizmoOffset({ [axis]: offset }, projected.sourceAxes)
+            return Math.abs(offset) > 1e-9 ? copy.command(step) : undefined
           },
-          onCommit: () => onCreated({ instanceId: selection.instanceId, nodeId: copy.result.createdObjectIds[0] }),
+          onCommit: () => {
+            const id=copy.result.createdObjectIds[0]
+            modelingContext.onCopyDrag?.(step,copyMode)
+            onCreated(assembly ? {instanceId:id,nodeId:MODEL_INSTANCE_NODE_ID} : {instanceId:selection.instanceId,nodeId:id})
+          },
         }, () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo-copy')
         if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
         return
@@ -1093,9 +1102,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         }
         if (e.key === 'Escape' && emitterEditor?.pick) { e.preventDefault(); e.stopPropagation(); emitterEditor.choose(); return }
         if (e.key === 'Escape' && uvSelection?.picking) { e.preventDefault(); uvSelection.onPick([], 'replace'); return }
-        if (e.key === 'Escape' && (arrayTool || mirrorOpen)) {
+        if (e.key === 'Escape' && (arrayTool || mirrorOpen || activeObjectTool==='clone')) {
           e.preventDefault()
           if (line.armed) line.cancel()
+          else if (activeObjectTool==='clone') closeObjectTool()
           else if (arrayTool) closeArray()
           else closeMirror()
           return
@@ -1121,9 +1131,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             return
           }
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && modelingContext) {
+        if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase()==='d'||e.code==='KeyD') && modelingContext && !(e.shiftKey&&e.altKey)) {
           e.preventDefault(); e.stopPropagation()
-          if (!editSelection && !sourceDisabled && !modelingContext.duplicateReason) modelingContext.onDuplicate?.()
+          if (!e.repeat && !editSelection && !sourceDisabled && !modelingContext.duplicateReason) {
+            if(e.shiftKey)modelingContext.onCloneOptions?.()
+            else if(e.altKey)modelingContext.onRepeatBatch?.()
+            else modelingContext.onDuplicate?.()
+          }
           return
         }
         if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a' && modelingContext) {

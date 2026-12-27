@@ -1,3 +1,4 @@
+import {sampleJointFlight} from '../animation/jointFlight'
 import { applyModelLookAt } from '../links/applyModelLookAt'
 import { IMPORTED_LOOP_PLANAR_DEVIATION } from '../modeling/organic/importedSkinSource'
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
@@ -240,7 +241,11 @@ export class ModelComposition {
   /** Resolve a socket in the configured pose, before camera projection. The
    * detached world position includes scene placement, instance and bone scale.
    * Stale bindings fail even if a replacement happens to reuse the node ID. */
-  jointWorld(link:import('../animation/jointLink').JointLink){
+  jointWorld(link:import('../animation/jointLink').JointLink,timeMs=0){
+    return sampleJointFlight(link,timeMs,target=>this.readSocket(target))
+  }
+  /** Resolve one already posed endpoint without retaining any Three objects. */
+  private readSocket(link:import('../animation/jointLink').JointLink){
     const entry=this.poses.get(link.instanceId)
     const node=entry?.pose.getNode(link.jointId)
     if(!entry||entry.source.inventory.revision!==link.assetRevision||node?.type!=='Bone')
@@ -251,8 +256,8 @@ export class ModelComposition {
   }
   /** Project the same socket as a 3D attachment into y-down box pixels.
    * Camera clipping affects the projected artwork only. */
-  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
-    const socket=this.jointWorld(link)
+  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number,timeMs=0){
+    const socket=this.jointWorld(link,timeMs)
     const point=new Vector3().copy(socket.position).project(this.camera)
     const visible=socket.visible&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
     return {x:(point.x+1)*width/2,y:(1-point.y)*height/2,visible}

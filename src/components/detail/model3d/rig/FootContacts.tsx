@@ -95,11 +95,12 @@ export function FootContacts({
               Keep foot orientation
             </label>
           )}
-          {(['startMs', 'endMs', 'releaseMs', 'weight', 'sole'] as const).map((k) => (
+          {(['startMs', 'endMs', 'engageMs', 'releaseMs', 'weight', 'sole'] as const).map((k) => (
             <ModelNumber
               key={k}
               label={k.replace('Ms', '')}
-              value={input[k]}
+              value={input[k] ?? 0}
+              resetValue={k==='engageMs'||k==='releaseMs'?0:undefined}
               min={0}
               step={k.endsWith('Ms') ? 1 : 0.01}
               max={k === 'weight' ? 1 : k === 'sole' ? 10 : 86400000}

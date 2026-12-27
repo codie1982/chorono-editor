@@ -1,3 +1,5 @@
+import {sampleJointFlight} from './jointFlight'
+import type {JointLink} from './jointLink'
 import { it, expect } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
@@ -53,6 +55,31 @@ const attached = () =>
     },
     lookup
   )
+it('transfers finger to nose across a cut in world metres, then seeks back and bakes',()=>{
+  const live:ModelResourceLookup=()=>({
+    ...lookup('asset'),inventory:{revision,nodes:[{id:'n7',kind:'Bone'},{id:'n8',kind:'Bone'}]},
+    inspector:{projectJoint:(data:typeof box.model3d,l:JointLink,_w:number,_h:number,_r:unknown,t:number)=>{
+      const p=sampleJointFlight(l,t,j=>({position:{x:j.jointId==='n8'?30:0,y:0,z:0},visible:true}))
+      return {x:(data?.boxView?.kind==='scene-camera'&&data.boxView.cameraId==='close'?20:50)+p.position.x,
+        y:25-p.position.y*100,visible:p.visible}
+    }}
+  }) as unknown as ReturnType<ModelResourceLookup>
+  const source=attached(),base=source.layers[2].modelJoint!
+  const handoff={jointId:'n8',socket:base.socket,startMs:1500,endMs:2500,lift:.12}
+  const edit={kind:'attach' as const,layerId:follower.id,link:{...base,handoff}}
+  const linked=editJoint(source,edit,live)
+  for(const [t,x,y] of [[2500,83,34],[1500,43,34],[2000,73,22],[1500,43,34]]){
+    const frame=prepareRenderFrame(linked,t)
+    const p=projectJointLinks(frame.scene,t,frame.overrides,live,true).scene.layers[2]
+    expect(p.transform.x).toBeCloseTo(x)
+    expect(p.transform.y).toBeCloseTo(y)
+  }
+  const baked=editJoint(linked,{kind:'bake_link',layerId:follower.id,timelineId:linked.timelines[0].id,fps:24},live)
+  expect(baked.layers[2].modelJoint).toBeUndefined()
+  expect(()=>editJoint(source,{...edit,link:{...base,handoff:{...handoff,jointId:'n404'}}},live)).toThrow()
+  expect(()=>assertJointLink({...base,handoff:{...handoff,endMs:100}})).toThrow()
+})
+
 it('resolves live cameras at 44 and 160 independent of seeks and the local box start', () => {
   const plan = boxShotPlan(box.model3d!, clock)
   expect(plan.items.map((s) => s.frameCount)).toEqual([44, 116, 32])

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { editImportedWeights,weightedMeshes } from '../modeling/organic/importedWeights'
+import { prepareInstanceDrag,repeatCopies,defaultCopySteps } from '../modeling/object-tools/repeatCopies'
 import { withModelWire } from '../wiring/modelWireSource'
 import { bindHelper } from '../face/helpers/source'
 import { HELPER_CHARACTER_DECODER, CHARACTER_DECODER } from './bakedCharacter'
@@ -52,6 +54,62 @@ async function characterFixture() {
     return { model, inventory }
   } finally { lease.release() }
 }
+
+it('repeats editable imported poses and face clips without changing shared GLB bytes or original IDs',async()=>{
+  const {model}=await characterFixture()
+  const steps={...defaultCopySteps,offset:{x:2.5,y:0,z:0},count:3}
+  const before=JSON.stringify(model)
+  const drag=prepareInstanceDrag(model,[],'model','primary')
+  const first=drag.place(steps.offset),second=drag.place({...steps.offset,x:5})
+  const uid=drag.result.createdObjectIds[0]
+  expect(first.data.content!.instances[uid].position.x).toBe(2.5)
+  expect(second.data.content!.instances[uid].position.x).toBe(5)
+  expect(second.data.animation!.clips[0].tracks[1].keyframes[0].id).toBe(first.data.animation!.clips[0].tracks[1].keyframes[0].id)
+  const copy=repeatCopies(model,[],'model','instance',['primary'],steps)
+  validateModel(copy.data)
+  const instances=copy.data.content!.instances
+  expect(copy.createdObjectIds.map(id=>instances[id].position.x)).toEqual([2.5,5,7.5])
+  expect(instances[copy.last[0]].rig).not.toBe(instances.primary.rig)
+  expect(instances[copy.last[0]].face).not.toBe(instances.primary.face)
+  expect(instances[copy.last[0]].assetId).toBe(instances.primary.assetId)
+  const tracks=copy.data.animation!.clips[0].tracks
+  expect(new Set(tracks.flatMap(t=>t.keyframes.map(k=>k.id))).size).toBe(8)
+  expect(tracks[3].target).toContain(copy.last[0])
+  expect(()=>repeatCopies(model,[],'model','instance',['primary'],{...steps,cloneMode:'reference'})).toThrow()
+  expect(JSON.stringify(model)).toEqual(before)
+})
+
+it('overrides actual GLB joint streams only on the selected copy, checks locks, reopens and resets',async()=>{
+  const {model,inventory}=await characterFixture()
+  const {data,last:[id]}=repeatCopies(model,[],'model','instance',['primary'],defaultCopySteps)
+  const {nodeId,meshId,joints}=weightedMeshes(inventory)[0]
+  const range={nodeId,meshId,first:0,last:1}
+  const change={...range,kind:'set_weights' as const,boneId:joints[2],weight:.25}
+  const edited=editImportedWeights(data,id,inventory,change)
+  const locked={...change,boneId:joints[3],lockedBoneIds:[joints[2]]}
+  expect(()=>editImportedWeights(edited,id,inventory,{...locked,weight:.9})).toThrow(/Locked/)
+  const saved=editImportedWeights(edited,id,inventory,{...locked,weight:.375})
+  const reopened=JSON.parse(JSON.stringify(saved)) as typeof saved
+  validateModel(reopened)
+  const copy=reopened.content!.instances[id]
+  expect(copy.skinWeights?.[nodeId+'.'+meshId][0].map(w=>w.weight)).toEqual([.375,.25,.375])
+  expect(reopened.content!.instances.primary.skinWeights).toBeUndefined()
+  const gltf=await new GLTFLoader().parseAsync(bytes,'')
+  const source=prepareModelSource(gltf.scene,gltf.animations,gltf.parser,inventory.revision)
+  const pose=new ModelPose(source)
+  try{
+    const stream=()=>(pose.getNode(nodeId) as Mesh).geometry.getAttribute('skinWeight')
+    pose.sample(reopened.content!.instances.primary)
+    const original=stream()
+    pose.sample(copy)
+    expect(stream().getX(1)).toBeCloseTo(.375)
+    expect(stream().getY(0)).toBeCloseTo(.25)
+    expect(stream()).not.toBe(original)
+    const reset=editImportedWeights(reopened,id,inventory,{...range,kind:'reset_weights'})
+    pose.sample(reset.content!.instances[id])
+    expect(stream()).toBe(original)
+  }finally{pose.dispose();disposeModelTrees([source.root])}
+})
 
 describe('A6 Character Package', () => {
   it('opens real embedded bytes offline and samples the baked joint and morph without running the source rig again', async () => {

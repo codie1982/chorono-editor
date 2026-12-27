@@ -5,6 +5,8 @@ import type { JsonObject } from '../protocol'
 
 const id = { type: 'string', minLength: 1, maxLength: 128, description: 'Stable ID from the current document.' }
 const node = { ...id, pattern: '^n[0-9]+$', description: 'Revision-bound imported node ID.' }
+const vertex={type:'integer',minimum:0,description:'Zero-based source vertex, inclusive.'}
+const weightRange={nodeId:node,meshId:{...id,pattern:'^g[0-9]+$',description:'Primitive from weightedMeshes.'},first:vertex,last:vertex}
 const number = { type: 'number', description: 'Finite scalar.' }
 const unit = { ...number, minimum: 0, maximum: 1, description: 'Normalized weight in [0,1].' }
 const ms = { ...number, minimum: 0, maximum: 86400000, description: 'Time in milliseconds.' }
@@ -157,6 +159,9 @@ export const characterTools = [
             },
             []
           ),
+          op('set_weights',{...weightRange,boneId:node,weight:unit,lockedBoneIds:{type:'array',items:node,uniqueItems:true,description:'Preserve these influences exactly.'}},
+            [...Object.keys(weightRange),'boneId','weight']),
+          op('reset_weights',weightRange),
           op('face_board', {
             rows: { type:'array', maxItems:64, description:'Display order. Pair two distinct sliders for XY. Unlisted inputs follow.',
               items:{ type:'object', additionalProperties:false, required:['input'], properties:{
@@ -213,6 +218,9 @@ export const characterTools = [
             keepMotion: { type:'boolean', description:'Preserve XY motion at composition frames. Omit xyMode and keepTimeMs.' },
             xyMode: { enum: ['pin', 'offset'], description: 'Pin suspends prior XY animation (default). Offset adds the change from the original XY.' },
             socket: { ...xyz, description: 'Offset in glTF bone-local coordinates.' },
+            handoff:{type:'object',additionalProperties:false,description:'Transfer in composition time to another joint on the same model.',
+              properties:{jointId:node,socket:xyz,startMs:ms,endMs:ms,lift:{...number,minimum:-100,maximum:100,description:'Height in world metres along +Y.'}},
+              required:['jointId','socket','startMs','endMs','lift']},
           }, ['layerId', 'jointId', 'socket']),
           op('detach', { layerId: id, timeMs: ms }),
           op('clear_link', { layerId: id }),

@@ -38,6 +38,7 @@ export interface ModelContentInstance {
   materialBindings?: Record<string, Record<string, string>>
   /** UV edits belong to one node and its decoded mesh of this exact revision. */
   meshUvs?: Record<string, Record<string, ImportedUvSource>>
+  skinWeights?: import('../modeling/organic/importedWeights').ImportedWeights
   meshSkins?: import('../modeling/organic/importedSkinSource').ImportedSkinTable
   /** Per-primitive PBR UV requirements resolve to mesh-local channel IDs. */
   materialUvBindings?: Record<string, Record<string, MaterialUvBindings>>

@@ -68,7 +68,7 @@ export class ModelPoseMaterials {
    * before switching mesh references, so original imports stay immutable. */
   sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext,
     rest?: Pick<ModelUvFaceTarget, 'nodeId' | 'meshId'>, uvTexturePreview?: ModelUvTexturePreview): void {
-    if (instance?.meshSkins) assertImportedSkinInventory(instance, this.source.inventory)
+    if (instance?.meshSkins || instance?.skinWeights) assertImportedSkinInventory(instance, this.source.inventory)
     if (instance?.materialBindings) assertImportedMaterialBindings(instance, this.source.inventory)
     if (instance?.meshUvs || instance?.materialUvBindings) assertImportedUvInventory(instance, this.source.inventory)
     const next = new Map<Material, Map<string, MaterialCopy>>()
@@ -173,9 +173,10 @@ export class ModelPoseMaterials {
           }
         })
         const skin = binding && instance?.meshSkins?.[binding.ownerId]?.[binding.meshId]
+        const rows = binding && instance?.skinWeights?.[binding.ownerId+'.'+binding.meshId]
         const restMesh = rest && rest.nodeId === binding?.ownerId && rest.meshId === binding?.meshId
         return { mesh, material: wasArray ? resolved : resolved[0],
-          geometry: skin && !restMesh ? this.skins.resolve(mesh, geometry, renderGeometry, skin) : renderGeometry }
+          geometry: (skin || rows) && !restMesh ? this.skins.resolve(mesh, geometry, renderGeometry, skin, rows, descriptor?.skinJoints) : renderGeometry }
       })
       for (const sample of Array.from(prepared.values())) this.applyCopy(sample)
       for (const { mesh, material, geometry } of updates) { mesh.material = material; mesh.geometry = geometry }

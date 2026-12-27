@@ -6,6 +6,8 @@ export interface FootContact {
   mode: 'free' | 'plant' | 'slide'
   startMs: number
   endMs: number
+  /** Optional ramp from FK at a new contact. Missing keeps the hard onset. */
+  engageMs?: number
   releaseMs: number
   weight: number
   sole: number
@@ -45,9 +47,10 @@ export function assertFootContacts(items: readonly FootContact[], model?: Model3
       item.sole < 0 ||
       item.sole > 10 ||
       item.releaseMs < 0 ||
-      item.releaseMs > item.endMs - item.startMs
+      (item.engageMs !== undefined && (!Number.isFinite(item.engageMs) || item.engageMs < 0)) ||
+      (item.engageMs ?? 0) + item.releaseMs > item.endMs - item.startMs
     )
-      throw Error('Check contact IDs, anchors, range order and release time.')
+      throw Error('Check contact IDs, anchors, range order, engagement and release time.')
     if (
       item.propId !== undefined &&
       (typeof item.propId !== 'string' ||
@@ -68,7 +71,8 @@ export function contactCues(rows: readonly FootContact[], after = -1, through = 
     .map(({ id, startMs }) => ({ id, timeMs: startMs }))
 }
 
-/** Sample slide linearly in prop space. Free and gaps leave FK untouched. */
+/** Sample from absolute clip time with no history. Linear onset and release
+ * cannot overlap. Free and gaps leave FK untouched, slides stay prop-local. */
 export function sampleFootContact(rows: readonly FootContact[], timeMs: number) {
   const r = rows.find((r) => r.startMs <= timeMs && timeMs < r.endMs)
   if (!r || r.mode === 'free') return
@@ -82,6 +86,7 @@ export function sampleFootContact(rows: readonly FootContact[], timeMs: number) 
     x: axis('x'),
     y: axis('y') + r.sole,
     z: axis('z'),
-    weight: r.weight * (r.releaseMs ? Math.min(1, (r.endMs - timeMs) / r.releaseMs) : 1),
+    weight: r.weight * Math.min(1, r.engageMs ? (timeMs-r.startMs)/r.engageMs : 1,
+      r.releaseMs ? (r.endMs-timeMs)/r.releaseMs : 1),
   }
 }

@@ -452,3 +452,43 @@ require identity instance placement because isolation resets placement. Use
 `export_model3d_character` with write omitted for a bake and reopen check,
 then write a new file explicitly. The broker transport limits bytes to
 32 MiB. The native package workflow remains available for larger files.
+
+## v0.6.4 · Imported skin, contacts and socket transfer
+
+In **Rig → Skin**, select a skinned primitive, enter an inclusive source
+vertex range, lock existing influences, choose one joint and set its weight.
+Restore range removes the selected overrides, including locked rows.
+The inspector shows the first vertex's effective weights. The primitive
+ID and accessor indices are valid only for that GLB revision. No welding
+or automatic transfer between nearby seams occurs. This is a range edit,
+not an imported weight-paint brush. Native Skin painting is unchanged.
+
+The material inventory lends a reader for each descriptor through a weak
+map. `importedWeights.ts` records only changed source rows on the instance
+(maximum 4096 edited vertices, four positive influences each). It reuses
+`setNativeInfluence` and `scaleSkinInfluences`. For example a locked 0.25,
+a requested 0.375 and one free joint give 0.25, 0.375 and 0.375.
+An impossible lock budget fails the range as a unit. The admitted sum
+tolerance is 1e-6. `ModelImportedSkinGeometry` owns regenerated attributes
+and releases them with the pose. It copies rows to matching UV corners.
+The original glTF inverse binds, topology, joint order and morph deltas
+stay intact. This overlay does not require building a Loop FK topology.
+See 3D handbook §§14–15 pp. 58–65 and modifier handbook p. 22 M36/M37.
+The skin transform is still inverse(M(t)) J(t) inverse(J0) M0.
+
+Foot contacts use [startMs,endMs) in the local clip. Optional engageMs
+ramps linearly from FK. Release ramps back to FK. The two ramps must fit
+without overlap. Zero onset preserves old files. Each plant owns one cue.
+In **Follow 3D joint**, choose a landing joint on the same instance.
+The flight follows both sampled sockets in world metres. For normalized
+composition time t, u = t²(3−2t) and p = (1−u)A + uB + (0,4u(1−u)lift,0).
+Projection and parent inversion follow interpolation. Pinned point-light
+capture reads the same world position. Explicit capture bindings are
+required for 3D emitters. The 2D sprite alone does not create a light.
+
+All settings above are static source recipes under Undo, saved in portable
+scene JSON. They do not add FX, Wire, Timeline or state-machine parameters.
+Existing spatial channels, XY bake and current-frame raster remain available.
+Web Player rejects edited skins. No new runtime, SDK or editable GLB
+profile is advertised. A changed revision requires rebinding. See the
+QA scripts in scripts/qa/v064-ada and the distributed skill for MCP usage.

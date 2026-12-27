@@ -9,7 +9,7 @@ export const modelToolbarCommands = {
   move: ['Move', 'arrow'], rotate: ['Rotate', 'refresh'], scale: ['Scale', 'fit'],
   local: ['Local Axes', 'box'], scene: ['Scene Axes', 'grid'], view: ['View Axes', 'viewport'],
   snap: ['Snap', 'magnet'], snapAngle: ['Angle Snap', 'magnet'], snapScale: ['Scale Snap', 'magnet'],
-  frame: ['Frame Selection', 'fit'], clone: ['Clone', 'copy'], array: ['Array…', 'grid'], mirror: ['Mirror…', 'mirror'],
+  frame: ['Frame Selection', 'fit'], clone: ['Clone options…', 'copy'], array: ['Array…', 'grid'], mirror: ['Mirror…', 'mirror'],
   alignView: ['Use View for Output', 'film'], isolate: ['Isolate Selection', 'selectAll'],
   editMesh: ['Edit Mesh', 'edit'], material: ['Material Settings', 'layers'], renderSettings: ['Render Settings', 'settings'],
   render: ['Start Render', 'film'], renderQueue: ['Render Queue', 'image'],

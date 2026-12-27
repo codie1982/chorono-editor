@@ -44,6 +44,7 @@ export const MODEL_RIG_TOOLS = [
           type:'object',additionalProperties:false,required:['id','mode','startMs','endMs','releaseMs','weight','sole','anchor'],properties:{
             id:{type:'string',maxLength:128,minLength:1,description:'Stable cue ID.'},mode:{enum:['free','plant','slide'],description:'FK, fixed anchor or linear sliding.'},
             startMs:{type:'number',minimum:0,description:'First active local millisecond.'},endMs:{type:'number',minimum:0,description:'Exclusive local end.'},
+            engageMs:{type:'number',minimum:0,description:'Fade from FK at planting, ms. Both fades must fit the contact.'},
             releaseMs:{type:'number',minimum:0,description:'Tail fade to FK, milliseconds.'},weight:{type:'number',minimum:0,maximum:1,description:'Multiplier for IK influence.'},
             preserveOrientation:{type:'boolean',description:'Preserve the incoming FK foot orientation in world space as IK moves the ankle. Defaults to false.'},
             sole:{type:'number',minimum:0,maximum:10,description:'Sole height along target Y in metres.'},

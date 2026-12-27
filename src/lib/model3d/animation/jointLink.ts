@@ -11,6 +11,8 @@ export interface JointLink {
   assetRevision: string
   jointId: string
   socket: ModelVector
+  /** Fly to another joint of this instance using composition time. */
+  handoff?: { jointId:string; socket:ModelVector; startMs:number; endMs:number; lift:number }
   /** Pin suspends existing XY curves. Offset adds their delta from origin. */
   xyMode?: 'pin' | 'offset' | 'motion'
   /** Frozen socket projections in follower-parent pixels at the composition
@@ -33,6 +35,11 @@ export function assertJointLink(link: JointLink) {
     ![link.origin?.x, link.origin?.y, link.socket?.x, link.socket?.y, link.socket?.z].every(Number.isFinite)
   )
     throw Error('Invalid 3D joint link. Rebind the target.')
+  const h=link.handoff
+  if(h!==undefined&&(!h||typeof h.jointId!=='string'||!/^n\d+$/.test(h.jointId)||
+    ![h.socket?.x,h.socket?.y,h.socket?.z,h.startMs,h.endMs,h.lift].every(Number.isFinite)||
+    h.startMs<0||h.endMs<=h.startMs||h.endMs>86400000||Math.abs(h.lift)>100))
+    throw Error('Choose a valid landing joint, flight interval and height.')
   const ref = link.reference
   if (link.xyMode === 'motion') {
     if (!ref || !Number.isFinite(ref.fps) || ref.fps < 1 || ref.fps > 120 ||
@@ -88,11 +95,11 @@ export function jointPosition(
     throw Error('Use Live Preview or bake the link before replacing the 3D picture.')
   const project = lookup(data.assetId)?.inspector?.projectJoint
   if (!project) throw Error('Wait for the 3D joint resources or rebind the model.')
-  const point = project(data, link, box.size.width, box.size.height, lookup)
-  if (!point.visible || box.hidden) return { x: 0, y: 0, visible: false }
+  const point=project(data,link,box.size.width,box.size.height,lookup,timeMs)
+  if(!point.visible||box.hidden)return {x:0,y:0,visible:false}
+  const world=createEvaluatedWorldMatrixResolver(scene,timeMs,frame)
+  const absolute=world(box).applyToPoint(point)
   const parent = scene.layers.find((l) => l.id === layer.parentId)
-  const world = createEvaluatedWorldMatrixResolver(scene, timeMs, frame)
-  const absolute = world(box).applyToPoint(point)
   const p = parent ? world(parent).invert().applyToPoint(absolute) : absolute
   const t = layer.transform
   const origin = jointOrigin(link,timeMs)

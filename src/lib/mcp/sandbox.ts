@@ -131,6 +131,7 @@ const facade = `
       wires: request => call('scene.model.wires', request),
       editWire: request => call('scene.model.editWire', request),
       character: request => call('scene.model.character', request),
+      duplicate: request => call('scene.model.duplicate', request),
       editCharacter: request => call('scene.model.editCharacter', request),
       package: request => call('scene.model.package', request),
       stack: request => call('scene.model.stack', request),
