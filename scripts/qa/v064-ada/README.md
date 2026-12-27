@@ -760,3 +760,75 @@ Değişiklik yalnızca mevcut WebGL2 Linear v5 geometri geçişinden geçen
 Kaydedilen alan, işlem veya olay eklenmedi. Inspector, Timeline, FX,
 Wire Parameters, State Machine, MCP, SceneAPI ve Player sözleşmeleri
 aynı kalır. Kaydedilmiş sahnenin yeni v5 renderında bu hesap kullanılır.
+
+## C8 · Pelüş yüzeyi, Toon görünümü ve süre
+
+C7 denemesi filmin özel renk ve odak işlemlerini devre dışı bırakmıştı.
+C8'de iki kol da doğrulanmış orijinal sahnenin cel renk basamaklarını,
+göz ve ten gölgelendirmesini, hareketli ışığını, temas gölgelerini, tozunu
+ve odak efektini kullanır. Orijinal shader ışık birimlerine dönüş yalnızca
+bu test derlemesindedir. Göz kapağı türevi koşullu dallanmadan önce
+hesaplanır. Çift çizimden kaçınmak için filmin eski son kontrast çizgisi
+çıkarılır. Çizgileri WebGL2 Linear v5 üretir. Yarı saydam cam her iki
+kopyada da görünmez. Kaynak dosyalar değiştirilmez.
+
+### Yeniden üretim
+
+C7 bölümündeki bağımlılıkları ve film dizinini kullanın. Önceki
+geometri ve kontur kodu Render `788a2099` sürümünden, sonraki kod
+`7806137f` sürümünden gelir. Ayrı görünüm karşılaştırması için son
+komuta isteğe bağlı olarak önceki C7 çıktısının `After/frames` klasörünü
+ekleyin. Bu üçüncü kaynak ölçüme girmez.
+
+```sh
+QA=scripts/qa/v064-ada
+OUT=$(mktemp -d "$PWD/artifacts/ToonMotion.XXXXXX")
+(cd ../chorono-render && node scripts/check-geometry.mjs)
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" Before toon
+node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" After toon
+python3 "$QA/verify-contour-motion.py" "$OUT" "$OUT/metrics.json" --plush
+node "$QA/contour-detail.mjs" "$OUT" "$OUT" plush
+node "$QA/contour-videos.mjs" "$OUT" "$CIZGI/Ada-Cizgi.mp4" "$OUT"
+```
+
+İki kol için aynı 312 poz, 24 kare/sn, 1280 × 720, dört sabit faz,
+%5 derinlik ve 65° normal eşiği kullanıldı. Kontur öncesi RGBA özetleri
+312 pozda da aynı. Yıldız planındaki 41 PNG birebir eşleşti. Aynı hareket
+telafisi ve eşiklerle yedi konturlu planın ve beş ayrıntı penceresinin
+her birinde RMS, tek karelik kayıp ve belirme azaldı. 219–243 arasındaki
+25 kare için soldan ve yukarıdan piksel cinsinden yarı açık pencereler
+ayıcık [670,976) × [142,560), tavşan [195,659) × [115,610) ve ayıcığın
+alnı [700,893) × [213,309). Pencereler komşu yüzeyleri de kapsar.
+Alın ayıcık penceresinin içindedir. Sayılar toplanmamalı.
+
+| Bölge | Tek karelik kayıp | Tek karelik belirme | RMS azalması |
+| --- | ---: | ---: | ---: |
+| Film | 5.096 → 4.375 | 10.901 → 9.474 | %2,92 |
+| Ayıcık | 283 → 149 | 715 → 358 | %13,32 |
+| Ayıcığın alnı | 61 → 31 | 222 → 129 | %11,13 |
+| Tavşan | 238 → 134 | 335 → 241 | %8,14 |
+| Portre | 468 → 458 | 2.170 → 2.112 | %1,52 |
+| Abajur | 302 → 282 | 290 → 271 | %0,95 |
+
+26.734.165 geçerli piksel ve kare çifti üzerinde RMS 0,10076'dan
+0,09781'e indi. Filmin toplam kontur örtüsü %4,81 azaldı.
+
+Süreler Apple M2 üzerinde donanım WebGL2 ile tek tam koşuda ölçüldü.
+Ortanca kare süresi 220,25 ms'den 172,65 ms'ye (%21,61), pelüş planında
+229,50 ms'den 180,80 ms'ye (%21,22), tüm karelerin toplamı 77,59 sn'den
+56,63 sn'ye (%27,01) indi. İlk karenin maliyeti toplam süreye dahil. Ölçüm
+`captureFrame` ve PNG hazırlığını kapsar. Sahne yükleme, süreçler arası
+aktarım, diske yazma ve video kodlama hariçtir. Sistem yükü değişebilir.
+Görsel fark ve sayılar yalnızca bu film ve çözünürlükte ölçüldü.
+İnce kıvrımların bazıları zayıflayabilir. Geçmiş kareler kullanılmaz.
+
+Kısa videoda aynı 25 poz, ayıcığın başı, tavşan ve gövde için üç kez
+gösterilir. Her poz üç kare sürer. Alt sırada gerçek kontur alfası vardır.
+Dört tam uzunluklu MP4 özgün AAC sesini korur. 1920 × 1080 karşılaştırma
+düzeninde üst sıra tüm kadrajı, alt sıra 2× kesiti gösterir.
+
+C8, C7 ile aynı önizleme ve dışa aktarma yollarına uygulanır. Inspector,
+Timeline, FX, Wire Parameters, State Machine, MCP, SceneAPI, Player ve
+kaydetme/açma için yeni ayar, komut veya olay yoktur. Stil uyarlaması
+Ada'nın test sahnesine aittir. Yüzey denetimi ve GPU hedeflerinin tekrar
+kullanımı Linear v5 geometrik konturları olan tüm modeller için geçerlidir.

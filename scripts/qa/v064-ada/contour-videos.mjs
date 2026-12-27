@@ -7,7 +7,7 @@ import { digest } from './rig.mjs'
 /** Encode all 312 native poses, preserving the authored 13 s AAC stream.
  * Generate titles separately. Every detail uses identical source coordinates
  * in the two captures. Crop changes occur only on the original shot cuts. */
-const [root, film, out] = process.argv.slice(2)
+const [root, film, out, priorFrames] = process.argv.slice(2)
 const plate = join(root, 'titles.png')
 const browser = await chromium.launch()
 try {
@@ -25,6 +25,19 @@ try {
       font-size:23px;color:var(--accent)}strong{font-weight:500;color:#dae2ef}
     </style>${panel('Önce', '#ffb760')}${panel('Sonra', '#66dfc9')}</html>`)
   await page.screenshot({ path: plate })
+  // A separate art-direction comparison may use the previous session's
+  // cleanly ordered PNGs. Never include it in contour or timing metrics.
+  if (priorFrames) {
+    await page
+      .locator('header b')
+      .first()
+      .evaluate((el) => (el.textContent = 'Önceki örnek'))
+    await page
+      .locator('header b')
+      .last()
+      .evaluate((el) => (el.textContent = 'Toon'))
+    await page.screenshot({ path: join(root, 'style.png') })
+  }
 } finally {
   await browser.close()
 }
@@ -144,4 +157,25 @@ await encode(
   graph.join(';'),
   3,
 )
+if (priorFrames)
+  await encode(
+    'Toon',
+    [
+      '-threads',
+      '2',
+      '-framerate',
+      '24',
+      '-i',
+      join(priorFrames, 'frame_%06d.png'),
+      ...input('After'),
+      '-loop',
+      '1',
+      '-framerate',
+      '24',
+      '-i',
+      join(root, 'style.png'),
+    ],
+    graph.join(';'),
+    3,
+  )
 await writeFile(join(out, 'videos.json'), JSON.stringify(report, null, 2))

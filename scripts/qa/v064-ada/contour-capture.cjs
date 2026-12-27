@@ -1,25 +1,31 @@
 /** Standalone WebGL2 QA driver. Bundle an instrumented *copy* of the two
  * CLI entries. Both arms use identical source assets, camera and animation.
- * Only the earlier geometry-outline.ts is read from Git for Before. */
+ * Read geometry-outline.ts and its continuous-ink.ts shader from the same
+ * Git revision for Before. Use the working renderer for After. */
 const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'),
   p = require('node:path')
-const [directory, root, group] = process.argv.slice(2)
+const [directory, root, group, treatment = 'linear', selection] = process.argv.slice(2)
+if (!['linear', 'toon'].includes(treatment)) throw Error('Unknown treatment')
+const toon = treatment === 'toon'
 if (!directory || !root || !['Before', 'After'].includes(group))
   throw Error('Expected Cizgi directory, QA directory and Before or After')
 const D = p.resolve(directory),
   B = p.resolve(root),
   R = p.resolve('../chorono-render')
 const { build } = require(p.join(R, 'node_modules/esbuild'))
-const baseline = 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
-const frames = Array.from({ length: 312 }, (_, i) => i)
+const baseline = toon
+  ? '788a2099ee5187335832f762190d7b1d2c15dae9'
+  : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
+const frames = selection ? selection.split(',').map(Number) : Array.from({ length: 312 }, (_, i) => i)
+if (!frames.every((n) => Number.isInteger(n) && n >= 0 && n < 312)) throw Error('Invalid pose')
 const out = p.join(B, group),
   output = p.join(out, 'frames'),
   packageRoot = p.join(out, 'scene')
 const read = (path) => fs.readFileSync(path, 'utf8'),
   write = (path, x) => fs.writeFileSync(path, JSON.stringify(x))
-/** Accept only the reviewed source, including the two browser shader snippets. */
+/** Accept only the reviewed source, including all injected browser snippets. */
 function fixture(file, hash) {
   const value = read(p.join(D, file))
   if (createHash('sha256').update(value).digest('hex') !== hash)
@@ -33,10 +39,18 @@ fs.mkdirSync(out)
 fs.mkdirSync(output)
 fs.mkdirSync(packageRoot)
 fs.symlinkSync(p.join(R, 'node_modules'), p.join(out, 'node_modules'), 'dir')
-fs.cpSync(p.join(D, 'Sahne/assets'), p.join(packageRoot, 'assets'), {
-  recursive: true,
-  mode: fs.constants.COPYFILE_FICLONE,
-})
+const shared = p.join(B, 'Before', 'scene', 'assets')
+if (group === 'After' && fs.existsSync(shared)) {
+  fs.mkdirSync(p.join(packageRoot, 'assets'))
+  for (const name of fs.readdirSync(shared)) {
+    fs.linkSync(p.join(shared, name), p.join(packageRoot, 'assets', name))
+  }
+} else {
+  fs.cpSync(p.join(D, 'Sahne/assets'), p.join(packageRoot, 'assets'), {
+    recursive: true,
+    mode: fs.constants.COPYFILE_FICLONE,
+  })
+}
 for (const m of scene.materials) {
   if (m.id === 'glass') m.opacity = 0
   if (m.outline.enabled) {
@@ -71,27 +85,65 @@ write(p.join(out, 'request.json'), {
   output,
   packageRoot,
 })
-// Keep authored blinks, camera timing and lamp changes. Exclude the old
-// custom color shader, dust and depth of field from both renderer captures.
-const eye = fixture('Kaynak/Yuz.ts', '944531282c65514d49370e9958247e4ecfd9d152e141723d179cb62d85146158')
-const directing =
-  fixture('Kaynak/Yonetim.ts', '22e8f3bfc89d6fbf663d4c2cfe3d1063009ca924067f40250975e5c6d5c9cff1')
-    .split(' if(!world.userData.motes)')[0]
-    .replace(
-      '__KAMERA__',
-      fixture('Kaynak/Kamera.json', 'aed54083d3daf9b0371736da92e2908284f127616888a63ff94a91d85b95c099'),
-    )
-    .replace('__PROVA__', JSON.stringify(frames))
-    .replace(' cizgiFilm(world,cam)', '') + '\n}'
+// Both arms use the same film lighting and skinned character palette.
+// The geometry engine owns all screen-space contours. Omit the film's old
+// final depth-contrast stroke to prevent painting the silhouette twice.
+const originalEyes = fixture(
+  'Kaynak/Yuz.ts',
+  '944531282c65514d49370e9958247e4ecfd9d152e141723d179cb62d85146158',
+)
+// Compute the blink feather before the divergent eye rectangle. Derivatives
+// inside a non-uniform branch can vary at its rim across independent captures.
+const eye = toon
+  ? originalEyes
+      .replace('    if(yerel.z>', '    float edge=fwidth((yerel.y-.999)/.044)+.002;\\n    if(yerel.z>')
+      .replace('      float edge=fwidth(e.y)+.002;', '')
+  : originalEyes
+const source = fixture(
+  'Kaynak/Yonetim.ts',
+  '22e8f3bfc89d6fbf663d4c2cfe3d1063009ca924067f40250975e5c6d5c9cff1',
+)
+const directing = (
+  toon ? source : source.split(' if(!world.userData.motes)')[0].replace(' cizgiFilm(world,cam)', '') + '\n}'
+)
+  .replace(
+    '__KAMERA__',
+    fixture('Kaynak/Kamera.json', 'aed54083d3daf9b0371736da92e2908284f127616888a63ff94a91d85b95c099'),
+  )
+  .replace('__PROVA__', JSON.stringify(frames))
+const attic = toon
+  ? [
+      'const rawItems=' +
+        JSON.stringify(
+          JSON.parse(
+            fixture('Duzeltme/Ham.json', '9e855b37061076f9ba979a7693be30600137033c66349c8695552789e6ca6e19'),
+          ),
+        ),
+      fixture('Kaynak/Temas.ts', '78c476999113bf4cab8dde8e25a906272fb7d479c0710c328c60391cac77100a'),
+      fixture('Kaynak/attic.ts', '31594e3e264b7fcbf7149931de9454174476a4b35a54e3ee695c89d7418382ba').replace(
+        /  \/\/ Detect silhouette breaks[\s\S]*?(?=  c=mix\(vec3\(dot\(c,)/,
+        '',
+      ),
+    ].join('\n')
+  : ''
 const plugin = {
   name: 'ada-proof',
   setup(b) {
     b.onLoad({ filter: /\.ts$/ }, ({ path }) => {
       const file = p.basename(path)
-      if (!['gpu-main.ts', 'gpu-renderer.ts', 'viewport.ts', 'geometry-outline.ts'].includes(file)) return
+      if (
+        ![
+          'gpu-main.ts',
+          'gpu-renderer.ts',
+          'viewport.ts',
+          'geometry-outline.ts',
+          'continuous-ink.ts',
+        ].includes(file)
+      )
+        return
       let s =
-        group === 'Before' && file === 'geometry-outline.ts'
-          ? execFileSync('git', ['-C', R, 'show', baseline + ':companion/geometry-outline.ts'], {
+        group === 'Before' && ['geometry-outline.ts', 'continuous-ink.ts'].includes(file)
+          ? execFileSync('git', ['-C', R, 'show', baseline + ':companion/' + file], {
               encoding: 'utf8',
             })
           : read(path)
@@ -103,9 +155,30 @@ const plugin = {
       if (file === 'viewport.ts') {
         patch(
           '      this.setTime(time);',
-          '      const pose=framesToCheck[Math.round(time*24)]/24; this.setTime(pose); yonet(this.world,this.camera as T.PerspectiveCamera,this.renderer,pose);',
+          // The film shader was authored in ramp-v3 light units. Use the original
+          // source values before applying the animated lamp. Do not re-scale v5 jobs.
+          '      const pose=framesToCheck[Math.round(time*24)]/24; this.setTime(pose); ' +
+            (toon ? 'for(const [l,power] of this.lightDefaults)l.intensity=power; ' : '') +
+            'yonet(this.world,this.camera as T.PerspectiveCamera,this.renderer,pose);',
         )
-        s += '\n' + eye + '\n' + directing
+        if (toon) {
+          patch(
+            'c.left = c.bottom = -8; c.right = c.top = 8; c.far = 50;',
+            `c.left=c.bottom=-5.75; c.right=c.top=5.75; c.far=24;
+            light.shadow.mapSize.set(2048,2048);light.shadow.radius=4;light.shadow.normalBias=.002;
+            light.shadow.bias=-.00015;c.updateProjectionMatrix();`,
+          )
+          patch('    this.renderer.dispose();', '    disposeAttic(this.renderer); this.renderer.dispose();')
+          patch(
+            '      this.renderer.render(this.world, this.camera);\n      ctx.imageSmoothingEnabled',
+            `
+            this.world.userData.motes.visible=true;
+            renderAttic(this.renderer,this.world,this.camera,renderWidth,renderHeight,true);
+            this.world.userData.motes.visible=false;
+            ctx.imageSmoothingEnabled`,
+          )
+        }
+        s += '\n' + eye + '\n' + directing + '\n' + attic
       }
       if (file === 'geometry-outline.ts') {
         patch('    return pixels;', '    ;(window as any).__ink=pixels; return pixels;')
@@ -114,11 +187,13 @@ const plugin = {
           '    ;(window as any).__clean=beauty.slice();for (let y = 0; y < height; y++)',
         )
       }
-      if (file === 'gpu-renderer.ts')
+      if (file === 'gpu-renderer.ts') {
+        patch('...viewport.gpuInfo(),', '...viewport.gpuInfo(), frameTimingsMs:{captureMs,transferMs},')
         patch(
           'await api.writeFrame(index, data);',
           'await api.writeFrame(index, {data,ink:(window as any).__ink,clean:(window as any).__clean});',
         )
+      }
       if (file === 'gpu-main.ts') {
         patch('async (event, index, dataURL) => {', 'async (event, index, {data:dataURL,ink,clean}) => {')
         patch(

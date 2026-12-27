@@ -3,18 +3,28 @@ import { appendFile, mkdir, readFile, link } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 
-/** Inspect four 24-pose excerpts at 1/3 real time. Retain exact pose order
+/** Inspect four 24-pose excerpts or three views of the 25-pose toy shot
+ * at 1/3 real time. Retain exact pose order
  * without frame synthesis. The second row is the corresponding GPU alpha
  * in readback order, flipped vertically and displayed as dark ink on white.
  * Uses a new working directory on the same volume as the captured PNGs. */
-const [root, out] = process.argv.slice(2)
-const crops = [
-  [78, 184, 230],
-  [137, 736, 28],
-  [219, 536, 176],
-  [267, 269, 264],
-]
-const dir = join(root, 'detail')
+const [root, out, mode] = process.argv.slice(2)
+const toys = mode === 'plush'
+const count = toys ? 25 : 24
+const crops = toys
+  ? [
+      [219, 563, 117],
+      [219, 208, 140],
+      [219, 593, 306],
+    ]
+  : [
+      [78, 184, 230],
+      [137, 736, 28],
+      [219, 536, 176],
+      [267, 269, 264],
+    ]
+const frames = crops.length * count * 3
+const dir = join(root, toys ? 'plush' : 'detail')
 await mkdir(dir)
 const plate = join(dir, 'matte.png')
 const browser = await chromium.launch()
@@ -39,13 +49,15 @@ try {
 const args = [],
   graph = []
 const axis = (k) =>
-  crops.slice(1).reduce((value, c, i) => `if(gte(n,${(i + 1) * 24}),${c[k]},${value})`, String(crops[0][k]))
+  crops
+    .slice(1)
+    .reduce((value, c, i) => `if(gte(n,${(i + 1) * count}),${c[k]},${value})`, String(crops[0][k]))
 const crop = `crop=480:240:x='${axis(1)}':y='${axis(2)}',scale=960:480:flags=lanczos`
 for (const [i, group] of ['Before', 'After'].entries()) {
   const alpha = join(dir, group + '.gray')
   let n = 0
   for (const [start] of crops)
-    for (let f = start; f < start + 24; f++) {
+    for (let f = start; f < start + count; f++) {
       const source = join(root, group, 'frames', 'frame_' + String(f).padStart(6, '0') + '.png')
       await link(source, join(dir, group + String(n++).padStart(3, '0') + '.png'))
       await appendFile(alpha, await readFile(source + '.ink'))
@@ -76,7 +88,7 @@ for (const [i, group] of ['Before', 'After'].entries()) {
   )
 }
 graph.push('[pair]fps=24,scale=out_color_matrix=bt709,format=yuv420p[v]')
-const file = join(out, 'Ada-Kontur-Yavas.mp4')
+const file = join(out, toys ? 'Ada-Pelus-Yavas.mp4' : 'Ada-Kontur-Yavas.mp4')
 execFileSync('ffmpeg', [
   '-v',
   'error',
@@ -96,7 +108,7 @@ execFileSync('ffmpeg', [
   '-map',
   '[v]',
   '-frames:v',
-  '288',
+  String(frames),
   '-an',
   '-c:v',
   'libx264',
@@ -119,5 +131,6 @@ execFileSync('ffmpeg', [
 const {
   streams: [v],
 } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', file]))
-if (Number(v.nb_frames) !== 288 || v.avg_frame_rate !== '24/1' || Number(v.duration) !== 12) throw Error(file)
+if (Number(v.nb_frames) !== frames || v.avg_frame_rate !== '24/1' || Number(v.duration) !== frames / 24)
+  throw Error(file)
 execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-threads', '2', '-i', file, '-f', 'null', '-'])

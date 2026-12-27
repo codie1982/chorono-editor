@@ -11,7 +11,10 @@ import sys
 import cv2 as cv
 import numpy as np
 
+if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--plush"]):
+    raise SystemExit("Usage: verify-contour-motion.py ROOT REPORT [--plush]")
 ROOT, REPORT = map(Path, sys.argv[1:3])
+PLUSH = sys.argv[3:] == ["--plush"]
 CUTS = (0, 22, 63, 102, 137, 186, 219, 244, 312)
 GROUPS = ("Before", "After")
 H, W = 720, 1280
@@ -76,13 +79,13 @@ def measure(start, end):
             active = prev[0] & nxt[0]
             active &= np.maximum.reduce([*prev[1], *first[1], *nxt[1]]) >= 32
             rows.append(metrics(i-1, first, prev, nxt, active))
-            # Fixed windows only on the two side-on shots. The boxes include
-            # background and nearby objects. They are not semantic masks.
-            if start in (63, 137):
-                for key, box in boxes.items():
-                    mask = np.zeros_like(active)
-                    mask[box] = active[box]
-                    regions[key].append(metrics(i-1, first, prev, nxt, mask))
+            # Fixed windows include nearby objects and are not semantic masks.
+            for key, (starts, box) in boxes.items():
+                if start not in starts:
+                    continue
+                mask = np.zeros_like(active)
+                mask[box] = active[box]
+                regions[key].append(metrics(i-1, first, prev, nxt, mask))
         prev = warp(second[0], first, r, f)
         first = second
     return rows, mass / 255
@@ -104,7 +107,12 @@ def aggregate(rows, mass=None):
     return values
 
 
-boxes = {"portrait": np.s_[65:590, 50:600], "lamp": np.s_[0:450, 765:1180]}
+boxes = {"portrait": ((63, 137), np.s_[65:590, 50:600]),
+         "lamp": ((63, 137), np.s_[0:450, 765:1180])}
+if PLUSH:
+    boxes.update(bear=((219,), np.s_[142:560, 670:976]),
+                 rabbit=((219,), np.s_[115:610, 195:659]),
+                 forehead=((219,), np.s_[213:309, 700:893]))
 regions = {key: [] for key in boxes}
 frames, shots = [], {}
 total = np.zeros(2)
@@ -118,7 +126,25 @@ summary = aggregate(frames, total)
 detail = {key: aggregate(rows) for key, rows in regions.items()}
 print(summary)
 print(detail)
-REPORT.write_text(json.dumps(dict(summary=summary, shots=shots, detail=detail, frames=frames), indent=2))
+report = dict(summary=summary, shots=shots, detail=detail, frames=frames)
+if PLUSH:
+    # Include the cold first pose in total time. Measure the median of all
+    # per-frame timings and of the plush shot separately, excluding IPC.
+    report["timingsMs"] = {}
+    for name in GROUPS:
+        gpu = json.loads((ROOT / name / "frames/gpu-backend.json").read_text())
+        times = gpu["frameTimingsMs"]["captureMs"]
+        device = {k: gpu[k] for k in ("engine", "renderer", "version")}
+        if report.setdefault("device", device) != device:
+            raise ValueError("Capture devices differ")
+        if (not gpu["hardware"] or len(times) != CUTS[-1] or
+                not all(np.isfinite(t) and t > 0 for t in times)):
+            raise ValueError("Incomplete hardware timing run")
+        report["timingsMs"][name] = dict(total=sum(times), median=float(np.median(times)),
+                                        plushMedian=float(np.median(times[219:244])),
+                                        p95=float(np.percentile(times, 95)))
+    print(report["timingsMs"])
+REPORT.write_text(json.dumps(report, indent=2))
 
 # Keep the full report for investigation even when an active shot regresses.
 for key, row in [*shots.items(), *detail.items(), ("full", summary)]:
