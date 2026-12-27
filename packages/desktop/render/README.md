@@ -671,10 +671,12 @@ içeren planı baştan işler. Ardışık iki plan aynı kamerayı kullansa
 da her planın ilk karesinde geçmiş sıfırlanır. Kaynağın doğrulanmış
 pozları ve kayıt defteri mevcut işin sorumluluğunda kalır.
 
-`CaptureSession` bu iş için bir yalıtılmış pencere açar. Yeni poz
-sırayla mevcut `cli-load` üzerinden gelir. Ana süreç aynı anda tek
-istek kabul eder. `cli-finish` sonrasında o karenin okuma yetkisi
-biter. İptal, zaman aşımı, hata ve tamamlanma pencereyi kapatır.
+`CaptureSession` bu iş için bir yalıtılmış pencere açar. `cli-load` ilk
+pozu bir kez getirir. `cli-finish` geldiğinde ana süreç o karenin varlık
+okuma yetkisini sonlandırır ve sonucu teslim eder. Pencere bir sonraki
+pozu aynı çağrının yanıtından alır. Böylece son kare teslim edildiğinde
+kapanan pencereye yeni bir istek gönderilmez. Bekleyen yanıt iş sonunda
+`null` ile çözülür. İptal, zaman aşımı, hata ve tamamlanma pencereyi kapatır.
 Tek kare ve WebP dönüştürmeleri bağımsız çalışır.
 
 Her GLB farklı içerik özetine sahip olabilir. `bindToonMaterials`

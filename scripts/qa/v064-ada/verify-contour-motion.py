@@ -11,13 +11,17 @@ import sys
 import cv2 as cv
 import numpy as np
 
-if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--plush"]):
-    raise SystemExit("Usage: verify-contour-motion.py ROOT REPORT [--plush]")
+if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--plush"], ["--fast"], ["--fast1080"]):
+    raise SystemExit("Usage: verify-contour-motion.py ROOT REPORT [--plush|--fast|--fast1080]")
 ROOT, REPORT = map(Path, sys.argv[1:3])
-PLUSH = sys.argv[3:] == ["--plush"]
+HD = sys.argv[3:] == ["--fast1080"]
+FAST = HD or sys.argv[3:] == ["--fast"]
+PLUSH = sys.argv[3:] == ["--plush"] or (FAST and not HD)
 CUTS = (0, 22, 63, 102, 137, 186, 219, 244, 312)
 GROUPS = ("Before", "After")
-H, W = 720, 1280
+if HD:
+    CUTS = (0, 39, 88)
+H, W = (1080, 1920) if HD else (720, 1280)
 Y, X = np.mgrid[:H, :W].astype(np.float32)
 cv.setNumThreads(2)
 flow = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_FAST)
@@ -31,9 +35,12 @@ def frame(index):
         raise ValueError(f"Unmatched pre-ink RGBA at {index}")
     gray = np.fromfile(str(stems[0]) + ".gray", np.uint8).reshape(H, W)
     ink = [np.fromfile(str(p) + ".ink", np.uint8).reshape(H, W)[::-1].copy() for p in stems]
+    if FAST and index in CUTS[:-1]:
+        if not np.array_equal(*ink) or stems[0].read_bytes() != stems[1].read_bytes():
+            raise ValueError(f"History leaked into the start of shot {index}")
     # The unoutlined star close-up is a negative control. Verify both the
     # zero coverage and unchanged final PNG instead of scoring it as success.
-    if 22 <= index < 63:
+    if not HD and 22 <= index < 63:
         if any(a.max() for a in ink) or stems[0].read_bytes() != stems[1].read_bytes():
             raise ValueError(f"Unexpected ink in the stars shot at {index}")
     elif not all(a.max() > 0 for a in ink):
@@ -113,6 +120,16 @@ if PLUSH:
     boxes.update(bear=((219,), np.s_[142:560, 670:976]),
                  rabbit=((219,), np.s_[115:610, 195:659]),
                  forehead=((219,), np.s_[213:309, 700:893]))
+if FAST:
+    # Deliberately overlap the nape and hood where they occlude each other.
+    boxes.update(crown=((63, 137), np.s_[60:280, 130:534]),
+                 nape=((63, 137), np.s_[352:552, 65:360]),
+                 shoulder=((63, 137), np.s_[478:684, 210:518]),
+                 face=((63, 137), np.s_[252:450, 355:546]))
+if HD:
+    # Capture ordinals 0..38 and 39..87 refer to source 63..101 and 137..185.
+    boxes = {key: ((0, 39), tuple(slice(s.start*3//2, s.stop*3//2) for s in box))
+             for key, (_, box) in boxes.items()}
 regions = {key: [] for key in boxes}
 frames, shots = [], {}
 total = np.zeros(2)
@@ -127,7 +144,12 @@ detail = {key: aggregate(rows) for key, rows in regions.items()}
 print(summary)
 print(detail)
 report = dict(summary=summary, shots=shots, detail=detail, frames=frames)
-if PLUSH:
+if FAST:
+    report["resolution"] = [W, H]
+    report["sourceRangesInclusive"] = [[63, 101], [137, 185]] if HD else [[0, 311]]
+    report["matchedShotStarts"] = len(CUTS) - 1
+    report["matchedPreInkFrames"] = CUTS[-1]
+if PLUSH or FAST:
     # Include the cold first pose in total time. Measure the median of all
     # per-frame timings and of the plush shot separately, excluding IPC.
     report["timingsMs"] = {}
@@ -141,7 +163,7 @@ if PLUSH:
                 not all(np.isfinite(t) and t > 0 for t in times)):
             raise ValueError("Incomplete hardware timing run")
         report["timingsMs"][name] = dict(total=sum(times), median=float(np.median(times)),
-                                        plushMedian=float(np.median(times[219:244])),
+                                        **({} if HD else {"plushMedian": float(np.median(times[219:244]))}),
                                         p95=float(np.percentile(times, 95)))
     print(report["timingsMs"])
 REPORT.write_text(json.dumps(report, indent=2))
@@ -152,6 +174,13 @@ for key, row in [*shots.items(), *detail.items(), ("full", summary)]:
         if key != 22:
             raise ValueError(f"No comparable pixels in {key}")
         continue
+    if FAST:
+        if "mass" in row["Before"] and abs(row["reduction"]["mass"]) > 2:
+            raise ValueError(f"Ink area drift in {key}")
+        if row["After"]["rms"] > row["Before"]["rms"]:
+            raise ValueError(f"Increased flicker in {key}")
+        if key not in ("full", "portrait", "crown", "nape", "shoulder"):
+            continue
     for metric in ("lost", "flash", "rms"):
         if row["After"][metric] >= row["Before"][metric]:
             raise ValueError(f"No improvement in {key} for {metric}")

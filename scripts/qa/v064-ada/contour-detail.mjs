@@ -4,33 +4,44 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 
 /** Inspect four 24-pose excerpts or three views of the 25-pose toy shot
- * at 1/3 real time. Retain exact pose order
+ * at 1/3 real time. For fast1080 show both complete portrait shots at
+ * native scale under a 72 px header, without the separate mask row. Retain exact pose order
  * without frame synthesis. The second row is the corresponding GPU alpha
  * in readback order, flipped vertically and displayed as dark ink on white.
  * Uses a new working directory on the same volume as the captured PNGs. */
 const [root, out, mode] = process.argv.slice(2)
 const tracking = mode === 'motion'
 const toys = mode === 'plush'
-const count = toys ? 25 : 24
-const crops = tracking
-  ? [
-      [78, 190, 175],
-      [138, 168, 321],
-      [219, 565, 127],
-      [267, 282, 282],
-    ]
-  : toys
+const hd = mode === 'fast1080'
+const count = hd ? 88 : toys ? 25 : 24
+const crops = hd
+  ? [[0, 0, 72]]
+  : mode === 'fast'
     ? [
-        [219, 563, 117],
-        [219, 208, 140],
-        [219, 593, 306],
+        [68, 139, 441],
+        [137, 111, 69],
+        [137, 54, 306],
+        [138, 152, 455],
       ]
-    : [
-        [78, 184, 230],
-        [137, 736, 28],
-        [219, 536, 176],
-        [267, 269, 264],
-      ]
+    : tracking
+      ? [
+          [78, 190, 175],
+          [138, 168, 321],
+          [219, 565, 127],
+          [267, 282, 282],
+        ]
+      : toys
+        ? [
+            [219, 563, 117],
+            [219, 208, 140],
+            [219, 593, 306],
+          ]
+        : [
+            [78, 184, 230],
+            [137, 736, 28],
+            [219, 536, 176],
+            [267, 269, 264],
+          ]
 const frames = crops.length * count * 3
 const dir = join(root, toys ? 'plush' : 'detail')
 await mkdir(dir)
@@ -62,6 +73,14 @@ const axis = (k) =>
     .reduce((value, c, i) => `if(gte(n,${(i + 1) * count}),${c[k]},${value})`, String(crops[0][k]))
 const crop = `crop=480:240:x='${axis(1)}':y='${axis(2)}',scale=960:480:flags=lanczos`
 for (const [i, group] of ['Before', 'After'].entries()) {
+  if (hd) {
+    args.push('-framerate', '8', '-threads', '2', '-i', join(root, group, 'frames', 'frame_%06d.png'))
+    graph.push(
+      `[${i}:v]crop=960:1008:0:72[portrait${i}]`,
+      `[${i ? 'left' : '2:v'}][portrait${i}]overlay=${960 * i}:72:format=rgb:repeatlast=1[${i ? 'pair' : 'left'}]`,
+    )
+    continue
+  }
   const alpha = join(dir, group + '.gray')
   let n = 0
   for (const [start] of crops)
@@ -96,7 +115,7 @@ for (const [i, group] of ['Before', 'After'].entries()) {
   )
 }
 graph.push('[pair]fps=24,scale=out_color_matrix=bt709,format=yuv420p[v]')
-const file = join(out, toys ? 'Ada-Pelus-Yavas.mp4' : 'Ada-Kontur-Yavas.mp4')
+const file = join(out, hd ? 'Ada-Kontur-1080p.mp4' : toys ? 'Ada-Pelus-Yavas.mp4' : 'Ada-Kontur-Yavas.mp4')
 execFileSync('ffmpeg', [
   '-v',
   'error',

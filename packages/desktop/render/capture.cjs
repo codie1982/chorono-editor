@@ -2,8 +2,8 @@ const { BrowserWindow } = require('electron')
 const { join } = require('node:path')
 
 /** One sandbox per ordered GPU job or one independent conversion. Only
- * one request may be in flight. Between frames the renderer can wait for
- * the next load, but has no access to the previous asset reader. */
+ * one request may be in flight. An ordered renderer parks its finish reply
+ * until the next pose or disposal, without retaining asset authority. */
 class CaptureSession {
   #window
   #active
@@ -37,11 +37,8 @@ class CaptureSession {
       this.#channels.push(name)
     }
     register('cli-load', () => {
-      if (this.#waiting || this.#active?.loaded) throw Error('Duplicate capture load.')
-      if (this.#active) return this.#load()
-      return new Promise((resolve) => {
-        this.#waiting = resolve
-      })
+      if (!this.#active || this.#active.loaded) throw Error('Duplicate capture load.')
+      return this.#load()
     })
     register('cli-asset', (id) => {
       const frame = this.#active
@@ -67,8 +64,14 @@ class CaptureSession {
     register('cli-finish', (backend) => {
       const frame = this.#active
       if (!frame?.png) throw Error('GPU capture did not return a frame.')
+      // Install the waiter before the host can submit or dispose. A
+      // separate load after finish could race removal of the IPC handlers.
+      const next = frame.input.inkStep
+        ? new Promise((resolve) => { this.#waiting = resolve })
+        : null
       this.#active = undefined
       frame.resolve({ png: frame.png, backend })
+      return next
     })
     register('cli-error', (message) => this.dispose(new Error(String(message).slice(0, 3000))))
     contents.once('render-process-gone', (_event, details) =>

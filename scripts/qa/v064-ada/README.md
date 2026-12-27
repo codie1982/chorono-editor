@@ -903,3 +903,133 @@ yalnız geçici GLB kopyalarına uygulanır. Aynı pozun geçmişli ve kesme
 sonrasındaki sonuçları farklı, tekrarlanan üç pozun PNG özetleri
 birebir aynı olmalıdır. İş, kesme ve devam etme sınırları için
 `packages/desktop/render/README.md` ve `shotHistory.test.cjs` geçerlidir.
+
+## C10 · Hızlı saç ve omuz hareketi
+
+C9 `3f1158e5` ile C10 `8248c8f` aynı Toon filminde karşılaştırılır.
+Render `aa23305` ayrıca bağımsız WebGPU deneyini içerir. Her iki
+kolda da ardışık poz geçmişi açıktır. C8'in renk, ışık, sahne ve
+cam kısıtları geçerlidir. Önceki sürümün uzamsal ve zamansal
+gölgelendiricileri aynı Git revizyonundan yüklenir. Aynı kaynaktan
+önceden üretilmiş C9 son kare dizisi de ilk kol için kullanılabilir.
+
+Örtünün bir bölümü saça, bir bölümü omuza aitken merkez örneğinin
+hareketi yanlış yüzeyden gelebilir. Motor çizginin en fazla katkı
+veren yakın örneğinden kimlik, derinlik ve hareketi birlikte alır.
+Hızlı geçişlerde o karede zaten boyalı olan, rengi uyuşan piksellerin
+örtüsünü sınırlı biçimde dengeler. Bu son düzeltme geçmişe yazılmaz.
+Hareketli çizgi kenarlarında küçük bir kontrast kaybı olabilir.
+Formüller ve geçersiz kılma koşulları Render deposundaki
+`docs/TOON_EDGES.md` dosyasındadır.
+
+```sh
+set -e
+QA=scripts/qa/v064-ada
+OUT=$(mktemp -d "$PWD/build/fast-ink.XXXXXX")
+mkdir "$OUT/hd" "$OUT/video"
+for group in Before After
+do
+  node "$QA/contour-capture.cjs" "$CIZGI" "$OUT" "$group" fast
+  node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/hd" "$group" fast1080
+done
+python3 "$QA/verify-contour-motion.py" "$OUT" "$OUT/video/metrics.json" --fast
+python3 "$QA/verify-contour-motion.py" "$OUT/hd" "$OUT/video/metrics-1080p.json" --fast1080
+node "$QA/contour-videos.mjs" "$OUT" "$CIZGI/Ada-Cizgi.mp4" "$OUT/video" --fast
+node "$QA/contour-detail.mjs" "$OUT" "$OUT/video" fast
+node "$QA/contour-detail.mjs" "$OUT/hd" "$OUT/video" fast1080
+```
+
+720p'de sekiz planın 312 karesi, 1080p'de 63–101 ve 137–185
+aralığındaki 88 özgün poz yeniden çizilir. İkinci testte 39. dosya
+137. kaynak karesidir. Ölçümde planlar arasında optik akış kurulmaz.
+Her planın ilk PNG'si ve kontur örtüsü iki sürümde birebir aynı olmalı.
+Renk özeti her karede eşleşmelidir. 720p'de 41 kontursuz yıldız karesi
+ek kontroldür. Eşikler C7 ile aynıdır. Her etkin planda toplam örtü
+sapması en çok %2 olmalı. Hiçbir pencerede RMS artmamalı. Tam ölçüm,
+portre, saç tepesi, ense ve omuzda kayıp, belirme ve RMS ayrı ayrı
+düşmelidir. C8 ve C9'un `--plush` testi mevcut eşiklerini korur.
+
+| Çözünürlük ve alan | Tek karelik kayıp | Tek karelik belirme | RMS azalması |
+| --- | ---: | ---: | ---: |
+| 720p tam film | 1.419 → 792 | 4.472 → 3.582 | %21,03 |
+| 720p saç tepesi | 67 → 39 | 333 → 242 | %21,95 |
+| 720p ense | 91 → 50 | 765 → 620 | %16,62 |
+| 720p omuz | 162 → 88 | 1.043 → 828 | %17,70 |
+| 1080p iki plan | 1.048 → 716 | 3.828 → 3.186 | %20,86 |
+| 1080p saç tepesi | 51 → 38 | 558 → 449 | %18,54 |
+| 1080p ense | 218 → 154 | 1.947 → 1.656 | %14,02 |
+| 1080p omuz | 291 → 234 | 2.064 → 1.761 | %14,23 |
+| 1080p yüz | 17 → 5 | 56 → 38 | %11,57 |
+
+Sayılar hareket telafisinden sonra eşik aşan piksel örnekleridir.
+Pencereler kısmen örtüşür. Örtülme ve akış tahminindeki hata da
+sayımlara girebilir. Tam filmde toplam çizgi örtüsü %0,30 azaldı.
+1080p iki planda %0,38 arttı. Orijinal ses yalnız tam film ve yan
+yana filmde korunur. 720p ayrıntıda üst sıra renk, alt sıra çizgidir.
+1080p ayrıntıda iki planın 960 × 1008 piksellik sol kısmı, üstten
+72 piksel çıkarılarak özgün boyutta yan yana gösterilir. Her iki
+ayrıntı da sessizdir ve her poz üç kare boyunca korunur.
+
+M2'de tam filmde kare yakalama ve PNG hazırlığının ortancası C9'da
+178,5 ms, ilk C10 koşusunda 186,1 ms, ikinci C10 koşusunda 192,5 ms.
+İlk kareler sırayla 2,19 sn, 21,40 sn ve 15,17 sn. Toplam yakalama
+süreleri 57,07 sn, 81,67 sn ve 78,95 sn. Soğuk başlangıç ve eşzamanlı
+işler süreleri etkileyebilir. Aktarım, hazırlık işçisi ve film kodlama
+ölçüme dahil değildir. İki C10 koşusunda 312 PNG, çizgi örtüsü,
+kılavuz ve gölgelendirme özeti birebir eşleşti.
+
+Süre kontrolünde 720p'deki aynı iki plan ayrı bir dizinde art arda
+işlendi. Her kolda 88 PNG, örtü ve renk özeti tam filmdeki kaynak
+numarasıyla eşleştirildi. Ortanca 181,10 → 185,25 ms. İlk kare
+4.095,5 → 2.433,2 ms. İlk kareyi çıkarınca kalan 87 pozun toplamı
+16,95 → 16,84 sn. Bu tek karşılaştırmadan genel hızlanma çıkarılamaz.
+
+```sh
+mkdir "$OUT/speed"
+poses=$(python3 -c 'print(",".join(map(str,[*range(63,102),*range(137,186)])))')
+for group in Before After
+do
+  node "$QA/contour-capture.cjs" "$CIZGI" "$OUT/speed" "$group" fast "$poses"
+done
+```
+
+`node scripts/check-geometry.mjs` Render deposunda yön değiştiren
+kemikli bir kıvrımın beklenen ekran konumunu 33 pozda sınar. 7 ± 1/16
+px/kare hızda karesel ikinci fark toplamı bağımsız çizimde 1,00001,
+takipli çizimde 0,05359 çıktı. En büyük konum hatası 0,060 pikselin
+altında. Yavaş hareket ve kesme kontrolleri de geçerlidir.
+
+Desktop aynı işin bir sonraki isteğini `cli-finish` yanıtında bekler.
+Son pozdan sonra yeni `cli-load` gönderilmez. Yukarıdaki sekiz pozluk
+Desktop testi dokuz grup, üç tekrar ve kapanışı kapsar. Değişiklik
+ardışık GPU Linear Toon işlerindedir. Bağımsız önizleme, tek kare,
+WebP, CPU, Player ve SDK'nın mevcut davranışları korunur. Yeni sahne
+alanı, kullanıcı ayarı, kalıcı önbellek, komut veya olay eklenmez.
+Inspector, Timeline, FX, Wire, State Machine, MCP ve SceneAPI aynı
+sahneyi ve ayarları kullanır. Kaydetme, yeniden açma ve Undo biçimi
+değişmez.
+
+### TB-10 · Yüz ve ışık kontrolleri
+
+```sh
+R=../chorono-render
+"$R/node_modules/.bin/tsx" "$QA/face-light-controls.mjs" artifacts/tb/pairs/3authored "$RUNTIME" "$R/build/chorono-render" "$OUT/face"
+(cd "$R" && node scripts/check-diffuse-bvh.mjs && node scripts/check-diffuse-maps.mjs)
+```
+
+Tek modelli, tek malzeme yuvalı 3. pozda yönlü ana ışık kullanılır.
+Özgün yüz yuvasında gölge alma kapalıdır. Sekiz geçici sahnede ortak
+başlangıç için yuvanın iki izni de açılır. İki motorun her birinde tüm
+yüzü korumak yüz SDF'sini silmekle aynı RGBA'yı verdi. Gölge verme veya
+alma iznini modelde ya da yuvada kapatmak o motorun gölgesiz sonucuna
+döndü. 320 × 180'de en az bir kanalda 8 seviye değişen opak piksel
+sayısı SDF için CPU 50, GPU 39, öz gölge için CPU 120, GPU 173.
+Öz gölge merkezleri sol üstten piksel olarak CPU için x=58,22 ve y=72,70,
+GPU için x=59,60 ve y=74,92. Motorlar arası gölge geçişi ve kapsama farkı açık.
+
+WebGPU deneyi 4.096 alıcı, üç kaplama türü, 1/2/4 sekme ve iki poz
+kullanır. Her poz çifti sonunda ilk poz tekrar edilir. 18 ölçümde
+tüm isabet sayıları bağımsız CPU düzlem hesabıyla eşit. Doğrusal RGB
+kanalında en büyük mutlak hata 0,00001079. Bu deney ham yayınık
+ışığı ölçer. Üretim CPU görüntüsüyle tam eşlik, filtreli GI ve
+hareket geçmişi ayrıca doğrulanmalıdır.

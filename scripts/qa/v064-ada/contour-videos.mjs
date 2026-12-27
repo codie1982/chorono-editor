@@ -7,7 +7,9 @@ import { digest } from './rig.mjs'
 /** Encode all 312 native poses, preserving the authored 13 s AAC stream.
  * Generate titles separately. Every detail uses identical source coordinates
  * in the two captures. Crop changes occur only on the original shot cuts. */
-const [root, film, out, priorFrames] = process.argv.slice(2)
+const [root, film, out, comparison] = process.argv.slice(2)
+const fast = comparison === '--fast'
+const priorFrames = fast ? undefined : comparison
 const plate = join(root, 'titles.png')
 const browser = await chromium.launch()
 try {
@@ -130,9 +132,9 @@ for (const [group, name] of [
 const windows = [
   [0, 420, 247],
   [22, 406, 100],
-  [63, 186, 206],
+  fast ? [63, 112, 380] : [63, 186, 206],
   [102, 242, 201],
-  [137, 118, 222],
+  fast ? [137, 72, 396] : [137, 118, 222],
   [186, 394, 344],
   [219, 528, 151],
   [244, 268, 274],

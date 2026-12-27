@@ -1,14 +1,17 @@
 /** Standalone WebGL2 QA driver. Bundle an instrumented *copy* of the two
  * CLI entries. Both arms use identical source assets, camera and animation.
- * Read geometry-outline.ts and its continuous-ink.ts shader from the same
- * Git revision for Before. Use the working renderer for After. */
+ * Use the pinned spatial shader and, for the fast-motion comparisons,
+ * the matching temporal shader for Before. Use the working renderer for After. */
 const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'),
   p = require('node:path')
 const [directory, root, group, treatment = 'linear', selection] = process.argv.slice(2)
-if (!['linear', 'toon', 'stable'].includes(treatment)) throw Error('Unknown treatment')
-const stable = treatment === 'stable'
+if (!['linear', 'toon', 'stable', 'fast', 'fast1080'].includes(treatment)) throw Error('Unknown treatment')
+const hd = treatment === 'fast1080'
+const fast = treatment === 'fast' || hd
+const stable = fast || treatment === 'stable'
+const height = hd ? 1080 : 720
 const toon = stable || treatment === 'toon'
 if (!directory || !root || !['Before', 'After'].includes(group))
   throw Error('Expected Cizgi directory, QA directory and Before or After')
@@ -16,12 +19,20 @@ const D = p.resolve(directory),
   B = p.resolve(root),
   R = p.resolve('../chorono-render')
 const { build } = require(p.join(R, 'node_modules/esbuild'))
-const baseline = stable
-  ? '7806137f70fd569d9aa0cbbe26f5fd12f0957363'
-  : toon
-    ? '788a2099ee5187335832f762190d7b1d2c15dae9'
-    : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
-const frames = selection ? selection.split(',').map(Number) : Array.from({ length: 312 }, (_, i) => i)
+const baseline = fast
+  ? '3f1158e59ae5e4983d1c6ddc84af34b3538a9a0f'
+  : stable
+    ? '7806137f70fd569d9aa0cbbe26f5fd12f0957363'
+    : toon
+      ? '788a2099ee5187335832f762190d7b1d2c15dae9'
+      : 'cd045e03ba5c25e3d67274917c4b1a7683383fe0'
+const film = Array.from({ length: 312 }, (_, i) => i)
+if (hd && selection) throw Error('fast1080 uses the two complete portrait shots')
+const frames = hd
+  ? [...film.slice(63, 102), ...film.slice(137, 186)]
+  : selection
+    ? selection.split(',').map(Number)
+    : film
 if (!frames.every((n) => Number.isInteger(n) && n >= 0 && n < 312)) throw Error('Invalid pose')
 const out = p.join(B, group),
   output = p.join(out, 'frames'),
@@ -57,7 +68,7 @@ if (group === 'After' && fs.existsSync(shared)) {
 for (const m of scene.materials) {
   if (m.id === 'glass') m.opacity = 0
   if (m.outline.enabled) {
-    m.outline.widthPx *= 720 / 1080
+    m.outline.widthPx *= height / 1080
     m.toonControls = {
       version: 1,
       keyGain: 1,
@@ -76,8 +87,8 @@ write(p.join(out, 'request.json'), {
   settings: {
     renderer: 'gpu-webgl2',
     frameCount: frames.length,
-    width: 1280,
-    height: 720,
+    width: hd ? 1920 : 1280,
+    height,
     fps: 24,
     startFrame: 0,
     style: 'toon',
@@ -141,11 +152,13 @@ const plugin = {
           'viewport.ts',
           'geometry-outline.ts',
           'continuous-ink.ts',
+          'ink-history.ts',
         ].includes(file)
       )
         return
       let s =
-        group === 'Before' && ['geometry-outline.ts', 'continuous-ink.ts'].includes(file)
+        group === 'Before' &&
+        (['geometry-outline.ts', 'continuous-ink.ts'].includes(file) || (fast && file === 'ink-history.ts'))
           ? execFileSync('git', ['-C', R, 'show', baseline + ':companion/' + file], {
               encoding: 'utf8',
             })
@@ -195,7 +208,7 @@ const plugin = {
         // samples of the film must never be treated as adjacent poses.
         patch(
           'settings.frameCount > 1 ? {index:settings.startFrame+index,fps:settings.fps}:undefined,',
-          stable && group === 'After'
+          stable && (fast || group === 'After')
             ? `{index:${JSON.stringify(frames)}[index],fps:settings.fps},`
             : 'undefined,',
         )
