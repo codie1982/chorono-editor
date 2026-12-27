@@ -235,7 +235,11 @@ const plugin = {
           )
           patch('    this.renderer.dispose();', '    disposeAttic(this.renderer); this.renderer.dispose();')
           patch(
-            '      this.renderer.render(this.world, this.camera);\n      ctx.imageSmoothingEnabled',
+            // This Standard AA fixture supplies its original film shader.
+            // Both the historical and C13 viewports must invoke it once.
+            (s.includes('if (resolve) this.toonResolve.render(')
+              ? '      if (resolve) this.toonResolve.render(this.renderer, this.world, this.camera);\n      else '
+              : '      ') + 'this.renderer.render(this.world, this.camera);\n      ctx.imageSmoothingEnabled',
             `
             this.world.userData.motes.visible=true;
             renderAttic(this.renderer,this.world,this.camera,renderWidth,renderHeight,true);

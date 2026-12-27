@@ -60,7 +60,7 @@ jobs:
           GIT_CONFIG_VALUE_0: 'false'
         with:
           repository: codie1982/chorono-render
-          ref: f1a4e8fc351f643ff515dbc5af82ecbbde0a3f77
+          ref: dcfe8aa1c61b0d28c7ed2e16d512a1ec5be1c08b
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: release-render
           persist-credentials: false

@@ -1211,3 +1211,77 @@ uyar. Geçmiş yalnız sıralı video çıkışında tutulur. CPU, WebGPU, nokta
 Machine, MCP, Script ve Player yüzeylerinde yeni alan veya işlem yoktur.
 Düşük cihaz sınırı 1024² haritada kalır. Eşzamanlı testler nedeniyle bu
 koşular sabit süreli performans karşılaştırması sayılmaz.
+
+### C13 · Masa lambası ve gece ışığı
+
+Render `f1a4e8f` ile `dcfe8aa` karşılaştırması. İki kadraj aynı gece
+sahnesinin 270. karesine aittir. Oda kamerası 37,2°, yakın kamera
+28,25° düşey görüş açısı kullanır. Her kadrajda poz, kamera, materyal,
+sıcak ana ışık, mavi dolgu, ortam, abajur emisyonu ve pozlama sabittir.
+Bu kontrol doğrudan ışığı inceler. GI ve zamansal birikim kapalıdır.
+
+Linear Toon profilinde nokta ışığının küp gölge haritası, yakındaki
+örtücüleri korumak için sahnenin boyutlarına göre ayarlanır. Derinlik
+ofseti yüzün eksenel uzaklığına bağlıdır. High AA görüntüleri uygun
+cihazlarda doğrusal HDR alanında birleştirilir. Ardından sRGB dönüşümü ve
+mevcut Toon kontur işlemi uygulanır. Formüller ve cihaz sınırları Render
+deposunda `docs/TOON_EDGES.md` C13 bölümündedir. Gölge düzeltmesi WebGL2
+önizleme ile tek kare ve sekans çıktılarında ortaktır. Standard AA önceki
+renk yolunu kullanır. Spot, alan ışığı, CPU, WebGPU ve PBR yolları değişmedi.
+Yeni sahne alanı, komut, olay, kanal veya kayıt biçimi bulunmuyor.
+Inspector, Timeline, FX, Wire Parameters, State Machine, MCP, SceneAPI,
+Player ve SDK mevcut yüzeylerini korur.
+
+Önceki `night-controls.mjs` deneyindeki 320 × 180 `night` dizinini
+`NIGHT`, özgün kamera kaydını `NEAR` (Ada-Gunduz-Gece/Kaynak/Yakin-Gece.json)
+olarak verin. `OLD_GPU` ve `NEW_GPU` ilgili kaynaklardan üretilmiş iki
+Desktop yakalama dizinidir. İkisinde de aynı Embree ikilisini kullanın.
+Yeni çıktı kökünde çalıştırın. Özgün dosyaları değiştirmeyin.
+
+```sh
+QA=scripts/qa/v064-ada
+R=../chorono-render
+mkdir "$OUT"
+"$R/node_modules/.bin/tsx" "$QA/direct-light-controls.mjs" "$NIGHT" "$NEAR" "$OUT/full"
+unset ELECTRON_RUN_AS_NODE
+for arm in Original Result
+do
+  runtime="$OLD_GPU"
+  if test "$arm" = Result; then runtime="$NEW_GPU"; fi
+  node_modules/.bin/electron "$QA/check-toon.cjs" "$runtime" "$OUT/full" "$OUT/$arm" \
+    "$R/build/chorono-render" Room Night RoomClean NightClean RoomClear NightClear RoomDark NightDark
+done
+node "$QA/compare-direct-light.mjs" "$OUT/Original" "$OUT/Result" "$OUT/Review"
+node "$QA/direct-light-view.mjs" "$OUT/Review"
+```
+
+Apple M2 WebGL2 High AA ve CPU Embree 4 SPP, `toon-tent-v1`,
+`continuous-ink-v1`, 960 × 540. Her iki karşılaştırmada 518.400 ortak
+opak piksel vardır. Sayılar ekran RGB kanallarının 0–255 aralığındaki
+ortalama mutlak farkıdır. `Clean` kontursuz görüntüdür. `Clear` aynı
+görüntüde yalnız nokta gölgesini kapatır. `Dark` kontursuz görüntüde
+nokta ışığını sıfırlar, emisyonu korur. Gölge katkısı `Clear − Clean`,
+doğrudan ışık katkısı `Clear − Dark` ile ölçülür. Her katkı önce kendi
+motorunda hesaplanır. Radyometrik enerji deneyi ayrı tutulur.
+
+| CPU ile fark | Oda C12 | Oda C13 | Yakın C12 | Yakın C13 |
+| --- | ---: | ---: | ---: | ---: |
+| Konturlu görüntü | 2,960 | 1,608 | 3,098 | 1,459 |
+| Kontursuz görüntü | 2,769 | 1,018 | 2,928 | 0,963 |
+| Gölge katkısı | 1,980 | 0,467 | 2,099 | 0,439 |
+| Doğrudan ışık katkısı | 0,874 | 0,630 | 0,849 | 0,587 |
+| Gölgesiz | 1,412 | 1,000 | 1,370 | 0,913 |
+| Nokta ışığı kapalı | 0,780 | 0,565 | 0,746 | 0,504 |
+
+Kontursuz oda görüntüsünde işaretli ortalama kırmızı kanal farkı
++2,159'dan +0,060'a düştü. İki çekimde her kanalın mutlak ortalama
+sapması 0,15'in altında. Sekiz CPU RGBA32F ve PNG çifti birebir eşleşti.
+Her C13 GPU karesi ikinci koşuda aynı PNG'yi verdi. Her iki kamera için
+tam kare alfa farkı sıfır. İnce temaslarda ve konturlarda yerel farklar
+kalıyor. Bu bir hareketli sekans ya da farklı GPU'larda hız testi değildir.
+
+Ayrı 191. kare kontrolü `artifacts/tb/high/editor-191.glb` ile 320 × 180
+çözünürlükte, gölge vermeyen nokta dolgusu ve özgün kamera ile yapıldı.
+Üçünde de opak 2.424 pikselde kontursuz RGB farkı 3,590 → 2,568 ve
+konturlu fark 6,365 → 6,188. Tam kare alfa farkı 0,208 → 0,233 arttı.
+Saydam kenarların kaplaması önceki tuval küçültmesiyle birebir eşleşmez.
