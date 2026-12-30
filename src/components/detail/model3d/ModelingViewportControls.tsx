@@ -15,9 +15,6 @@ export interface ModelingContextControls {
   onSelectComponent(mode: PolySelectionMode): void
   duplicateReason?: string
   onDuplicate?(): void
-  onCloneOptions?(): void
-  onRepeatBatch?(): void
-  onCopyDrag?(offset:import('@/lib/model3d/content/types').ModelVector,mode:'copy'|'reference'):void
   referenceCloneReason?: string
   onReferenceClone?(): void
   mirrorReason?: string

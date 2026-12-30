@@ -94,7 +94,7 @@ export function ModelCharacterPackagePanel({ name, readSource, duplicate, disabl
         </label>}
         <div className="flex flex-wrap gap-2">
           <button className={detailButton} type="button" disabled={disabled || !!operation || !readSource} onClick={exportPackage}>Export Character Package</button>
-          <button className={detailButton} type="button" disabled={disabled || !!operation || !duplicate} onClick={duplicate}>Clone options…</button>
+          <button className={detailButton} type="button" disabled={disabled || !!operation || !duplicate} onClick={duplicate}>Duplicate character</button>
           <button className={detailButton} type="button" disabled={disabled || !!operation} onClick={() => chooser.current?.click()}>Open Character Package</button>
           <input ref={chooser} type="file" hidden accept=".json,application/json" onChange={event => {
             const file = event.currentTarget.files?.[0]

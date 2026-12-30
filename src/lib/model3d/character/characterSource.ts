@@ -1,4 +1,5 @@
-import {copiedLookAtWeight} from '../links/lookAtWeight'
+import { MODEL_CONTENT_ROOT } from '../animation/ModelContentAnimation'
+import { copiedLookAtWeight } from '../links/lookAtWeight'
 import { copyModelLookAt } from '../links/modelLookAt'
 import { modelLimits } from '@/lib/resources/modelLimits'
 import type { ChronoScene, Track, Timeline } from '../../types'
@@ -97,39 +98,30 @@ export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId
 
 /** Copy one instance's authored state, leaving GLB, images and external
  * sources shared. Never sample a pose or mutate the original placement. */
-export function duplicateInstanceSource(model:Model3DData,instanceId:string,newId:string):Model3DData {
-  return duplicateInstanceGroup(model,{[instanceId]:newId})
-}
-
-/** Copy a whole selection against the original snapshot. Internal wire
- * endpoints and Look At targets move to the same occurrence. External
- * target helpers remain shared, no new drivers touch the originals. */
-export function duplicateInstanceGroup(source:Model3DData,mapping:Readonly<Record<string,string>>){
-  let model=source
-  const remap=(path:string)=>{
-    const driver=copiedLookAtWeight(path,'instance',mapping)
-    if(driver!==path)return driver
-    for (const [from,to] of Object.entries(mapping)){
-      const prefix=characterPrefix(from)
-      if(path.startsWith(prefix))return characterPrefix(to)+path.slice(prefix.length)
-    }
+export function duplicateInstanceSource(source: Model3DData, instanceId: string, newId: string): Model3DData {
+  const content = source.content
+  const prefix = characterPrefix(instanceId)
+  const mapping = { [instanceId]: newId }
+  const remap = (path: string) => {
+    if (path.startsWith(prefix)) return characterPrefix(newId) + path.slice(prefix.length)
+    const driver = copiedLookAtWeight(path, 'instance', mapping)
+    return driver === path ? undefined : driver
   }
-  for(const [instanceId,newId] of Object.entries(mapping)){
-  const content = model.content
   const original = content?.instances[instanceId]
-  if (!model || !content || !original) throw new Error('Select an imported character to duplicate.')
+  if (!content || !original) throw new Error('Select an imported character to duplicate.')
   if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= modelLimits.instances)
     throw new Error('This scene has reached its model slot limit or contains that instance ID.')
   const duplicate: ModelContentInstance = { ...structuredClone(original), name: `${original.name.slice(0, 113)} Copy`, frozen: false }
-  const copied = structuredClone(characterTextureSets(model, instanceId, newId))
+  const copied = structuredClone(characterTextureSets(source, instanceId, newId))
     .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))
-  const parameters = characterParameters(model, instanceId, newId).map(([, param]) =>
+  const parameters = characterParameters(source, instanceId, newId).map(([, param]) =>
     [`control_${crypto.randomUUID().replaceAll('-', '')}`, param.wire ? {...param,wire:{...param.wire,source:remap(param.wire.source)??param.wire.source}}:param] as const)
-  model={ ...model,
+  let model: Model3DData = { ...source,
+    ...(source.animation && { animation: { ...source.animation,
+      clips: duplicateInstanceTracks(source.animation.clips, MODEL_CONTENT_ROOT, instanceId, newId) } }),
     content: { ...content, instances: { ...content.instances, [newId]: duplicate },
       parameters: { ...content.parameters, ...Object.fromEntries(parameters) } },
-    ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...model.textureSets!.sets, ...copied] } }),
-  }
+    ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...source.textureSets!.sets, ...copied] } }),
   }
   if(source.wires){
     const copies=source.wires.connections.flatMap(wire=>{
@@ -138,12 +130,12 @@ export function duplicateInstanceGroup(source:Model3DData,mapping:Readonly<Recor
     })
     if(copies.length)model={...model,wires:{...source.wires,connections:[...source.wires.connections,...copies]}}
   }
-  return copyModelLookAt(model,ref=>Object.hasOwn(mapping,ref.instanceId)?{...ref,instanceId:mapping[ref.instanceId]}:undefined)
+  return copyModelLookAt(model, ref => ref.instanceId === instanceId ? { ...ref, instanceId: newId } : undefined)
 }
 
 /** Remap only this owner's tracks. A private clip uses MODEL_CONTENT_ROOT.
  * Key identities are generated during preparation and reused on redo. */
-export function duplicateInstanceTracks<T extends Timeline>(clips:readonly T[],owner:string,from:string,to:string):T[] {
+function duplicateInstanceTracks<T extends Timeline>(clips:readonly T[],owner:string,from:string,to:string):T[] {
   const used=new Set(clips.flatMap(c=>c.tracks.flatMap(t=>t.keyframes.map(k=>k.id))))
   let keyCount=0
   for(const clip of clips)for(const track of clip.tracks){

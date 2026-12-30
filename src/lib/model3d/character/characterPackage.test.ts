@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { editImportedWeights,weightedMeshes } from '../modeling/organic/importedWeights'
-import { prepareInstanceDrag,repeatCopies,defaultCopySteps } from '../modeling/object-tools/repeatCopies'
 import { withModelWire } from '../wiring/modelWireSource'
 import { bindHelper } from '../face/helpers/source'
 import { HELPER_CHARACTER_DECODER, CHARACTER_DECODER } from './bakedCharacter'
@@ -22,7 +21,7 @@ import { projectModelDraftOwner } from '../source/projectModelScenes'
 import { modelFaceValuePath } from '../animation/modelCharacterPath'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { sampleBakedCharacter } from './bakedCharacter'
-import { duplicateCharacter, projectCharacterScene } from './characterSource'
+import { duplicateCharacter, duplicateInstanceSource, projectCharacterScene } from './characterSource'
 import { acquireCharacterPackageDownload, acquireCharacterPackageFile, acquireEditableCharacterDownload } from './characterPackageIO'
 import { validateCharacterPackage } from './characterPackage'
 
@@ -55,33 +54,26 @@ async function characterFixture() {
   } finally { lease.release() }
 }
 
-it('repeats editable imported poses and face clips without changing shared GLB bytes or original IDs',async()=>{
-  const {model}=await characterFixture()
-  const steps={...defaultCopySteps,offset:{x:2.5,y:0,z:0},count:3}
-  const before=JSON.stringify(model)
-  const drag=prepareInstanceDrag(model,[],'model','primary')
-  const first=drag.place(steps.offset),second=drag.place({...steps.offset,x:5})
-  const uid=drag.result.createdObjectIds[0]
-  expect(first.data.content!.instances[uid].position.x).toBe(2.5)
-  expect(second.data.content!.instances[uid].position.x).toBe(5)
-  expect(second.data.animation!.clips[0].tracks[1].keyframes[0].id).toBe(first.data.animation!.clips[0].tracks[1].keyframes[0].id)
-  const copy=repeatCopies(model,[],'model','instance',['primary'],steps)
-  validateModel(copy.data)
-  const instances=copy.data.content!.instances
-  expect(copy.createdObjectIds.map(id=>instances[id].position.x)).toEqual([2.5,5,7.5])
-  expect(instances[copy.last[0]].rig).not.toBe(instances.primary.rig)
-  expect(instances[copy.last[0]].face).not.toBe(instances.primary.face)
-  expect(instances[copy.last[0]].assetId).toBe(instances.primary.assetId)
-  const tracks=copy.data.animation!.clips[0].tracks
-  expect(new Set(tracks.flatMap(t=>t.keyframes.map(k=>k.id))).size).toBe(8)
-  expect(tracks[3].target).toContain(copy.last[0])
-  expect(()=>repeatCopies(model,[],'model','instance',['primary'],{...steps,cloneMode:'reference'})).toThrow()
-  expect(JSON.stringify(model)).toEqual(before)
+it('keeps the single character copy independent, including its private keyed controls', async () => {
+  const { model } = await characterFixture()
+  const before = structuredClone(model)
+  const copy = duplicateInstanceSource(model, 'primary', 'part_copy')
+  validateModel(copy)
+  const { primary, part_copy } = copy.content!.instances
+  expect(Object.keys(copy.content!.instances)).toEqual(['primary', 'part_copy'])
+  expect(part_copy.rig).not.toBe(primary.rig)
+  expect(part_copy.face).not.toBe(primary.face)
+  expect(part_copy.assetId).toBe(primary.assetId)
+  const tracks = copy.animation!.clips[0].tracks
+  expect(new Set(tracks.flatMap(t => t.keyframes.map(k => k.id))).size).toBe(4)
+  expect(tracks[1].target).toContain('.part_copy.')
+  expect(model).toEqual(before)
 })
 
 it('overrides actual GLB joint streams only on the selected copy, checks locks, reopens and resets',async()=>{
   const {model,inventory}=await characterFixture()
-  const {data,last:[id]}=repeatCopies(model,[],'model','instance',['primary'],defaultCopySteps)
+  const id = 'part_copy'
+  const data = duplicateInstanceSource(model, 'primary', id)
   const {nodeId,meshId,joints}=weightedMeshes(inventory)[0]
   const range={nodeId,meshId,first:0,last:1}
   const change={...range,kind:'set_weights' as const,boneId:joints[2],weight:.25}

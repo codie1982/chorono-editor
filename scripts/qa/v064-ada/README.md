@@ -1430,9 +1430,9 @@ artifacts/QA64-Depth altında olmalıdır. Özgün dosyalara yazılmaz.
 artifacts/QA64-Final/Dialogue içindeki mevcut iki ses dosyasını kullanır.
 FFmpeg ve NumPy gerekir. Sentez hizmeti çağrılmaz.
 
-- **A1** · 20.616 köşeli primitive için iki bağımsız kopya hazırlandı.
-  İkincisinde iki satır 0,25 olarak değiştirildi. Gerçek poz tamponunda
-  okundu. İlk kaynakta skinWeights oluşmadı. Kopyalar bu denemeye özeldir.
+- **A1** · 20.616 köşeli yüzeyin tek çalışma kopyasında iki köşenin
+  ağırlığı 0,25 yapıldı. Gerçek poz tamponunda okundu. İlk kaynakta
+  skinWeights oluşmadı. Bu çalışma kopyası çıktı projesine eklenmez.
 - **A2** · Pip'in iki göz, iki kaş, iki yanak ve ağız kanalları sırayla
   hareket edip nötre döndü. Sağ ve sol ağız köşesindeki alanlar 20'şer
   köşeyi kapsadı. Yeniden bağlanan alan önceki 0,8 değeriyle açıldı.
@@ -1456,12 +1456,20 @@ FFmpeg ve NumPy gerekir. Sentez hizmeti çağrılmaz.
   aynı çıktı. Işık bağı her kare için yakalama API'sinde örneklenir,
   kaydedilen sahnede otomatik ışık bağı oluşmaz. 72, 96 ve 120 PNG
   dosyaları editörün 2D kompozisyonundandır.
-- **A5** · modelRigAuthoring.test.ts ayrık test belgesinde QuickJS üzerinden
-  iki kopya üreterek geri alır, aynı kimliklerle tekrar yapar ve MCP ile
-  son kopyanın ağırlıklarını sıfırlar. Kullanıcının açık projesini değiştirmez.
-  Desktop testleri, kaynak derlemesi ve uyumluluk kontrolleri ayrıdır.
+- **A5** · modelRigAuthoring.test.ts test belgesindeki ağırlıkları MCP ile
+  değiştirir, QuickJS ile sıfırlar ve Undo/Redo sonucunu denetler.
+  Ertelenen toplu çoğaltma metodu çağrılamaz. copyModelObjects.test.ts
+  yerleşik MCP kopyalama şemasının tek adımlı kaldığını doğrular.
+  Özgün Object Array, Reference Clone ve Duplicate character korunur.
+  3D teknik el kitabı s. 6–8 ve §8.5 s. 33 ile modifier kitabı s. 13
+  M02/M03 kapsamında yeni bir dönüşüm veya topoloji işlemi eklenmedi.
 
-### Masaüstü kopyalama senaryosu
+### Arşiv · Ertelenen toplu çoğaltma deneyi
+
+Aşağıdaki sonuçlar yalnızca `9e983b0e` çalışmasına aittir.
+Yeni panel, basılı tutarak çoğaltma ve ek otomasyon alanları 0.6.4
+yayın adayının dışındadır. Önceki deneyi çalıştırmak için bu kayda ait
+kaynak gerekir.
 
 27 Aralık 2026 tarihinde derlenen kaynak, izole Electron test profili ve
 deponun Render'sız test köprüsüyle denendi. MCP bağlantısı editörün kendi

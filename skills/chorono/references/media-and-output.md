@@ -943,18 +943,7 @@ Medium and Studio evaluate up to 8, 24 and 48 respectively. Above the
 active limit, preserve the project and switch profiles before rendering.
 Other GLB, texture and memory limits still apply.
 
-### Repeated model copies and imported weights
-
-After a fresh scene read, use `duplicate_model3d_objects` or
-`scene.model.duplicate({layerId:"actor",sourceKind:"instance",objectIds:["primary"],count:3,offset:{x:0.5,y:0,z:0},rotation:{x:0,y:15,z:0},scaleFactor:1})`.
-The owner is a layer or project 3D scene. First verify the source instance
-exists in its content. The count excludes originals and is per distinct ID.
-Offsets are local metres, rotations are XYZ degrees and scale compounds.
-Read the scene after committing to get new IDs. Continue from the last group.
-The active host capacity can be smaller than the schema limit. Use
-`sourceKind:"native"` for mesh/shape IDs. Only native meshes can use
-`cloneMode:"reference"`. No asset file is rewritten. The corresponding
-Desktop panel is **Modeling → Object Tools → Clone options…**.
+### Imported weights and contact transitions
 
 `get_model3d_character` and `scene.model.character` report weightedMeshes
 and edited skinWeights. An empty edited table means original GLB weights.

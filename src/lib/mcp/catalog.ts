@@ -25,7 +25,7 @@ import type { ToolCatalogProfile } from './tools/ToolCatalogPolicy'
 import { assertSourceFields, isSourceMutation, SOURCE_EDITING_CAPABILITIES } from './source/ToolSourcePolicy'
 import { nativeToolArguments } from './source/NativeArguments'
 
-const scriptAuthoring = { hostMethods:{model:['exchange','mesh','object','duplicate','stack','animation','editAnimation','rig','editRig','ik','setIk','face','character','editCharacter','package'],texture:['read','edit'],image:['open','read','edit','apply','discard'],uv:['read','edit'],material:['read','edit']},  ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, rigBoneMethods: rigBoneScriptMethods, geometry2d: geometryScriptOperations }
+const scriptAuthoring = { hostMethods:{model:['exchange','mesh','object','stack','animation','editAnimation','rig','editRig','ik','setIk','face','character','editCharacter','package'],texture:['read','edit'],image:['open','read','edit','apply','discard'],uv:['read','edit'],material:['read','edit']},  ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, rigBoneMethods: rigBoneScriptMethods, geometry2d: geometryScriptOperations }
 
 export const SCRIPT_HELP = `Chorono SceneAPI ${MCP_VERSION}. The outer run_script call requires expectedRevision/readToken from get_scene. A dry run returns a NEW plan-bound readToken and revision for apply_script_plan; never rerun code to commit a plan. These authorization fields are not SceneAPI methods or scene data.
 Scripts are synchronous authoring operations; they create editable layers/tracks rather than running every playback frame.

@@ -2,11 +2,11 @@ import { documentationUrl } from '@/components/help/documentation'
 
 /** Keep the announcement pinned to the matching app version. Verify the
  * release and Turkish notes links before distributing the production build. */
-const releaseVersion = '0.6.3'
+const releaseVersion = '0.6.4'
 export const featuredReleaseNotes = {
   version: releaseVersion,
-  published: true,
-  title: 'Work across 2D, 3D and Texture in one folder project',
+  published: false,
+  title: 'Keep Toon outlines steady in motion, clean up reflections and animate a character’s gaze',
   url: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/releases/tag/v${releaseVersion}`)),
   turkishUrl: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/blob/v${releaseVersion}/docs/tr/releases/v${releaseVersion}.md`)),
 } as const

@@ -14,7 +14,7 @@ import { withModelIk } from '../../../src/lib/model3d/rig/modelRigSource'
 import { editJoint } from '../../../src/lib/model3d/animation/jointEditing'
 import { jointPosition } from '../../../src/lib/model3d/animation/jointLink'
 import { sampleJointPointLights } from '../../../src/lib/model3d/animation/jointPointLights'
-import { defaultCopySteps, repeatCopies } from '../../../src/lib/model3d/modeling/object-tools/repeatCopies'
+import { duplicateInstanceSource } from '../../../src/lib/model3d/character/characterSource'
 import {
   weightedMeshes,
   editImportedWeights,
@@ -119,13 +119,9 @@ function pip(scene, pose, instance) {
  * expression and live glow transition all share one 24 fps clock. */
 async function creek(scene, actor, instance, pose, source, asset) {
   const inventory = source.inventory
-  const batch = repeatCopies(actor.model3d, [], 'ada', 'instance', ['primary'], {
-    ...defaultCopySteps,
-    count: 2,
-    offset: { ...zero, x: 1 },
-  })
+  const copy = duplicateInstanceSource(actor.model3d, 'primary', 'part_test')
   const { nodeId, meshId, joints, vertexCount } = weightedMeshes(inventory).find((m) => m.vertexCount > 16384)
-  const edited = editImportedWeights(batch.data, batch.last[0], inventory, {
+  const edited = editImportedWeights(copy, 'part_test', inventory, {
     kind: 'set_weights',
     nodeId,
     meshId,
@@ -134,7 +130,7 @@ async function creek(scene, actor, instance, pose, source, asset) {
     boneId: joints[1],
     weight: 0.25,
   })
-  pose.sample(edited.content.instances[batch.last[0]])
+  pose.sample(edited.content.instances.part_test)
   check(
     pose.getNode(nodeId).geometry.attributes.skinWeight.getX(0) === 0.25 && !instance.skinWeights,
     'Dense edit failed',

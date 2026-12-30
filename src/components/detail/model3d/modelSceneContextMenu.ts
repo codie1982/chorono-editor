@@ -20,7 +20,6 @@ export interface ModelSceneMenuOptions {
   }
   duplicateReason?: string
   onDuplicate?(): void
-  onCloneOptions?(): void
   onReferenceClone?(): void
   referenceCloneReason?: string
   onMirror?(): void
@@ -57,8 +56,6 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
     ...(options.view ? [options.view] : []),
     ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Clone', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,
       disabledReason: options.duplicateReason, onSelect: options.onDuplicate }] : []),
-    ...(options.onCloneOptions ? [{ kind: 'action' as const, label: 'Clone options…', shortcut: '⇧⌘D', disabled: sourceDisabled || !!options.duplicateReason,
-      disabledReason: options.duplicateReason, onSelect: options.onCloneOptions }] : []),
     ...(options.onReferenceClone ? [{ kind: 'action' as const, label: 'Reference Clone', disabled: sourceDisabled || !!options.referenceCloneReason,
       disabledReason: options.referenceCloneReason, onSelect: options.onReferenceClone }] : []),
     ...(options.onLineClone ? [{ kind: 'action' as const, label: 'Line Clone…', disabled: sourceDisabled || !!options.arrayReason,

@@ -4,8 +4,7 @@ import { cloneNamedRecord } from '../../../clone/cloneNamedRecord'
 import { cloneSingleLayer } from '../../../clone/CloneSingleLayer'
 import { copyModelObjects } from './copyModelObjects'
 import { copyModelTracks } from './copyModelTracks'
-import { defaultCopySteps } from './repeatCopies'
-import { makeRepeatCopiesCommand, makeModelObjectCopyCommand, prepareModelObjectCopy } from '../../../editor/geometryAuthoring/Model3DObjectCopyActions'
+import { makeModelObjectCopyCommand, prepareModelObjectCopy } from '../../../editor/geometryAuthoring/Model3DObjectCopyActions'
 import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, updatePrimitive } from '../poly/primitiveSource'
 import { editPolyModifierStack } from '../stack/polyStackActions'
@@ -132,7 +131,11 @@ describe('OBJ-COPY-3D-001 independent object Copy', () => {
 
 beforeAll(() => bootstrapMCPActions())
 it('exposes the same source-read-gated native Copy through MCP', async () => {
-  expect((await getToolCatalog()).some(tool => tool.name === 'duplicate_model3d_objects')).toBe(true)
+  const tool = (await getToolCatalog()).find(tool => tool.name === 'duplicate_model3d_objects')
+  expect(tool).toBeDefined()
+  const fields = tool!.inputSchema.properties
+  for (const field of ['cloneMode', 'layerId', 'objectIds', 'offset']) expect(fields).toHaveProperty(field)
+  for (const field of ['count', 'sourceKind', 'rotation', 'scaleFactor']) expect(fields).not.toHaveProperty(field)
   const capabilities = await getCapabilities()
   expect('boxed3D' in capabilities && capabilities.boxed3D.modeling.objectCopy).toMatchObject({ maxObjects: 16, offsetUnits: 'scene-local metres' })
   await expect(validateToolCall('duplicate_model3d_objects', { layerId: 'model', objectIds: ['box'] })).rejects.toThrow()
@@ -151,30 +154,6 @@ it('remaps Look At driver weight curves and preserves unrelated targets',()=>{
   const result=copyModelTracks(input,'model',{box:'twin'},offset)
   expect(result[0].tracks.map(t=>t.target)).toEqual([target,target.replace('.box.','.twin.')])
   expect(result[0].tracks[1].keyframes[0].value).toBe(.25)
-})
-
-it('repeats only the last selection group, transforms keys once and commits one reversible batch',()=>{
-  const initial=scene(addPrimitive(source(),inventory,'box','second'))
-  initial.timelines.push(newTimeline())
-  initial.timelines[0].tracks=[{target:'layers.model.model3d.modeling.objectsById.box.rotation.y',
-    keyframes:[{id:'turn',timeMs:100,value:7,easing:{type:'linear'}}]}]
-  const steps={...defaultCopySteps,offset,count:3,rotation:{x:0,y:15,z:0},scaleFactor:1.1}
-  const cmd=makeRepeatCopiesCommand(initial,'model','native',['box','second'],steps)
-  const next=cmd.execute(initial)
-  expect(cmd.result.createdObjectIds).toHaveLength(6)
-  expect(cmd.result.last).toEqual(cmd.result.createdObjectIds.slice(-2))
-  expect(object(next.layers[0].model3d!,cmd.result.last[0]).position.x).toBe(6)
-  expect(next.timelines[0].tracks.map(t=>t.keyframes[0].value)).toEqual([7,22,37,52])
-  const again=makeRepeatCopiesCommand(next,'model','native',cmd.result.last,steps)
-  const end=again.execute(next)
-  expect(end.layers[0].model3d!.modeling!.objects).toHaveLength(14)
-  const names=end.layers[0].model3d!.modeling!.objects.map(o=>o.name)
-  expect(names.some(name=>/Copy( [0-9]+)? Copy/.test(name))).toBe(false)
-  expect(object(end.layers[0].model3d!,again.result.last[0]).scale).toBeCloseTo(1.1**6)
-  expect(()=>makeRepeatCopiesCommand(end,'model','native',again.result.last,steps)).toThrow()
-  expect(cmd.undo(again.undo(end))).toEqual(initial)
-  expect(cmd.execute(initial)).toEqual(next)
-  expect(()=>cmd.execute({...initial,timelines:[]})).toThrow()
 })
 
 describe('native Reference Clone', () => {
