@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.4] — Unreleased
+
+- Reduce contour shimmer on moving hair, shoulders and soft surfaces in Linear Toon. Stabilize face shadows and local lighting between frames.
+- Use HDR environment lighting and glossy indirect reflections in Desktop CPU PBR. Adjust adaptive sampling, allocate extra samples to glossy surfaces and inspect light contributions separately.
+- Reduce isolated bright pixels and filter the full frame with Open Image Denoise on supported builds. Temporal denoising reuses frames within a shot at up to 2048 pixels per axis.
+- Bind weighted face helpers to existing mesh vertices. Connect your own sliders and buttons through Wire Parameters.
+- Aim both eyes at one Point with Look At. Adjust rotation limits, preserve individual offsets and animate link weights.
+- Edit skin weights on an imported skeleton, ease into foot contacts and transfer a joint attachment between two bones.
+
+[Turkish release notes](docs/tr/releases/v0.6.4.md) · [Scope and verification](docs/tr/plans/v0.6.4-yayin-plani.md)
+
 ## [0.6.3] — 2026-12-19
 
 - Start on Home with playback paused. Resume the previous workspace explicitly or open a recent folder.

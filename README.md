@@ -4,11 +4,11 @@
 
 Chorono is a local-first desktop editor for 2D animation, motion graphics, and 3D scenes. Create and refine editable layers, keyframes, and timelines in the Electron app. You can also connect Codex or Claude through MCP to work on the same project.
 
-**v0.6.0 Early Access** brings the desktop editor, native 3D modeling and animation, 3D particle Bake, and integrated render and export workflows. [Release notes](docs/releases/v0.6.0.md) · [Türkçe sürüm notları](docs/tr/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
+**0.6.4 preview** improves moving Toon outlines, local shadows and CPU reflections. Build weighted face controls on existing meshes and use one target to animate both eyes. [Changelog](CHANGELOG.md) · [Türkçe sürüm notları](docs/tr/releases/v0.6.4.md) · [Yayın planı](docs/tr/plans/v0.6.4-yayin-plani.md)
 
 ## Download the desktop app
 
-Download Chorono Editor 0.6.0 from the [desktop download page](https://www.chorono.com/desktop).
+Find published builds and available platforms on the [desktop download page](https://www.chorono.com/download). The 0.6.4 preview here covers the source checkout.
 
 - **macOS (Apple silicon or Intel)** — Extract the matching ZIP and move **Chorono Editor.app** to **Applications**. The app is distributed without an Apple Developer ID signature or notarization, so macOS may require you to approve the first launch in **System Settings → Privacy & Security**.
 - **Windows x64** — Extract the entire ZIP and open **Chorono Editor.exe** from the extracted folder.
@@ -36,6 +36,10 @@ After connecting, ask your agent to use **chorono** to create a scene, inspect p
 
 ## Build the desktop app from source
 
+For the 0.6.4 preview, the [desktop workflow](.github/workflows/desktop-release.yml) pins Chorono Render to `4f550ba1b2411d19ea3b6373a217de04e46080ee`. This requires access to that exact revision. Check availability before building.
+
+### Earlier v0.6.0 source example
+
 Use an Apple silicon Mac with Git, Node.js 22, npm, and the Xcode Command Line Tools. The desktop build also requires a clean, built Chorono Render checkout at `13b0368`, Blender, and FFmpeg. See the [integrated render build requirements](packages/desktop/render/README.md) for paths and native dependencies.
 
 ```sh
@@ -48,7 +52,7 @@ open "build/desktop/mac-arm64/Chorono Editor.app"
 
 Set `CHORONO_RENDER_CHECKOUT` if Chorono Render is outside the sibling `chorono-render` directory. On a supported native host, set `CHORONO_DESKTOP_OUTPUT_ROOT` and use `npm run desktop:build -- --release` to create a distribution file. Stop the source checkout’s Next process before building.
 
-In the v0.6.3 desktop build, a fresh launch starts on Home. **Open editor** starts with an empty 2D project. If a local draft exists, choose **Resume last session** to restore it with its undo history. Reloading the same window retains its own draft. Desktop timelines start paused in all three cases. **Play** starts the preview and the saved `autoplay` setting still applies to exported playback.
+Since v0.6.3, a fresh desktop launch starts on Home. **Open editor** starts with an empty 2D project. If a local draft exists, choose **Resume last session** to restore it with its undo history. Reloading the same window retains its own draft. Desktop timelines start paused in all three cases. **Play** starts the preview and the saved `autoplay` setting still applies to exported playback.
 
 ## ⚡ Headline Feature: GPU-Accelerated Rendering
 
