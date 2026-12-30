@@ -41,6 +41,9 @@ bir kaynağın bağlantısını kaldırır. Kalan kaynaklar ortak hedefi izlemey
    Taşıma, ekran tutamacı ve hareket yolu düzenleyicisi ters dönüşümü kullanır.
    Önce uzayı seçin, sonra konum anahtarlarını veya Wire bağlantılarını ekleyin.
    Üst nesneyi silmeden önce Point'i ayırın veya birlikte silin.
+   MCP ve QuickJS, henüz Look At bağlantısı bulunmayan Point için de üst
+   düğümü yüklenen modelde doğrular. Düğüm bulunamazsa sahne ve geri alma
+   geçmişi değişmeden işlem reddedilir.
 
 ## Kaynak ve değerlendirme
 

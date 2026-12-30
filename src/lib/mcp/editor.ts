@@ -311,8 +311,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const scene=await portableSceneInScope(before,scope,signal);assertScene(scene)
       return {...snapshot(),scene}
     }
+    /** Validate changed Point parents even before the first Look At link.
+     * The rig verifier owns dependency detection and releases decoded inventories. */
     const verifyLinks = async (next: ChronoScene) => {
-      if (!next.layers.some(l => l.model3d?.lookAt) && !next.projectModelScenes?.some(l => l.model3d.lookAt)) return
+      if (!next.projectModelScenes?.length && !next.layers.some(layer => layer.model3d)) return
       const { verifyLookAtEdits } = await import('./model3d/modelRigAuthoring')
       const document = editor.getDocumentSignal()
       await verifyLookAtEdits(before, next, signal ? AbortSignal.any([signal, document]) : document)

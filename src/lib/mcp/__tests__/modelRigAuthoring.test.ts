@@ -47,6 +47,30 @@ it('exposes a movable Point helper via QuickJS and restores its coordinates with
   } finally { await editor.close() }
 })
 
+it.each([primary, project])('checks Point parents before any Look At link on $ownerId', async address => {
+  const editor = rigEditor()
+  try {
+    const { assetRevision } = await editor.call('inspect_model3d_ik', address)
+    await editor.call('set_model3d_ik', { ...address, assetRevision, ik })
+    const { ownerId, instanceId } = address
+    const position = { x: 0, y: 1, z: 2 }
+    await editor.call('edit_model3d_wire', { ownerId, edit: { operation: 'add_point', id: 'focus', name: 'Focus', position } })
+    const attach = (nodeId: string) => ({ ownerId,
+      edit: { operation: 'point_space', id: 'focus', position, parent: { instanceId, nodeId } } })
+    const before = editor.host.editor.getScene()
+    const history = editor.historyLength()
+    await expect(editor.call('edit_model3d_wire', attach('n999999'))).rejects.toThrow(/linked node is missing/)
+    await expect(editor.call('run_script', { code: 'scene.model.editWire(' + JSON.stringify(attach('n999999')) + ')' }))
+      .rejects.toThrow(/linked node is missing/)
+    expect(editor.host.editor.getScene()).toEqual(before)
+    expect(editor.historyLength()).toBe(history)
+    await editor.call('edit_model3d_wire', attach('n2'))
+    expect(editor.historyLength()).toBe(history + 1)
+    await editor.call('undo')
+    expect(editor.host.editor.getScene()).toEqual(before)
+  } finally { await editor.close() }
+})
+
 it('binds a prepared imported bone, rejects its own descendant and restores the binding with Undo', async () => {
   const editor = rigEditor()
   try {

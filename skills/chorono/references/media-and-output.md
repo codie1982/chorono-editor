@@ -143,7 +143,9 @@ To attach an existing Point, supply its position in the **new** parent's local
 units. Choose a verified parent outside the driven subtrees. Omit `parent`
 to detach and pass world metres. The Inspector's **Point space** selector
 converts the position automatically. Set the space before adding XYZ keys
-or Wires, since a change with existing drivers is rejected.
+or Wires, since a change with existing drivers is rejected. MCP and QuickJS
+verify imported parents against the model before committing, even when the
+Point has no Look At links. A missing node leaves the scene and Undo unchanged.
 
 ```js
 scene.model.editWire({ownerId:"actor",edit:{operation:"point_space",id:"gaze",
