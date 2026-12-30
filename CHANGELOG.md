@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.4] — Unreleased
+## [0.6.4] — 2026-12-30
 
 - Reduce contour shimmer on moving hair, shoulders and soft surfaces in Linear Toon. Stabilize face shadows and local lighting between frames.
 - Use HDR environment lighting and glossy indirect reflections in Desktop CPU PBR. Adjust adaptive sampling, allocate extra samples to glossy surfaces and inspect light contributions separately.
