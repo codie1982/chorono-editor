@@ -46,7 +46,7 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Türkçe</a>
         </div> : <span className="text-sm text-gray-300">Preview of the upcoming release</span>}
         <button type="button" onClick={onClose}
-          className="min-h-11 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Open editor</button>
+          className="min-h-11 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Close</button>
       </footer>
     </div>
   </dialog>
