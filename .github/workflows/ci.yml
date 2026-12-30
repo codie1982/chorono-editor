@@ -21,8 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {target: windows-x64, runner: windows-2025, suffix: windows-x64.zip, run: '52702503037', sha: 'a57b4f1cf4727364928686ad196132f01d375193a8201dc3440e7b70941d2da7'}
-          - {target: linux-x64, runner: ubuntu-24.04, suffix: ubuntu-x64.deb, run: '52702508240', sha: '5439a837b825d37c967f971fe2a099e55e7a546a40ec8daa2b037d39f1df45cd'}
+          - {target: windows-x64, runner: windows-2025, suffix: windows-x64.zip, run: '52713740215', sha: 'a57b4f1cf4727364928686ad196132f01d375193a8201dc3440e7b70941d2da7'}
+          - {target: linux-x64, runner: ubuntu-24.04, suffix: ubuntu-x64.deb, run: '52713745156', sha: '5439a837b825d37c967f971fe2a099e55e7a546a40ec8daa2b037d39f1df45cd'}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 38
     env:
@@ -51,7 +51,7 @@ jobs:
             gh release download v0.6.3 --pattern "$name" --dir live-bootstrap
             echo "$PRIOR_DIGEST  live-bootstrap/$name" | sha256sum -c -
           else
-            gh run view "$RUN" --json headSha,conclusion | jq -e '.headSha=="f64cff144f31db33814f49df69a7102ce61ed279" and .conclusion=="success"'
+            gh run view "$RUN" --json headSha,conclusion | jq -e '.headSha=="9c39b4278e7889a056c4aadfc12470a48f7f2c39" and .conclusion=="success"'
             gh run download "$RUN" --name "chorono-editor-0.6.4-$TARGET-signed" --dir live-bootstrap
             node .github/scripts/verify-archive.mjs "$TARGET" live-bootstrap
           fi
@@ -97,14 +97,14 @@ jobs:
       - name: Match the release commit and signed packages before uploading
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: f64cff144f31db33814f49df69a7102ce61ed279
+          SHA: 9c39b4278e7889a056c4aadfc12470a48f7f2c39
         run: |
           set -euo pipefail
           gh release view v0.6.4 --json isDraft,targetCommitish | jq -e --arg sha "$SHA" '.isDraft and .targetCommitish==$sha'
           for target in windows-x64 linux-x64; do
             case "$target" in
-              windows-x64) run=52702503037 ;;
-              linux-x64) run=52702508240 ;;
+              windows-x64) run=52713740215 ;;
+              linux-x64) run=52713745156 ;;
             esac
             gh run view "$run" --json headSha,conclusion | jq -e --arg sha "$SHA" '.headSha==$sha and .conclusion=="success"'
             gh run download "$run" --name "chorono-editor-0.6.4-$target-signed" --dir delivery
