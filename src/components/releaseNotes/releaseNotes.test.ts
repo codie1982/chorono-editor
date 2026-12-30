@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import editor from '../../../package.json'
 import desktop from '../../../packages/desktop/package.json'
 import { claimReleaseNotesDisplay, featuredReleaseNotes, RELEASE_NOTES_SEEN_KEY } from './releaseNotes'
@@ -36,4 +36,18 @@ it('keeps the browser announcement available for release after a preview', () =>
   expect(marker).toBe('0.6.3')
   expect(claimReleaseNotesDisplay(store, version, version, true)).toBe(true)
   expect(claimReleaseNotesDisplay(store, version, version, true)).toBe(false)
+})
+
+it('only enables release links for the matching stable build input', async () => {
+  try {
+    for (const version of [undefined, editor.version + '-beta.1', editor.version]) {
+      vi.stubEnv('NEXT_PUBLIC_CHORONO_RELEASE_NOTES_VERSION', version)
+      vi.resetModules()
+      const { featuredReleaseNotes } = await import('./releaseNotes')
+      expect(featuredReleaseNotes.published).toBe(version === editor.version)
+    }
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
 })

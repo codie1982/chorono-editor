@@ -5,7 +5,8 @@ import { documentationUrl } from '@/components/help/documentation'
 const releaseVersion = '0.6.4'
 export const featuredReleaseNotes = {
   version: releaseVersion,
-  published: false,
+  // Only stable distribution builds opt in. Local builds and previews keep links hidden.
+  published: process.env.NEXT_PUBLIC_CHORONO_RELEASE_NOTES_VERSION === releaseVersion,
   title: 'Keep Toon outlines steady in motion, clean up reflections and animate a character’s gaze',
   url: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/releases/tag/v${releaseVersion}`)),
   turkishUrl: documentationUrl(new URL(`https://github.com/codie1982/chorono-editor/blob/v${releaseVersion}/docs/tr/releases/v${releaseVersion}.md`)),

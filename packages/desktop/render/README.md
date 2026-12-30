@@ -696,3 +696,15 @@ Timeline ve FX seçimi, Wire Parameters, State Machine, MCP, QuickJS
 SceneAPI, Player, sahne kaydetme ve yeniden açma sözleşmeleri aynı
 kalır. Tek kare önizleme ve bağımsız dışa aktarmada geçmiş yoktur.
 CPU Toon'un isteğe bağlı çizgi geçmişi ve PBR yolları bağımsızdır.
+
+
+### 0.6.4 dağıtım denetimi
+
+`desktop-release.yml` Windows x64, Linux x64 ve her iki macOS hedefinde
+`prepareOidn.sh` ile hedefe uygun OIDN 2.5.0 arşivini indirir. Betik
+[üreticinin yayımladığı](https://github.com/RenderKit/oidn/releases/tag/v2.5.0)
+SHA-256 değerini açmadan önce kontrol eder. Aktif hedefte CPU eklentisi
+ve lisans dosyası zorunludur. Windows testleri kuruluma giren DLL'leri
+kullanır. Masaüstü derlemesinin ardından gerçek işçiyle hem tek kare
+hem zaman sıralı filtre testi geçmeden imzalı bildirim hazırlanmaz.
+Yerel, filtresiz derlemelerde mevcut yetenek denetimi korunur.
