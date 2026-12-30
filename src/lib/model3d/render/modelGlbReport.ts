@@ -148,7 +148,9 @@ export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
   const imported = Object.values(data.content?.instances ?? {}).flatMap(instance => instance.visible !== false && instance.renderable !== false
     && Object.keys(instance.meshSkins ?? {}).some(id => instance.nodes[id]?.visible && instance.nodes[id]?.renderable !== false)
     ? [`${instance.name}: Loop FK is baked into the mesh before its original glTF skin. Editable loop bones and helpers stay in the Chorono project.`] : [])
-  return [...native, ...imported, ...unbound]
+  const weights=Object.values(data.content?.instances??{}).flatMap(i=>i.skinWeights && i.visible!==false && i.renderable!==false
+    ? [i.name+' uses edited skin weights. Only the Chorono project retains the editable overrides.'] : [])
+  return [...native, ...imported, ...weights, ...unbound]
 }
 
 /** Curves retain exact parametric source in Chorono and raster output. This

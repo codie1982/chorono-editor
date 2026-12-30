@@ -1,3 +1,4 @@
+import {assertImportedWeights} from './importedWeights'
 import type { ModelContentInstance, ModelInventory } from '../../content/types'
 import type { ModelUvFaceTarget } from '../../inspection/types'
 import { assertNativeSkinSource, type NativeSkinSource } from './nativeSkinSource'
@@ -22,6 +23,7 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 
 /** Admit only bounded mesh addresses and validated FK skin recipes. */
 export function assertImportedSkinSource(instance: ModelContentInstance): void {
+  assertImportedWeights(instance)
   const table = instance.meshSkins
   if (table === undefined) return
   if (!record(table) || Object.keys(table).length > 32) throw new Error('Invalid imported mesh Skin table.')
@@ -38,6 +40,7 @@ export function assertImportedSkinSource(instance: ModelContentInstance): void {
 
 /** Verify that every stored primitive still exists at the exact import revision. */
 export function assertImportedSkinInventory(instance: ModelContentInstance, inventory: ModelInventory): void {
+  assertImportedWeights(instance,inventory)
   for (const [node, rows] of Object.entries(instance.meshSkins ?? {})) for (const id of Object.keys(rows))
     if (instance.revision !== inventory.revision || !inventory.uvMeshes?.[node]?.some(mesh => mesh.id === id))
       throw new Error('Imported mesh Skin belongs to a missing primitive or a different asset revision.')

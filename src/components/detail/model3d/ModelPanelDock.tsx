@@ -11,7 +11,7 @@ import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
 import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, migrateSimulationDock, modelPanelOrder,
-  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, MODEL_WIRE_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, MODEL_LOOK_AT_PANEL, MODEL_WIRE_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
 import type { ModelSimulationTask } from './simulation/ModelSimulationTasks'
 import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
 import { ModelDesktopSettings } from './ModelDesktopSettings'
@@ -104,7 +104,9 @@ export function ModelPanelDock({ registry, focused, layout, animationLayout = 't
   const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
     dismissFloating(id)
-    const neighbor = id === MODEL_WIRE_PANEL || id === MODELING_OBJECT_TOOL_PANEL || id === MODELING_SNAP_PANEL ? 'properties' : id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
+    const inspectorTool = [MODEL_LOOK_AT_PANEL, MODEL_WIRE_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL].includes(id)
+    const neighbor = inspectorTool ? 'properties' : id === 'texture-image' ? 'atlas'
+      : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
     dispatchRestorePanel(id, neighbor)
     setCompactPanel(id)
   }, [dismissFloating, dispatchRestorePanel])

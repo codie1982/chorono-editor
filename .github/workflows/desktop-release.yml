@@ -60,7 +60,7 @@ jobs:
           GIT_CONFIG_VALUE_0: 'false'
         with:
           repository: codie1982/chorono-render
-          ref: ce9c547850155c169c82538b86416a59a97c9e36
+          ref: 4f550ba1b2411d19ea3b6373a217de04e46080ee
           ssh-key: ${{ secrets.CHORONO_RENDER_DEPLOY_KEY }}
           path: release-render
           persist-credentials: false
@@ -82,13 +82,13 @@ jobs:
         run: |
           npm run contracts --prefix "$CHORONO_RENDER_CHECKOUT"
           git -C "$CHORONO_RENDER_CHECKOUT" diff --exit-code --stat HEAD
-          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release
+          oidn=$(bash packages/desktop/render/prepareOidn.sh)
+          cmake -S "$CHORONO_RENDER_CHECKOUT" -B "$CHORONO_RENDER_CHECKOUT/build" -DCMAKE_BUILD_TYPE=Release -DCHORONO_OIDN_ROOT="$oidn"
           cmake --build "$CHORONO_RENDER_CHECKOUT/build" --config Release --parallel 3
           cmake --install "$CHORONO_RENDER_CHECKOUT/build" --config Release --prefix "$CHORONO_RENDER_CHECKOUT/build/install"
           if [[ "$RUNNER_OS" == Windows ]]; then
-            # CTest starts the build-tree executable. MSVC puts oneTBB in a
-            # separate toolchain directory, so use the DLL shipped with the app.
-            cp "$CHORONO_RENDER_CHECKOUT/build/install/bin/tbb12.dll" "$CHORONO_RENDER_CHECKOUT/build/Release/"
+            # CTest starts the build-tree executable, outside the install tree.
+            cp "$CHORONO_RENDER_CHECKOUT/build/install/bin/"{tbb12,OpenImageDenoise*}.dll "$CHORONO_RENDER_CHECKOUT/build/Release/"
           fi
           ctest --test-dir "$CHORONO_RENDER_CHECKOUT/build" -C Release --timeout 120 --output-on-failure
       - name: Restore the verified platform tools
@@ -101,6 +101,7 @@ jobs:
           CHORONO_DESKTOP_SIGNING_IDENTITY: ${{ vars.CHORONO_DESKTOP_SIGNING_IDENTITY }}
           CHORONO_UPDATE_ARTIFACT_BASE_URLS: https://cdn.chorono.com/releases/
           CHORONO_UPDATE_CHANNEL: ${{ inputs.channel }}
+          NEXT_PUBLIC_CHORONO_RELEASE_NOTES_VERSION: ${{ inputs.channel == 'stable' && inputs.version || '' }}
           CSC_LINK: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           CSC_KEY_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -126,9 +127,14 @@ jobs:
           CHORONO_UPDATE_PUBLIC_KEYS: ${{ vars.CHORONO_UPDATE_PUBLIC_KEY }}
           CHORONO_UPDATE_ARTIFACT_BASE_URLS: https://cdn.chorono.com/releases/
           CHORONO_UPDATE_CHANNEL: ${{ inputs.channel }}
+          NEXT_PUBLIC_CHORONO_RELEASE_NOTES_VERSION: ${{ inputs.channel == 'stable' && inputs.version || '' }}
         run: |
           : "${CHORONO_UPDATE_PUBLIC_KEYS:?Configure the Ed25519 public key}"
           npm run desktop:build -- --release
+      - name: Check full-frame and temporal denoising in the integrated CPU runtime
+        env:
+          CHORONO_TEST_TRANSPORT: build/integrated-render
+        run: npm test -- --maxWorkers=1 --testTimeout=120000 src/lib/model3d/render/transport.native.test.ts
       - name: Verify the packaged macOS startup
         if: runner.os == 'macOS'
         run: |

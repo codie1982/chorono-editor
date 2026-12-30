@@ -63,7 +63,7 @@ export function autoNativeWeights(mesh: MeshSnapshot, source: NativeSkinSource):
  * Locked entries retain their exact weight and take priority within the four
  * influence limit. The native profile retains its deterministic fallback
  * deform bone and strongest-free-influences policy. */
-export function setNativeInfluence(weights: readonly SkinInfluence[], bones: readonly NativeBone[], boneId: string,
+export function setNativeInfluence(weights: readonly SkinInfluence[], bones: readonly Pick<NativeBone, "id"|"deform">[], boneId: string,
   weight: number, locked: ReadonlySet<string> = new Set()): SkinInfluence[] {
   if (!Number.isFinite(weight) || weight < 0 || weight > 1 || !bones.some(bone => bone.id === boneId && bone.deform))
     throw new Error('Choose a deform bone and a weight from 0 to 1.')

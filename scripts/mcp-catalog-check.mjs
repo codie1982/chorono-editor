@@ -10,7 +10,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const [directory = '.', target = 'artifacts/validation/mcp-model3d-20261114'] = process.argv.slice(2)
 const root = path.resolve(directory), output = path.resolve(target)
 // Reviewed inventory, independent of the running server and its ordering.
-const expected = JSON.parse(await readFile(new URL('./mcp-catalog-v063.json', import.meta.url), 'utf8'))
+const expected = {
+  ...JSON.parse(await readFile(new URL('./mcp-catalog-v063.json', import.meta.url), 'utf8')),
+  inspect_model3d_face: ['3d', 'rig', 'read', 'boxedOrProject3d', false, 'inspect_model3d_face', 'direct'],
+}
 const report = { profiles: {}, aliases: 0 }
 await mkdir(output, { recursive: true })
 
@@ -92,7 +95,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 204 : 212)
+    assert.equal(tools.length, profile === 'standard' ? 205 : 213)
     assert.match(tools.find(tool => tool.name === 'list_sessions').description, /Chorono Desktop/)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
@@ -139,12 +142,13 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 212); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 213); assert.equal(typeof full.scripting, 'string')
     const routes = await inspectRoutes(call, tools, full, profile)
     const scripting = (await client.readResource({ uri: 'chorono://scripting' })).contents[0].text
     assert.equal(scripting, full.scripting)
     assert.match(scripting, /edit_model3d_object.*add_primitive/)
     assert.match(scripting, /edit_model3d_animation.*create_clip/)
+    assert.match(scripting, /scene\.model\.face\(.*inspect_model3d_face/)
     assert.doesNotMatch(scripting, /MCP\/scripts do not create 3D primitives/)
     await writeFile(path.join(output, `${profile}-catalog.json`), JSON.stringify(tools, null, 2) + '\n')
     report.profiles[profile] = { tools: tools.length, routes, schemaProperties: docs.count,

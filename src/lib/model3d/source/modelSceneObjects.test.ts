@@ -77,6 +77,7 @@ describe('authored 3D camera and light objects', () => {
     const selection = { instanceId: '@scene', nodeId: camera.id }
     const source = addSceneObject(base, camera)
     const rotated = transformSelection(source, selection, 'rotate', 'y', 90).sceneObjects!.objects[0]
+    if (rotated.kind !== 'camera') throw Error('Expected camera')
     expect(rotated.position).toEqual(camera.position)
     expect(rotated.target.x).toBeCloseTo(1)
     expect(rotated.target.y).toBeCloseTo(5)

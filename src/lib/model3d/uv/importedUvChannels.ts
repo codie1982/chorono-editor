@@ -12,6 +12,8 @@ export const IMPORTED_UV_FACE_LIMIT = 8192
 /** Owner-scoped decoded mesh identity. Vertex indices already encode source
  * attribute seams and never weld geometrically coincident vertices here. */
 export interface ImportedUvMesh {
+  /** Skeleton index order for an imported skinned primitive. */
+  skinJoints?:readonly string[]
   id: string
   vertexCount: number
   triangleCount: number

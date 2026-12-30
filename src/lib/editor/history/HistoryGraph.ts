@@ -37,8 +37,16 @@ function baseObjects(value: unknown, all: object[], first?: WeakMap<object, numb
  */
 export function encodeHistory(input: HistoryState, maxBytes = HISTORY_GRAPH_BYTES): HistoryGraph {
   if (maxBytes === HISTORY_GRAPH_BYTES && preparedGraphs.has(input)) return preparedGraphs.get(input)!
-  const limited = limitHistory(input), state = limited.history, views = new HistorySourceView()
-  const graph: HistoryGraph = { version: 1, nodes: [], past: [], future: [], droppedSteps: limited.droppedSteps }
+  const limited = limitHistory(input)
+  return encodeRetained(limited.history, maxBytes, limited.droppedSteps)
+}
+
+/** Encode a bounded history without charging a private draft its owner's
+ * assets again. The full present still supplies graph references and the
+ * serialized graph retains its independent byte and node ceilings. */
+function encodeRetained(state: HistoryState, maxBytes: number, droppedSteps: number): HistoryGraph {
+  const views = new HistorySourceView()
+  const graph: HistoryGraph = { version: 1, nodes: [], past: [], future: [], droppedSteps }
   if (!state.past.length && !state.future.length) return graph
   const first = new WeakMap<object, number>(), base: object[] = [], indices = new Map<object, number>(), originals: object[] = []
   const baseStrings: string[] = [], firstStrings = new Map<string, number>(), storedStrings = new Map<string, number>()
@@ -102,7 +110,11 @@ export function encodeHistory(input: HistoryState, maxBytes = HISTORY_GRAPH_BYTE
 export function prepareHistory(input: HistoryState, policy: Readonly<HistoryPolicy> = HISTORY_POLICY): ReturnType<typeof limitHistory> {
   const limited = limitHistory(input, policy)
   let graph: HistoryGraph
-  try { graph = encodeHistory(limited.history) }
+  try {
+    graph = policy.borrowedAssets
+      ? encodeRetained(limited.history, HISTORY_GRAPH_BYTES, 0)
+      : encodeHistory(limited.history)
+  }
   catch (error) {
     if (!(error instanceof RangeError)) throw error
     graph = { version: 1, nodes: [], past: [], future: [], droppedSteps: input.past.length + input.future.length }

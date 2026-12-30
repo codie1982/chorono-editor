@@ -6,6 +6,7 @@ import type { ModelSimulationTask } from './simulation/ModelSimulationTasks'
 export const MODELING_OBJECT_TOOL_PANEL = 'modeling-object-tool'
 export const MODELING_TOOLBOX_PANEL = 'modeling-toolbox'
 export const MODEL_WIRE_PANEL = 'wire-parameters'
+export const MODEL_LOOK_AT_PANEL = 'look-at'
 export const MODELING_SNAP_PANEL = 'modeling-snap'
 export const MODELING_TOOLBOX_EDGES = ['left', 'right', 'bottom'] as const
 export type ModelingToolboxEdge = typeof MODELING_TOOLBOX_EDGES[number]
@@ -31,6 +32,12 @@ export function readModelAnimationLayout(value: string | null): ModelAnimationLa
   return value && Object.hasOwn(MODEL_ANIMATION_LAYOUTS, value) ? value as ModelAnimationLayout : 'timeline'
 }
 
+/** Links and Wires share the active model draft. Menu calls from other
+ * workspaces use Modeling, which owns the general-purpose driver controls. */
+export function modelDriverWorkspace(workspace: ModelDockLayout) {
+  return workspace === 'animation' || workspace === 'rig' ? workspace : 'modeling'
+}
+
 /** List openable panels in compact navigation order for the active workspace. */
 export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: ModelAnimationLayout = 'timeline',
   simulationTask: ModelSimulationTask = 'particles'): string[] {
@@ -48,8 +55,7 @@ export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: Mod
     dock.push('timeline')
     if (animationLayout === 'combined') dock.push('curve-editor')
   }
-  if (workspace === 'modeling') dock.push(MODEL_WIRE_PANEL, MODELING_TOOLBOX_PANEL)
-  if (workspace === 'animation') dock.push('timeline')
+  if (workspace === modelDriverWorkspace(workspace)) dock.push(MODEL_LOOK_AT_PANEL, MODEL_WIRE_PANEL)
   if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL, MODELING_OBJECT_TOOL_PANEL, MODELING_SNAP_PANEL)
   return dock
 }

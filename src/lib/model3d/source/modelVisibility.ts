@@ -17,7 +17,7 @@ export function setModelTreeFlag(data: Model3DData, target: ModelTreeVisibility,
     if (!target.nodeId) throw new Error('Missing 3D primitive ID.')
     return updatePrimitive(data, target.nodeId, object => ({ ...object, [flag]: value }))
   }
-  if (target.kind === 'camera' || target.kind === 'light') {
+  if (target.kind === 'camera' || target.kind === 'light' || target.kind === 'point') {
     if (!target.nodeId) throw new Error('Missing 3D scene object ID.')
     return updateSceneObject(data, target.nodeId, object => ({ ...object, [flag]: value }))
   }

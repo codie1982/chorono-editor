@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { Mesh, Vector3 } from 'three'
+import { editImportedWeights,weightedMeshes } from '../modeling/organic/importedWeights'
+import { withModelWire } from '../wiring/modelWireSource'
+import { bindHelper } from '../face/helpers/source'
+import { HELPER_CHARACTER_DECODER, CHARACTER_DECODER } from './bakedCharacter'
+import { Matrix4, Mesh, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { emptyScene, newTimeline } from '../../defaults'
 import type { Asset } from '../../types'
@@ -17,7 +21,7 @@ import { projectModelDraftOwner } from '../source/projectModelScenes'
 import { modelFaceValuePath } from '../animation/modelCharacterPath'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { sampleBakedCharacter } from './bakedCharacter'
-import { duplicateCharacter, projectCharacterScene } from './characterSource'
+import { duplicateCharacter, duplicateInstanceSource, projectCharacterScene } from './characterSource'
 import { acquireCharacterPackageDownload, acquireCharacterPackageFile, acquireEditableCharacterDownload } from './characterPackageIO'
 import { validateCharacterPackage } from './characterPackage'
 
@@ -49,6 +53,55 @@ async function characterFixture() {
     return { model, inventory }
   } finally { lease.release() }
 }
+
+it('keeps the single character copy independent, including its private keyed controls', async () => {
+  const { model } = await characterFixture()
+  const before = structuredClone(model)
+  const copy = duplicateInstanceSource(model, 'primary', 'part_copy')
+  validateModel(copy)
+  const { primary, part_copy } = copy.content!.instances
+  expect(Object.keys(copy.content!.instances)).toEqual(['primary', 'part_copy'])
+  expect(part_copy.rig).not.toBe(primary.rig)
+  expect(part_copy.face).not.toBe(primary.face)
+  expect(part_copy.assetId).toBe(primary.assetId)
+  const tracks = copy.animation!.clips[0].tracks
+  expect(new Set(tracks.flatMap(t => t.keyframes.map(k => k.id))).size).toBe(4)
+  expect(tracks[1].target).toContain('.part_copy.')
+  expect(model).toEqual(before)
+})
+
+it('overrides actual GLB joint streams only on the selected copy, checks locks, reopens and resets',async()=>{
+  const {model,inventory}=await characterFixture()
+  const id = 'part_copy'
+  const data = duplicateInstanceSource(model, 'primary', id)
+  const {nodeId,meshId,joints}=weightedMeshes(inventory)[0]
+  const range={nodeId,meshId,first:0,last:1}
+  const change={...range,kind:'set_weights' as const,boneId:joints[2],weight:.25}
+  const edited=editImportedWeights(data,id,inventory,change)
+  const locked={...change,boneId:joints[3],lockedBoneIds:[joints[2]]}
+  expect(()=>editImportedWeights(edited,id,inventory,{...locked,weight:.9})).toThrow(/Locked/)
+  const saved=editImportedWeights(edited,id,inventory,{...locked,weight:.375})
+  const reopened=JSON.parse(JSON.stringify(saved)) as typeof saved
+  validateModel(reopened)
+  const copy=reopened.content!.instances[id]
+  expect(copy.skinWeights?.[nodeId+'.'+meshId][0].map(w=>w.weight)).toEqual([.375,.25,.375])
+  expect(reopened.content!.instances.primary.skinWeights).toBeUndefined()
+  const gltf=await new GLTFLoader().parseAsync(bytes,'')
+  const source=prepareModelSource(gltf.scene,gltf.animations,gltf.parser,inventory.revision)
+  const pose=new ModelPose(source)
+  try{
+    const stream=()=>(pose.getNode(nodeId) as Mesh).geometry.getAttribute('skinWeight')
+    pose.sample(reopened.content!.instances.primary)
+    const original=stream()
+    pose.sample(copy)
+    expect(stream().getX(1)).toBeCloseTo(.375)
+    expect(stream().getY(0)).toBeCloseTo(.25)
+    expect(stream()).not.toBe(original)
+    const reset=editImportedWeights(reopened,id,inventory,{...range,kind:'reset_weights'})
+    pose.sample(reset.content!.instances[id])
+    expect(stream()).toBe(original)
+  }finally{pose.dispose();disposeModelTrees([source.root])}
+})
 
 describe('A6 Character Package', () => {
   it('opens real embedded bytes offline and samples the baked joint and morph without running the source rig again', async () => {
@@ -96,6 +149,80 @@ describe('A6 Character Package', () => {
         expect(JSON.stringify(editable)).toBe(before)
       } finally { baked.dispose(); live.dispose(); disposeModelTrees([source.root]); input.release() }
     } finally { output.release() }
+  })
+
+  it('preserves keyed wire and jaw weights on a detached helper field, including reverse seeks', async () => {
+    const { model, inventory } = await characterFixture()
+    const id = 'helper_11111111111111111111111111111111', input = 'input_22222222222222222222222222222222'
+    const mesh = inventory.uvMeshes!.n0[0]
+    const face = bindHelper({ ...model.content!.instances.primary.face!, jaw: { nodeId:'n1', axis:'x', degrees:-40 },
+      inputs: { [input]: { name:'Fold', kind:'slider' } },
+      values: { ...neutralFaceValues(), jawOpen:.5, [input]:0 } }, id,
+      { name:'Fold', nodeId:'n0', meshId:mesh.id, vertexCount:mesh.vertexCount, triangle:0,
+        frame:new Matrix4().makeScale(4,4,4).toArray(), x:1, y:0, z:0,
+        close:0, strength:100, falloff:100, jawRange:{ start:10, end:30 } })
+    const path = modelFaceValuePath('primary', input)
+    const bound = withModelWire(withModelFace(withModelIk(model,'primary',inventory,null), 'primary', inventory, face), {
+      id:'wireFold', source:path, target:modelFaceValuePath('primary', id), multiplier:1, offset:0, enabled:true })
+    const clip = bound.animation!.clips[0]
+    const keyed = { ...bound, animation:{ ...bound.animation!, clips:[{...clip,tracks:[
+      { ...clip.tracks[0], target:'layers.content.'+path },
+    ]}] } }
+    const editable = projectCharacterScene(keyed, { assets:[asset] }, 'primary')
+    const output = await acquireCharacterPackageDownload(editable, { rate:30 })
+    try {
+      const inputFile = await acquireCharacterPackageFile(output.value.blob)
+      try {
+        const pkg = inputFile.value
+        expect(pkg.decoder).toBe(HELPER_CHARACTER_DECODER)
+        const gltf = await new GLTFLoader().parseAsync(bytes,'')
+        const source = prepareModelSource(gltf.scene,gltf.animations,gltf.parser,inventory.revision)
+        const live = new ModelPose(source), baked = new ModelPose(source)
+        try {
+          const layer = projectModelDraftOwner(pkg.editable.projectModelScenes![0])
+          const scene = {...emptyScene(),layers:[layer]}
+          const positions = (pose: ModelPose) => Array.from((pose.getNode('n0') as Mesh).geometry.attributes.position.array)
+          const rest = positions(live)
+          for (const ms of [0,1000,525,125,0]) {
+            const frame = sampleBakedCharacter(pkg.baked,'smile',ms)
+            expect(frame.helperWeights?.[id]).toBeCloseTo(ms/2000,7)
+            live.sample(prepareRenderFrame(scene,ms).index.get(layer.id)!.model3d!.content!.instances.primary)
+            baked.sampleBaked(layer.model3d!.content!.instances.primary,frame)
+            expect(positions(baked)).toEqual(positions(live))
+            if (ms) expect(positions(baked)).not.toEqual(rest)
+          }
+          expect(positions(baked)).toEqual(rest)
+        } finally { live.dispose(); baked.dispose(); disposeModelTrees([source.root]) }
+        expect(() => validateCharacterPackage({...pkg,decoder:CHARACTER_DECODER})).toThrow(/helper/)
+        const bad = structuredClone(pkg)
+        const rows = bad.baked.clips[0].values as number[]
+        rows[rows.length-1] = 1.1
+        expect(() => validateCharacterPackage(bad)).toThrow(/helper weight/)
+        expect(() => validateCharacterPackage({...pkg,baked:{...pkg.baked,helperIds:[]}})).toThrow(/helper/)
+      } finally { inputFile.release() }
+    } finally { output.release() }
+  })
+
+  it('allows sparse source overrides but still verifies every baked ID against the embedded asset',async()=>{
+    const {inventory} = await characterFixture()
+    const model = withModelContent(modelDefaults(asset.id),inventory)
+    const actor = model.content!.instances.primary
+    const {n1:omitted,...nodes} = actor.nodes
+    expect(omitted).toBeDefined()
+    const sparse = {...model,content:{...model.content!,instances:{primary:{...actor,nodes}}}}
+    const editable = projectCharacterScene(sparse,{assets:[asset]},'primary')
+    const output = await acquireCharacterPackageDownload(editable,{rate:24})
+    try {
+      const pin = await acquireCharacterPackageFile(output.value.blob)
+      try {
+        expect(pin.value.baked.nodes.some(n=>n.id==='n1')).toBe(true)
+        expect(pin.value.editable.projectModelScenes![0].model3d.content!.instances.primary.nodes.n1).toBeUndefined()
+        const altered = (id:string)=>({...pin.value,baked:{...pin.value.baked,
+          nodes:pin.value.baked.nodes.map(n=>n.id===id ? {...n,id:'n999'} : n)}})
+        expect(()=>validateCharacterPackage(altered('n0'))).toThrow(/missing an editable node/)
+        await expect(acquireCharacterPackageFile(new Blob([JSON.stringify(altered('n1'))]))).rejects.toThrow(/layout changed/)
+      } finally {pin.release()}
+    } finally {output.release()}
   })
 
   it('duplicates keyed controls, preserves calibration and refuses a cancelled bake', async () => {

@@ -52,8 +52,9 @@ import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJso
 import { exportComposition } from './output/exportComposition'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
-import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
-import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
+import { editModelIk, inspectModelIk, withModelInventory } from './model3d/modelRigAuthoring'
+import { inspectModelFace } from '../model3d/face/inspectModelFace'
+import { INSPECT_MODEL_FACE, INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import { applyRenderOutput, readOutputEdits } from './model3d/renderOutput'
 import { coverageThumbnail } from '../model3d/render/coveragePreview'
 import { isDataPass, estimatedFrameBytes, supportedPasses, deliveredPasses } from '../model3d/render/renderPasses'
@@ -62,6 +63,7 @@ import { preparationStatus } from './model3d/renderUpload'
 import { renderOptions } from './model3d/renderSchema'
 import { desktopStill, submitDesktopRender, lookupDesktopRender, desktopRenderStatus, type DesktopRenderHost } from './model3d/desktopRender'
 import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
+import {transportSupportError} from '../model3d/renderSettings/transport'
 import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
 import { startMCPDynamicMeshBake, controlMCPDynamicMeshBake, isMCPDynamicMeshBake } from './bake/MCPDynamicMeshBake'
@@ -166,7 +168,8 @@ export async function executeEditorJob(job:BridgeJob,host:MCPHost,signal?:AbortS
 
 /** Native command/output dispatch inside an already admitted job. Output steps
  * share its scope; never recursively submit to the same bounded output queue.
- * Mutation semantics, revision checks and serialized protocol remain unchanged. */
+ * Face reads borrow the addressed inventory and discard results if the owner
+ * document or revision changes during decode. No history entry is created. */
 export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, scope:OutputScope,signal?: AbortSignal): Promise<any> {
   await bootstrapMCPActions()
   const { method: requestedMethod, args } = job
@@ -308,7 +311,19 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const scene=await portableSceneInScope(before,scope,signal);assertScene(scene)
       return {...snapshot(),scene}
     }
-    if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
+    /** Validate changed Point parents even before the first Look At link.
+     * The rig verifier owns dependency detection and releases decoded inventories. */
+    const verifyLinks = async (next: ChronoScene) => {
+      if (!next.projectModelScenes?.length && !next.layers.some(layer => layer.model3d)) return
+      const { verifyLookAtEdits } = await import('./model3d/modelRigAuthoring')
+      const document = editor.getDocumentSignal()
+      await verifyLookAtEdits(before, next, signal ? AbortSignal.any([signal, document]) : document)
+    }
+    if (method === 'apply_scene') {
+      assertScene(args.scene)
+      await verifyLinks(args.scene)
+      return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
+    }
     const guardDelivery=()=>{
       scope.check(signal)
       if(editor.getRevision()!==revision||editorDocumentEpoch(editor)!==documentEpoch)
@@ -434,10 +449,29 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (!command) return {revision,changed:false}
       return commit(command.execute(before),command.label,commandAuthoringHints(command))
     }
-    if (method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
+    if (method === INSPECT_MODEL_FACE || method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
       const documentSignal = editor.getDocumentSignal()
       const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
       const address = { ownerId: args.ownerId, instanceId: args.instanceId }
+      if (method === INSPECT_MODEL_FACE) {
+        if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+        // A QuickJS request was prepared against its outer script's snapshot.
+        // The direct read has no source authorization and samples this snapshot.
+        if (job.sourceAuthorization) assertEditorSourceAuthorization(job.sourceAuthorization, {
+          documentEpoch, revision, transactionActive, sourceDocument: host.getSourceDocument?.(),
+        })
+        const result = await withModelInventory(before, address, loadSignal, ({ data, layer }, inventory) =>
+          inspectModelFace(data, inventory, address.instanceId, {
+            frame: layer ? { scene: before, ownerId: layer.id } : undefined,
+            startMs: layer?.startMs ?? 0, layerLocked: !!layer?.locked, timeMs: args.timeMs,
+            offset: args.offset, limit: args.limit, assetRevision: args.assetRevision,
+          }))
+        loadSignal.throwIfAborted()
+        if (editorDocumentEpoch(editor) !== documentEpoch) throw new SourceAccessError('SOURCE_DOCUMENT_CHANGED')
+        if (editor.getRevision() !== revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
+        if (editor.isTransactionActive()) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
+        return { revision, documentEpoch, ownerId: address.ownerId, ...result }
+      }
       if (method === INSPECT_MODEL_IK) return { revision, ...await inspectModelIk(before, address, loadSignal) }
       const next = await editModelIk(before, { ...address, assetRevision: args.assetRevision, ik: args.ik }, loadSignal)
       ensureWritable()
@@ -500,6 +534,8 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       assertModelRenderSettings(settings)
       const timeMs = args.timeMs ?? (project ? 0 : host.currentTimeMs)
       if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > (project ? 86400000 : before.composition.durationMs)) throw new Error('3D render time is outside the supported range.')
+      if (settings.transport && (!host.render || settings.format !== 'png'))
+        throw Error('Transport v2 requires local Desktop PNG output.')
       const extended = args.checkOnly || Object.keys(renderOptions).some(key => args[key] !== undefined)
       if (extended && !host.render) throw new Error('These render options require the Desktop queue.')
       if (host.render && (extended || (settings.device === 'cpu' && settings.format === 'png'))) {
@@ -507,9 +543,11 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const capacity = await host.render.api.capacity?.(host.render.projectKey, args.layerId)
         if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch)
           throw new Error('Scene changed during capacity check. Read the scene and retry.')
+        const transportError = transportSupportError(settings.transport, capacity?.transport)
+        if (transportError) throw Error(transportError)
         const request = withRenderOptions(base, model, args, project ? 86400000 : before.composition.durationMs, capacity?.maxOutputBytes)
         if (args.checkOnly) return { checkOnly: true, capacity, shaderReport:shaderReport(settings), settings, renderer: request.renderer, frameCount: request.frameCount,
-          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi)
+          supportedPasses: supportedPasses(settings.device === 'cpu', request.target?.mode === 'only', request.transparentToon, request.target?.mode === 'visible', settings.shader, !!settings.gi, !!settings.transport)
             .filter(pass => pass !== 'indirectDiffuse' || settings.toonGI?.enabled),
           passes: request.passes, ao: request.ao, focus: request.focus, target: request.target, cameraId: request.cameraId, shots: request.shots,
           estimatedUncompressedBytes: estimatedFrameBytes(settings.width * settings.height, request.frameCount, settings.device === 'cpu', request.passes, settings.toonFinish?.compactBeauty),
@@ -871,6 +909,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       }
       assertScene(working)
     }
+    if (includes3D) await verifyLinks(working)
     const workspace = includes3D && !includes2D ? '3d' : '2d'
     const result = commit(working, method === 'batch_actions' ? 'MCP batch' : `MCP ${method}`, authoring.hints,
       viewportProjection, analyticsCommand, workspace)

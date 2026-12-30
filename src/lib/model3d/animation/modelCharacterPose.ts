@@ -1,8 +1,9 @@
+import { isHelperId, isInputId, type FaceKey } from '../face/helpers/source'
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
-import { FACE_CHANNELS, faceChannelRange, modelFaceJointIds, type FaceChannel } from '../face/modelFaceSource'
+import { FACE_CHANNELS, faceChannelRange, modelFaceJointIds } from '../face/modelFaceSource'
 import { IDENTITY_QUATERNION, isUnitQuaternion, multiplyUnitRotations, xyzDegreeRotation, type UnitQuaternion } from '../../geometry/UnitQuaternion'
-import { boundModelFaceChannels } from './modelCharacterPath'
+import { boundModelFaceChannels, modelFaceValuePath } from './modelCharacterPath'
 
 export const MAX_CHARACTER_POSES = 32
 
@@ -10,7 +11,7 @@ export const MAX_CHARACTER_POSES = 32
  * after legacy local XYZ/TRS. Face values use their existing normalized roles. */
 export interface ModelCharacterPose {
   readonly joints: Readonly<Record<string, UnitQuaternion>>
-  readonly face: Readonly<Partial<Record<FaceChannel, number>>>
+  readonly face: Readonly<Partial<Record<FaceKey, number>>>
 }
 
 export interface SavedModelCharacterPose extends ModelCharacterPose {
@@ -51,7 +52,7 @@ export function assertModelCharacterSource(instance: ModelContentInstance): void
     assertJointMap(instance, pose.joints)
     if (!Object.keys(pose.joints).length && !Object.keys(pose.face).length) throw new Error('A named pose must contain a joint or face control.')
     for (const [channel, value] of Object.entries(pose.face)) {
-      const role = FACE_CHANNELS.find(id => id === channel)
+      const role = isHelperId(channel) || isInputId(channel) ? channel : FACE_CHANNELS.find(id => id === channel)
       if (!role) throw new Error('Unknown face pose control.')
       const [min, max] = faceChannelRange(role)
       if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
@@ -79,11 +80,34 @@ export function captureModelCharacterPose(instance: ModelContentInstance, previe
   }
   const face = instance.face
   const test = preview?.face
-  if (test && (!face || JSON.stringify([face.jaw, face.eyes, face.morphs]) !== JSON.stringify([test.jaw, test.eyes, test.morphs])))
+  if (test && (!face || JSON.stringify([face.jaw, face.eyes, face.morphs, face.helpers, face.inputs]) !== JSON.stringify([test.jaw, test.eyes, test.morphs, test.helpers, test.inputs])))
     throw new Error('Save the face bindings before capturing this pose.')
-  const values: Partial<Record<FaceChannel, number>> = {}
+  const values: Partial<Record<FaceKey, number>> = {}
   for (const channel of boundModelFaceChannels(face)) values[channel] = (test ?? face)!.values[channel]
   return { joints, face: values }
+}
+
+/** Select a nonempty set of bound, writable face controls and blend them
+ * against the evaluated pose. A mask always excludes body rotations. Reject
+ * the entire edit on missing controls, duplicates or Wire-owned targets.
+ * The returned sparse pose leaves every unselected channel untouched. */
+export function maskedFacePose(instance: ModelContentInstance, pose: ModelCharacterPose,
+  mask: readonly FaceKey[], weight: number, driven: ReadonlySet<string>, instanceId: string): ModelCharacterPose {
+  if (!Number.isFinite(weight) || weight < 0 || weight > 1 || !mask.length || new Set(mask).size !== mask.length)
+    throw Error('Choose distinct face controls and a weight between 0 and 1.')
+  const bound = new Set(boundModelFaceChannels(instance.face))
+  const face: Partial<Record<FaceKey, number>> = {}
+  for (const role of mask) {
+    const target = pose.face[role]
+    const base = instance.face?.values[role]
+    if (!bound.has(role) || target === undefined || base === undefined)
+      throw Error('Bind every selected face role and include it in the pose.')
+    if (driven.has(modelFaceValuePath(instanceId, role))) throw Error('Choose the Wire source instead of its driven face target.')
+    const [min,max] = faceChannelRange(role)
+    if (!Number.isFinite(target) || target < min || target > max) throw Error('Invalid face pose value.')
+    face[role] = weight === 1 ? target : base + weight * (target - base)
+  }
+  return { face, joints: {} }
 }
 
 /** Merge one pose onto the current live binding. Existing controls outside
@@ -95,7 +119,14 @@ export function applyModelCharacterPose(instance: ModelContentInstance, pose: Mo
     throw new Error('Restore the mapped face controls to use this pose.')
   const next = { ...instance }
   if (Object.keys(pose.joints).length) next.jointRotations = { ...instance.jointRotations, ...pose.joints }
-  if (instance.face && Object.keys(pose.face).length) next.face = { ...instance.face, values: { ...instance.face.values, ...pose.face } }
+  if (instance.face && Object.keys(pose.face).length) {
+    const values = {...instance.face.values}
+    for (const key of roles) {
+      const value = pose.face[key]
+      if (value !== undefined) values[key] = value
+    }
+    next.face = {...instance.face, values}
+  }
   assertModelCharacterSource(next)
   return next
 }

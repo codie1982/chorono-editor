@@ -1,3 +1,4 @@
+import { MOVIE_FRAMES } from '../../../packages/desktop/render/moviePlan.cjs'
 import { formatExtensions } from './output/formats'
 import { PARTICLE_TOOLS } from './particles/tools'
 import { outputOptions, renderOptions } from './model3d/renderSchema'
@@ -5,7 +6,7 @@ import { materialTools } from './model3d/materialTools'
 import { textureTools } from './texture/tools'
 import { imageTools } from './image/tools'
 import { characterTools } from './model3d/characterTools'
-import { MODEL_IK_TOOLS } from './model3d/modelRigTools'
+import { MODEL_RIG_TOOLS } from './model3d/modelRigTools'
 import { RIG_WRITES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { SPLINE_TOOLS } from './spline/tools'
 import { FRACTURE_TOOLS } from './fracture/tools'
@@ -254,7 +255,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Commit the exact scene prepared by run_script dryRun, preserving its generated ids without executing code again. Requires the same editor and unchanged scene revision; expired, consumed or foreign plans fail. Successful plans are consumed. Returns JSON text with revision, scene summaries, logs and commandCount; use run_script to prepare a new plan.', {
       planId: { type: 'string', description: 'Unconsumed planId returned by run_script dryRun in this editor session within the last five minutes.' },
     }, ['planId']),
-  ...SPLINE_TOOLS, ...FRACTURE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_IK_TOOLS, ...characterTools, ...imageTools, ...textureTools, ...materialTools,
+  ...SPLINE_TOOLS, ...FRACTURE_TOOLS, ...RIG_WRITES, RIG_DIAGNOSTICS, ...MODEL_RIG_TOOLS, ...characterTools, ...imageTools, ...textureTools, ...materialTools,
   extra('batch_actions',
     'Apply ordered native scene actions atomically as one undo step. Later actions see earlier changes; any failure discards the batch. Returns JSON text with revision, composition, layer/timeline summaries and addedLayerIds. Supports ActionRegistry mutations only, not scripts, reads, playback or file tools; use run_script for procedural authoring.', {
       actions: {
@@ -301,6 +302,22 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
         device: { type: 'string', enum: ['cpu', 'gpu'], description: 'Device used by the renderer for this output.' }, shader: { type: 'string', enum: ['pbr', 'toon'], description: 'Physically based or toon shading.' }, antiAliasing: { type: 'string', enum: ['standard', 'high'], description: 'Standard or high anti-aliasing quality.' },
         width: { type: 'integer', minimum: 32, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 }, format: { type: 'string', enum: ['png', 'jpeg', 'webp'], description: 'File encoding for the rendered image.' },
         samples: { type: 'integer', minimum: 1, maximum: 256, description: 'Camera samples used by applicable output modes.' }, threads: { type: 'integer', minimum: 0, maximum: 256, description: 'CPU render thread limit, or zero for the renderer default.' }, pbrProfile: { type: 'string', enum: ['balanced', 'legacy'], description: 'Lighting profile for physically based output.' },
+        transport:{type:'object',description:'Desktop CPU PBR transport v2. Uses saved HDR or scene lights only. Excludes gi and toonGI.',additionalProperties:false,
+          required:['version','maxBounces','environmentSamples','lightSamples','denoise','guides','sobol'],properties:{
+            version:{const:2,description:'CPU transport revision.'}, maxBounces:{type:'integer',minimum:0,maximum:4,description:'Additional scattering surfaces.'},
+            environmentSamples:{type:'integer',minimum:1,maximum:64,description:'HDR samples per hit.'},
+            lightSamples:{type:'integer',minimum:1,maximum:64,description:'Samples per rectangular emitter.'},
+            denoise:{type:'number',minimum:0,maximum:1,description:'Full-frame OIDN strength or zero to disable.'},
+            guides:{type:'string',enum:['none','preview','prefilter'],description:'Color only, noisy or prefiltered albedo and normal.'},
+            adaptive:{type:'boolean',description:'Four independent pilots choose up to four times the base samples before the optional glossy minimum.'},
+            temporal:{type:'boolean',description:'Reuse denoised CPU PBR surfaces within each shot. Requires positive denoise strength, a compatible runtime and at most 2048 pixels per axis.'},
+            glossyMinSamples:{type:'integer',minimum:1,maximum:4096,description:'Requires adaptive sampling. Minimum samples for roughness ≤ 0.2, even above the fourfold limit.'},
+            sobol:{type:'boolean',description:'Enable Owen-scrambled Sobol lighting samples.'},
+            contact:{type:'object',additionalProperties:false,required:['instanceId','nodeId','slotId','strength'],description:'Extra indirect diffuse shading from one imported occlusion map.',properties:{
+              instanceId:{type:'string',minLength:1,maxLength:512,description:'Imported model instance.'},
+              nodeId:{type:'string',minLength:1,maxLength:512,description:'Mesh owner node.'},
+              slotId:{type:'string',minLength:1,maxLength:512,description:'Saved material slot.'},
+              strength:{type:'number',minimum:0,maximum:1,description:'Contact correction gain.'}}}}},
         toonFinish:{type:'object',description:'Local Desktop CPU Toon. Requires at least two samples. GI controls require Diffuse GI.',additionalProperties:false,
           required:['version','look','shadowWidthPx','outline','normalBlend','terminator','giSamples','denoise','giHistory'],properties:{
             version:{description:'Toon finish schema revision.',const:1},look:{description:'Scene lighting or a temporary soft cel studio override.',type:'string',enum:['authored','studio']},shadowWidthPx:{description:'Full transition width in output pixels.',type:'number',minimum:1,maximum:2},
@@ -472,7 +489,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Render a PNG, numbered PNG archive or video. Desktop supports MP4/MOV with H.264 or HEVC and WebM/VP9. Explicit profiles require support and never fall back. Choose authored timelines for a state machine. Use owned renderJobIds for a retained 3D output. Writes under exports without changing the scene.', {
       encodingMethod:{type:'string',enum:['saved','direct'],description:'Desktop 2D file delivery. saved retains verified PNGs for retries. direct sends RGBA to one encoder without recovery. Requires a video container.'},
       measurePerformance:{type:'boolean',description:'With previewOnly and encodingMethod, time disposable first, middle and final samples through the selected encoder.'},
-      repairFromFrame:{type:'integer',minimum:1,maximum:72000,description:'For saved files, regenerate this one-based output frame and its suffix.'},
+      repairFromFrame:{type:'integer',minimum:1,maximum:MOVIE_FRAMES,description:'For saved files, regenerate this one-based output frame and its suffix.'},
       container: {type:'string',enum:['mp4','mov','webm','png-sequence'],description:'Video delivery container or numbered PNG archive. Explicit video profiles require Desktop. Omit for legacy auto behavior.'},
       codec:{type:'string',enum:['h264','hevc','vp9'],description:'Video encoder. h264 or hevc for MP4/MOV, vp9 for WebM.'},
       quality:{type:'string',enum:['compact','balanced','high'],description:'Video compression quality, exclusive with bitrateKbps. Default balanced.'},

@@ -52,11 +52,12 @@ export class ThreeModelBackend {
     const clustered = new ModelClusteredPreview()
     this.users++; this.worlds.add(world)
     let disposed = false
-    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, glb = false, bakedFrame?: BakedCharacterFrame) => {
+    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, glb = false, bakedFrame?: BakedCharacterFrame,
+      capture?: import('../links/applyModelLookAt').LookAtCapture) => {
       if (disposed) throw new Error('3D resource lease has expired.')
       validateModelPlacement(data)
       if (!(width > 0 && height > 0 && width <= MAX_MODEL_BOX_SIDE && height <= MAX_MODEL_BOX_SIDE)) throw new Error(`3D layer size must be 1..${MAX_MODEL_BOX_SIDE} px.`)
-      world.configure(data, width, height, resources, inspection, glb || resources?.requireTextureImages, glb ? 'atlas' : 'sparse-pages', bakedFrame)
+      world.configure(data, width, height, resources, inspection, glb || resources?.requireTextureImages, glb ? 'atlas' : 'sparse-pages', bakedFrame, capture)
     }
     const placements = new Set<() => void>()
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
@@ -79,11 +80,24 @@ export class ThreeModelBackend {
         } catch (error) { pose.dispose(); throw error }
       },
       inspector: {
-        jointSockets: (data, links, lookup) => {
+        pointParentMatrix: (data, ref, lookup) => {
           configure(data, 1, 1, lookup)
-          return links.map(link => world.jointWorld(link))
+          return world.pointParentMatrix(ref)
         },
-        projectJoint:(data,link,w,h,lookup)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h)},
+        captureLookAtOffsets: (data, sources, lookup) => {
+          const offsets = new Map<string, import('../../geometry/UnitQuaternion').UnitQuaternion>()
+          configure(data, 1, 1, lookup, undefined, false, undefined, { sources, offsets })
+          return offsets
+        },
+        lookAtPoint: (data, sources, axis, lookup) => {
+          configure(data, 1, 1, lookup)
+          return world.lookAtPoint(sources, axis)
+        },
+        jointSockets: (data, links, lookup,timeMs) => {
+          configure(data, 1, 1, lookup)
+          return links.map(link => world.jointWorld(link,timeMs))
+        },
+        projectJoint:(data,link,w,h,lookup,timeMs)=>{configure(data,w,h,lookup);return world.projectJoint(link,w,h,timeMs)},
         projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
         pickUvFace: (data, target, x, y, w, h, view, lookup) => {

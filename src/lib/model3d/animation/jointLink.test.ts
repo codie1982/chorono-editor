@@ -1,10 +1,12 @@
+import {sampleJointFlight} from './jointFlight'
+import type {JointLink} from './jointLink'
 import { it, expect } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
 import { cameraFromView } from '../source/modelSceneObjects'
 import { modelBoxCamera } from '../source/modelBoxView'
 import { prepareRenderFrame } from '../../render/prepareRenderFrame'
-import { projectJointLinks } from './jointLink'
+import { assertJointLink, projectJointLinks } from './jointLink'
 import { editJoint } from './jointEditing'
 import { boxShotPlan } from './boxShots'
 import type { ModelResourceLookup } from '../inspection/types'
@@ -53,6 +55,31 @@ const attached = () =>
     },
     lookup
   )
+it('transfers finger to nose across a cut in world metres, then seeks back and bakes',()=>{
+  const live:ModelResourceLookup=()=>({
+    ...lookup('asset'),inventory:{revision,nodes:[{id:'n7',kind:'Bone'},{id:'n8',kind:'Bone'}]},
+    inspector:{projectJoint:(data:typeof box.model3d,l:JointLink,_w:number,_h:number,_r:unknown,t:number)=>{
+      const p=sampleJointFlight(l,t,j=>({position:{x:j.jointId==='n8'?30:0,y:0,z:0},visible:true}))
+      return {x:(data?.boxView?.kind==='scene-camera'&&data.boxView.cameraId==='close'?20:50)+p.position.x,
+        y:25-p.position.y*100,visible:p.visible}
+    }}
+  }) as unknown as ReturnType<ModelResourceLookup>
+  const source=attached(),base=source.layers[2].modelJoint!
+  const handoff={jointId:'n8',socket:base.socket,startMs:1500,endMs:2500,lift:.12}
+  const edit={kind:'attach' as const,layerId:follower.id,link:{...base,handoff}}
+  const linked=editJoint(source,edit,live)
+  for(const [t,x,y] of [[2500,83,34],[1500,43,34],[2000,73,22],[1500,43,34]]){
+    const frame=prepareRenderFrame(linked,t)
+    const p=projectJointLinks(frame.scene,t,frame.overrides,live,true).scene.layers[2]
+    expect(p.transform.x).toBeCloseTo(x)
+    expect(p.transform.y).toBeCloseTo(y)
+  }
+  const baked=editJoint(linked,{kind:'bake_link',layerId:follower.id,timelineId:linked.timelines[0].id,fps:24},live)
+  expect(baked.layers[2].modelJoint).toBeUndefined()
+  expect(()=>editJoint(source,{...edit,link:{...base,handoff:{...handoff,jointId:'n404'}}},live)).toThrow()
+  expect(()=>assertJointLink({...base,handoff:{...handoff,endMs:100}})).toThrow()
+})
+
 it('resolves live cameras at 44 and 160 independent of seeks and the local box start', () => {
   const plan = boxShotPlan(box.model3d!, clock)
   expect(plan.items.map((s) => s.frameCount)).toEqual([44, 116, 32])
@@ -118,6 +145,32 @@ it('suspends absolute flight while pinned, restores the curves and offers additi
   const restored = editJoint(keyed,{kind:'clear_link',layerId},lookup)
   expect(restored.timelines[0].tracks[0]).toBe(track)
   expect(restored.layers[2].modelJoint).toBeUndefined()
+})
+
+it('preserves the current pose or a moving path across camera cuts without rewriting XY keys',()=>{
+  const {ownerId,instanceId,assetRevision,jointId,socket}=attached().layers[2].modelJoint!
+  const edit={kind:'attach' as const,layerId:follower.id,link:{ownerId,instanceId,assetRevision,jointId,socket}}
+  const clip=scene.timelines[0]
+  const source={...scene,composition:{...scene.composition,durationMs:2505,frameRate:24},
+    timelines:[{...clip,durationMs:2505,loop:false,tracks:[{target:'layers.'+follower.id+'.transform.x',
+      keyframes:[0,2505].map(timeMs=>({id:'xy'+timeMs,timeMs,value:50+timeMs/100,easing:{type:'linear' as const}}))}]}]}
+  const current=editJoint(source,{...edit,keepTimeMs:500},lookup)
+  const linked=editJoint(source,{...edit,keepMotion:true},lookup)
+  const project=(result:typeof scene,t:number)=>{
+    const frame=prepareRenderFrame(result,t)
+    return projectJointLinks(frame.scene,t,frame.overrides,lookup,true).scene.layers[2].transform.x
+  }
+  expect(project(current,500)).toBeCloseTo(55)
+  expect(project(current,2000)).toBeCloseTo(90)
+  expect(linked.timelines).toBe(source.timelines)
+  for(const t of [2505,2000,0,500,1500,2503,2000])
+    expect(project(linked,t)).toBeCloseTo(50+t/100)
+  expect(()=>editJoint(source,{...edit,keepMotion:true,keepTimeMs:0},lookup)).toThrow(/one joint/)
+  expect(()=>editJoint(source,{...edit,keepTimeMs:3000},lookup)).toThrow(/composition/)
+  const stored=linked.layers[2].modelJoint!
+  expect(()=>assertJointLink({...stored,reference:{...stored.reference!,points:[]}})).toThrow(/motion/)
+  const restored=editJoint(linked,{kind:'clear_link',layerId:follower.id},lookup)
+  expect(restored.timelines).toBe(source.timelines)
 })
 
 it('checks real perspective depth and clipping in the render composition', async () => {

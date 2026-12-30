@@ -76,20 +76,171 @@ deformed mesh. Native Skin authoring is a desktop editor workflow.
 
 ### Face Controls on imported models
 
-In the native Animation UI, open **Pose / Face → Face Rig → Face bindings**.
+In 3D Modeling, open **IK / Rig → Pose / Face → Face Rig** and select
+the character. **Match named targets** previews unique, unassigned morphs.
+Review **Face bindings** for ambiguous names and save the mapping.
+Use **+ Add helper** for a connected patch of existing vertices. Drag an
+ellipse, name it, review Weights and choose **Bind helper**. Use Closure to
+bring the two sides together, or zero Closure and use Move X/Y/Z for a
+translation. A native object requires **Save rig project** and reopening its
+evaluated surface. Existing imported models keep the original asset.
+
+Name each control and use **+ Add slider** or **+ Add button**. Each starts
+unconnected. In **Wire Parameters**, select a Face input as source and a
+helper or mapped role as target. Add a wire per eyelid for a shared slider.
+Use multiplier 1 and offset 0 for direct motion, or −1 and 1 to invert.
+A button alternates between 0 and 1. A wired target cannot also own keys.
+Use Apply & return to publish the draft. Arrange existing controls in
+**Face board → Arrange**. Pair two independent sliders for an XY pad.
+Use `edit_model3d_character` or `scene.model.editCharacter` with
+`edit:{kind:'face_board',rows:[{input:xId,y:yId},{input:buttonId,half:true}]}`
+using actual input IDs, the owner, instance and current assetRevision.
+The axes remain separate [0,1] Wire sources. Omitted inputs remain visible.
+A button can occupy half a row and cannot be an axis. IDs must be unique.
+Use empty rows to restore the default layout. Read back `face.board`.
+
+For a 2D joint follower use `edit:{kind:'attach',layerId,jointId,socket,keepMotion:true}`
+to retain the original XY curve at composition samples. For one still
+position use `keepTimeMs` instead. Both require a live 3D box. Capture
+requires visible points and allows at most 1,800 intervals for a path.
+Inspect followers at several times. Use a pin for a linked 3D point light.
+
+Read inputs, helpers and evaluated values with `get_model3d_character`.
+Use `edit_model3d_character` or `scene.model.editCharacter` with
+`kind:"face_input"`, a stable `input_` ID followed by 32 lowercase hex
+digits, a `name`, `control:"slider"` or `"button"`, and `value` in [0,1].
+Use `face_helper` for an existing picked ID and optional strength, falloff,
+close, x, y, z percentages. Use `remove_face_endpoint` after disconnecting.
+Surface picking is interactive. Read `get_model3d_wires` or
+`scene.model.wires` for the exact paths. Save one model connection per
+`edit_model3d_wire` or `scene.model.editWire` call.
+
+### Look At
+
+Read `get_model3d_wires` or `scene.model.wires({ownerId})` for the current
+`lookAt`, `points` and numeric channels. Use **Link · Look At** in the Modeling, Animation or
+Rig → Pose / Face Inspector to open the dockable **Look At** panel. Desktop
+users can also use **Graph Editors → Look At** or **Window → Look At**.
+The Weight link icon opens Wire Parameters in the current workspace.
+Point helpers are viewport-only.
+In the source owner's scene use `edit_model3d_wire` or `scene.model.editWire`.
+The following examples use existing, editable imported nodes. Substitute
+actual IDs from the owner's inventory. Use a fresh, unique helper ID.
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"add_point",id:"gaze",
+  name:"Gaze",position:{x:0,y:1.5,z:2}}})
+```
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"look_at",axis:"+Z",
+  settings:{limits:{yaw:12,pitch:10},up:"+Y",weight:1},
+  sources:[{instanceId:"primary",nodeId:"n4"},{instanceId:"primary",nodeId:"n5"}],
+  target:{instanceId:"@scene",nodeId:"gaze"}}})
+```
+
+To attach an existing Point, supply its position in the **new** parent's local
+units. Choose a verified parent outside the driven subtrees. Omit `parent`
+to detach and pass world metres. The Inspector's **Point space** selector
+converts the position automatically. Set the space before adding XYZ keys
+or Wires, since a change with existing drivers is rejected. MCP and QuickJS
+verify imported parents against the model before committing, even when the
+Point has no Look At links. A missing node leaves the scene and Undo unchanged.
+
+```js
+scene.model.editWire({ownerId:"actor",edit:{operation:"point_space",id:"gaze",
+  parent:{instanceId:"primary",nodeId:"n2"},position:{x:0,y:0,z:1}}})
+```
+
+Each example is a separate write. Follow the normal read and apply protocol.
+Use `move_point` with `id` and a full XYZ `position` in the active frame or drive
+`model3d.sceneObjects.objectsById.gaze.position.x` and its Y/Z siblings.
+Read the per-source Weight channel from the returned numeric channels.
+Its value is 0–1. Use it for a private clip or Wire. Remove Weight keys and
+Wires before `unlink_look_at` with one `source` address to restore its sampled
+rotation. A new `look_at` replaces all options. Omit `settings` for shortest
+arc, full influence, no correction and no angle limits. Optional `up` is a
+signed world axis. Limits use symmetric yaw 0–180° and pitch 0–90° relative
+to the sampled pose. Clamping preserves the roll relative to the projected
+up vector, including a partial Weight or an intentional offset. A degenerate
+up projection uses only the shortest rotation. Undo and Redo restore the
+saved target and forward axis. The Inspector captures **Keep offset** per source.
+For script and MCP edits pass the equivalent normalized local
+`settings.offset` as `{kind:"quaternion",x:0,y:0,z:0,w:1}` for identity or the
+measured inverse aim times sampled orientation. Use separate edits when
+corrections differ.
+Each source has a single outgoing aim. Linking again replaces it. Axes are
+`+X`, `-X`, `+Y`, `-Y`, `+Z`, `-Z`. Native IDs use `@primitive` or `@shape`.
+Imported addresses use a content instance ID with a node ID or `@instance`.
+Cameras, lamps and helpers use `@scene` and can only be targets. Check
+nearby frames and both pupils. Use a portable editor project or rendered
+frames for delivery. A GLB freezes the current pose.
+
+### Face masks, gaze and speech notes
+
+In **Pose library**, select a face mask before saving or applying a partial pose.
+Choosing no mask includes all stored channels. A stale mask disables application
+until the selection is cleared or updated. Use `save_pose` with `mask` and
+`apply_pose` with `poseId`, `mask` and optional `weight` in [0,1]. Each entry is
+a bound role or exact input/helper ID. Select the Wire source. Joint offsets
+and unselected face keys are preserved. A target driven by a Wire is rejected.
+
+On **Face bindings**, bind both eyes and choose a separate **Near focus target**.
+For `bind_face`, keep all existing bindings and add `eyes.focus` with
+`nodeId`, local XYZ `offset` in asset units and `forward` equal to 1 or −1.
+The forward axis is that sign times the horizontal axis crossed with the
+vertical axis. A horizontal Y and vertical X pair uses −1 to look along +Z.
+Animate or wire `eyeFocus` from manual look (0) to shared target (1).
+**Look XY** previews manual channels. Release applies one edit and Escape
+cancels. Driven or keyed fields retain their source. Check the viewport for
+clamped eyes. The target uses the sampled hierarchy before the IK pass.
+
+For a jaw-dependent field, use `face_helper` with `jawRange:{start:10,end:30}`
+in degrees, or `null` to remove the gate. Bind the jaw first. The evaluated
+helper weight is multiplied by a linear ramp over the absolute jaw offset
+before skinning. The original mesh and authored weight remain unchanged.
+
+To time a saved pose manually, add single-letter `note` markers to a private
+clip. Use the **Speech notes** selector with a saved pose and face mask, or
+call `edit_model3d_animation` with this edit. QuickJS uses the same edit
+through `scene.model.editAnimation`. Substitute real IDs from the document.
+
+```json
+{
+  "operation": "speech_notes", "clipId": "dialogue", "instanceId": "primary",
+  "poseId": "<saved pose ID>", "letter": "M",
+  "mask": ["jawOpen", "viseme.MBP"], "weight": 1
+}
+```
+
+The groups are M/B/P, A/E, O/Ö/U/Ü, I/ı, İ/i and a dash for rest. The
+operation samples the original clip at each note, blends the saved pose on
+the mask and writes up to 250 matching times in one edit. Any existing key
+in the mask protects its entire cue. If no writable notes remain, the
+command reports an error. Labels and calibration belong to the artist.
+No transcription, speech generation or external service runs in the editor.
+
+Read the mapped roles with `inspect_model3d_face` or `scene.model.face`.
+The optional roles `browRaise.L`, `browRaise.R`, `cheekPuff.L` and
+`cheekPuff.R` use the normalized range 0–1. For existing targets, use
+`edit_model3d_character` or `scene.model.editCharacter` with the current
+owner, instance and revision. Use `bind_face` for explicit node/index pairs
+and `pose` for values. Preserve unrelated assignments and check ownership.
 Map jaw and eye bones or map blink and smile controls to the imported
-mesh's morph targets. Adjust the mapped sliders and choose **Save face
-rig**, then **Apply & return** to publish the change. Neutral previews
+mesh's morph targets. Choose **Save face rig** for changed bindings and drive their values through Wire Parameters. Neutral previews
 zero values. Portable projects, raster output and current-frame GLB
 preserve the saved expression. Web Player Scene rejects this profile.
-Face bindings are authored in the editor UI. With a private clip selected,
+With a private clip selected,
 **Set current pose keys** keys the mapped scalar face controls and imported
 local joint quaternion offsets at its playhead. **Pose library** stores
 named control poses. **Motion → Crossfade** previews an overlap between two
 authored clips. Key and pose authoring uses the native editor. In its
 Motion Inspector, **Character Package** exports the selected imported
-character's original assets, editable rig/keys and baked joint/morph
-clips. **Open Character Package** verifies an offline file. **Save
+character's original assets, editable rig/keys and sampled pose clips.
+Projects with helpers need decoder `chorono-local-trs-morph-helpers-v2`.
+It samples effective helper weights and replays the original fields. Keep
+the editable source to change the bindings. Without helpers the original
+decoder remains in use. **Open Character Package** verifies an offline file. **Save
 editable 3D scene** extracts ordinary portable scene JSON.
 
 ### Pose Driver on imported skeletons
@@ -128,6 +279,15 @@ fresh source authority. Call `set_model3d_ik` directly with `ownerId`,
 `ik: {tipId, targetOffset: {x, y, z}, poleOffset: {x, y, z}, influence}`.
 Offsets use normalized instance XYZ axes from the sampled FK tip and chain
 root, respectively. Influence is 0–1. Pass `ik: null` to remove the control.
+For foot contacts, `set_model3d_ik` and `scene.model.setIk` accept
+`ik.contacts` with ordered, non-overlapping intervals. On a level moving
+platform choose a plant with its native `propId`, local `anchor`, `sole`
+in metres and `preserveOrientation:true`. Also specify a unique ID,
+`startMs`, exclusive `endMs`, `releaseMs` and `weight`. This preserves the
+sampled FK ankle orientation during IK. Calibrate the sole in a loaded
+pose. Check sliding and penetration separately in a preview. It does not
+follow the slope of a rotating platform. Keep prop contacts in the full
+project. Use a ground anchor for a standalone character.
 Each changed edit is one Undo step. The scene source and Animation inspector
 use the same imported-chain validation and 3D pose evaluator. Edit a thin
 layer through its source owner.
@@ -147,6 +307,27 @@ const request = { layerId, cameraId, timeMs: 500, settings,
 3. Read the source again before each `apply_model3d_render` and include expectedRevision and readToken. Use operation `use_render` with a zero-based index to put one frame in the unchanged source box. Use `use_sequence` without an index to bind all 2–1800 frames to the box start. The last frame holds. Optionally select a delivered `maskPass` of alpha or mask. Omit `maskJobId` for the same job. Another owned job needs a matching source, resolution, frame rate and identical camera/time per sample. Re-read before applying. Example QuickJS request `scene.render.edit({jobId,operation:'use_sequence',maskPass:'mask'})`. Use `live_preview` with the current zero-based index to restore its camera. Standalone scenes have no box. Use portable editor projects or raster outputs for sequences.
 4. For Export, pass the latest outputRevision as expectedOutputRevision. Use `add_layers` for delivered Beauty, baked DOF or coverage. Coverage clips start hidden. Use `edit_clip` with clipId, opacity in 0–1, blend, visible, layerIndex or a half-open inFrame/outFrame range. Supply maskJobId and maskClipId for an owned mask. A visibleMask clip can mask the same job. Alpha and isolated mask require a different job. Use invertMask when needed. Use `remove_clip` to remove an existing clip. Reread after a conflict. Original PNGs stay intact.
 5. QuickJS supports one deferred `scene.render` request per script. Use capabilities, start, list, status, outputs, preview, composition, export, edit or cancel with the corresponding input object. Status, preview, outputs and composition address one jobId. Include authorization only on the outer script. Check pendingRender on a dry run, then apply its plan using the plan-bound read token. Inspect the result on the outer response.
+
+### Desktop CPU transport
+
+With a current local runtime, choose CPU, PBR, transparent background and PNG. Use the complete settings object for the project. Remove enabled Toon GI, legacy GI, history and Toon finish before setting `settings.transport`. An example profile follows.
+
+```js
+settings.transport = {
+  version: 2, maxBounces: 2, environmentSamples: 2, lightSamples: 1,
+  denoise: 0.8, guides: 'prefilter', sobol: false, adaptive: false
+}
+```
+
+Check `start_model3d_render` with `checkOnly:true` or `scene.render.capabilities(request)` first. Look for `capacity.transport.version === 2` and for `capacity.transport.oidn` when denoise is positive. Submit through the same MCP tool or `scene.render.start(request)`. The saved HDR asset and authored lights drive the job. Without an HDR the world is black. No derived sun or studio sky is added. A scene with no emitters can look black.
+
+CPU v2 samples a continuous HDR luminance distribution to reduce isolated bright pixels even with denoising off. With an active HDR dome, adaptive sampling below 256 base SPP can soften the first indirect reflection on rough, diffuse-bearing receivers. Use fixed sampling for a comparison with unmodified secondary roughness. Camera-visible materials are preserved. Keep a shot on one engine revision because identical seeds can produce different directions and adaptive sample counts after this change.
+
+Use 0–4 additional bounces, 1–64 samples for each light count, denoise 0–1, and guides `prefilter`, `preview` or `none`. Denoising is spatial by default and can change small highlights. Sobol and adaptive sampling are independent opt-ins. Adaptive sampling discards four pilot rays per pixel and normally uses at most four times the selected SPP. With `adaptive:true`, set `glossyMinSamples` to an integer from 1 to 4096 to request a higher minimum on smooth surfaces. Check `capacity.transport.glossyMinSamples` for the supported maximum. Omit the field to keep the standard budget. A pilot hit with perceptual roughness ≤ 0.2 can trigger that minimum even above the normal limit. High settings such as 1024 can make glassy surfaces expensive. With OIDN enabled, the renderer estimates local filter bias. When the film budget permits, it also filters the diffuse contribution with symmetric same-surface samples to preserve the local reflection. This uses the existing sampling and denoise settings. Inspect both the reflection and the signed correction before raising the sample floor. This option works on any qualifying material. Optional `contact:{instanceId,nodeId,slotId,strength}` goes inside transport and requires one visible imported primitive with an occlusion texture. Use existing source IDs and strength 0–1. Binding is verified on the frozen pose.
+
+For CPU PBR sequences use `settings.transport.temporal:true` with positive `denoise` when `capacity.transport.temporal` is true. Run the capability check before submitting. Keep the poses in one ordered job. The first pose of each shot and individual stills get spatial OIDN alone. Resume recomputes the partial shot from its start. Stable imported or primitive IDs and consistent triangle indexing allow reuse on opaque surfaces. Rapid changes and occlusions can reduce reuse. Use at most 2048 pixels per axis. Allow up to 192 MiB per history file including 40 bytes per pixel and frozen geometry. UHD exceeds this budget. Review blinks, moving reflections and cuts in the rendered sequence. Disable `temporal` alone for a matched spatial-only control.
+
+Request `beauty` first. Additional v2 channels are `primary`, `directD`, `directG`, `indirectD`, `indirectG`, `contactDelta`, `denoiseDelta`, `rawBeauty` and `sampleAO`. Use `ao:{radius:1,samples:16}` for sampled accessibility. Raw Beauty includes the contact correction. The signed denoise correction includes both spatial and temporal steps. Add it once to the raw premultiplied linear RGB to reconstruct the filtered image. The v1 specular and reflection passes are unavailable in this profile. Inspect original data with the layer export and pixel requests. The live viewport, Player, GPU and server do not evaluate this profile. Render settings have no Timeline, FX, State Machine or Wire Parameters channels.
 
 ### Original layer files
 
@@ -239,7 +420,7 @@ allocation-free plan. Remove both flags to save a verified movie in exports.
 incorrect image pass `repairFromFrame` (one-based) on a saved delivery.
 `direct` streams one RGBA frame at a time without recovery PNGs. An
 interruption requires encoding the range again. File delivery accepts up to
-600 seconds, 120 fps and even dimensions from 32 through 4096. It returns
+720 seconds (86,400 frames at 120 fps), 120 fps and even dimensions from 32 through 4096. It returns
 file metadata without inline video data. Use a client timeout appropriate for
 the scene. Sample times include encoder startup, overlap in direct mode and
 exclude new 3D source renders. Estimates are approximate. Neither method
@@ -763,3 +944,24 @@ in QuickJS. The result contains `storedInstances`, `activeInstances` and
 Medium and Studio evaluate up to 8, 24 and 48 respectively. Above the
 active limit, preserve the project and switch profiles before rendering.
 Other GLB, texture and memory limits still apply.
+
+### Imported weights and contact transitions
+
+`get_model3d_character` and `scene.model.character` report weightedMeshes
+and edited skinWeights. An empty edited table means original GLB weights.
+Pass ownerId, instanceId and the exact assetRevision to
+`edit_model3d_character` or `scene.model.editCharacter` with an edit such as
+`{kind:"set_weights",nodeId:"n0",meshId:"g0",first:0,last:4,boneId:"n3",weight:0.25,lockedBoneIds:["n2"]}`.
+Use only actual joint IDs for that mesh. first and last are inclusive,
+zero-based glTF indices. At most 4096 vertices per instance may be overridden.
+`{kind:"reset_weights",nodeId:"n0",meshId:"g0",first:0,last:4}`
+restores the source range. Both operations are single edits.
+
+A saved IK contact can include engageMs for an onset ramp in clip
+milliseconds. Together with releaseMs it must fit within the contact.
+An attach edit may include
+`handoff:{jointId:"n2",socket:{x:0,y:0,z:0},startMs:1000,endMs:1500,lift:0.1}`.
+Use a bone on the same revision and instance, socket coordinates local to
+that bone, composition time in ms and lift in world metres along +Y.
+The camera projects the same flight used by pinned light capture. Screen
+offsets cannot drive a 3D emitter. Bake XY only when explicitly requested.

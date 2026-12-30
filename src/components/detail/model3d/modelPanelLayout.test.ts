@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
+import { addPanelToLayout, findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
 import type { DockNode } from '@/components/dock/types'
-import { createModelPanelLayout, findMaterialPair, MATERIAL_PREVIEW_RATIO, migrateMaterialDock, migrateSimulationDock, modelPanelOrder, readModelAnimationLayout } from './modelPanelLayout'
+import { MODEL_LOOK_AT_PANEL, MODEL_WIRE_PANEL, modelDriverWorkspace, createModelPanelLayout, findMaterialPair, MATERIAL_PREVIEW_RATIO, migrateMaterialDock, migrateSimulationDock, modelPanelOrder, readModelAnimationLayout } from './modelPanelLayout'
+
+describe('3D scene driver panels', () => {
+  it.each(['modeling','animation','rig'] as const)('opens Look At alongside the Inspector in %s without changing defaults', workspace => {
+    const before = createModelPanelLayout(workspace)
+    const ids = modelPanelOrder(workspace)
+    expect(ids).toContain(MODEL_LOOK_AT_PANEL)
+    expect(ids).toContain(MODEL_WIRE_PANEL)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(modelDriverWorkspace(workspace)).toBe(workspace)
+    expect(findLeafOfPanel(before, MODEL_LOOK_AT_PANEL)).toBeNull()
+    const opened = addPanelToLayout(before, MODEL_LOOK_AT_PANEL, 'properties')
+    const leaf = findLeafOfPanel(opened, MODEL_LOOK_AT_PANEL)!
+    expect(leaf.panels).toContain('properties')
+    expect(leaf.panels[leaf.activeIndex]).toBe(MODEL_LOOK_AT_PANEL)
+    const closed = removePanel(opened, MODEL_LOOK_AT_PANEL)
+    expect(findLeafOfPanel(closed, MODEL_LOOK_AT_PANEL)).toBeNull()
+    expect(findLeafOfPanel(closed, 'properties')).toMatchObject({ panels: ['properties'], activeIndex: 0, collapsed: false })
+    expect(findLeafOfPanel(closed, 'viewport')).toEqual(findLeafOfPanel(before, 'viewport'))
+  })
+
+  it('routes menus from render to modeling without adding a render panel', () => {
+    expect(modelPanelOrder('render')).not.toContain(MODEL_LOOK_AT_PANEL)
+    expect(modelDriverWorkspace('render')).toBe('modeling')
+  })
+})
 
 describe('Material viewport and editor layout', () => {
   it('opens the graph in a horizontal pair immediately to the right of the viewport', () => {

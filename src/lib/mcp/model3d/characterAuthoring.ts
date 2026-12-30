@@ -1,21 +1,22 @@
+import { bindHelper, removeEndpoint, type FaceKey, type HelperId, type InputId, type FaceHelper } from '../../model3d/face/helpers/source'
+import { modelWireTargetPaths } from '../../model3d/wiring/modelWireSource'
 import { emptyScene } from '../../defaults'
 import { makeModel3DContentCommand, resolveModelOwner } from '../../editor/geometryAuthoring/Model3DContentCommand'
 import type { ChronoScene } from '../../types'
 import {
-  applyModelCharacterPose,
+  applyModelCharacterPose, maskedFacePose,
   captureModelCharacterPose,
   type ModelCharacterPose,
 } from '../../model3d/animation/modelCharacterPose'
-import { boundModelFaceChannels } from '../../model3d/animation/modelCharacterPath'
-import { editJoint, type JointEdit } from '../../model3d/animation/jointEditing'
+import { boundModelFaceChannels, modelFaceValuePath } from '../../model3d/animation/modelCharacterPath'
+import { editJoint, type JointEdit, type JointAlignment } from '../../model3d/animation/jointEditing'
 import { jointPosition, type JointLink } from '../../model3d/animation/jointLink'
 import type { BoxShots } from '../../model3d/animation/boxShots'
 import { withModelContent } from '../../model3d/content/modelContent'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
 import {
-  neutralFaceValues,
+  neutralFaceValues, hasFaceBinding,
   withModelFace,
-  type FaceChannel,
   type ModelFaceSettings,
 } from '../../model3d/face/modelFaceSource'
 import { sampleModelPoseDriver, type ModelPoseDriver } from '../../model3d/rig/modelPoseDriver'
@@ -24,22 +25,29 @@ import { prepareRenderFrame } from '../../render/prepareRenderFrame'
 import { withModelInventory } from './modelRigAuthoring'
 import { withModelInspector } from './modelExchange'
 
+import {editImportedWeights,weightedMeshes,type WeightEdit} from '../../model3d/modeling/organic/importedWeights'
+
 interface Address {
   ownerId: string
   instanceId: string
 }
 type Edit =
+  | WeightEdit
   | ({ kind: 'bind_face' } & Omit<ModelFaceSettings, 'values'>)
+  | { kind:'face_board'; rows:NonNullable<ModelFaceSettings['board']> }
+  | { kind:'face_input'; id:InputId; control:'slider'|'button'; name:string; value:number }
+  | ({kind:'face_helper'; id:HelperId; jawRange?: FaceHelper['jawRange'] | null} & Partial<Pick<FaceHelper,'strength'|'falloff'|'close'|'x'|'y'|'z'>>)
+  | { kind:'remove_face_endpoint'; id:HelperId|InputId }
   | { kind: 'clear_face' }
   | { kind: 'clear_driver' }
   | { kind: 'neutral' }
   | { kind: 'clear_cuts' }
-  | { kind: 'save_pose'; name: string; mask?: FaceChannel[] }
-  | { kind: 'apply_pose'; poseId: string }
+  | { kind: 'save_pose'; name: string; mask?: FaceKey[] }
+  | { kind: 'apply_pose'; poseId: string; mask?: FaceKey[]; weight?: number }
   | { kind: 'pose'; values?: ModelCharacterPose['face']; joints?: ModelCharacterPose['joints'] }
   | ({ kind: 'driver' } & Omit<ModelPoseDriver, 'version' | 'assetRevision'>)
   | ({ kind: 'camera_cuts' } & BoxShots)
-  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket' | 'xyMode'>)
+  | ({ kind: 'attach'; layerId: string } & Pick<JointLink, 'jointId' | 'socket' | 'handoff'> & JointAlignment & { xyMode?:'offset'|'pin' })
   | Exclude<JointEdit, { kind: 'attach' }>
 
 /** Return detached revision-scoped controls. Sample private face keys with
@@ -67,6 +75,8 @@ export async function inspectCharacter(
       instanceId: args.instanceId,
       assetRevision: inventory.revision,
       bones,
+      weightedMeshes:weightedMeshes(inventory),
+      skinWeights:instance?.skinWeights??{},
       morphs,
       roles,
       diagnostic: roles.length
@@ -131,7 +141,9 @@ export async function editCharacter(
           ? {
               kind: 'attach',
               layerId: edit.layerId,
-              link: { ownerId, instanceId, assetRevision, jointId: edit.jointId, socket: edit.socket, xyMode: edit.xyMode },
+              keepTimeMs: edit.keepTimeMs,
+              keepMotion: edit.keepMotion,
+              link: { ownerId, instanceId, assetRevision, jointId: edit.jointId, socket: edit.socket, xyMode: edit.xyMode, ...(edit.handoff && {handoff:edit.handoff}) },
             }
           : edit,
         lookup
@@ -150,6 +162,33 @@ export async function editCharacter(
       const content = model.content!,
         current = content.instances[instanceId]
       if (!current || current.frozen) throw Error('Choose an unfrozen character instance.')
+      const driven = modelWireTargetPaths(model)
+      const source = current.face ?? {morphs:{},values:neutralFaceValues()}
+      if(edit.kind==='set_weights'||edit.kind==='reset_weights')return editImportedWeights(model,instanceId,inventory,edit)
+      if (edit.kind==='face_board') {
+        if (!current.face) throw Error('Create face inputs before arranging a board.')
+        return withModelFace(model, instanceId, inventory, { ...current.face, board:edit.rows })
+      }
+      if (edit.kind==='face_input') {
+        const path = modelFaceValuePath(instanceId,edit.id)
+        if (driven.has(path) || model.animation?.clips.some(c=>c.tracks.some(t=>t.target==='layers.content.'+path)))
+          throw Error('Edit the source of the wired or keyed input.')
+        return withModelFace(model,instanceId,inventory,{...source,
+          inputs:{...current.face?.inputs,[edit.id]:{kind:edit.control,name:edit.name}},
+          values:{...source.values,[edit.id]:edit.value}})
+      }
+      if (edit.kind==='face_helper') {
+        const {kind,id,...fields} = edit
+        const helper = current.face?.helpers?.[id]
+        if (!helper || current.nodes[helper.nodeId]?.frozen) throw Error('Select an existing unlocked helper in Face Rig.')
+        return withModelFace(model,instanceId,inventory,bindHelper(source,id,{...helper,...fields,
+          jawRange: fields.jawRange === undefined ? helper.jawRange : fields.jawRange ?? undefined}))
+      }
+      if (edit.kind==='remove_face_endpoint') {
+        if (!Object.hasOwn(source.values,edit.id)) throw Error('Unknown face endpoint.')
+        const changed = removeEndpoint(source,edit.id)
+        return withModelFace(model,instanceId,inventory,hasFaceBinding(changed)?changed:null)
+      }
       if (edit.kind === 'bind_face' || edit.kind === 'clear_face') {
         const { values } = current.face ?? { values: neutralFaceValues() }
         const next = withModelFace(
@@ -161,6 +200,7 @@ export async function editCharacter(
             : {
                 ...(edit.jaw && { jaw: edit.jaw }),
                 ...(edit.eyes && { eyes: edit.eyes }),
+                helpers: current.face?.helpers, inputs: current.face?.inputs, board: current.face?.board,
                 morphs: edit.morphs ?? {},
                 values: { ...neutralFaceValues(), ...values },
               }
@@ -183,15 +223,11 @@ export async function editCharacter(
         next = applyModelCharacterPose(current, { face: edit.values ?? {}, joints: edit.joints ?? {} })
       if (edit.kind === 'neutral') {
         if (!current.face) throw Error('Bind the face before restoring neutral.')
-        next.face = { ...current.face, values: neutralFaceValues() }
+        next.face = { ...current.face, values: neutralFaceValues(current.face) }
       }
       if (edit.kind === 'save_pose') {
         let pose = captureModelCharacterPose(current)
-        if (edit.mask) {
-          if (edit.mask.some((role) => pose.face[role] === undefined))
-            throw Error('Bind every selected face role before capture.')
-          pose = { face: Object.fromEntries(edit.mask.map((role) => [role, pose.face[role]])), joints: {} }
-        }
+        if (edit.mask) pose = maskedFacePose(current, pose, edit.mask, 1, driven, instanceId)
         next.poseLibrary = [
           ...(current.poseLibrary ?? []),
           { ...pose, id: 'pose_' + crypto.randomUUID(), revision: assetRevision, name: edit.name.trim() },
@@ -200,7 +236,15 @@ export async function editCharacter(
       if (edit.kind === 'apply_pose') {
         const pose = current.poseLibrary?.find((p) => p.id === edit.poseId)
         if (!pose) throw Error('Choose a saved character pose.')
-        next = applyModelCharacterPose(current, pose)
+        if (edit.weight !== undefined && !edit.mask) throw Error('Choose a face mask for weighted pose application.')
+        next = applyModelCharacterPose(current, edit.mask
+          ? maskedFacePose(current, pose, edit.mask, edit.weight ?? 1, driven, instanceId) : pose)
+      }
+      if (current.face && next.face) for (const key of boundModelFaceChannels(current.face)) {
+        if (!driven.has(modelFaceValuePath(instanceId,key))) continue
+        if (edit.kind==='pose' && edit.values?.[key]!==undefined) throw Error('Change the Wire source instead.')
+        if (next.face.values[key]!==current.face.values[key])
+          next.face = {...next.face,values:{...next.face.values,[key]:current.face.values[key]}}
       }
       assertInstanceInventory(next, inventory)
       return { ...model, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }

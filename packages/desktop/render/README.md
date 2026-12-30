@@ -1,5 +1,86 @@
 # Masaüstü 3D Import, Render ve Export
 
+### Yerel CPU PBR · v0.6.4
+
+1. **3D Modeling → Render → Local → CPU · Embree → PBR** altında **HDRI + Specular GI** seçin. HDRI ekleyin veya sahne ışığı kullanın. HDRI bulunmazsa ortam siyahtır. Ortam aydınlatması şeffaf arka planda da çalışır. Vekil güneş ve stüdyo göğü devre dışıdır.
+2. Ek yüzey sayısı 0–4, HDRI ve dikdörtgen ışık örnekleri 1–64 aralığındadır. Başlangıç değerleri 2, 2 ve 1. Sobol örneklemesi ve dört bağımsız ön örnekle kamera bütçesini en çok dört katına çıkaran **Adaptive sampling** ayrı seçeneklerdir. Uyarlama açıkken **Extra samples for glossy surfaces** ile 1–4096 arasında alt sınır seçilebilir. Başlangıçta kapalıdır. Etkinleştirildiğinde önerilen değer 1024’tür. Ön ışınlardan biri pürüzlülüğü 0,2 veya daha düşük bir yüzeye ulaşırsa alt sınır dört katı aşabilir. Geniş parlak yüzeylerde süre belirgin biçimde artabilir. OIDN açıkken filtre, aynı yüzeydeki kararlı parlama ayrıntısını korumak için yerel renk farkını da kullanır. Uyarlamayı kapatmak kayıtlı alt sınırı kaldırır.
+3. **Full-frame denoise · OIDN** için yerel motorun 2.5.0 CPU desteği gerekir. Kuvvet 0–1, açılışta 0,8. Ön filtrelenmiş albedo ve normal, hızlı rehber ve yalnız renk modları vardır. Varsayılan işlem her kareyi bağımsız filtreler. **Temporal denoise** aynı planın önceki karesini de kullanır. Küçük parlak noktalar değişebilir. **Render Layers → Raw Beauty** ile karşılaştırma karesini saklayın.
+4. **Contact AO → Bind selected slot** tek bir içe aktarılmış yüzeye bağlanır. Geçerli bir glTF occlusion haritası ve kararlı instance, node ve slot kimlikleri gerekir. Kuvvet 0–1. Eşleme her pozda denetlenir. Yalnız dolaylı mat katkı azalır. **Sampled AO** bağımsız erişim ölçümüdür ve Beauty'yi değiştirmez. Yarıçap sahne birimiyle girilir.
+5. Ham doğrusal RGB, `primary + directD + directG + indirectD + indirectG + contactDelta` toplamıdır. Filtreli RGB için `denoiseDelta` ekleyin. İki fark kanalı da işaretlidir. Önizlemede gri sıfırı gösterir. Ham RGBA ve farkların alfa kapsamı korunur. Katman ZIP'i float veriyi taşır.
+
+### Hareketli görüntüde Temporal denoise
+
+**HDRI + Specular GI → Full-frame denoise · OIDN → Temporal denoise**
+seçeneğini açıp bir kare aralığı veya kamera sırası işleyin. Kayıtlı işte
+`transport.temporal: true` ve sıfırdan büyük `transport.denoise`
+gerekir. Kuvvet sıfırlanınca panel geçmiş seçimini kaldırır. Eski dosyalar
+ve kapalı seçim kareleri bağımsız işler. Sadece yerel CPU PBR desteklenir.
+Eski motorlar destek bildirmez ve istek render başlamadan reddedilir.
+
+- İlk karede, her kamera kesiminde ve tek karede yalnız uzamsal filtre
+  uygulanır. Aynı kameraya dönüşte de yeni plan başlar. Yarım iş sürdürülürken
+  sıra, eksik planın ilk pozundan yeniden hesaplanır. Tamamlanan önceki
+  planlar korunur. Geçici dosyalar iş sonlandığında kaldırılır.
+- Önceki poza geri yansıtma, kararlı nesne, malzeme yuvası ve grup kimliğine
+  dayanır. Yeni görünen alan, yüzey sınırı, saydamlık ve kuvvetli değişimler
+  geçmiş katkısını sınırlar. Yavaş değişen ışıkta küçük bir gecikme olabilir.
+  Hızlı parlamaları ve göz kapaklarını **Render Queue** üzerinden denetleyin.
+- `Raw Beauty` ve alfa korunur. `denoiseDelta` iki adımın toplam RGB
+  düzeltmesini içerir. Yalnız zamansal etkiyi karşılaştırmak için aynı
+  örnekleme ve OIDN ayarlarıyla kutuyu kapatıp aynı planı işleyin.
+- Kamera, dünya uzayındaki köşeler ve piksel başına 40 bayt için kare başına
+  192 MiB geçici kayıt sınırı vardır. Yerel veri geçişi kare başına en fazla
+  4.194.304 piksel kabul eder. 4K UHD bu sınırları aşar. Daha küçük çıktı
+  seçin veya özelliği kapatın. Önceki ve güncel kayıt bellekte birlikte
+  bulunabilir. Modelin kaynak hareketi ve malzemeleri değiştirilmez.
+- Ayar sahneyle kaydedilir. MCP `start_model3d_render` ve QuickJS
+  `scene.render` bu iş profilini paylaşır. Bu seçimde Timeline, FX,
+  Wire Parameters ve State Machine kanalı yoktur. Canlı görünüm, GPU,
+  sunucu ve Player filtreyi çalıştırmaz. Hesaplanmış kare dizisi mevcut
+  dışa aktarma ve oynatma yolunu kullanır. Toon geçmişi ayrı kalır.
+
+**HDRI kaynaklı tekil parlak noktalar.** CPU v2, çok parlak bir HDRI
+pikselinin komşulara yayılan ışığını örnekleme yoğunluğuna da katar.
+Bu işlem OIDN kapalıyken de çalışır. **Adaptive sampling** açık ve
+taban örnek sayısı 256'nın altındaysa etkin HDRI altında, dağınık
+katkısı olan pürüzlü yüzeye ulaşan ilk dolaylı yansımanın çok dar
+parlaklık dağılımı genişleyebilir. Bu yaklaşım yoğunlaşmış dolaylı ışığın
+şeklini yumuşatabilir. Keskin ışık desenlerini karşılaştırmak için sabit
+örnekleme kullanın. Doğrudan görülen yüzeyin pürüzlülüğü ve kayıtlı
+malzemeler korunur. Eski ve yeni motor farklı ışınlar seçer. Aynı çekimin
+karelerini tek motor sürümüyle oluşturun.
+
+**Parlak yüzeyde gürültü azaltma.** CPU PBR'de **Adaptive sampling**,
+**Extra samples for glossy surfaces** ve **Full-frame denoise · OIDN**
+birlikte etkinse filtre dağınık ışığı ayrı hesaplar. Aynı yüzeydeki karşılıklı
+komşuların ışık farklarını kullanır. Yansıma, merkez pikseldeki örnekten
+alınır. Piksel farklı malzemeler içeriyorsa veya kapsamı kısmi ise renk
+korunur. Yalnızca ayna gibi davranan alanlar önceki OIDN hesabını sürdürür.
+Ek kılavuz 6 bayt/piksel tutar. Toplam film bütçesi 512 MiB sınırını
+aşacaksa önceki hesap kullanılır. Kılavuz verisi proje dosyasına kaydedilmez.
+
+Filtre kuvveti son farkı bir kez çarpar. Kapalıyken ek işlem yapılmaz.
+Aynı ayar ve ışınlarla kaydedilen ham görüntü, alfa ve ışık kanalları
+değişmez. Yeni bir Inspector, Timeline, Wire, FX, State Machine veya SDK
+alanı yoktur. Desktop'ın hazırladığı işler, MCP ve Script ile oluşturulmuş
+mevcut render ayarlarını aynı motor üzerinden uygular.
+
+**HDR dosyalarını taşıma.** Desktop klasör projesinde HDR dosyası
+`assets/other/chorono-hdr-<sha256>.hdr` adıyla saklanır. Kopyalama sırasında etkin
+ve pasif 2D sahnelerdeki 3D katmanlarla proje içindeki 3D sahneler taranır.
+Bayt özeti yeniden doğrulanır. Kaynak dosya bulunamazsa eksik kopya teslim
+edilmez. Yalnız sahne JSON'unu taşımak HDR baytlarını taşımaz.
+
+**İnce saydam yüzeyler.** CPU PBR diffuseGlossy ışık yollarında üst üste
+gelen iki %50 kapatıcı kartın doğrudan görünürlüğü 0,25 olur. Maskeli
+yüzeyler eşik kuralını korur. Bu model cam kırılması veya hacim hesabı
+yapmaz. V5 doğrusal Toon konturlarında kısmi piksel kapsamı kenarları
+yumuşatır. Bu davranış yeni bir Timeline alanı açmaz.
+
+`settings.transport` sahneye kaydedilir. Eski projeler alan yokken aynı şekilde çalışır. Seçenekler render işi boyunca sabittir. Timeline, FX, Wire Parameters, State Machine ve canlı Player'da ışık hesaplaması eklenmedi. Uygulanmış PNG ve sekanslar mevcut oynatma yolunu izler. GPU, Toon, eski GI ve sunucu için bu profil kullanılamaz. Eski motorda veya eksik filtrede açık hata döner. [MCP ve Script örneği](../../../skills/chorono/references/media-and-output.md#desktop-cpu-transport) yerel yetenek sorgusunu ve girişleri gösterir.
+
+Masaüstü derlemesi [sabitlenen Render kaynağını](revision.mjs) ve onun `build/install` dizinini kullanır. OIDN için motoru `-DCHORONO_OIDN_ROOT=/mutlak/yol/sdk` ile derleyip kurun. `transport-capabilities` çıktısında `oidn` değeri `2.5.0` olmalıdır. Bağımlılık ve lisanslar masaüstü paketine kopyalanır. `CHORONO_TEST_TRANSPORT=/mutlak/yol/runtime npx vitest run src/lib/model3d/render/transport.native.test.ts` gerçek işçi, HDRI, malzeme bağlama, CPU motoru ve ham kanal denetimini çalıştırır.
+
 **3D Modeling → File → Import → 3D Model or Scene…** içe aktarmayı başlatır. Masaüstü dosya seçicisinden gelen kaynak, Chorono Render dönüştürücüsünde hazırlanır ve editörün mevcut 3D import komutuna girer. Uygun formatlar kurulu paket tarafından bildirilir. BLEND/ZIP seçimleri ve dönüşüm uyarıları içe aktarma sırasında görünür.
 
 **3D Modeling → File → Import → Optimize and Import GLB…** tek dosyalı
@@ -18,7 +99,7 @@ Kontur eşikleri ve bölgesel mürekkep için WebGL2 kayan noktalı hedef gereki
 Yarı saydam konturlarda, tanı görünümlerinde ve Diffuse GI kanallarında CPU kullanın. [Hedef desteği](../../../src/lib/model3d/material/WORKFLOW.md)
 standart GLB ve GPU farklarını açıklar.
 
-**3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. CPU, Chorono Render’ın ortam aydınlatması yaklaşımını kullanır. GPU, HDR ortamını ve istenirse arka planı kullanır.
+**3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. Eski CPU profilinde ortamdan türetilen aydınlatma korunur. GPU, HDR ortamını ve istenirse arka planı kullanır.
 
 **Render View** içinde **Scene View** kamera ve kadraj hazırlığına, **Render Queue** işlere ve hesaplanan karelere erişim sağlar. **Render engine** ilk ayardır. Clustered WebGPU ve Chorono Geometry, PBR ve Standard AA kullanır. **Camera and frame** bölümündeki Image, Film ve Social kartları temel boyutu seçer. Çarpanlar temel boyuta uygulanır. Kenar başına 32–2048 px dışındaki sonuçlar devre dışı görünür. Genişlik ve yükseklik değişince Safe Frame sahne görünümünü yeni oranda çerçeveler.
 
@@ -169,7 +250,7 @@ MCP ve QuickJS ile aynı pikseli okur.
 
 Yerel `npm run desktop:build` Apple Silicon paketini üretir. Yayın derlemesi `npm run desktop:build -- --release` ile macOS ARM64 ve x64, Windows x64 ve Ubuntu x64 üzerinde kendi işletim sistemi ve işlemci mimarisinde çalışır. Çıktı dizini `CHORONO_DESKTOP_OUTPUT_ROOT` ile verilir.
 
-Paketleme, `chorono-render` deposunun temiz `ce9c547` revizyonundaki çalışanları ve aynı makinede `cmake --install` ile `build/install` altına kurulan CPU renderer ile TBB dosyalarını kullanır. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
+Paketleme, temiz `chorono-render` deposunda [sabitlenen revizyonu](revision.mjs) kullanır. Aynı revizyonu derleyip yerel `build/install` dizinine kurun. Kaynak değişince önceki CPU ikilisini taşıyan `build/install` dizinini güncelleyin. Sürüm sorgusu tek başına gölge ve kontur düzeltmelerini doğrulamaz. Repo yolu `CHORONO_RENDER_CHECKOUT` ile değiştirilebilir. `CHORONO_PORTABLE_ASSIMP` taşınabilir Assimp ikilisini, `CHORONO_BLENDER_APP` açılmış Blender dağıtımını, `CHORONO_PORTABLE_FFMPEG` taşınabilir FFmpeg ikilisini gösterir. macOS yerel derlemesi Blender ve FFmpeg için mevcut uygulama ve Homebrew yollarını kullanabilir. Paketleme H.264, H.265, VP9 ve AAC desteğini kontrol eder.
 `videoEncoder.cjs` paketli kodlayıcıları ve kapsayıcıları sorgular, alt sürecin
 kapanmasını bekler ve yazılan izleri tekrar çözer. `videoProfiles.cjs` izinli
 eşleşmeleri tanımlar. Eski macOS MP4 çağrısı AVFoundation yolunu korur.
@@ -187,7 +268,7 @@ kodlayın. Image Sequence ve mevcut 3D çıktı sırası bağımsızdır.
 `DesktopMovieFile.ts` aynı `OutputScope` içinde, başlangıcı dahil ve bitişi
 hariç milisaniye aralığını örnekler. `SequenceFrameBuffer` her teslim için
 onay bekler. `movieFile.cjs` yalnız yerel seçicinin hedefini veya MCP exports
-dizinini kullanır. Ayarlarda 32–4096 çift boyut, 1–120 fps ve en çok 600 saniye
+dizinini kullanır. Ayarlarda 32–4096 çift boyut, 1–120 fps ve en çok 720 saniye
 desteklenir. Ses 10 saniyelik stereo PCM parçaları halinde kaydedilir.
 Kayıtlı PNG ve zaman bilgileri SHA-256 ile kontrol edilir. Adresi değişebilen
 dış kaynaklar yeniden hesaplanır. Kodlayıcı ve doğrulama tamamlanana kadar
@@ -581,3 +662,49 @@ Hazırlık, kaynak klip süresini 30 saniyeye böler ve oynatma hızını bu ora
 Render aşaması iki işçide CPU Toon, 2 SPP ve 320×180 kullanır. İkinci denetim RGBA32F tamponlarının boyutunu, sonlu değerlerini, görünürlüğü, farklı içerik özetlerini ve PNG boyutlarını denetler. Poz denetimi veya benzersiz dosya özeti tek başına hareketin görsel kalitesini doğrulamaz.
 
 Video aşaması PNG’leri akışta 3840×2160’a büyütür ve Desktop’ın doğrudan kodlama yolunu kullanır. Kaynak PNG’ler kalır. Ek kare dizisi yazılmaz. Ölçülen süre, okuma ve büyütmeden MP4 kapanışına kadar geçen süredir. Sonraki bağımsız denetim H.264, kare boyutu, kare sayısı, hız ve süreyi kontrol eder. Bu süreyi 4K geometri renderı tahmininde kullanmayın.
+
+### WebGL2 Linear v5 · Hareketli geometrik konturlar
+
+`shotHistory.cjs` içindeki `gpuSequence` yalnız yerel, birden çok
+kareli GPU Linear Toon işini seçer. `RenderJobs` ilk eksik kareyi
+içeren planı baştan işler. Ardışık iki plan aynı kamerayı kullansa
+da her planın ilk karesinde geçmiş sıfırlanır. Kaynağın doğrulanmış
+pozları ve kayıt defteri mevcut işin sorumluluğunda kalır.
+
+`CaptureSession` bu iş için bir yalıtılmış pencere açar. `cli-load` ilk
+pozu bir kez getirir. `cli-finish` geldiğinde ana süreç o karenin varlık
+okuma yetkisini sonlandırır ve sonucu teslim eder. Pencere bir sonraki
+pozu aynı çağrının yanıtından alır. Böylece son kare teslim edildiğinde
+kapanan pencereye yeni bir istek gönderilmez. Bekleyen yanıt iş sonunda
+`null` ile çözülür. İptal, zaman aşımı, hata ve tamamlanma pencereyi kapatır.
+Tek kare ve WebP dönüştürmeleri bağımsız çalışır.
+
+Her GLB farklı içerik özetine sahip olabilir. `bindToonMaterials`
+aynı okuma sırasında `captureBindings` ve `bindPlanes` ile nesne,
+malzeme yuvası ve yinelenen çizim grubuna ait kalıcı anahtarı bulur.
+`frameRenderer` bunu yalnızca pencereye verdiği `inkStep.frozen`
+içinde taşır. Sahneye, komuta ve dosyaya yazmaz. `capture.mjs`
+eski sahne varlıklarını bırakır, uygun ardışık pozda yalnız kontur
+belleğini korur. Render motorunun `docs/TOON_EDGES.md` belgesinde
+önceki köşe konumları, derinlik ve görünürlük sınamaları açıklanır.
+Etiketlenmemiş yüzey, değişen indeksler veya aşılmış bellek bütçesi
+durumunda ilgili yüzeyin güncel kare çizgileri kullanılır. Sabit
+indeksli bir ağda köşe sırasının korunduğu varsayılır.
+
+Bu hesap yeni bir açma kapama ayarı getirmez. Mevcut Inspector,
+Timeline ve FX seçimi, Wire Parameters, State Machine, MCP, QuickJS
+SceneAPI, Player, sahne kaydetme ve yeniden açma sözleşmeleri aynı
+kalır. Tek kare önizleme ve bağımsız dışa aktarmada geçmiş yoktur.
+CPU Toon'un isteğe bağlı çizgi geçmişi ve PBR yolları bağımsızdır.
+
+
+### 0.6.4 dağıtım denetimi
+
+`desktop-release.yml` Windows x64, Linux x64 ve her iki macOS hedefinde
+`prepareOidn.sh` ile hedefe uygun OIDN 2.5.0 arşivini indirir. Betik
+[üreticinin yayımladığı](https://github.com/RenderKit/oidn/releases/tag/v2.5.0)
+SHA-256 değerini açmadan önce kontrol eder. Aktif hedefte CPU eklentisi
+ve lisans dosyası zorunludur. Windows testleri kuruluma giren DLL'leri
+kullanır. Masaüstü derlemesinin ardından gerçek işçiyle hem tek kare
+hem zaman sıralı filtre testi geçmeden imzalı bildirim hazırlanmaz.
+Yerel, filtresiz derlemelerde mevcut yetenek denetimi korunur.

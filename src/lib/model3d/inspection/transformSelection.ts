@@ -15,12 +15,14 @@ export type ModelScenePivot = 'position' | 'target'
 /** Read the handle in scene-world metres. Old point lights with a coincident
  * target retain their source while the editor supplies a usable aim guide. */
 export function modelScenePivot(object: ModelSceneObject, pivot: ModelScenePivot): ScenePoint {
+  if (object.kind === 'point') return object.position
   return pivot === 'target' && object.kind === 'light' ? effectiveSceneLightTarget(object) : object[pivot]
 }
 
 /** Write one absolute scene-world point using the camera or light's aim
  * invariant. The caller owns validation, history and selection state. */
 export function moveModelScenePivot(object: ModelSceneObject, pivot: ModelScenePivot, point: ScenePoint): ModelSceneObject {
+  if (object.kind === 'point') return { ...object, position: point }
   if (object.kind === 'camera') return pivot === 'position' ? dragCameraPosition(object, point) : dragCameraTarget(object, point)
   return pivot === 'position' ? dragLightPosition(object, point) : dragLightTarget(object, point)
 }
@@ -58,6 +60,7 @@ export function transformSelection(data: Model3DData, selection: ModelSelection,
     return updateSceneObject(data, selection.nodeId, object => {
       if (tool === 'move') return moveModelScenePivot(object, 'position',
         translatePosition(object.position, direction, delta, 1e6))
+      if (object.kind === 'point') return object
       return object.kind === 'camera' ? rotateSceneCamera(object, basis?.direction ?? axis, delta) : rotateSceneLight(object, axis, delta)
     })
   }

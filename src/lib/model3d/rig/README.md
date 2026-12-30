@@ -139,11 +139,74 @@ records budgets and the packaged arm check.
 
 ## Imported Face Controls
 
-In Animation → Pose / Face → Face Rig, map Jaw bone and zero, one or two
-eye bones, or choose a supported morph. For example, bind Smile left target
-to the imported Smile index, move Smile left to 50% and select Save face rig.
-Neutral resets the preview to zero. Cancel face preview restores the last
-saved profile and Remove face rig removes the draft binding.
+Open **Pose → Face Rig → Face inventory** for a read-only report of the
+authored draft at the playhead. A temporary test pose stays out of this view.
+Desktop MCP `inspect_model3d_face` and QuickJS `scene.model.face` inspect the
+saved source at scene time. The [shared inspector](../face/inspectModelFace.ts)
+samples the existing frame evaluator. Clip time accounts for the layer start
+and loop. `clipIds` lists all private clips with that channel. Only the active
+writer supplies the sampled value. The normalized control value is distinct
+from a final bone matrix or a native glTF mixer weight.
+
+Use `{ownerId:"box",instanceId:"primary",timeMs:750,limit:40}` with a real
+source ID. `assetRevision` plus node, mesh and primitive IDs scope the topology
+summary to decoded bytes. The primitive ID denotes the imported material slot.
+Morph indices are local to their owning node. `savedNodeCount` counts authored
+pose records, not the number of bones. Unbound means possible targets exist
+without an explicit mapping. A partial gaze has one eye. A missing target,
+stale binding, or conflicting channel owner never selects a replacement.
+The inventory is derived, never serialized or added to history. It creates
+no additional Timeline, FX, Wire, state-machine or playback properties.
+
+In IK / Rig → Pose / Face → Face Rig, choose an existing imported morph
+or bone in Face bindings, or pick connected vertices with Add helper.
+Save face rig confirms imported mappings. Bind helper commits the selected
+brush. Add slider and Add button each create an independent named input.
+Use Wire Parameters to map a source to a destination, then Apply & return.
+
+The stable paths `model3d.content.instances.<instance>.face.values.<key>`
+accept a bound semantic role, a helper ID or an input ID. Dynamic IDs use
+`helper_` or `input_` followed by 32 lowercase hexadecimal characters.
+`face/helpers/source.ts` validates the optional v1 records. Up to 32
+helpers and 64 inputs are local to each model instance. A widget has no
+direct target. The shared Wire evaluator owns dependencies, single-writer
+checks and clamping. Slider and button labels remain independent of paths.
+A driven value is excluded from pose keys. Rest geometry and a sparse
+displacement field are sampled in `face/helpers/FaceHelperDeformer.ts`.
+The transient weights overlay has no scene ID. Character Package stores
+the evaluated helper weights and reuses the source mesh fields on playback.
+
+#### Arranging the Face board
+
+Under **Pose / Face**, add two named sliders. Use **Wire Parameters** to
+connect each independently to one or more weighted mesh helpers. Choose
+**Face board → Arrange**, pair the first with the second on Y, then choose
+**Done**. Dragging previews both normalized components in [0,1]. A release
+commits a single edit. Escape, lost capture or a changed document aborts
+the preview. Both underlying numeric controls remain accessible. Splitting
+the pad, renaming, reordering, changing width and resetting the layout keep
+the same IDs, keys and wires.
+
+An instance's optional `face.board` is a list of `{input, y?, half?}` rows.
+`face/faceBoard.ts` checks references. Only distinct sliders can form a
+full-width pad. Each ID occurs at most once. Unlisted inputs remain visible
+in creation order. Removing an endpoint keeps its surviving partner.
+Old projects without a board show their existing inputs. The layout is
+source metadata. It has no timeline, FX, Wire or state-machine channel.
+Values use existing face input channels, key ownership and Wire evaluation.
+Preview, save/reopen, clone and export do not require a board runtime.
+
+Read the IDs and revision through `get_model3d_character`. For example,
+given two existing slider IDs `x` and `y`, pass this edit to
+`edit_model3d_character` or the QuickJS host.
+
+```js
+scene.model.editCharacter({ownerId, instanceId, assetRevision,
+  edit:{kind:'face_board', rows:[{input:x, y}]}})
+```
+
+An empty list resets the layout. Neither command creates a helper or an
+implicit connection.
 
 The `face/modelFaceSource.ts` contract stores static v1 bindings and
 normalized values per instance. It requires the exact decoded asset
@@ -251,9 +314,18 @@ try {
 ```
 
 The baked layout is glTF node-local translation/rotation/scale, visibility
-and mesh-local morph weights. A frame replaces authored node evaluations
-before skinning. Live native clips, quaternion offsets, facial bindings
-IK and pose drivers are bypassed. Placement belongs to the caller. Package buffers and
+and mesh-local morph weights. The v1 envelope retains decoder
+`chorono-local-trs-morph-v1` when there are no helpers. Otherwise require
+`chorono-local-trs-morph-helpers-v2`. For each sample, append one [0,1]
+scalar per ID in `baked.helperIds` order after **all** nodes. Store the
+effective weight after Wire evaluation and jaw masking. Interpolate it
+linearly on seek. Apply the original sparse displacement field once,
+on a private copy of bind-space positions before skinning. A sampled frame
+bypasses live clips, joint offsets, face drivers, IK and the jaw mask.
+Re-bake after editing the source. A different decoder, asset revision,
+ID order, stride or invalid value fails validation. Older readers cannot
+replay v2. The 350,000-number and 32 MiB limits still apply. No per-frame
+vertex buffers or new standalone SDK playback capability are implied. Placement belongs to the caller. Package buffers and
 transport state stay outside editable source and Undo.
 
 ### Character performance and live 2D attachments
@@ -298,6 +370,31 @@ content clock. The ground anchor is in model space. A prop anchor uses
 the evaluated native prop transform. Coordinates and sole offset are in
 local metres, before placement scale. Slide interpolates to destination,
 releaseMs fades in the tail, and free or uncovered intervals use FK.
+For **Keep foot orientation**, store `preserveOrientation:true` on the
+contact. The default is false. For a supported two-bone chain, capture
+the incoming world rotation before solving. After blending the hip and
+knee, compute the tip's local quaternion as the inverse solved parent
+world rotation times the captured tip world rotation. The contact release
+already affects the parent. This compensates that change once. The
+incoming FK orientation can change between frames. A tilting prop does
+not determine the sole normal. The solver positions the ankle and does
+not fit or collide the skinned shoe.
+
+Nearly uniform imports may change link lengths after rotation. When the
+contact residual exceeds the existing length-relative tolerance (1e-6
+with 1e-8 absolute floor), solve once more with the measured lengths
+before blending. Still reject shear and nonuniform transforms outside
+the existing bounds. IK setup copies only missing chain poses from the
+revision-matched inventory through `content/nodePose.ts`. Existing edits
+are never replaced. Preview, guides and delivery use the evaluated model
+for prop transforms and local time.
+
+Use `set_model3d_ik` or `scene.model.setIk` with the verified revision
+and the same contact record in `ik.contacts`. Inspect using
+`inspect_model3d_ik`. This is a static cue option. The timeline samples
+the cue interval and IK influence. It creates no independent FX, Wire,
+state machine or Web Player channel.
+
 Without a contact list the existing offset IK remains active. Plant IDs
 are cues at startMs. Consumers can enumerate (previous,current] without
 duplicating a paused contact. No sound asset or particle event is created.
@@ -308,7 +405,27 @@ bone-local offset and original XY. Canvas projection uses the evaluated
 model pose, active camera, box bounds and inverse parent transform.
 **Pin to joint** (the default, `xyMode: "pin"`) suspends prior XY curves
 without deleting keys. **Add XY as offset** (`xyMode: "offset"`) adds the
-change from the original base in parent-local pixels. Other animation stays
+change from the original base in parent-local pixels.
+
+**Keep position at playhead** captures the projected socket as the offset
+origin at one composition time. **Keep original motion** captures the
+socket path from zero through the endpoint at composition rate. For an
+unlinked layer the displayed parent-local XY equals authored XY plus the
+current projected socket translation minus its stored reference. The
+translation already accounts for the follower anchor. Rebinding accounts
+for the existing link at each sample. At fractional times the stored
+projection is linearly interpolated, including the final short interval.
+Outside the capture duration it holds the nearest endpoint. Original keys
+and the reference are independent. Camera and pose edits affect the live
+part only. Capture rejects clipped samples, rates outside 1–120 fps or
+more than 1,800 intervals before changing the layer.
+
+For the MCP and QuickJS character edit `kind:'attach'`, pass exactly one
+of `keepTimeMs` (finite composition time in milliseconds) or
+`keepMotion:true` for these modes. Omit both for the legacy modes. A client
+cannot inject a raw reference array. Only a pinned socket defines the
+depth for a linked 3D point light. The offset modes affect 2D only.
+The binding is source data, not a new keyable property. Other animation stays
 independent. With timeMs, get_model3d_character returns the follower's
 sampled parent-local translation and visibility. Add the anchor to recover
 the socket point when pinned. Off-frustum samples are hidden. A stale target requires
@@ -335,3 +452,43 @@ require identity instance placement because isolation resets placement. Use
 `export_model3d_character` with write omitted for a bake and reopen check,
 then write a new file explicitly. The broker transport limits bytes to
 32 MiB. The native package workflow remains available for larger files.
+
+## v0.6.4 · Imported skin, contacts and socket transfer
+
+In **Rig → Skin**, select a skinned primitive, enter an inclusive source
+vertex range, lock existing influences, choose one joint and set its weight.
+Restore range removes the selected overrides, including locked rows.
+The inspector shows the first vertex's effective weights. The primitive
+ID and accessor indices are valid only for that GLB revision. No welding
+or automatic transfer between nearby seams occurs. This is a range edit,
+not an imported weight-paint brush. Native Skin painting is unchanged.
+
+The material inventory lends a reader for each descriptor through a weak
+map. `importedWeights.ts` records only changed source rows on the instance
+(maximum 4096 edited vertices, four positive influences each). It reuses
+`setNativeInfluence` and `scaleSkinInfluences`. For example a locked 0.25,
+a requested 0.375 and one free joint give 0.25, 0.375 and 0.375.
+An impossible lock budget fails the range as a unit. The admitted sum
+tolerance is 1e-6. `ModelImportedSkinGeometry` owns regenerated attributes
+and releases them with the pose. It copies rows to matching UV corners.
+The original glTF inverse binds, topology, joint order and morph deltas
+stay intact. This overlay does not require building a Loop FK topology.
+See 3D handbook §§14–15 pp. 58–65 and modifier handbook p. 22 M36/M37.
+The skin transform is still inverse(M(t)) J(t) inverse(J0) M0.
+
+Foot contacts use [startMs,endMs) in the local clip. Optional engageMs
+ramps linearly from FK. Release ramps back to FK. The two ramps must fit
+without overlap. Zero onset preserves old files. Each plant owns one cue.
+In **Follow 3D joint**, choose a landing joint on the same instance.
+The flight follows both sampled sockets in world metres. For normalized
+composition time t, u = t²(3−2t) and p = (1−u)A + uB + (0,4u(1−u)lift,0).
+Projection and parent inversion follow interpolation. Pinned point-light
+capture reads the same world position. Explicit capture bindings are
+required for 3D emitters. The 2D sprite alone does not create a light.
+
+All settings above are static source recipes under Undo, saved in portable
+scene JSON. They do not add FX, Wire, Timeline or state-machine parameters.
+Existing spatial channels, XY bake and current-frame raster remain available.
+Web Player rejects edited skins. No new runtime, SDK or editable GLB
+profile is advertised. A changed revision requires rebinding. See the
+QA scripts in scripts/qa/v064-ada and the distributed skill for MCP usage.

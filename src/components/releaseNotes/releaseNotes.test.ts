@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { claimReleaseNotesDisplay, RELEASE_NOTES_SEEN_KEY } from './releaseNotes'
+import { describe, expect, it, vi } from 'vitest'
+import editor from '../../../package.json'
+import desktop from '../../../packages/desktop/package.json'
+import { claimReleaseNotesDisplay, featuredReleaseNotes, RELEASE_NOTES_SEEN_KEY } from './releaseNotes'
 
 describe('release notes first display', () => {
   it('claims a release once, then permits a different release once', () => {
@@ -18,11 +20,34 @@ describe('release notes first display', () => {
   })
 })
 
+it('targets the same version in both editors and both release links', () => {
+  const { version, url, turkishUrl } = featuredReleaseNotes
+  expect(version).toBe(editor.version)
+  expect(version).toBe(desktop.version)
+  expect(new URL(url).pathname).toBe(`/codie1982/chorono-editor/releases/tag/v${version}`)
+  expect(new URL(turkishUrl).pathname).toBe(`/codie1982/chorono-editor/blob/v${version}/docs/tr/releases/v${version}.md`)
+})
+
 it('keeps the browser announcement available for release after a preview', () => {
-  let marker = '0.6.2'
+  const { version } = featuredReleaseNotes
+  let marker = '0.6.3'
   const store = { getItem: () => marker, setItem: (_: string, value: string) => { marker = value } }
-  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', false)).toBe(false)
-  expect(marker).toBe('0.6.2')
-  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', true)).toBe(true)
-  expect(claimReleaseNotesDisplay(store, '0.6.3', '0.6.3', true)).toBe(false)
+  expect(claimReleaseNotesDisplay(store, version, version, false)).toBe(false)
+  expect(marker).toBe('0.6.3')
+  expect(claimReleaseNotesDisplay(store, version, version, true)).toBe(true)
+  expect(claimReleaseNotesDisplay(store, version, version, true)).toBe(false)
+})
+
+it('only enables release links for the matching stable build input', async () => {
+  try {
+    for (const version of [undefined, editor.version + '-beta.1', editor.version]) {
+      vi.stubEnv('NEXT_PUBLIC_CHORONO_RELEASE_NOTES_VERSION', version)
+      vi.resetModules()
+      const { featuredReleaseNotes } = await import('./releaseNotes')
+      expect(featuredReleaseNotes.published).toBe(version === editor.version)
+    }
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
 })

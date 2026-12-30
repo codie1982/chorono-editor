@@ -100,11 +100,20 @@ function faceKey(doc,scene,keyId) {
  * companion validates it and hashes the job. Its occurrence IDs use the root,
  * GLB hash and JSON pointers (contracts/index.ts), never material names.
  * Older GLBs and PBR passes keep the unmodified import path. */
-async function bindToonMaterials(root,signal,look) {
+async function bindToonMaterials(root,signal,look,frozen) {
   const path = join(root,'source-record.json')
   const record = JSON.parse(await readFile(path,{signal,encoding:'utf8'}))
   const scene = record.layer.scene
   const { doc, bin, primitives, heads } = await captureBindings(root, scene, signal)
+  if (frozen) {
+    // Reuse CPU motion identities, including repeated material groups.
+    // Untagged legacy meshes receive spatial ink, never a guessed owner.
+    const tagged = primitives.filter(({instance,extras}) => instance
+      ? extras?.choronoMaterialSlots?.ownerId && extras.choronoMaterialSlots.meshId
+      : extras?.choronoPrimitiveId)
+    const { bindings } = require('./dataPlanes.cjs').bindPlanes(tagged, [], undefined, true)
+    for (const [key, binding] of Object.entries(bindings)) frozen[key] = String(binding[3] ?? binding[1])
+  }
   const ctx = {doc, root, scene, signal, bin, images:new Map()}
   const ids = new Map()
   let assigned = 0

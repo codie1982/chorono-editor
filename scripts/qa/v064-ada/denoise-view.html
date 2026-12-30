@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chorono 0.6.4 · Ada'nın göz yansımaları</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color-scheme:dark;--line:#35434d;--mint:#80e2d0;--quiet:#b5c5cf;--dark:#0f1921}
+body{margin:0;background:#091117;color:#f2f4f0}
+main{max-width:1008px;margin:24px auto;padding:0 20px}
+article,section,nav{background:var(--dark);padding:28px 36px;margin:0 0 18px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;gap:10px;flex-wrap:wrap}
+h1,h2,h3,p,figure{margin:0}
+h1,h2{font-weight:620;letter-spacing:-.035em;line-height:1.12}
+h1{font-size:35px}h2{font-size:28px}
+p{color:var(--quiet);font-size:15px}
+h3{font-size:18px;font-weight:550}
+strong{color:var(--mint)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+img,canvas{display:block;width:100%;aspect-ratio:1}
+header,.label,.metric,.line{display:flex;justify-content:space-between;align-items:center;gap:14px}
+header{color:var(--mint);font-size:13px;text-transform:uppercase;font-weight:650;letter-spacing:.105em;margin-bottom:13px}
+header span{font-size:12px;color:var(--quiet);letter-spacing:.08em;font-weight:500}
+.row{margin-top:17px}
+.label{padding:6px 0 11px;font-weight:600;font-size:17px}
+.label small{font-size:14px;color:var(--quiet);font-weight:450}
+.metric{margin:9px 0 14px;color:var(--quiet)}
+.metric b{font-size:28px;font-weight:600;letter-spacing:-.03em;color:#fff}
+.accent b,.accent .label{color:var(--mint)}
+figure img,.maps{border-radius:8px;overflow:hidden}
+.foot{border-top:1px solid var(--line);padding-top:13px;font-size:14px}
+label{color:var(--quiet);font-size:14px}
+button,select{font:inherit;font-size:15px;border:1px solid #495868;color:inherit;background:#182833;padding:6px 13px;border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{color:#102228;background:var(--mint);border-color:var(--mint)}
+button:hover,select:hover{border-color:var(--mint)}
+select{margin-left:6px}
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#253a48}
+.maps img,.maps canvas{image-rendering:pixelated}
+.sublabel{display:grid;grid-template-columns:1fr 1fr;margin:6px 0 4px;text-align:center;font-size:13px;color:var(--quiet)}
+.legend{height:8px;border-radius:6px;flex:1;background:linear-gradient(to right,#111e32,#245175,#299395,#70d5aa,#ffdb78,#ff885a)}
+.line{color:var(--quiet);font-size:13px;margin:11px 0}
+.legendbox{display:flex;gap:10px;align-items:center;width:260px}
+canvas{background:#0a1018}
+.values{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 0 16px}
+.values div{font-size:14px;color:var(--quiet)}
+.values b{display:block;font-size:23px;font-weight:600;color:#f2f4f0}
+.accent .values b{color:var(--mint)}
+.charts{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:8px;height:145px;border-bottom:1px solid var(--line);position:relative;margin:15px 0 32px}
+.charts::before{content:'';height:1px;position:absolute;bottom:var(--target,50%);width:100%;border-bottom:1px dashed #c2dde385;pointer-events:none;z-index:2}
+.charts button{position:relative;display:flex;gap:2px;justify-content:center;align-items:end;background:transparent;border-color:transparent;padding:0 4px;border-radius:3px}
+.charts button[aria-current=true]{background:#314154}
+.charts button:hover{border-color:var(--quiet)}
+.charts button span{width:14px;background:#8293b0;border-radius:3px 3px 0 0}
+.charts button span+span{background:var(--mint)}
+.charts button small{position:absolute;bottom:-24px;color:var(--quiet);font-size:12px}
+#notes{display:grid;gap:12px}
+@media(max-width:710px){
+main{margin:0 auto;padding:0}article,section,nav{padding:18px 14px;margin:0 0 10px}
+.grid{gap:10px} h1{font-size:26px}h2{font-size:23px}header{font-size:11px}header span{font-size:10px}
+.metric,.label{display:block;font-size:14px}.label small,.metric b{display:block}
+.metric b{font-size:23px}p,.foot{font-size:14px}
+#detail .grid{grid-template-columns:1fr;gap:2px}
+#detail .label{display:flex}.line{flex-wrap:wrap;gap:8px}
+.charts{gap:2px}.charts button{padding:0;gap:1px}.charts button small{font-size:9px}
+.charts button:nth-child(even) small{display:none}
+}
+</style>
+<main>
+<article id="portraits">
+<header>Chorono 0.6.4 <span>CPU · OIDN RT · 0,8</span></header>
+<h1>Ada’nın göz yansımaları</h1>
+<p style="margin-top:7px">Aynı sahne, aynı kamera ve birebir aynı ham pikseller. Yalnızca gürültü filtresi değişti.</p>
+<div class="grid row">
+<figure><div class="label">Önce <small>Önceki filtre</small></div><img id="pb" alt="Ada, önceki filtre"><div class="metric">Sağ gözde filtre kazancı<b id="oldavg"></b></div></figure>
+<figure class="accent"><div class="label">Sonra <small>Dağınık ışık ayrı süzüldü</small></div><img id="pa" alt="Ada, yeni filtre"><div class="metric">Sağ gözde filtre kazancı<b id="newavg"></b></div></figure>
+</div>
+<p class="foot">Portreler 384 × 384 piksel. Yüzdeler, görüntünün sağındaki göz için 16 ayrı 64 × 64 kesitte ölçülen ortalama hata azalmasını gösteriyor. Hedef en az %15.</p>
+</article>
+<nav aria-label="Kesit seçimi"><div><button type="button" data-testid="a">Sol göz</button> <button type="button" data-testid="b" aria-pressed="true">Sağ göz</button></div><label>Örnekleme tohumu <select id="seed"></select></label></nav>
+<article id="detail">
+<header>Chorono 0.6.4 <span id="which"></span></header>
+<h2 id="headline"></h2>
+<p style="margin-top:8px">Her çiftte önce gerçek render, yanında 16 denemedeki piksel değişimi var.</p>
+<div class="grid row">
+<figure><div class="label">Önce <small id="olddev"></small></div><div class="maps"><img id="old" alt="Önceki kesit"><canvas width="64" height="64" id="omap" aria-label="Önceki gürültü haritası"></canvas></div>
+<div class="sublabel"><span>Kesit</span><span>Değişim</span></div><div class="values"><div>Filtre kazancı<b id="oldgain"></b></div><div>Yansıma kayması<b id="oldshift"></b></div></div></figure>
+<figure class="accent"><div class="label">Sonra <small id="newdev"></small></div><div class="maps"><img id="new" alt="Yeni kesit"><canvas width="64" height="64" id="nmap" aria-label="Yeni gürültü haritası"></canvas></div>
+<div class="sublabel"><span>Kesit</span><span>Değişim</span></div><div class="values"><div>Filtre kazancı<b id="newgain"></b></div><div>Yansıma kayması<b id="newshift"></b></div></div></figure>
+</div>
+<div class="line"><span>Ortak ölçek · Doğrusal RGB standart sapması × 10⁻⁶</span><span class="legendbox">0 <i class="legend"></i> 400+</span></div>
+<p class="foot" id="summary"></p>
+</article>
+<section>
+<h2>16 denemede filtre kazancı</h2>
+<div class="line"><span style="color:#acbcda">■ Önce &nbsp; <strong>■ Sonra</strong></span><span>Kesikli çizgi %15 hedefi</span></div>
+<div id="bars" class="charts"></div>
+<p id="readout" aria-live="polite"></p>
+</section>
+<section id="notes"><h3>Sonuçları nasıl okumalı?</h3>
+<p>Filtre kazancı, ham görüntüye göre doğrusal RGB hatasındaki azalmadır. Her kesit aynı bağımsız referansla karşılaştırıldı. Harita, aynı pikselin örnekleme değişince ne kadar oynadığını gösterir. Sıcak renkler daha fazla değişim demektir. Ölçüm dışındaki pikseller koyu bırakıldı.</p>
+<p>Kesitler 1080 × 1080 kameranın piksel aralığıyla ayrıca render edildi. Portre ve kesitler farklı çözünürlüklerde olduğu için birebir örtüşmez. StinsonBeach HDRI, iki sekme, 8 temel örnek, parlak yüzeylerde en az 4.096 örnek ve OIDN 2.5.0 kullanıldı.</p>
+<p id="extra"></p><p id="controls"></p>
+<p>Referansın iki yarısı arasındaki hata, filtre kazancının %10’u sınırını hâlâ aşıyor. Bu sonuçlar sabit bir pozu kapsıyor. Hareket sırasında titreşim ayrıca sınanmalı.</p></section>
+</main>
+<script>
+const {score,spread,extra,controls,frames,portrait}=/*MEASUREMENTS*/
+const el=id=>document.getElementById(id)
+const fmt=(n,d=2)=>n.toFixed(d).replace('.',',')
+const pct=n=>'%'+fmt(n*100)
+const seeds=Array.from({length:16},(_,i)=>1000+i)
+let side='b'
+el('pb').src=portrait[0]
+el('pa').src=portrait[1]
+el('oldavg').textContent=pct(score.b.summary.previous.meanFilterGain)
+el('newavg').textContent=pct(score.b.summary[4096].meanFilterGain)
+for(const n of seeds)el('seed').add(new Option(n,n))
+el('seed').value='1006'
+const colors=[[17,30,50],[36,81,117],[41,147,149],[112,213,170],[255,219,120],[255,136,90]]
+
+/** Plot one scalar per measured pixel, with the same fixed linear range on both maps. */
+function map(id,field){
+  const ctx=el(id).getContext('2d'), pixels=spread[side].indices
+  ctx.clearRect(0,0,64,64)
+  field.perPixel.forEach((v,i)=>{
+    const t=Math.min(1,v/.0004)*5, k=Math.min(4,Math.floor(t)),f=t-k
+    const rgb=colors[k].map((x,j)=>Math.round(x+f*(colors[k+1][j]-x)))
+    ctx.fillStyle='rgb('+rgb.join(',')+')'
+    ctx.fillRect(pixels[i]%64,Math.floor(pixels[i]/64),1,1)
+  })
+}
+
+/** Bind the per-seed measurements to the two unchanged native PNGs. */
+function pick(n){
+  el('seed').value=n
+  const row=score[side].samples[n]
+  el('which').textContent=(side==='b'?'Sağ':'Sol')+' göz · Tohum '+n
+  ;[row.previous,row[4096]].forEach((v,i)=>{
+    const id=i?'new':'old'
+    el(id).src=frames[side+n][i]
+    el(id+'gain').textContent=pct(v.fraction)
+    el(id+'shift').textContent=fmt(v.filtered.deltaPx,3)+' px'
+  })
+  for(const b of el('bars').children)b.setAttribute('aria-current',String(b.value===String(n)))
+  el('readout').textContent='Seçili kesitte parlama enerjisi hatası '+pct(Math.abs(row.previous.filtered.deltaEnergy))+' → '+pct(Math.abs(row[4096].filtered.deltaEnergy))+'. Üst sınır %5.'
+}
+
+/** Switch cohorts without moving the selected camera seed. */
+function show(key){
+  side=key
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b.dataset.testid===key))
+  const group=spread[key], data=score[key]
+  map('omap',group.previous)
+  map('nmap',group.current)
+  el('olddev').textContent='RMS değişim '+fmt(group.previous.rms*1e6,1)
+  el('newdev').textContent='RMS değişim '+fmt(group.current.rms*1e6,1)
+  el('headline').textContent='Örnekler arasındaki gürültü '+pct(group.reduction)+' azaldı'
+  el('summary').textContent='Renkli alan iki görüntüde de aynı '+group.pixels.toLocaleString('tr-TR')+' pikseli kapsıyor. Yeni filtre '+group.aboveTarget+'/16 denemede %15 kazanç hedefine ulaştı. En büyük yansıma kayması '+fmt(data.summary[4096].worstDrift,3)+' px. Sınır 0,5 px.'
+  const maxGain=Math.max(...seeds.flatMap(n=>[data.samples[n].previous.fraction,data.samples[n][4096].fraction]))
+  const ceiling=Math.max(.30,Math.ceil(maxGain*20)/20)
+  el('bars').style.setProperty('--target',15/ceiling+'%')
+  el('bars').replaceChildren()
+  for(const n of seeds){
+    const button=document.createElement('button'),row=data.samples[n]
+    button.value=n
+    button.title=n+' · '+pct(row.previous.fraction)+' → '+pct(row[4096].fraction)
+    button.setAttribute('aria-label',button.title)
+    button.onclick=()=>pick(n)
+    for(const v of [row.previous,row[4096]]){
+      const bar=document.createElement('span')
+      bar.style.height=Math.max(0,v.fraction*100/ceiling)+'%'
+      button.append(bar)
+    }
+    const label=document.createElement('small')
+    label.textContent=n
+    button.append(label)
+    el('bars').append(button)
+  }
+  pick(el('seed').value)
+}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.testid)
+el('seed').onchange=e=>pick(e.target.value)
+el('extra').textContent='İlk 16 denemenin dışında, sağ gözde iki ek doğrulama yapıldı. '+Object.entries(extra).map(([n,v])=>n+' numaralı tohumda kazanç '+pct(v.fraction)).join(', ')+'.'
+el('controls').textContent='Parlak yüzeyler için 1.024 örneklik alt sınırla yapılan iki ek ölçümde de hata düştü. '+Object.entries(controls).map(([n,c])=>n+' numaralı tohumda '+pct(c.previous.fraction)+' → '+pct(c.current.fraction)).join(', ')+'. Bu iki ölçüm ana ortalamaya dahil edilmedi.'
+show('b')
+</script>
+</html>

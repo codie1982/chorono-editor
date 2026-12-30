@@ -88,11 +88,19 @@ export function FootContacts({
               </option>
             ))}
           </select>
-          {(['startMs', 'endMs', 'releaseMs', 'weight', 'sole'] as const).map((k) => (
+          {input.mode !== 'free' && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={input.preserveOrientation ?? false}
+                onChange={e=>set({...input,preserveOrientation:e.currentTarget.checked})}/>
+              Keep foot orientation
+            </label>
+          )}
+          {(['startMs', 'endMs', 'engageMs', 'releaseMs', 'weight', 'sole'] as const).map((k) => (
             <ModelNumber
               key={k}
               label={k.replace('Ms', '')}
-              value={input[k]}
+              value={input[k] ?? 0}
+              resetValue={k==='engageMs'||k==='releaseMs'?0:undefined}
               min={0}
               step={k.endsWith('Ms') ? 1 : 0.01}
               max={k === 'weight' ? 1 : k === 'sole' ? 10 : 86400000}

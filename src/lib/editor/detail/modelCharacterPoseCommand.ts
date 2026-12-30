@@ -1,3 +1,4 @@
+import { modelWireTargetPaths } from '../../model3d/wiring/modelWireSource'
 import type { ChronoScene, AnimatableValue } from '../../types'
 import { applyModelCharacterPose, type ModelCharacterPose } from '../../model3d/animation/modelCharacterPose'
 import { MODEL_POSE_DRIVER_CONTROLS, boundModelFaceChannels, modelFaceValuePath, modelJointRotationPath, modelPoseDriverControlPath } from '../../model3d/animation/modelCharacterPath'
@@ -44,8 +45,13 @@ export function editModelPoseDriver(scene: ChronoScene, instanceId: string, next
  * base; a sampled quaternion or facial expression is never copied to base. */
 export function applyModelPoseAtTime(scene: ChronoScene, instanceId: string, pose: ModelCharacterPose,
   timelineId?: string, timeMs = 0): ChronoScene {
+  const driven = modelWireTargetPaths(scene.layers[0].model3d)
   const prepared = editModelPoseInstance(scene, instanceId, instance => {
-    const next = applyModelCharacterPose(instance, pose)
+    const values = {...pose.face}
+    for (const role of boundModelFaceChannels(instance.face)) {
+      if (driven.has(modelFaceValuePath(instanceId,role))) delete values[role]
+    }
+    const next = applyModelCharacterPose(instance, {...pose,face:values})
     if (!timelineId || !Object.keys(pose.joints).length) return timelineId ? instance : next
     const jointRotations = { ...instance.jointRotations }
     for (const id of Object.keys(pose.joints)) jointRotations[id] ??= IDENTITY_QUATERNION
@@ -58,7 +64,7 @@ export function applyModelPoseAtTime(scene: ChronoScene, instanceId: string, pos
   for (const [id, value] of Object.entries(pose.joints)) set(modelJointRotationPath(instanceId, id), value)
   for (const role of boundModelFaceChannels(instance.face)) {
     const value = pose.face[role]
-    if (value !== undefined) set(modelFaceValuePath(instanceId, role), value)
+    if (value !== undefined && !driven.has(modelFaceValuePath(instanceId,role))) set(modelFaceValuePath(instanceId, role), value)
   }
   const plan = prepareSetKey(prepared, { timelineId, layerIds: [layer.id], keyset: 'selected', timeMs,
     selectedTargets: new Set(authoredValues.keys()), authoredValues, context: contentTimelineContext(prepared, layer.id, timelineId) })

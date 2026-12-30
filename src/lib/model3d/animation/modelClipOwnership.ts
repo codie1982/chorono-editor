@@ -34,6 +34,8 @@ export function assertModelContentPatch(before: Layer, after: Layer, contentOwne
     && (before.model3d?.version !== after.model3d?.version || JSON.stringify(before.model3d?.animation) !== JSON.stringify(after.model3d?.animation))) {
     throw new Error('Private clips can only be changed in their owning content editor. Existing animation was preserved.')
   }
+  if (JSON.stringify(before.model3d?.lookAt) !== JSON.stringify(after.model3d?.lookAt))
+    throw new Error('Look At can only be changed in the owning 3D scene editor.')
   if (JSON.stringify(before.model3d?.wires) !== JSON.stringify(after.model3d?.wires)) {
     throw new Error('3D Wire Parameters can only be changed in the owning 3D scene editor.')
   }

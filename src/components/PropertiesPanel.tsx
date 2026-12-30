@@ -1,5 +1,4 @@
 'use client'
-import { supportsPivotLink } from '@/lib/rig2d/frame'
 import { useHelperSelection } from './canvas/guides/HelperSelection'
 import { HelperProperties } from './canvas/guides/HelperProperties'
 import { LayerMeasurements } from './canvas/guides/LayerMeasurements'
@@ -71,8 +70,6 @@ interface Props {
   pickingMotionPath?: boolean
   editingPath?: boolean
   onEditPathPoints?(active: boolean): void
-  /** Reveal the Rig dock for the current selection. */
-  onOpenRig?: () => void
   onOpenModelPreview?: () => void
   composition: Composition
   viewportProjection?: Depth25DView
@@ -369,7 +366,7 @@ function LayerPropertiesPanel({
   parameters = [], allLayers = [], allTimelines = [],
   onConvertToSpline,
   scene, parameterWires, onRequestNewWire, onEditWire,
-  dispatchCommand, onOpenRig, onOpenModelPreview,
+  dispatchCommand, onOpenModelPreview,
   currentTimeMs = 0, selectedTimelineId, onNormalizeAudio, getScene, isTransactionActive, expressionFrame, expressionExternalTime,
 }: Props) {
   // Convenience: bundle the wire-related props so we don't list them on
@@ -435,18 +432,10 @@ function LayerPropertiesPanel({
     <NumericPropertyProvider scene={scene} layerId={layer?.id} dispatch={dispatchCommand} getScene={getScene} isTransactionActive={isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTimelineId ?? undefined} frame={expressionFrame} externalTime={expressionExternalTime}>
     <aside className="flex flex-col flex-1 min-h-0 bg-gray-900 overflow-y-auto">
       <div className="px-3 py-2 border-b border-gray-700 shrink-0 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+        <span className="min-w-0 truncate text-xs font-semibold text-gray-400 uppercase tracking-wider" title={layer?.id}>
           {layer ? `Layer: ${layer.id}` : 'Properties'}
         </span>
-        <div className="flex shrink-0 items-center gap-2">
-          {onOpenRig && layer && (supportsPivotLink(layer) || layer.mesh2d || layer.pivotLink2d || layer.twoBoneIK2d) && (
-            <button type="button" onClick={onOpenRig}
-              className="rounded border border-gray-600 px-2 py-1 text-xs text-gray-200 hover:border-blue-400 focus-visible:outline-blue-300">
-              Open Rig
-            </button>
-          )}
-          <DocumentationHelp topic={layer ? propertyHelpTopics[activeTab] : 'editor/projects'} />
-        </div>
+        <DocumentationHelp topic={layer ? propertyHelpTopics[activeTab] : 'editor/projects'} />
       </div>
 
       {/* ── Tab bar — only visible when a layer is selected ── */}

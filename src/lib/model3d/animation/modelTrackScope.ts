@@ -1,3 +1,4 @@
+import { lookAtWeightPath } from '../links/lookAtWeight'
 import { MODEL_POSE_DRIVER_CONTROLS, modelFaceAddress, modelJointRotationPath, modelPoseDriverControlPath } from './modelCharacterPath'
 import type { ModelSelection } from '../inspection/types'
 import type { Model3DData } from '../types'
@@ -20,7 +21,7 @@ export function modelTrackBelongsToSelection(target: string, selection?: ModelSe
   const path = modelPathFromTrack(target)
   if (!path) return false
   if (!selection) return true
-  if (path === modelJointRotationPath(selection.instanceId, selection.nodeId)
+  if (path === lookAtWeightPath(selection) || path === modelJointRotationPath(selection.instanceId, selection.nodeId)
     || modelFaceAddress(path)?.instanceId === selection.instanceId
     || path.startsWith(`model3d.content.instances.${selection.instanceId}.rig.ik.`)
     || MODEL_POSE_DRIVER_CONTROLS.some(control => path === modelPoseDriverControlPath(selection.instanceId, control))) return true

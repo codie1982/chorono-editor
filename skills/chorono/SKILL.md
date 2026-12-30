@@ -83,7 +83,7 @@ After an edit, read `get_scene` again. Verify the intended change and the specif
 For native 3D authoring, discover `model3dAuthoring` in `get_capabilities({summary:true})`. Use `create_model3d_scene` for a standalone scene or `import_asset` with `projectSceneName` for GLB/self-contained glTF. Use the returned project scene ID as `ownerId` for object, rig, Wire and private clip tools. Existing mesh Edit Poly/Stack/Copy/Array tools accept that same ID in `layerId`. Read component IDs with `get_model3d_mesh` and private animation paths/times with `get_model3d_animation`. See [native 3D authoring](references/tool-choice.md#native-3d-modeling-and-animation).
 
 For a 3D layer or standalone scene, use `start_model3d_render` with `checkOnly:true` to check PNG settings, then submit without this flag. Choose camera, scope, background and passes before starting. CPU data passes are `objectId`, `materialId`, `depth`, `normal` and `visibleMask` (requires `target.mode:"visible"`). Poll `get_model3d_render_job` on the same connection. Use `previewPass` and `pixel:{x,y}` to inspect exact data. After a fresh source read use `apply_model3d_render` for Use Render (still), Use Sequence (complete PNG sequence with optional coverage), Live Preview or an Export clip edit. See [render ownership and Script examples](references/media-and-output.md#desktop-render-layers). Use `render_preview` to inspect the surrounding 2D scene.
-CPU also supports `ao` and `dof`. For editable CPU Toon ink request `clean` and `outline` with Beauty. See [Toon edges and film effects](references/media-and-output.md#toon-edges-and-film-effects). CPU PBR adds `specular` and environment `reflection`. See [layer files and batch edits](references/media-and-output.md#original-layer-files) for `list_model3d_render_jobs`, `export_model3d_layers`, refocusing and ownership. See [model inspection and exchange](references/tool-choice.md#model-inspection-and-exchange) for measurements, hierarchy edits, `export_model3d_glb` and `scene.model`.
+CPU also supports `ao` and `dof`. For editable CPU Toon ink request `clean` and `outline` with Beauty. See [Toon edges and film effects](references/media-and-output.md#toon-edges-and-film-effects). Legacy CPU PBR adds `specular` and environment `reflection`. For HDRI + specular GI, full-frame denoise, optional per-shot CPU temporal denoise, Contact AO and sampling controls including HDR firefly suppression, paired diffuse filtering with OIDN and the optional adaptive `glossyMinSamples` floor, see [Desktop CPU transport](references/media-and-output.md#desktop-cpu-transport). See [layer files and batch edits](references/media-and-output.md#original-layer-files) for `list_model3d_render_jobs`, `export_model3d_layers`, refocusing and ownership. See [model inspection and exchange](references/tool-choice.md#model-inspection-and-exchange) for measurements, hierarchy edits, `export_model3d_glb` and `scene.model`.
 
 Use explicit `timelineIds` to preview individual animations. For a live state-machine screenshot, omit time/timeline/parameter overrides. When testing a deterministic timestamp in a state-machine scene, specify `timelineIds` so the preview does not reset the machine to its initial state.
 
@@ -97,7 +97,27 @@ For the versioned SI particle simulation profile, discover `particleSimulation` 
 
 Discover `image/document`, `image/surface`, `3d/uv` and `3d/material` with the domain and category filters. Use scene.image for pixel and sprite drafts, scene.uv for native packing, and scene.texture for assignment-owned layers, strokes and mesh bake jobs. Read the job diagnostics before applying. The private image draft, native 3D rest mesh and scene layer have different IDs and histories. Read [media and output](references/media-and-output.md) for their lifetimes and CPU Toon limits. For audio and state machines, discover `motion2d/audio` and `motion2d/interaction`. Use one source read per write, or a single authorized batch of compatible actions. Normalize a clip separately. Check live events through `control_runtime` and `get_runtime`.
 
-### Character animation in 0.6.3
+### Character animation
+
+When the connected catalog includes `inspect_model3d_face`, use it for
+read-only face diagnosis, sampled values and channel ownership. Follow the
+[inventory workflow](references/tool-choice.md#character-animation).
+
+For [Look At rotation links](references/media-and-output.md#look-at), choose
+the signed local forward axis and a stable shared target. Choose world or
+parent-local Point space before authoring keys. Inspect each eye's yaw, pitch
+and roll. Animate the target or per-source Weight using the 3D Timeline or
+Wire Parameters. Use the reference for offset capture and angle limits.
+
+For [masked poses, near gaze and speech notes](references/media-and-output.md#face-masks-gaze-and-speech-notes),
+read the bound roles, saved pose IDs and private clip notes first. Preserve
+manual keys and assign user-created face controls through Wire Parameters.
+Use `face_board` to arrange existing input IDs and pair two sliders. For
+2D joint followers, `keepMotion:true` preserves the authored flight path at
+composition samples. Inspect the result at several times after binding.
+For [foot contacts](references/media-and-output.md#saved-ik-on-imported-skeletons)
+on level supports use `preserveOrientation:true` to retain the FK foot angle.
+Desktop file movies accept up to 720 seconds. Check the output budget first.
 
 Inspect `get_model3d_character` before binding a face, attaching a 2D
 layer or teaching a pose. Keep the exact assetRevision. An unrigged face

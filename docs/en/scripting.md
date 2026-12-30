@@ -187,6 +187,14 @@ Inside MCP QuickJS, one script may send one Desktop operation. Its data is retur
 | `scene.image.open/read/edit/apply/discard` | open/get/edit/apply/discard_image_document |
 | `scene.uv.read/edit` | get/edit_model3d_uv |
 | `scene.material.read/edit` | get/edit_model3d_material |
+| `scene.model.face` | inspect_model3d_face (read only) |
+
+On supported Desktop builds, request `scene.model.face({ownerId:"box",instanceId:"primary",timeMs:750})`
+using the actual source layer or project scene ID. Time is scene milliseconds
+(0–3600000, default 0). Inspect role targets, status, writer and normalized
+value before editing. Continue with `offset:nextOffset` and the same
+`assetRevision`. Stop at null. Each request returns up to 40 inventory rows
+by default (limit 1–100), plus the full role report. No pose is applied.
 
 For example, run `scene.image.open({name:"Ink",width:256,height:256})`. Copy the returned draftId, draftRevision and first layer ID into a second request. Use `scene.image.edit({draftId,draftRevision,edit:{kind:"fill",layerId,color:"#663399"}})` and the new revision for `scene.image.apply({draftId,draftRevision,mode:"saveAs",addLayer:true})`. Supply the actual IDs in each script. No bindings survive between scripts. Discard abandoned drafts. See [the MCP guide](mcp.md) for selection, mesh and surface limits.
 

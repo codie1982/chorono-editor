@@ -20,17 +20,22 @@ export function ModelSceneObjectInspector({ data, object, onChange }: {
   const renderingCamera = activeSceneCamera(data)?.id === object.id
   const keyRoot = `model3d.sceneObjects.objectsById.${object.id}`
   const change = (next: ModelSceneObject) => { if (next !== object) onChange(updateSceneObject(data, object.id, () => next)) }
+  const local = object.kind === 'point' && !!object.parent
+  const display = (value: number) => local ? value : fromModelMeters(value, settings)
   const point = (label: 'Position' | 'Target', value: ScenePoint, onPoint: (point: ScenePoint) => void) => <fieldset className="space-y-1 border-t border-slate-700 pt-2">
-    <legend className="font-medium text-slate-200">{label} · {settings.unit}</legend>
+    <legend className="font-medium text-slate-200">{label} · {local ? 'Parent local' : settings.unit}</legend>
     {(['x', 'y', 'z'] as const).map(axis => <ModelNumber key={`${label}-${axis}-${settings.unit}`} label={`${label} ${axis.toUpperCase()}`}
       keyPath={`${keyRoot}.${label.toLowerCase()}.${axis}`}
-      value={fromModelMeters(value[axis], settings)} min={fromModelMeters(-1e5, settings)} max={fromModelMeters(1e5, settings)}
-      onChange={number => onPoint({ ...value, [axis]: toModelMeters(number, settings) })} />)}
+      value={display(value[axis])} min={display(-1e5)} max={display(1e5)}
+      onChange={number => onPoint({ ...value, [axis]: local ? number : toModelMeters(number, settings) })} />)}
   </fieldset>
   const freeView = object.kind === 'camera' && object.aim === 'free' ? viewFromCamera(object) : null
   return <section aria-label={`${object.kind} properties`} className="space-y-2 border-t border-slate-700 pt-3 text-xs text-slate-300">
     <h3 className="font-semibold text-cyan-300">{object.name}</h3>
-    {object.kind === 'camera' ? <>
+    {object.kind === 'point' ? <>
+      <p>Point helper · move or key the target. Hidden from renders.</p>
+      {point('Position', object.position, position => change({ ...object, position }))}
+    </> : object.kind === 'camera' ? <>
       <fieldset className="space-y-1 border-t border-slate-700 pt-2">
         <legend className="font-medium text-slate-200">Transform &amp; Target</legend>
         <label className="block space-y-1"><span>Camera mode</span><select aria-label="Camera mode" value={object.aim ?? 'target'}

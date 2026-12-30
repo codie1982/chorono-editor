@@ -19,7 +19,7 @@ export function renameModelSceneObject(data: Model3DData, target: ModelTreeVisib
     if (!target.nodeId) throw new Error('Missing 3D primitive ID.')
     return updatePrimitive(data, target.nodeId, object => object.name === nextName ? object : { ...object, name: nextName })
   }
-  if (target.kind === 'camera' || target.kind === 'light') {
+  if (target.kind === 'camera' || target.kind === 'light' || target.kind === 'point') {
     if (!target.nodeId) throw new Error('Missing 3D scene object ID.')
     return updateSceneObject(data, target.nodeId, object => ({ ...object, name: nextName }))
   }

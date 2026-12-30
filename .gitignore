@@ -122,6 +122,8 @@ storybook-static/
 !/docs/tr/plans/v0.6.3-round3-mcp-kullanici-testleri.md
 !/docs/tr/model3d-box-view.md
 !/docs/tr/releases/v0.6.3.md
+!/docs/tr/releases/v0.6.4.md
+!/docs/tr/plans/v0.6.4-yayin-plani.md
 # Executable documentation examples are required by the MCP regression tests.
 !/docs/en/scripting.md
 !/docs/tr/scripting.md

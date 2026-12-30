@@ -25,16 +25,16 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
         <p className="mt-2 text-sm leading-6 text-gray-300">{featuredReleaseNotes.title}.</p>
         <ul className="mt-6 space-y-3">
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Keep project media together</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Use Save as Folder Project to copy models and render sequences with your scene. Reopen a recent project from Home.</p>
+            <h3 className="font-semibold text-white">Steadier Toon animation</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Linear Toon keeps outlines steadier around moving hair and shoulders. Shadows and local light change more smoothly between frames.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Animate a character in 3D</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">Use Rig → Pose to duplicate or export a character. In Render, choose a camera and select the layers you want before starting the job.</p>
+            <h3 className="font-semibold text-white">Cleaner reflections in CPU renders</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Light a scene with an HDR environment. Use full-frame denoising where available, or enable temporal denoising for a sequence.</p>
           </li>
           <li className="rounded-lg border border-gray-700 bg-gray-800/60 p-4">
-            <h3 className="font-semibold text-white">Choose a delivery format</h3>
-            <p className="mt-1 text-sm leading-6 text-gray-300">In Desktop, select a render sequence and its layers. Save PNG frames or encode a movie with audio. Keep frames for recovery or stream directly to video.</p>
+            <h3 className="font-semibold text-white">Aim both eyes at one target</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-300">Create a Point helper and use Look At to aim each eye at it. Set separate rotation limits and animate the influence of each link.</p>
           </li>
         </ul>
       </main>
@@ -46,7 +46,7 @@ export default function ReleaseNotesDialog({ onClose }: { onClose(): void }) {
             className="text-blue-300 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">Türkçe</a>
         </div> : <span className="text-sm text-gray-300">Preview of the upcoming release</span>}
         <button type="button" onClick={onClose}
-          className="min-h-11 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Open editor</button>
+          className="min-h-11 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Close</button>
       </footer>
     </div>
   </dialog>

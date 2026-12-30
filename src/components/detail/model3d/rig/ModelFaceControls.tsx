@@ -1,11 +1,12 @@
 'use client'
 
 import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
-import { boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
 import { useState } from 'react'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
-import { FACE_MORPH_CHANNELS, faceChannelRange, hasFaceBinding, neutralFaceValues,
-  type FaceAxis, type FaceChannel, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
+import { FACE_MORPH_CHANNELS, hasFaceBinding, neutralFaceValues,
+  type FaceAxis, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
+import { FaceLookPad } from './FaceLookPad'
+import { ModelFaceTools } from './ModelFaceTools'
 import { ModelNumber } from '../ModelNumber'
 import { detailButton } from '../../DetailWorkspaceShell'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -16,8 +17,8 @@ const defaultVertical: FaceRotation = { axis: 'x', degrees: 20 }
 const axisOptions = ['x', 'y', 'z'] as const
 const defaultFace: ModelFaceSettings = { morphs: {}, values: neutralFaceValues() }
 
-/** Configure imported bindings in a disclosure and keep the mapped seven-
- * channel controls within reach. All writes enter the host's preview/Undo path. */
+/** Configure imported bindings in a disclosure and keep the mapped face
+ * controls within reach. All writes enter the host's preview/Undo path. */
 export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear }: {
   nodes: readonly ModelNodeInfo[]; test?: ModelFaceSettings; saved?: ModelFaceSource
   onTest(value: ModelFaceSettings): void; onSave(value: ModelFaceSettings | null): void; onClear(): void
@@ -29,8 +30,8 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     nodeId: node.id, index, label: `${node.name} · ${name}`,
   })))
   const eyes = value.eyes ?? { horizontal: defaultHorizontal, vertical: defaultVertical }
+  const focus = eyes.focus
   const canSave = hasFaceBinding(value)
-  const mapped = boundModelFaceChannels(value)
   /** Report binding validation locally and keep the prior preview if refused. */
   const edit = (next: ModelFaceSettings) => {
     try { onTest(next); setError('') }
@@ -44,10 +45,8 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     else delete morphs[channel]
     edit({ ...value, morphs, values:{...neutralFaceValues(),...value.values} })
   }
-  if (!bones.length && !morphChoices.length) return <p role="status" className="text-xs">No facial morphs or bones in this model.</p>
+  if (!bones.length && !morphChoices.length && !test && !saved) return null
   return <section aria-label="Face controls" className={styles.section}>
-    <h3>Face Controls</h3>
-    {!canSave&&!morphChoices.length&&<p role="status">No facial morphs or mapped jaw/eye bones. Body animation remains available.</p>}
     <details className={rigStyles.bindings}>
       <summary>Face bindings</summary>
       <div className={rigStyles.bindingFields}>
@@ -65,6 +64,19 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
               onChange={horizontal => edit({ ...value, eyes: { ...eyes, horizontal } })} />
             <RotationInputs label="Vertical look" value={eyes.vertical} max={60} unavailable={eyes.horizontal.axis}
               onChange={vertical => edit({ ...value, eyes: { ...eyes, vertical } })} />
+            {eyes.leftId && eyes.rightId && <BoneSelect label="Near focus target" value={focus?.nodeId}
+              nodes={nodes.filter(n=>n.id!==eyes.leftId && n.id!==eyes.rightId)}
+              onChange={nodeId=>edit({...value,eyes:{...eyes,focus:nodeId ? {nodeId,forward:focus?.forward ?? -1,
+                offset:focus?.offset ?? {x:0,y:0,z:0}} : undefined},values:{...value.values,eyeFocus:0}})}/>}
+            {focus && <>
+              <label><input type="checkbox" checked={focus.forward===-1} onChange={e=>edit({...value,
+                eyes:{...eyes,focus:{...focus,forward:e.target.checked ? -1 : 1}}})}/> Reverse forward axis</label>
+              {axisOptions.map(axis=><ModelNumber key={axis} label={'Target '+axis} unit="local" min={-1e6} max={1e6}
+                step={.001} resetValue={0} value={focus.offset[axis]}
+                onChange={v=>edit({...value,eyes:{...eyes,focus:{...focus,offset:{...focus.offset,[axis]:v}}}})}/>)}
+              <ModelNumber label="Near focus" value={value.values.eyeFocus} step={.01} min={0} max={1} resetValue={0}
+                onChange={eyeFocus=>edit({...value,values:{...value.values,eyeFocus}})}/>
+            </>}
           </>}
         </>}
         {!!morphChoices.length && FACE_MORPH_CHANNELS.map(channel => {
@@ -81,22 +93,15 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
         })}
       </div>
     </details>
+    {(eyes.leftId || eyes.rightId) && <FaceLookPad face={value} preview={edit} commit={onSave}
+      cancel={original=>original===saved ? onClear() : edit(original)}/>}
+    <ModelFaceTools nodes={nodes} face={value} edit={edit} />
     {error && <p role="alert" className={rigStyles.faceError}>{error}</p>}
-    {mapped.length ? mapped.map(channel => {
-      const number = value.values[channel]
-      const [min, max] = faceChannelRange(channel)
-      return <label key={channel} className={rigStyles.morph}>
-        <span>{FACE_LABELS[channel]}</span>
-        <input type="range" min={min} max={max} step={.01} value={number} aria-valuetext={`${Math.round(number * 100)} percent`}
-          onChange={event => edit({ ...value, values: { ...value.values, [channel]: event.target.valueAsNumber } })} />
-        <output aria-hidden="true">{Math.round(number * 100)}%</output>
-      </label>
-    }) : <p className={styles.muted}>Map a bone or morph target to enable a control.</p>}
     {(test || saved) && <p role="status" className={styles.muted}>{test ? 'Face preview' : 'Saved face controls'}</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={detailButton} disabled={!test || !canSave} onClick={() => { if (test) onSave(test) }}>Save face rig</button>
       {canSave && <button type="button" className={detailButton}
-        onClick={() => edit({ ...value, values: neutralFaceValues() })}>Neutral</button>}
+        onClick={() => edit({ ...value, values: neutralFaceValues(value) })}>Neutral</button>}
       {test && <button type="button" className={detailButton} onClick={() => { onClear(); setError('') }}>Cancel face preview</button>}
       {saved && <button type="button" className={detailButton} onClick={() => onSave(null)}>Remove face rig</button>}
     </div>

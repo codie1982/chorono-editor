@@ -10,8 +10,7 @@ import { assertModelClipOwnership, modelOwnedChannels } from './modelClipOwnersh
 import { readModelChannelValue, sampleModelChannel } from './modelChannels'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
 import { orderedModelWireDrivers } from '../wiring/modelWireSource'
-import { primitiveRenderPath } from './modelPrimitiveChannels'
-import { sceneCameraRenderPath } from './modelSceneCameraChannels'
+import { modelChannelRenderPath } from './modelChannelRenderPath'
 /** Deterministic native clip time/turntable frame in composition milliseconds.
  * No per-instance rAF, source writes, wall clock or accumulated integration.
  * Authored native-time tracks take authority over automatic playback. */
@@ -60,7 +59,7 @@ function applyModelWireFrame(authored: Model3DData, sampled: Layer, owned: Reado
   const sampledParameters = data.content?.parameters !== authored.content?.parameters
     ? new Map(Object.values(data.content?.parameters ?? {}).map(parameter => [parameter.target, parameter])) : undefined
   const address = (path: string) => `layers.${sampled.id}.${path}`
-  const renderedAddress = (path: string) => address(sceneCameraRenderPath(data, primitiveRenderPath(data, path)))
+  const renderedAddress = (path: string) => address(modelChannelRenderPath(data, path))
   const read = (path: string) => result.get(address(path)) ?? result.get(renderedAddress(path)) ?? readModelChannelValue(sampled, path)
   for (const driver of orderedModelWireDrivers(authored)) {
     const path = driver.kind === 'wire' ? driver.wire.target : driver.parameter.target

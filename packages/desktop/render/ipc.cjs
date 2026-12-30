@@ -8,6 +8,7 @@ const { isDataPass } = require('./passes.cjs')
 const { RenderJobs } = require('./jobs.cjs')
 const { blenderTool, nativeTool } = require('./toolPaths.cjs')
 const { SceneTransfer, exportOutput, beginCompositeDelivery } = require('./transfer.cjs')
+const { MOVIE_FRAMES } = require('./moviePlan.cjs')
 const { beginMovieFile } = require('./movieFile.cjs')
 const { recoveryInfo, recoveryRoot } = require('./movieRecovery.cjs')
 const { beginFrameStream } = require('./frameStream.cjs')
@@ -236,7 +237,7 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     movieRecovery: async (key, action, index) => {
       if (action === 'clear' && delivery) throw Error('Wait for delivery before clearing frames.')
       if (action === 'preview') {
-        if (!Number.isSafeInteger(index) || index < 0 || index >= 72000) throw Error('Invalid frame number.')
+        if (!Number.isSafeInteger(index) || index < 0 || index >= MOVIE_FRAMES) throw Error('Invalid frame number.')
         const bytes = await readBounded(join(await recoveryRoot(profile,key),vendor.frameName(index)),72*1024**2)
         const image = nativeImage.createFromBuffer(bytes)
         if (image.isEmpty()) throw Error('Unreadable frame.')

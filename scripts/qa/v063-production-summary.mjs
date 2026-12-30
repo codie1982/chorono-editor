@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { gunzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -36,9 +37,15 @@ export function summarize(root) {
     assert.equal(job.quality.gi?.bounces ?? 0, bounces)
     assert(job.width === 1920 && job.height === 1080 && job.frameCount === 1 && job.output.format === 'rgba32fSequence')
     assert.match(receipt.attempt, /^run-\d+$/)
-    const frame = join(dir, receipt.attempt, 'frame_000000.rgba32f')
-    assert.equal(statSync(frame).size, bytes)
-    assert.equal(digest(readFileSync(frame)), receipt.raw, 'Corrupt frame in ' + folder.name)
+    assert(receipt.storage === undefined || receipt.storage === 'sha256-gzip-v1')
+    assert.match(receipt.raw, /^[a-f0-9]{64}$/, 'Corrupt frame address in ' + folder.name)
+    const frame = receipt.storage ? join(root, 'frames', receipt.raw + '.gz')
+      : join(dir, receipt.attempt, 'frame_000000.rgba32f')
+    const size = statSync(frame).size
+    assert(receipt.storage ? size <= bytes + 65536 && size === receipt.compressedBytes : size === bytes)
+    const pixels = receipt.storage ? gunzipSync(readFileSync(frame), { maxOutputLength: bytes }) : readFileSync(frame)
+    assert.equal(pixels.length, bytes)
+    assert.equal(digest(pixels), receipt.raw, 'Corrupt frame in ' + folder.name)
     const { elapsedMs, peakBytes, outputBytes } = receipt
     assert(receipt.complete === true && Number.isFinite(elapsedMs) && elapsedMs > 0)
     assert(peakBytes === null || (Number.isSafeInteger(peakBytes) && peakBytes > 0))

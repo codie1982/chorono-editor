@@ -210,7 +210,9 @@ deletion, binding, normalized weight and static local pose operations.
 Use `inspect_model3d_ik` and `set_model3d_ik` for saved two-bone imported
 IK. `get_model3d_wires` lists typed numeric endpoints; `edit_model3d_wire`
 adds or removes a connection, with the same single-writer and cycle checks as
-the 3D workspace. Exact operation schemas come from `get_capabilities`.
+the 3D workspace. Use `scene.model.wires` and `scene.model.editWire` for the
+same operations in separate scripts. Face input controls, helper weights
+and mapped roles use the model-owned Wire graph. Exact operation schemas come from `get_capabilities`.
 
 ### Model inspection and exchange
 
@@ -281,11 +283,26 @@ and publish a single Undo. Resolve external object bindings first.
 
 ### Character animation
 
+For a face check, use `inspect_model3d_face({ownerId,instanceId:"primary",timeMs:750})`
+or the single QuickJS host request `scene.model.face({ownerId:"box",instanceId:"primary",timeMs:750})`.
+Substitute the exact source layer or project scene ID from a fresh read. Time is
+scene milliseconds (0–3600000, default 0). Check `localTimeMs`, `clipId`,
+`nativeClipId` and `nativeTimeMs` before comparing. The seven core roles
+and three optional visemes return exact targets, ranges, sampled normalized
+values, writer, lock and next step. An unassigned bone is not proof of a jaw.
+A partial gaze maps only one eye. A native clip can own all weights on a mesh.
+Treat stale, missing, unbound or locked targets as diagnostics, never guess by name.
+
+Use `nextOffset` as `offset` with the same `assetRevision` until null.
+`limit` counts node, morph and primitive rows (1–100, default 40). Merge
+continued node groups by node ID. Restart if the document epoch, scene
+revision, owner, instance or asset changes. A read does not authorize a write.
+
 1. Read the current scene, then `get_model3d_character({ownerId, instanceId:"primary"})`. Check roles, bones, morphs, diagnostic and assetRevision. Never guess a jaw from a body bone. Copy the revision for `edit_model3d_character`. Supply a new readToken and expectedRevision for every source edit.
-2. The edit kind may be bind_face, pose, save_pose, apply_pose, neutral, clear_face, driver or clear_driver. Use distinct available targets for eyeBlink.L/R, mouthSmile.L/R and optional viseme.AA, viseme.O, viseme.MBP. Supply exact bound role names as a save_pose mask. Driver rotations use {kind:"quaternion",x,y,z,w} with unit norm. Inspect driverAngle in degrees.
+2. Use face_board to arrange existing inputs or pair two sliders, and Wire Parameters to assign their outputs. The edit kind may also be bind_face, pose, save_pose, apply_pose, neutral, clear_face, driver or clear_driver. Use distinct available targets for eyeBlink.L/R, mouthSmile.L/R and optional viseme.AA, viseme.O, viseme.MBP. Supply exact bound role names as a save_pose mask. Driver rotations use {kind:"quaternion",x,y,z,w} with unit norm. Inspect driverAngle in degrees.
 3. Use `get_model3d_animation` for crossfade or mix samples in ms. `edit_model3d_animation` supports mixdown to a new clip, dope_time, note and remove_note. Later strips win within their keyed masks. Choose one root owner. Compare the start, overlap and end. Preserve the source clips.
 4. Use `get_model3d_native_rig` with testBend, then `edit_model3d_native_rig` with operation set_weights and stable vertexIds. Inspect the result. For imported two-bone IK use `inspect_model3d_ik` and `set_model3d_ik`. Contacts are non-overlapping free, plant or slide ranges in ms with local metre anchors. A propId targets a native object. Consume each plant cue once.
-5. In edit_model3d_character, attach uses layerId, jointId and socket in bone coordinates. The default xyMode "pin" suspends existing XY curves. Choose "offset" only to add their change from base. Inspect followers with timeMs for the parent-local pixel translation and visibility. Use camera_cuts with fps and continuous source shots from zero. Preview either side of a cut. Use detach at timeMs, bake_link with timelineId and fps, or clear_link to restore original curves. Use clear_cuts to remove the sequence.
+5. In edit_model3d_character, attach uses layerId, jointId and socket in bone coordinates. The default xyMode "pin" suspends existing XY curves. Choose "offset" only to add their change from base. Omit xyMode and set keepMotion:true to preserve the authored path at composition samples or keepTimeMs to preserve a single pose. Never combine the two. Inspect followers with timeMs for the parent-local pixel translation and visibility. Use camera_cuts with fps and continuous source shots from zero. Preview either side of a cut. Use detach at timeMs, bake_link with timelineId and fps, or clear_link to restore original curves. Use clear_cuts to remove the sequence.
 
 QuickJS exposes scene.model.character, editCharacter, animation, editAnimation,
 rig, editRig, ik, setIk and package. Use one host request per script.

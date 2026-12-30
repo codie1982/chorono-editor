@@ -1,3 +1,4 @@
+import { FaceHelperDeformer } from '../face/helpers/FaceHelperDeformer'
 import { BAKED_TRANSFORM_STRIDE, bakedCharacterStride, type BakedCharacterFrame } from '../character/bakedCharacter'
 import { applyModelFace } from '../face/applyModelFace'
 import { assertModelFaceInventory, modelFaceJointIds } from '../face/modelFaceSource'
@@ -29,10 +30,12 @@ export class ModelPose {
   private readonly nodes = new Map<string, Object3D>()
   private readonly rest: { node: Object3D; position: Vector3; quaternion: Object3D['quaternion']; scale: Vector3; visible: boolean; morph?: number[] }[] = []
   private readonly explodeOffsets = new Map<Object3D, Vector3>()
+  private readonly helpers = new FaceHelperDeformer()
   private readonly materials: ModelPoseMaterials
   private readonly mixer: AnimationMixer
   private reservation: ResourceReservation
   private disposed = false
+  private limitedEyes: readonly string[] = []
   private poseDriverMeasurement?: ModelPoseDriverMeasurement
   private readonly baselines: Map<string, ModelPreparedSource['inventory']['nodes'][number]>
   readonly radius: number
@@ -75,6 +78,8 @@ export class ModelPose {
   /** Borrow a node for the adjacent Three composition's synchronous geometric
    * queries. Never pass this native handle into application/UI/source data. */
   getNode(id: string): Object3D | undefined { return this.nodes.get(id) }
+  /** Read only the IDs of eyes unable to reach the last sampled target. */
+  getLimitedEyes(): readonly string[] { return this.limitedEyes }
   /** Return the most recent evaluated driver readout without exposing native
    * pose handles. Reset, baked playback and invalid measurements clear it. */
   getPoseDriverMeasurement(): ModelPoseDriverMeasurement | undefined { return this.poseDriverMeasurement }
@@ -108,6 +113,7 @@ export class ModelPose {
    * failed saved solve blocks output and returns a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext,
     preview?: ModelRigPreview, rest?: ModelUvFaceTarget, uvTexturePreview?: ModelUvTexturePreview, frameModel?:import('../types').Model3DData): ModelRigGuidePoints | undefined {
+    this.helpers.reset()
     this.resetSample()
     if (instance && instance.revision !== this.source.inventory.revision) throw new Error('3D asset revision changed. Reimport explicitly before editing its nodes.')
     const native = instance?.native
@@ -147,9 +153,10 @@ export class ModelPose {
     const test = inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision
       ? preview : undefined
     const face = test?.face ?? instance?.face
-    if (face) applyModelFace(face, id => this.getNode(id))
+    if (face) this.limitedEyes = applyModelFace(face, id => this.getNode(id))
+    this.helpers.apply(this.root,face)
     const nodeFor = (id: string) => this.getNode(id)
-    const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
+    const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face, frameModel)
       : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved,frameModel) : undefined
     const invalidSolve = guides?.status === 'unsupported-transform' || guides?.status === 'degenerate-chain'
     if (!test && saved && (!guides || !inspection && invalidSolve))
@@ -169,6 +176,7 @@ export class ModelPose {
     if (frame.revision !== inventory.revision || instance.revision !== frame.revision
       || frame.nodes.length !== inventory.nodes.length || frame.values.length !== bakedCharacterStride(frame.nodes))
       throw new Error('Baked character frame belongs to a different 3D asset revision.')
+    this.helpers.reset()
     this.resetSample()
     let offset = 0
     for (let i = 0; i < frame.nodes.length; i++) {
@@ -184,10 +192,19 @@ export class ModelPose {
       offset += BAKED_TRANSFORM_STRIDE + morphs
     }
     this.samplePlacement(instance, false, 'primary', stacks)
+    // Interpolate solved weights. Evaluating the jaw gate a second time
+    // would attenuate a corrective field twice during offline playback.
+    const ids = Object.keys(instance.face?.helpers ?? {})
+    const weights = frame.helperWeights ?? {}
+    if (ids.length !== Object.keys(weights).length || Object.entries(weights).some(([id, v]) =>
+      !ids.includes(id) || !Number.isFinite(v) || v < 0 || v > 1))
+      throw Error('Baked helper weights do not match the character.')
+    if (ids.length) this.helpers.apply(this.root, instance.face, false, frame.helperWeights)
   }
   /** Reset owned nodes and unbind the previous frame's native mixer action. */
   private resetSample(): void {
     if (this.disposed) throw new Error('Expired 3D pose.')
+    this.limitedEyes = []
     this.poseDriverMeasurement = undefined
     this.mixer.stopAllAction()
     for (const r of this.rest) {
@@ -213,6 +230,7 @@ export class ModelPose {
     if (this.disposed) return
     this.disposed = true; this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root)
     this.root.traverse(n => { if (n instanceof SkinnedMesh) n.skeleton.dispose() })
+    this.helpers.dispose()
     this.materials.dispose(); this.placement.removeFromParent(); this.placement.clear(); this.reservation.release()
   }
 }

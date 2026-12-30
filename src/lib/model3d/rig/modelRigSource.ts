@@ -1,6 +1,7 @@
 import { assertFootContacts, type FootContact } from './footContacts'
 import { removeModelIkTracks } from '../animation/removeInstanceTracks'
 import { assertModelFaceSource } from '../face/modelFaceSource'
+import { copyModelNodePose } from '../content/nodePose'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
@@ -78,7 +79,13 @@ export function withModelIk(data: Model3DData, instanceId: string, inventory: Mo
     if (settings.chainLength !== 2 || !chain) throw new Error('Select a two-bone IK chain before saving.')
     const contacts=settings.contacts??(chain.tipId===oldRig?.ik.tipId?oldRig.ik.contacts:undefined)
     if(contacts)assertFootContacts(contacts,data)
-    next = { ...base, rig: { version: 1, assetRevision: instance.revision, ik: {
+    // Some project snapshots store only authored node poses. Bind the
+    // missing chain bones from this revision without replacing any edits.
+    const nodes={...base.nodes}
+    for (const id of [chain.rootId,chain.middleId,chain.tipId]) {
+      if (!Object.hasOwn(nodes,id)) nodes[id]=copyModelNodePose(inventory.nodes.find(n=>n.id===id)!)
+    }
+    next = { ...base, nodes, rig: { version: 1, assetRevision: instance.revision, ik: {
       ...chain,...(contacts?.length && {contacts:structuredClone(contacts)}), chainLength: 2, influence: settings.influence,
       targetOffset: { ...settings.targetOffset }, poleOffset: { ...settings.poleOffset },
     } } }

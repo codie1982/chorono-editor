@@ -1,3 +1,5 @@
+import { linkModelLookAt, LOOK_AT_AXES, unlinkModelLookAt, setPointSpace, type LookAtSettings, type LookAtAxis, type LookAtRef } from '../../model3d/links/modelLookAt'
+import { addSceneObject, updateSceneObject } from '../../model3d/source/modelSceneObjects'
 import type { ActionRegistry } from '../../ai/ActionRegistry'
 import type { AIToolProperty } from '../../ai/types'
 import { previewNativeSkinTestPose, type NativeSkinTestPose } from '../../model3d/modeling/organic/nativeSkinTestPose'
@@ -24,7 +26,13 @@ type SkinEdit =
   | { operation: 'set_pose'; objectId: string; boneId: string; poseDelta: BoneTransform }
   | { operation: 'delete_bound_branch'; objectId: string; boneId: string }
 
-type WireEdit = { operation: 'upsert'; connection: ModelWireConnection } | { operation: 'remove'; id: string }
+type WireEdit =
+  | { operation: 'add_point'; id: string; name: string; position: ModelVector }
+  | { operation: 'move_point'; id: string; position: ModelVector }
+  | { operation: 'point_space'; id: string; position: ModelVector; parent?: LookAtRef }
+  | { operation: 'look_at'; sources: LookAtRef[]; target: LookAtRef; axis: LookAtAxis; settings?: LookAtSettings }
+  | { operation: 'unlink_look_at'; source: LookAtRef }
+  | { operation: 'upsert'; connection: ModelWireConnection } | { operation: 'remove'; id: string }
 const id = { type: 'string', minLength: 1, maxLength: 128, description: 'Stable source ID.' }
 const name = { type: 'string', minLength: 1, maxLength: 80 }
 const ownerId = { ...id, description: 'Source Model3D layer ID or standalone project 3D scene ID.' }
@@ -61,7 +69,32 @@ const skinEdit = { description: 'One explicit native skeleton or Skin operation.
   operation('delete_bound_branch', { objectId, boneId }, ['objectId', 'boneId']),
 ] }
 const path = { type: 'string', minLength: 1, maxLength: 500 }
-const wireEdit = { description: 'One numeric Wire connection to add, replace or remove.', anyOf: [
+const pointPosition = { ...vector, description: 'All coordinates in the active Point frame. New Points use world metres.' }
+const endpoint = { type: 'object', required: ['instanceId', 'nodeId'], additionalProperties: false,
+  description: 'Use @primitive, @shape, @scene (target only) or imported instance ID with node ID or @instance.',
+  properties: { instanceId: id, nodeId: id, revision: { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Optional exact asset revision for an imported instance or node.' } } }
+const rotationSettings = { type: 'object', additionalProperties: false,
+  description: 'Static Look At options and fallback weight. Omitted options use free roll, no limits or correction and full weight.',
+  properties: {
+    weight: { type: 'number', minimum: 0, maximum: 1, description: 'Influence from sampled pose (0) to constrained rotation (1).' },
+    up: { type: 'string', enum: [...LOOK_AT_AXES], description: 'Signed world up vector. Omit for the shortest arc.' },
+    limits: { type: 'object', additionalProperties: false, required: ['yaw','pitch'], description: 'Symmetric limits in the sampled local pose.',
+      properties: { yaw: { type: 'number', minimum: 0, maximum: 180, description: 'Maximum horizontal angle in degrees.' },
+        pitch: { type: 'number', minimum: 0, maximum: 90, description: 'Maximum vertical angle in degrees.' } } },
+    offset: { type: 'object', additionalProperties: false, required: ['kind','x','y','z','w'],
+      description: 'Explicit normalized local correction after aiming. Supply separate requests for different offsets.',
+      properties: { kind: { type: 'string', enum: ['quaternion'], description: 'Unit rotation discriminator.' },
+        ...Object.fromEntries(['x','y','z','w'].map(k => [k, { type: 'number', minimum: -1, maximum: 1,
+          description: 'Unit quaternion ' + k + ' component.' }])) } },
+  } }
+const wireEdit = { description: 'One numeric connection, world or parent-local Point helper or rotation link.', anyOf: [
+  operation('add_point', { id, name, position: pointPosition }, ['id', 'name', 'position']),
+  operation('move_point', { id, position: pointPosition }, ['id', 'position']),
+  operation('point_space', { id, parent: { ...endpoint, description: 'Object or joint parent. Omit to return to world metres.' },
+    position: { ...pointPosition, description: 'Coordinates in the NEW local frame, or in world metres when removing the parent.' } }, ['id', 'position']),
+  operation('look_at', { settings: rotationSettings, sources: { type: 'array', minItems: 1, maxItems: 128, uniqueItems: true, description: 'Distinct editable source pivots that rotate toward the shared target.', items: endpoint },
+    target: endpoint, axis: { type: 'string', enum: [...LOOK_AT_AXES], description: 'Signed local forward axis.' } }, ['sources','target','axis']),
+  operation('unlink_look_at', { source: endpoint }, ['source']),
   operation('upsert', { connection: { type: 'object', additionalProperties: false, description: 'Numeric source-to-target connection.',
     properties: { id, source: { ...path, description: 'Driver channel from get_model3d_wires.' },
       target: { ...path, description: 'Driven channel from get_model3d_wires.' },
@@ -71,6 +104,23 @@ const wireEdit = { description: 'One numeric Wire connection to add, replace or 
     required: ['id', 'source', 'target', 'multiplier', 'offset', 'enabled'] } }, ['connection']),
   operation('remove', { id }, ['id']),
 ] }
+
+/** Keep numeric Wire, Point and rotation edits on the same validated command.
+ * Point coordinates use world metres or parent-local units. Moving a helper retains its stable ID. */
+function updateConnection(data: Model3DData, edit: WireEdit): Model3DData {
+  switch (edit.operation) {
+    case 'point_space': return setPointSpace(data, edit.id, edit.position, edit.parent)
+    case 'look_at': return linkModelLookAt(data, edit.sources, edit.target, edit.axis, edit.settings)
+    case 'unlink_look_at': return unlinkModelLookAt(data, edit.source)
+    case 'add_point': return addSceneObject(data, { kind: 'point', id: edit.id, name: edit.name, position: { ...edit.position } })
+    case 'move_point': return updateSceneObject(data, edit.id, object => {
+      if (object.kind !== 'point' || object.frozen) throw Error('Choose an unlocked Point helper.')
+      return { ...object, position: { ...edit.position } }
+    })
+    case 'upsert': return withModelWire(data, edit.connection)
+    case 'remove': return withoutModelWire(data, edit.id)
+  }
+}
 
 /** Apply the same bounded chain, bind and per-vertex normalization operations
  * as IK/Rig. Unbound positions use scene-placement metres; bound pose deltas
@@ -141,18 +191,18 @@ export function registerModelRigControlActions(registry: ActionRegistry): void {
   })
   registry.register<{ ownerId: string }>({
     id: 'model3d.inspectWires', toolName: 'get_model3d_wires',
-    description: 'Read the model-owned numeric Wire endpoints, labelled units and current connections.',
+    description: 'Read numeric 3D Wire channels, current connections, Look At links and world or parent-local Point helpers.',
     parameters: { type: 'object', properties: { ownerId }, required: ['ownerId'] },
     read: (args, scene) => {
       const { model } = resolveModelOwner(scene, args.ownerId)
-      return JSON.stringify({ channels: modelWireChannels(model), connections: model.wires?.connections ?? [] })
+      return JSON.stringify({ channels: modelWireChannels(model), connections: model.wires?.connections ?? [],
+        lookAt: model.lookAt?.links ?? [], points: model.sceneObjects?.objects.filter(o => o.kind === 'point') ?? [] })
     },
   })
   registry.register<{ ownerId: string; edit: WireEdit }>({
     id: 'model3d.editWires', toolName: 'edit_model3d_wire',
-    description: 'Add, update or remove one numeric model-owned Wire. Existing clips, controllers, duplicate writers and cycles are checked before committing one Undo.',
+    description: 'Edit a numeric Wire, create, parent or move a Point, or add, retarget or unlink rotation-only Look At constraints in one Undo.',
     parameters: { type: 'object', properties: { ownerId, edit: wireEdit }, required: ['ownerId', 'edit'] },
-    toCommand: ({ ownerId: owner, edit }, scene) => makeModel3DContentCommand(scene, owner, 'Edit 3D Wire', data =>
-      edit.operation === 'upsert' ? withModelWire(data, edit.connection) : withoutModelWire(data, edit.id)),
+    toCommand: ({ ownerId: owner, edit }, scene) => makeModel3DContentCommand(scene, owner, 'Edit 3D connection', data => updateConnection(data, edit)),
   })
 }

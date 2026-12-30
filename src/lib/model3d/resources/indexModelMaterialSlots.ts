@@ -1,4 +1,5 @@
-import { Mesh, type Object3D } from 'three'
+import { originalSkinRows } from '../modeling/organic/importedWeights'
+import { SkinnedMesh, Mesh, type Object3D } from 'three'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh } from '../uv/importedUvChannels'
 import { uvEdgeId } from '../uv/uvTopology'
@@ -48,8 +49,15 @@ export function indexModelMaterialSlots(root: Object3D, implicitMaterialId?: str
         edgeIds.add(uvEdgeId(a, b)); edgeIds.add(uvEdgeId(b, c)); edgeIds.add(uvEdgeId(c, a))
       }
     }
-    meshes.push(Object.freeze({ id: meshId, vertexCount, triangleCount, uvSets: Object.freeze(uvSets),
+    const joints = mesh instanceof SkinnedMesh ? mesh.skeleton?.bones.map(b => b.userData.choronoNode as string) : undefined
+    const indices = mesh.geometry.getAttribute('skinIndex'), weights = mesh.geometry.getAttribute('skinWeight')
+    const skinJoints = joints?.length && joints.every(id => /^n\d+$/.test(id)) && new Set(joints).size===joints.length
+      && indices?.count===vertexCount && weights?.count===vertexCount && indices.itemSize===4 && weights.itemSize===4 ? Object.freeze(joints) : undefined
+    meshes.push(Object.freeze({ ...(skinJoints && { skinJoints }), id: meshId, vertexCount, triangleCount, uvSets: Object.freeze(uvSets),
       ...(drawVertices && { drawVertices }), ...(edgeIds && { edgeIds }), ...(cornerVertices && { cornerVertices }) }))
+    if(skinJoints)originalSkinRows.set(meshes[meshes.length-1],vertex=>[0,1,2,3].map(slot=>({
+      boneId:skinJoints[indices.getComponent(vertex,slot)],weight:weights.getComponent(vertex,slot)
+    })))
     uvMeshes.set(ownerId, meshes)
     const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     const slots = materialList.map(material => {

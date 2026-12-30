@@ -3890,7 +3890,6 @@ function BuilderWorkspace({ session, resuming, onResume }: {
                       }}
                       pickingMotionPath={pathPickMode?.targetLayerId === selectedLayerId}
                       onAssignMotionPath={assignMotionPathToLayer}
-                      onOpenRig={openRig}
                       onOpenModelPreview={modelPreview.open}
                       expressionFrame={frame}
                       expressionExternalTime={expressionAuthoringClock}
@@ -4403,7 +4402,8 @@ function BuilderWorkspace({ session, resuming, onResume }: {
       {desktop && closeProject.dialog}
       {desktop && projects.renameTarget && <ProjectSceneNameDialog kind="project" rename
         initialName={projects.renameTarget.name} onClose={projects.closeRename} onSubmit={projects.rename} />}
-      {releaseNotes.isOpen && !welcome.isOpen && <ReleaseNotesDialog onClose={releaseNotes.close} />}
+      {/* Desktop Home shares the welcome flag but only the web welcome screen is modal. */}
+      {releaseNotes.isOpen && (desktop || !welcome.isOpen) && <ReleaseNotesDialog onClose={releaseNotes.close} />}
       {desktop && <DesktopUpdateNotice state={updates.state} manual={updates.manual} prepare={prepareUpdateRestart} />}
 
       {showJson && <JsonModal scene={scene} onSaveProject={saveSceneJson} documentSignal={importDocument} onClose={() => setShowJson(false)} />}

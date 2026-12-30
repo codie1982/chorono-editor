@@ -6,6 +6,8 @@ import { usePolyEditTools } from './model3d/usePolyEditTools'
 import { MeshSoftSelectionControls } from '@/components/editorGeometry/MeshSoftSelectionControls'
 import { defaultPolySoftSelection } from '@/lib/model3d/modeling/poly/polySoftSelection'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
+import {ModelImportedWeights} from './model3d/rig/ModelImportedWeights'
+import {editImportedWeights,type WeightEdit} from '@/lib/model3d/modeling/organic/importedWeights'
 import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { makeModelObjectMirrorCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectMirrorCommand'
 import type { ModelObjectMirrorSettings } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
@@ -29,7 +31,9 @@ import { captureModelRenderGlb } from '@/lib/model3d/render/captureModelRenderGl
 import { assetSourcePool } from '@/lib/asset/sources'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
-import { canOffsetModelJoint, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
+import { applySpeechNotes } from '@/lib/editor/detail/speechPoseCommand'
+import type { FaceKey } from '@/lib/model3d/face/helpers/source'
+import { canOffsetModelJoint, maskedFacePose, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
 import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseDriver, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
 import { modelFaceValuePath, boundModelFaceChannels, modelPoseDriverControlPath } from '@/lib/model3d/animation/modelCharacterPath'
 import { IDENTITY_QUATERNION, multiplyUnitRotations, xyzDegreeRotation } from '@/lib/geometry/UnitQuaternion'
@@ -152,13 +156,15 @@ import { useEditorState } from '@/app/hooks/useEditorState'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
 import { detailDrivenReason, type ItemDetailSession } from '@/lib/editor/detail'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
-import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
+import { DRAFT_HISTORY, DetailWorkspaceShell, detailButton } from './DetailWorkspaceShell'
 import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
-import { MODELING_TOOLBOX_PANEL, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
+import { MODELING_TOOLBOX_PANEL, MODEL_LOOK_AT_PANEL, modelDriverWorkspace, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
 import { ModelWireFieldContext } from './model3d/ModelWireFieldContext'
+import { lookAtWeightPaths, writeLookAtWeight } from '@/lib/model3d/links/lookAtWeight'
+import { ModelLookAtLauncher, ModelLookAtPanel } from './model3d/ModelLookAtPanel'
 import { ModelWirePanel } from './model3d/ModelWirePanel'
 import { useModelWireEditor } from './model3d/useModelWireEditor'
 import { useModelObjectTools, modelObjectToolLabels } from './model3d/ModelObjectToolsPanel'
@@ -232,6 +238,9 @@ import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScop
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
+import { filterModelRenderTarget } from '@/lib/model3d/render/modelRenderTarget'
+import { ModelFaceGeometry } from './model3d/rig/ModelFaceTools'
+import { ModelFaceInventory } from './model3d/rig/ModelFaceInventory'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import { FootContacts } from './model3d/rig/FootContacts'
@@ -258,7 +267,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const content = session.animation!
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const analyticsWorkspace = desktop ? `3d_${workspace}` as const : undefined
-  const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY, analyticsWorkspace)
+  // ModelClipDraft.model enforces an immutable project asset prefix. The
+  // parent owns it until Apply/Cancel, even across private Undo and Redo.
+  const historyPolicy = useMemo(() => ({ ...DRAFT_HISTORY, borrowedAssets: content.initial.assets }), [content])
+  const draft = useEditorState(content.initial, undefined, historyPolicy, analyticsWorkspace)
   useEffect(() => { onModelWorkspaceChange?.(workspace) }, [onModelWorkspaceChange, workspace])
   const [simulationTask, setSimulationTask] = useState<ModelSimulationTask>('particles')
   const simulationPanelId = useId()
@@ -657,7 +669,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       return draft.getCommittedScene() !== basis
     },
   })
-  const rigViewportIsolation = rigTask && !manualRig.picking ? retainedRigTargets : undefined
+  // A face can span material nodes and sibling meshes. Keep the active
+  // instance visible even when it has no skeleton to select after reopening.
+  const faceViewport = useMemo(() => {
+    if (rigTask !== 'pose' || rigTool !== 'face' || selections.length > 1 ||
+      (selection && !selectedNode && !selectedAssembly)) return
+    const target = {instanceId,nodeId:MODEL_INSTANCE_NODE_ID}
+    if (liveRigViewportTargets.has(modelSelectionKey(target))) return [target]
+  },[rigTask,rigTool,selections.length,selection?.instanceId,selection?.nodeId,selectedNode,selectedAssembly,instanceId,liveRigViewportTargets])
+  const rigViewportIsolation = rigTask && !manualRig.picking ? faceViewport ?? retainedRigTargets : undefined
   const importedBoneNodeId = importedTarget?.nodeId
   const boneDragFrame = useMemo(() => {
     if (!manualRig.poseSource) return
@@ -964,6 +984,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     })
   }, [data, primary])
   const change = (model3d: typeof data) => model.updateLayer({ ...model.previewLayer, model3d: retainModelTextureSets(model3d) })
+  /** Read the committed pose, never bake the sampled playhead into weights. */
+  const editSkinRange=(edit:WeightEdit)=>{
+    const inventory=selectedResource?.inventory,base=primary?.inventory
+    if(!inventory||!base||stale||draft.isTransactionActive())return
+    model.playback.handlePause()
+    model.change('Edit imported skin weights',scene=>{
+      const layer=scene.layers[0]
+      if(layer.model3d!==duplicationData)throw Error('Select the model again before editing its weights.')
+      const model3d=editImportedWeights(withModelContent(layer.model3d,base),instanceId,inventory,edit)
+      return {...scene,layers:[{...layer,model3d},...scene.layers.slice(1)]}
+    })
+  }
   /** Publish only the selected imported UV stack, keeping sampled transforms
    * and unrelated instances outside the command's source changes. */
   const applyImportedUvMaps = (before: Model3DData, after: Model3DData) => {
@@ -1028,9 +1060,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const base = withModelContent(layer.model3d!, primaryInventory)
       const authored = base.content?.instances[instanceId]?.face
       const values = settings && { ...settings.values }
-      if (values && authored) for (const channel of boundModelFaceChannels(authored)) {
+      const driven = modelWireTargetPaths(base)
+      const retained = new Set(boundModelFaceChannels(settings ?? undefined))
+      if (authored) for (const channel of boundModelFaceChannels(authored)) {
         const target = `layers.${layer.id}.${modelFaceValuePath(instanceId, channel)}`
-        if (basis.timelines.some(clip => clip.tracks.some(track => track.target === target))) values[channel] = authored.values[channel]
+        const path = modelFaceValuePath(instanceId,channel)
+        const keyed = basis.timelines.some(clip => clip.tracks.some(track => track.target === target))
+        if (!retained.has(channel) && (keyed || base.wires?.connections.some(w=>w.source===path || w.target===path)))
+          throw Error('Remove the connected wires and keys before detaching this face channel.')
+        if (values && (keyed || driven.has(path))) values[channel] = authored.values[channel]
       }
       const next = withModelFace(base, instanceId, inventory, settings && values ? { ...settings, values } : null)
       if (next === base) return
@@ -1043,12 +1081,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   /** Save/read a named revision-bound pose or apply its explicit local
    * controls. One commit enters draft history, including every pose key. */
-  const editCharacterPose = (action: 'capture' | 'apply' | 'save' | 'remove', saved?: SavedModelCharacterPose, name?: string) => {
+  const editCharacterPose = (action: 'capture' | 'apply' | 'save' | 'remove', saved?: SavedModelCharacterPose, name?: string, mask?: FaceKey[], weight = 1) => {
     if (!instance || stale || !primary?.inventory || !selectedResource?.inventory || draft.isTransactionActive()) return
     model.playback.handlePause()
     const basis = draft.getCommittedScene(), timeMs = model.playback.currentTimeMs
     try {
-      const captured = saved ?? (action === 'remove' ? undefined : captureModelCharacterPose(instance, activeRigPreview, selectedJoint?.id))
+      const sourcePose = saved ?? (action === 'remove' ? undefined : captureModelCharacterPose(instance, activeRigPreview, selectedJoint?.id))
+      const captured = mask && sourcePose
+        ? maskedFacePose(instance, sourcePose, mask, weight, modelWireTargetPaths(data), instanceId)
+        : sourcePose
       if (!captured || !Object.keys(captured.joints).length && !Object.keys(captured.face).length)
         throw new Error('Select a joint or map face controls to capture a pose.')
       const entry = action === 'save' && name ? { ...captured, name, id: `pose_${crypto.randomUUID()}`, revision: instance.revision } : undefined
@@ -1066,7 +1107,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (draft.getCommittedScene() !== basis && (action === 'capture' || action === 'apply')) setRigPreview(undefined)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const characterReady = !!instance && !!primary?.inventory && rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length)
+  const characterReady = !!instance && !!primary?.inventory && (!!instance.face || rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length))
   /** Send the editable driver source to the same draft that owns IK and pose.
    * Readouts and FK inspection values remain outside the authored snapshot. */
   const changePoseDriver = (next: ModelPoseDriver | undefined) => {
@@ -1092,11 +1133,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   /** Read the committed character with its complete private clips. The package
    * job can outlive a render, so check both draft and parent source before save. */
-  const readCharacterSource = () => {
-    if (!characterReady || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
+  const readCharacterSource = (surfaceOnly = false) => {
+    if (!instance || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
     const basis = draft.getCommittedScene()
     const owner = withModelContent(content.model(basis), primary.inventory)
-    return { source: projectCharacterScene(owner, basis, instanceId), current: () =>
+    // The rest picker needs no incoming scene wires. Packaging still
+    // checks all dependencies and preserves their original ownership.
+    const isolated = surfaceOnly ? {...owner,wires:undefined} : owner
+    return { source: projectCharacterScene(isolated, basis, instanceId), current: () =>
       basis === draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision() === session.revision && !session.document.aborted }
   }
   /** Clone the selected source rather than the playhead sample, with all
@@ -1407,7 +1451,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (key) setSceneTargetKey(undefined)
     if (key && !selected.selectedIds.has(key)) setSelected(createLayerSelection(keys))
     setMenu({ kind: 'scene', x, y, keys, target, anchor, actions, visibility: visibility ?? (target ? visibilityFor(target) : keys.length === 1 ? visibilityFor(modelSelectionFromKey(keys[0])) : undefined),
-      rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light')
+      rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light' || item.kind === 'point')
         ? { id: item.id, name: item.name } : undefined })
   }
   const selectAll = () => selectMany(visibleTargets, 'replace', true)
@@ -1415,9 +1459,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (draft.isTransactionActive() || stale || !targets.primitiveIds.length && !targets.instanceIds.length && !targets.sceneObjectIds?.length && !targets.shapeIds?.length) return
     const removeFromDraft = (scene: typeof draft.scene) => {
       const source = scene.layers[0].model3d!, next = removeModelSceneObjects(source, targets)
+      const remaining = new Set(lookAtWeightPaths(next))
+      const removedWeights = lookAtWeightPaths(source).filter(path => !remaining.has(path))
       return { ...scene, layers: [{ ...scene.layers[0], model3d: next }],
-        timelines: targets.instanceIds.length || targets.primitiveIds.length || targets.sceneObjectIds?.length
-          ? removeModelObjectTracks(scene.timelines, targets.instanceIds, targets.primitiveIds, targets.sceneObjectIds) : scene.timelines }
+        timelines: removeModelObjectTracks(scene.timelines, targets.instanceIds, targets.primitiveIds, targets.sceneObjectIds, removedWeights) }
     }
     try {
       content.model(removeFromDraft(draft.getCommittedScene()))
@@ -1432,7 +1477,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     shapeIds: target.kind === 'shape' && target.nodeId ? [target.nodeId] : [],
     primitiveIds: target.kind === 'primitive' && target.nodeId ? [target.nodeId] : [],
     instanceIds: target.kind === 'instance' && target.instanceId !== 'primary' ? [target.instanceId] : [],
-    sceneObjectIds: (target.kind === 'camera' || target.kind === 'light') && target.nodeId ? [target.nodeId] : [],
+    sceneObjectIds: (target.kind === 'camera' || target.kind === 'light' || target.kind === 'point') && target.nodeId ? [target.nodeId] : [],
   })
   const contextSelections = contextMenu?.keys.map(modelSelectionFromKey) ?? []
   /** Object Copy uses the same command for toolbar, keyboard and captured menu
@@ -2239,11 +2284,24 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     openModelingPanel(MODELING_OBJECT_TOOL_PANEL)
   }
   const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
+  const driverWorkspace = modelDriverWorkspace(workspace)
+  const openLookAt = () => openPanel(driverWorkspace, MODEL_LOOK_AT_PANEL)
   const wires = useModelWireEditor(content, draft, {
     disabled: menuBlocked || manualRigPending || !!model.crossfade,
-    onOpen: () => openPanel('modeling', MODEL_WIRE_PANEL),
+    onOpen: () => openPanel(driverWorkspace, MODEL_WIRE_PANEL),
     pause: pauseModel,
   })
+  const lookAtLauncher = <ModelLookAtLauncher count={wires.data.lookAt?.links.length ?? 0} onOpen={openLookAt} />
+  const lookAtPanel = <ModelLookAtPanel data={wires.data} sampled={data} primary={primary} lookup={lookup}
+    selection={selection} selections={selections} disabled={wires.disabled || !!activeRigPreview || !!editSelection}
+    protectedPaths={wires.unavailableTargets} driven={wires.driven}
+    changeWeight={(path, value) => model.updateLayer(writeLookAtWeight(model.previewLayer, path, value))}
+    edit={wires.editConnection} select={target => {
+      openPanel(workspace === 'rig' ? 'modeling' : workspace, 'properties')
+      setIsolatedKeys(undefined)
+      select(target)
+      if (target.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) setSceneObjectToFrame(target.nodeId)
+    }} />
   const contextMaterialSlot = workspace === 'modeling' && meshMenuTarget
     ? resolveModelMaterialSlot(inspectorData, meshMenuTarget,
       selection && modelSelectionKey(meshMenuTarget) === modelSelectionKey(selection) ? activeSlot?.id : undefined,
@@ -2282,9 +2340,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const objectArray = editSelection ? undefined : { open: () => requestDuplication('array'), disabled: menuBlocked || !!arrayReason(selections) }
   const activeDuplicationRequest = duplicationRequest?.selection === selections ? duplicationRequest : undefined
   const characterPoseControls = !stale && instance && !instance.frozen && (rigNodes.some(node => node.kind === 'Bone') || instance.face) &&
-    <ModelCharacterPoseControls key={`${instanceId}:${instance.revision}`} poses={instance.poseLibrary ?? []} clip={workspace === 'animation' && !!model.timeline}
-      onCapture={() => editCharacterPose('capture')} onSave={name => editCharacterPose('save', undefined, name)}
-      onApply={pose => editCharacterPose('apply', pose)} onRemove={id => editCharacterPose('remove', instance.poseLibrary?.find(pose => pose.id === id))}
+    <ModelCharacterPoseControls key={`${instanceId}:${instance.revision}`} face={instance.face} poses={instance.poseLibrary ?? []} clip={workspace === 'animation' && !!model.timeline}
+      timeline={model.timeline ?? undefined} onSpeech={(poseId,mask,weight,letter)=>{
+        const clip = model.timeline
+        if (!clip || stale || draft.isTransactionActive()) return
+        model.playback.handlePause()
+        try {
+          model.change('Key speech notes',scene=>applySpeechNotes(scene,clip.id,{instanceId,poseId,mask,letter,weight}))
+        } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+      }}
+      onCapture={() => editCharacterPose('capture')} onSave={(name, mask) => editCharacterPose('save', undefined, name, mask)}
+      onApply={(pose,mask,weight) => editCharacterPose('apply', pose, undefined, mask, weight)} onRemove={id => editCharacterPose('remove', instance.poseLibrary?.find(pose => pose.id === id))}
       onClearJoint={selectedJoint && instance.jointRotations?.[selectedJoint.id] ? () => {
         model.playback.handlePause()
         model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
@@ -2312,7 +2378,28 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         else if (importedSkin.base) importedSkin.edit(removeNativeSkinBoneBranch(importedSkin.base, boneId), 'Delete Bone')
       },
     }
-  const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
+  /** Export only this primitive at its evaluated shape. Its original
+   * modifier stack and the editor's source assets remain in the draft. */
+  const readNativeFaceSource = () => {
+    if (!nativeRigObject || !nativeRigEnabled || !primary?.exportGlb || draft.isTransactionActive())
+      throw Error('Finish the active edit and select an unlocked mesh.')
+    const basis = draft.getCommittedScene()
+    const {id:nodeId,name} = nativeRigObject
+    const isolated = filterModelRenderTarget(data,{mode:'only',instanceId:PRIMITIVE_SELECTION_INSTANCE,nodeId,name},primary.inventory)
+    return {source:{name,capture:()=>primary.exportGlb!(isolated,512,512,lookup,[])},current:()=>
+      basis===draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision()===session.revision && !session.document.aborted}
+  }
+  const renderTaskInspector = nativeRigObject && rigTask ? () => <>
+    {rigTask==='pose' && <section className="grid gap-2 p-3 text-xs" aria-label="Native face tools">
+      {lookAtLauncher}
+      <div role="group" aria-label="Rig tool" className="flex gap-2">
+        <button type="button" className={detailButton} aria-pressed={rigTool!=='face'} onClick={()=>setRigTool('motion')}>Motion Rig</button>
+        <button type="button" className={detailButton} aria-pressed={rigTool==='face'} onClick={()=>setRigTool('face')}>Face Rig</button>
+      </div>
+      {rigTool==='face' && <ModelFaceGeometry key={nativeRigObject.id} readSource={readNativeFaceSource}
+        disabled={!nativeRigEnabled || nativeRigPreview.active || manualRigPending || !primary?.exportGlb}/>}
+    </section>}
+    {(rigTask!=='pose' || rigTool!=='face') && <ModelNativeRigWorkspace
     data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
     disabled={!nativeRigEnabled} preview={manualRig.poseSource ? { ...nativeRigPreview, value: manualRig.poseSource } : nativeRigPreview}
     onStage={nativeRigPreview.update} onAdd={editNativeSkin} moveError={rigTask === 'pose' ? manualRig.issue : undefined}
@@ -2327,10 +2414,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         else locks.delete(activeWeightBone.id)
         editNativeSkin({ ...nativeSkin, lockedBoneIds: Array.from(locks) })
       },
-    } : undefined} />
-    : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
+    } : undefined} />}</>
+    : rigTask === 'weights' ? () => instance && selectedResource?.inventory ?
+      <ModelImportedWeights key={instanceId+instance.revision} inventory={selectedResource.inventory} instance={instance}
+        disabled={stale||!!instance.frozen||instance.visible===false} apply={editSkinRange}/> :
+      <p className="p-3 text-xs">Select a native mesh or a model with an imported skeleton.</p>
     : rigTask ? () => <>{manualSkeletonControls}<ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length + (importedSkin.source?.bones.length ?? 0)}>
+    {rigTask === 'pose' && lookAtLauncher}
     {importedTarget && <fieldset disabled={!importedRigEnabled} className="min-w-0 space-y-2" data-model-command-preview>
       {rigTask === 'pose' && manualRig.issue && <p role="alert" className="text-amber-200">{manualRig.issue}</p>}
       {rigTask === 'skeleton' && <>
@@ -2349,6 +2440,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       </div>}
     </fieldset>}
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
+      faceInventory={selectedResource?.inventory && !selectedResource.isExplicitEmptyScene &&
+        <>
+          <ModelFaceGeometry key={instanceId+selectedResource.inventory.revision} readSource={instance ? ()=>readCharacterSource(true) : undefined}
+            host={{instanceId,model,wires,face:instance?.face,save:editFace}}
+            disabled={stale || manualRigPending || !!activeRigPreview?.face || !!instance?.frozen} />
+          <ModelFaceInventory data={model.authoredModel} inventory={selectedResource.inventory} instanceId={instanceId}
+            timeMs={model.playback.currentTimeMs} />
+        </>}
       joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change}
       onSaveIk={editRigIk} onTestFace={testFace} onSaveFace={editFace} disabled={stale}
       onPreview={update => {
@@ -2696,6 +2795,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       {particleTask && <ModelSimulationTransport model={model} runtime={simulation} />}
     </>}
     </div> },
+    { id: MODEL_LOOK_AT_PANEL, title: 'Look At', keepMounted: true, render: () => <div className={styles.modelPanelScroll}>
+      <ModelWireFieldContext.Provider value={wires}>
+        <ModelAnimationKeyProvider value={keyActions}>{lookAtPanel}</ModelAnimationKeyProvider>
+      </ModelWireFieldContext.Provider>
+    </div> },
     { id: MODEL_WIRE_PANEL, title: 'Wire Parameters', render: () => <div className={styles.modelPanelScroll}>
       <ModelWirePanel key={wires.request.revision} data={wires.data} targetHint={wires.request.target}
         disabled={wires.disabled} unavailableTargets={wires.unavailableTargets} onSave={wires.save} onRemove={wires.remove} />
@@ -2705,6 +2809,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
           selectedMaterial={renderMaterial && activeSlot ? {
+            contactTarget: activeImportedSlot && selectedNode && instance
+              ? { instanceId, nodeId: selectedNode.id, slotId: activeSlot.id } : undefined,
             name: renderMaterial.title, slotId: activeSlot.id, surface: renderMaterial.surface.toon,
             blocked: materialBlocked || paintingTexture || manualRigPending || previewActive,
             openOutput: () => {
@@ -2821,6 +2927,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             <ModelAnimatedRigControls instance={instance} instanceId={instanceId} model={model} />
             {characterPoseControls}
           </>}
+          {(workspace === 'modeling' || workspace === 'animation') && lookAtLauncher}
           {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
           {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedNativeMesh && (workspace === 'modeling' || workspace === 'animation')
             ? <ModelPrimitiveInspector data={data} object={selectedNativeMesh} onChange={change} />
@@ -2836,7 +2943,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
             <h2>{activeSelectionName ?? 'No object selected'}</h2>
             {selections.length > 1 && <p>{selections.length} objects selected</p>}
-            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : selectedAssembly ? 'Imported model' : 'Model node'}</p>}
+            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedSceneObject?.kind === 'point' ? 'Point helper' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : selectedAssembly ? 'Imported model' : 'Model node'}</p>}
             <div className="flex flex-wrap gap-2">
               {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
                 disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}
@@ -2915,7 +3022,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             inventory={primary?.inventory} onChange={next => { if (!measurementBlocked && !draft.isTransactionActive()) change(next) }} />
         </fieldset>}
       </>} />}
-    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} openWires={wires.open} editMesh={() => {
+    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} openLookAt={openLookAt} openWires={wires.open} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
     }} inspectModifiers={inspectModifiers} addModifier={type => {

@@ -300,8 +300,9 @@ export default function ScrubInput({
 
   // ── Render ─────────────────────────────────────────────────────────────
   return (
-    <div className="relative w-full">
+    <div className="relative min-w-0 w-full">
       <input
+        data-scrub-input=""
         id={id}
         type="text"
         disabled={disabled}

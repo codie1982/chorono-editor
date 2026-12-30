@@ -28,6 +28,25 @@ const frame = Buffer.alloc(40)
 frame.set([137, 80, 78, 71, 13, 10, 26, 10])
 const digest = data => createHash('sha256').update(data).digest('hex')
 
+test('copies inactive HDR from the active project with an empty picker cache and verifies reopened bytes', async t => {
+  const { store, project, input } = await setup(t)
+  const bytes = Buffer.from('test environment'), hdrHash = digest(bytes)
+  const relative = join('assets','other','chorono-hdr-' + hdrHash + '.hdr')
+  await fs.writeFile(join(project.folder, relative), bytes)
+  const saved = JSON.parse(input.scene)
+  const present = { ...saved, layers:[{ id:'lit', model3d:{ renderEnvironment:{ hdrHash } } }] }
+  saved.editorSession = { version:2, workspace2D:{activeId:'a',scenes:[{id:'a'},{id:'b',present}]} }
+  const copy = await store.create({...input,scene:JSON.stringify(saved)})
+  store.activate(copy.project.key)
+  const local = join(copy.project.folder, relative)
+  await fs.unlink(join(project.folder,relative))
+  assert.equal(await store.renderEnvironment(hdrHash,copy.project.key), local)
+  assert.deepEqual(await fs.readFile(local), bytes)
+  await fs.writeFile(local,Buffer.from('altered'))
+  await assert.rejects(store.renderEnvironment(hdrHash,copy.project.key),/hash mismatch/)
+  await assert.rejects(store.renderEnvironments.mirror(copy.project.folder,saved),/hash mismatch/)
+})
+
 test('copy borrows history media, stages new bytes and remains readable without its source', async t => {
   const { store, project, copyKey, input } = await setup(t)
   await store.prepareMedia(project.key, undefined, 'model', [digest(model)], model)

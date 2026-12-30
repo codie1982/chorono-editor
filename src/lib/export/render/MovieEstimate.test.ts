@@ -8,7 +8,11 @@ it('reports true 4K volume independently of delivery limits',()=>{
   expect(movieLimit(3840,2160,24,14400)).toContain('1,800')
   expect(movieLimit(3840,2160,24,130)).toContain('4 GiB')
   expect(movieLimit(3840,2160,30,18000,true)).toBeUndefined()
-  expect(movieLimit(3840,2160,30,18001,true)).toContain('600')
+  for(const fps of [24, 29.97, 30, 120]){
+    const count = Math.ceil(720*fps)
+    expect(movieLimit(3840,2160,fps,count,true)).toBeUndefined()
+    expect(movieLimit(3840,2160,fps,count+1,true)).toContain('720')
+  }
 })
 
 it('samples distinct source windows and scales measured volumes without scaling peak memory',()=>{

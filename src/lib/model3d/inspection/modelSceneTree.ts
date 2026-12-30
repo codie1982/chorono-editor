@@ -7,8 +7,8 @@ import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { hasModelSceneTarget, SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 import { boundMaterialId } from '../material/importedMaterialBindings'
 
-export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'target' | 'geometry' | 'material' | 'placeholder'
-export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
+export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'point' | 'target' | 'geometry' | 'material' | 'placeholder'
+export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'point'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
 /** Target rows identify a pivot on an owner. They carry no source-object
  * selection or visibility controls and cannot enter object-level commands. */
 export type ModelSceneTreeItem = { id: string; name: string; children: ModelSceneTreeItem[] } & (
@@ -65,9 +65,9 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
     id: `shape:${o.id}`, name: o.name, kind: 'shape', detail: `${o.kind} curve`, selection: { instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id },
     visibility: { kind: 'shape', instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id, visible: o.visible !== false, frozen: o.frozen === true, renderable: o.renderable !== false }, children: [],
   })) })
-  for (const kind of ['camera', 'light'] as const) {
+  for (const kind of ['camera', 'light', 'point'] as const) {
     const objects = (data.sceneObjects?.objects ?? []).filter(object => object.kind === kind)
-    if (objects.length) children.push({ id: `group:${kind}s`, name: kind === 'camera' ? 'Cameras' : 'Lights', kind: 'collection',
+    if (objects.length) children.push({ id: `group:${kind}s`, name: kind === 'camera' ? 'Cameras' : kind === 'point' ? 'Point helpers' : 'Lights', kind: 'collection',
       children: objects.map(object => {
         const id = `${kind}:${object.id}`, selection = { instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.id }
         const targets: ModelSceneTreeItem[] = hasModelSceneTarget(object) ? [{
@@ -76,7 +76,7 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
         }] : []
         return { id, name: object.name, kind, selection, children: targets,
           detail: kind === 'camera' && data.sceneObjects?.activeCameraId === object.id ? 'Active render camera'
-            : kind === 'light' && object.kind === 'light' ? object.lightType : undefined,
+            : kind === 'light' && object.kind === 'light' ? object.lightType : kind === 'point' ? 'Helper' : undefined,
           visibility: { kind, ...selection, visible: object.visible !== false,
             frozen: object.frozen === true, renderable: object.renderable !== false } }
       }) })

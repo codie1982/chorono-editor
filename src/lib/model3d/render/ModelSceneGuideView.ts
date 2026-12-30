@@ -31,7 +31,7 @@ export class ModelSceneGuideView {
       let entry = this.guides.get(object.id)
       if (!visible) { if (entry) entry.lines.visible = false; continue }
       const aspect = object.kind === 'camera' ? inspection.outputAspect : 1
-      const material = inspection.selected?.has(object.id) ? this.selected : object.kind === 'camera' ? this.camera : this.light
+      const material = inspection.selected?.has(object.id) ? this.selected : object.kind === 'light' ? this.light : this.camera
       if (!entry || entry.object !== object || entry.aspect !== aspect) {
         if (entry) { this.root.remove(entry.lines); entry.lines.geometry.dispose() }
         const lines = new LineSegments(createSceneGuideGeometry(object, aspect), material)

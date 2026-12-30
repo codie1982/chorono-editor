@@ -13,14 +13,16 @@ const run = promisify(execFile)
 
 /** Adapt a frozen editor GLB to the donor scene package. CPU outputs linear
  * RGBA32F and PNG. Compact Beauty keeps the linear buffer in scratch only. GPU uses the donor viewport and produces PNG. */
-async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory, processing }) {
+async function renderFrame({ vendor, runtime, source, temporary, output, index, settings, history, passes = [], ao, focus, target, transparentToon, fps, hdr, environment, signal, onLiveDirectory, processing, capture, inkCut }) {
   if (settings.toonFinish) processing = vendor.toonProcessing(settings)
   if (processing && settings.device !== 'cpu') throw Error('Native processing requires CPU rendering.')
   const binary = nativeTool(runtime, 'chorono-render')
   const work = new vendor.DesktopWorkspace(join(temporary, 'source'), binary)
   const scene = await work.open(source, undefined, signal)
   const profile = settings.pbrProfile === 'legacy' ? vendor.LEGACY_PBR_PROFILE : vendor.CURRENT_PBR_PROFILE
-  const lighting = environment ? vendor.deriveLighting(hdr, environment) : undefined
+  const hdrTransport = settings.transport && await require('./transport.cjs').prepareTransport(
+    join(temporary,'source',scene.id),scene.scene,settings.transport,environment ?? vendor.defaultEnvironment(),hdr,signal)
+  const lighting = environment && !hdrTransport ? vendor.deriveLighting(hdr, environment) : undefined
   const renderer = settings.renderer
   const options = { ...settings, renderer, rendererVersion: vendor.RENDERER_VERSIONS[renderer], renderMode: 'image',
     style: settings.shader === 'pbr' ? 'standard' : 'toon', spp: settings.samples, startFrame: 0, frameCount: 1, fps,
@@ -36,12 +38,16 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     throw Error('Linear Toon slots require an updated Chorono Render engine.')
   delete options.toonFinish
   delete options.giPreferences
+  delete options.transport
+  if (hdrTransport) options.hdrTransport = hdrTransport
   if (options.gi && options.shader === 'pbr') options.gi = { ...options.gi, toonCap:.15 }
   vendor.validateRenderer(options)
   if (options.toonGI && !vendor.activeToonGI(settings, renderer)) delete options.toonGI
+  const inkStep = capture ? { index, fps, cut: inkCut, frozen: {} } : undefined
   if (usesToonSlots(settings))
-    await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look)
+    await bindToonMaterials(join(temporary,'source',scene.id),signal,settings.toonFinish?.look,inkStep?.frozen)
   const { prepared } = await work.prepareAsync(scene.id, options, null)
+  if (hdrTransport) require('./transport.cjs').verifyTransport(prepared.job.quality,hdrTransport)
   if (options.gi && (prepared.job.quality.integratorVersion !== options.shader + '-diffuse-gi-v1' ||
       !require('node:util').isDeepStrictEqual(prepared.job.quality.gi, options.gi)))
     throw Error('Diffuse GI v1 was not preserved by the local Render engine.')
@@ -62,6 +68,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     const job = join(root, 'job.json')
     const threads = require('../project/pressure.cjs').renderThreads(prepared.job.threads)
     await writeFile(job, JSON.stringify({ ...prepared.job, threads }))
+    if(Boolean(settings.transport?.temporal) !== (history?.spec.method === 'pbr-denoise'))
+      throw Error('Temporal denoise requires an ordered CPU PBR job.')
     if(settings.history && !history)throw Error('Stabilization requires an ordered CPU Toon job.')
     if(history && !history.spec.cut)await rename(history.file,join(root,'previous.ink'))
     const plan = await preparePlanes(root, prepared.scene, passes, target, signal, ao, history?.spec, processing)
@@ -96,7 +104,8 @@ async function renderFrame({ vendor, runtime, source, temporary, output, index, 
     const assets = prepared.scene.assets
     const source = { id: scene.id, title: scene.title, scene: prepared.scene, assets, toonGI,
       cameraIds: scene.cameraIds, cameraNames: scene.cameraNames, nodeNames: scene.nodeNames }
-    const { png,backend } = await captureFrame(runtime, { source, settings: {...options,transparentToon}, hdr, environment }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+    const runCapture = capture ? capture.capture.bind(capture) : captureFrame
+    const { png,backend } = await runCapture(runtime, { source, settings: {...options,transparentToon}, hdr, environment, inkStep }, AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
       asset => vendor.verifyRef(root, asset))
     if(transparentToon&&!backend?.transparentToon)throw Error('GPU transparency unavailable in this runtime. Choose CPU · Embree.')
     vendor.checkPNG(png, settings.width, settings.height)

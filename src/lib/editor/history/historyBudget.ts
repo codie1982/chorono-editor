@@ -2,7 +2,16 @@ import type { HistoryState } from '../history'
 import { HistorySourceView } from './HistorySourceView'
 import type { Asset } from '../../types'
 
-export interface HistoryPolicy { maxSteps: number; maxBytes: number; maxNodes: number; assetBytes?: (asset: Asset) => number }
+export interface HistoryPolicy {
+  maxSteps: number
+  maxBytes: number
+  maxNodes: number
+  assetBytes?: (asset: Asset) => number
+  /** Immutable prefix retained by an enclosing document for this draft's
+   * entire lifetime. Only exact source identities at their original indices
+   * are borrowed. Never pass assets owned by a normal document history. */
+  borrowedAssets?: readonly Asset[]
+}
 export const HISTORY_POLICY: Readonly<HistoryPolicy> = Object.freeze({ maxSteps: 50, maxBytes: 64 * 1024 ** 2, maxNodes: 300000 })
 export interface HistoryBudgetResult { history: HistoryState; estimatedBytes: number; retainedSteps: number; droppedSteps: number; presentExceedsBudget: boolean }
 
@@ -22,7 +31,9 @@ export function nearestHistory(state: HistoryState): { side: 'past' | 'future'; 
  * overhead), not process RAM or encoded Blob bytes. Always preserves present;
  * if present alone exceeds policy, no extra history is kept. Runs on commit or
  * restore, never on animation evaluation or a drag preview. Both sides have a
- * combined step cap. Temporary traversal is bounded by depth/node policy.
+ * combined step cap. A private draft pays for its asset array and any
+ * replacements or additions, while the outer document owns unchanged media.
+ * Temporary traversal is bounded by depth/node policy.
  */
 export function limitHistory(state: HistoryState, policy: Readonly<HistoryPolicy> = HISTORY_POLICY, views = new HistorySourceView()): HistoryBudgetResult {
   if (![policy.maxSteps, policy.maxBytes, policy.maxNodes].every(Number.isSafeInteger) || policy.maxSteps < 0 || policy.maxBytes < 1 || policy.maxNodes < 1) throw new RangeError('Invalid history budget.')
@@ -48,8 +59,18 @@ export function limitHistory(state: HistoryState, policy: Readonly<HistoryPolicy
   }
   const total = state.past.length + state.future.length, past: number[] = [], future: number[] = []
   const visitScene = (scene: HistoryState['present']) => {
-    if (policy.assetBytes) for (const asset of scene.assets) if (!media.has(asset.url)) { media.add(asset.url); bytes += policy.assetBytes(asset) }
-    visit(views.get(scene))
+    const view = views.get(scene)
+    if (policy.assetBytes || policy.borrowedAssets) scene.assets.forEach((asset, index) => {
+      // The runtime-free view contains new asset records. Verify identity on
+      // the source before excluding the corresponding record from this count.
+      if (policy.borrowedAssets?.[index] === asset) {
+        seen.add(view.assets[index])
+      } else if (policy.assetBytes && !media.has(asset.url)) {
+        media.add(asset.url)
+        bytes += policy.assetBytes(asset)
+      }
+    })
+    visit(view)
   }
   let presentExceedsBudget = false
   try { visitScene(state.present) } catch { presentExceedsBudget = true }

@@ -3,7 +3,7 @@ const { mkdir, mkdtemp, readdir, rm, copyFile, rename, lstat, realpath } = requi
 const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { readBounded, writeAtomic, projectPath, ensureProjectDirectory } = require('../project/files.cjs')
-const { shotHistory, resumeFrame } = require('./shotHistory.cjs')
+const { shotHistory, resumeFrame, gpuSequence } = require('./shotHistory.cjs')
 const { renderFrame } = require('./frameRenderer.cjs')
 
 const { readPlane, samplePlane, previewPlane, identityPass } = require('./dataPlanes.cjs')
@@ -48,8 +48,11 @@ class RenderJobs {
   /** Only publish the user-facing ceilings. */
   async capacity(root, folder) {
     const { device, ...limits } = await this.#budget(root, folder)
-    return limits
+    this.#transport ??= require('./transport.cjs').transportCapabilities(this.runtime)
+    return { ...limits, transport: await this.#transport }
   }
+
+  #transport
 
   /** The active job becomes visible before the next budget calculation. */
   begin(root, request, environmentFile, project) {
@@ -62,6 +65,9 @@ class RenderJobs {
     const { settings, renderer, frameCount, fps, startMs, revision, environment, target, cameraId, range, shots } = request ?? {}
     this.vendor.assertModelRenderSettings(settings)
     this.vendor.validateRenderer({ renderer, device: settings.device, style: settings.shader === 'pbr' ? 'standard' : 'toon', antiAliasing: settings.antiAliasing })
+    if (settings.transport && (renderer !== 'cpu-embree' || environment?.visible))
+      throw Error('Transport v2 needs CPU Embree and a transparent Desktop background.')
+    await require('./transport.cjs').checkTransport(this.runtime, settings.transport)
     this.vendor.frameRate(fps)
     const isLabel = value => typeof value === 'string' && value.length > 0 && value.length <= 512
     if (cameraId !== undefined && !isLabel(cameraId)) throw new Error('Invalid render camera.')
@@ -89,7 +95,7 @@ class RenderJobs {
       throw Error('Choose transparent GPU Toon or CPU · Embree.')
     if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 1800 || !Number.isFinite(startMs) || startMs < 0 ||
         !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid render range or source revision.')
-    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader, !!settings.gi)
+    const passes = renderPasses(request.passes, renderer === 'cpu-embree', target?.mode === 'only', transparentToon, target?.mode === 'visible', settings.shader, !!settings.gi, !!settings.transport)
     if(passes.includes('indirectDiffuse')&&!settings.toonGI?.enabled)throw Error('Enable Toon GI before requesting Indirect Diffuse.')
     const focus = bakeSettings(passes, request.focus)
     const ao = aoSettings(passes, request.ao)
@@ -384,12 +390,12 @@ class RenderJobs {
 
   async #render(job) {
     const { state, directory, controller: { signal } } = job
-    let scratch
+    let scratch, capture
     try {
       signal.throwIfAborted()
       state.state = 'rendering'
       await this.#save(job)
-      if(state.settings.history)scratch=await mkdtemp(join(directory,'.ink-'))
+      if(state.settings.history || state.settings.transport?.temporal)scratch=await mkdtemp(join(directory,'.ink-'))
       const hdr = state.environment?.hdrHash ? await readBounded(projectPath(directory, 'environment.hdr'), 64 * 1024 ** 2) : null
       // Verify the contiguous prefix before deciding where to warm up motion.
       const planes = deliveredPasses(state).filter(isDataPass)
@@ -407,6 +413,7 @@ class RenderJobs {
       signal.throwIfAborted()
       const start = resumeFrame(state, verified)
       state.frames.length = start
+      if (gpuSequence(state)) capture = new (require('./capture.cjs').CaptureSession)()
       for (let index = start; index < state.frameCount; index++) {
         signal.throwIfAborted()
         await waitForMemory(signal)
@@ -418,6 +425,7 @@ class RenderJobs {
           const captured = await this.vendor.frameRecord(source)
           if (captured.sha256 !== state.sourceHashes[index]) throw new Error('A captured scene frame changed on disk.')
           const { warnings, ...files } = await renderFrame({ vendor: this.vendor, runtime: this.runtime, source,
+            capture, inkCut: capture && shotHistory(state,index).spec.cut,
             history: scratch && shotHistory(state,index,join(scratch,'current.ink')),
             temporary, output: directory, index, focus: state.focus, ao: state.ao, passes: state.passes, target: state.target, settings: state.settings, transparentToon: state.transparentToon, fps: state.fps, hdr, environment: state.environment, signal,
             onLiveDirectory: directory => { job.live = { directory, index } } })
@@ -440,6 +448,7 @@ class RenderJobs {
       state.error = String(error.message).slice(0, 3000)
     } finally {
       try {
+        capture?.dispose()
         if(scratch)await rm(scratch,{recursive:true,force:true})
         await this.#save(job)
       } finally { this.#active.delete(state.id) }

@@ -417,6 +417,24 @@ describe('3D1–3D2 inspection and private PBR state', () => {
   })
 })
 describe('3D3 native clips, skeleton-safe independent absolute sampling', () => {
+  it('fills only missing IK bones from the matching asset and retains edited poses in sparse projects',async()=>{
+    const gltf=await new GLTFLoader().parseAsync(animatedModelBytes(true),'')
+    const {inventory}=prepareModelSource(gltf.scene,gltf.animations,gltf.parser,'b'.repeat(64))
+    const base=withModelContent(newModelLayer('sparse','asset').model3d!,inventory)
+    const instance=base.content!.instances.primary
+    const tip={...instance.nodes.n4,visible:false}
+    instance.nodes={n4:tip}
+    const bound=withModelIk(base,'primary',inventory,{tipId:'n4',chainLength:2,influence:1,
+      targetOffset:{x:0,y:0,z:0},poleOffset:{x:0,y:0,z:1}})
+    const saved=bound.content!.instances.primary
+    const {rootId,middleId}=saved.rig!.ik
+    expect(Object.keys(saved.nodes).sort()).toEqual([rootId,middleId,'n4'].sort())
+    expect(saved.nodes.n4).toEqual(tip)
+    const root=inventory.nodes.find(n=>n.id===rootId)!
+    expect(saved.nodes[rootId].rotation).toEqual(root.rotation)
+    expect(saved.nodes[rootId].rotation).not.toBe(root.rotation)
+    expect(Object.keys(instance.nodes)).toEqual(['n4'])
+  })
   it('saves one revision-bound IK chain and replays the same pose as the temporary preview', async () => {
     const gltf = await new GLTFLoader().parseAsync(animatedModelBytes(true), '')
     const prepared = prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'b'.repeat(64))

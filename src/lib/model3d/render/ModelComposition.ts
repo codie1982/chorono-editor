@@ -1,3 +1,5 @@
+import {sampleJointFlight} from '../animation/jointFlight'
+import { applyModelLookAt } from '../links/applyModelLookAt'
 import { IMPORTED_LOOP_PLANAR_DEVIATION } from '../modeling/organic/importedSkinSource'
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
@@ -101,7 +103,8 @@ export class ModelComposition {
   detachPlacement(): Group { return this.placement.removeFromParent() }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame,
+    capture?: import('../links/applyModelLookAt').LookAtCapture): void {
     requireModelCapacity(data.content ? Object.keys(data.content.instances).length : 1)
     this.particles.configure(lookup?.simulationFrames)
     const editView = inspection?.display === 'realtime' ? undefined : inspection
@@ -133,8 +136,9 @@ export class ModelComposition {
     this.shapes.configure(data.shapes, !!editView, isolation && new Set(isolation.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
     this.primitives.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    const guides = applyModelLookAt(data, ref => this.nodeFor(ref), capture)
     const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
-    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
+    this.sceneObjects.configure(guides, editView && {
       outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
       selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
       isolated: isolation && new Set(isolation.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
@@ -195,7 +199,7 @@ export class ModelComposition {
     if (!instance?.nodes[nodeId]) return
     this.applyPlacement(data)
     const { pose } = this.poseEntry(instanceId, instance, lookup)
-    pose.sample(instance, data.content?.explode ?? 0, true, instanceId)
+    pose.sample(instance, data.content?.explode ?? 0, true, instanceId, undefined, undefined, undefined, undefined, data)
     const node = pose.getNode(nodeId)
     if (!node?.parent || !visibleInHierarchy(node)) return
     const { x, y, z } = node.getWorldPosition(new Vector3())
@@ -210,10 +214,38 @@ export class ModelComposition {
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
   }
+  /** Place an initial world-metre target along the mean sampled forward ray.
+   * For paired sources allow at least six pivot separations for convergence.
+   * Opposing directions use the first ray. No pose or selection is changed. */
+  lookAtPoint(sources: readonly ModelSelection[], axis: import('../links/modelLookAt').LookAtAxis) {
+    const forward = new Vector3(), center = new Vector3(), first = new Vector3()
+    const pivots = sources.map((source, index) => {
+      const node = this.nodeFor(source)
+      if (!node) throw Error('Load the Look At source before adding a Point.')
+      const pivot = node.getWorldPosition(new Vector3())
+      const direction = new Vector3()
+      direction[axis[1].toLowerCase() as 'x' | 'y' | 'z'] = axis[0] === '+' ? 1 : -1
+      direction.transformDirection(node.matrixWorld)
+      if (!index) first.copy(direction)
+      forward.add(direction)
+      center.add(pivot)
+      return pivot
+    })
+    if (!pivots.length) throw Error('Choose a Look At source first.')
+    center.divideScalar(pivots.length)
+    if (forward.lengthSq() < 1e-20) forward.copy(first)
+    const distance = Math.max(1, ...pivots.map(p => p.distanceTo(center) * 12))
+    const { x, y, z } = center.addScaledVector(forward.normalize(), distance)
+    return { x, y, z }
+  }
   /** Resolve a socket in the configured pose, before camera projection. The
    * detached world position includes scene placement, instance and bone scale.
    * Stale bindings fail even if a replacement happens to reuse the node ID. */
-  jointWorld(link:import('../animation/jointLink').JointLink){
+  jointWorld(link:import('../animation/jointLink').JointLink,timeMs=0){
+    return sampleJointFlight(link,timeMs,target=>this.readSocket(target))
+  }
+  /** Resolve one already posed endpoint without retaining any Three objects. */
+  private readSocket(link:import('../animation/jointLink').JointLink){
     const entry=this.poses.get(link.instanceId)
     const node=entry?.pose.getNode(link.jointId)
     if(!entry||entry.source.inventory.revision!==link.assetRevision||node?.type!=='Bone')
@@ -224,8 +256,8 @@ export class ModelComposition {
   }
   /** Project the same socket as a 3D attachment into y-down box pixels.
    * Camera clipping affects the projected artwork only. */
-  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number){
-    const socket=this.jointWorld(link)
+  projectJoint(link:import('../animation/jointLink').JointLink,width:number,height:number,timeMs=0){
+    const socket=this.jointWorld(link,timeMs)
     const point=new Vector3().copy(socket.position).project(this.camera)
     const visible=socket.visible&&Math.abs(point.x)<=1&&Math.abs(point.y)<=1&&Math.abs(point.z)<=1
     return {x:(point.x+1)*width/2,y:(1-point.y)*height/2,visible}
@@ -458,6 +490,14 @@ export class ModelComposition {
   }
   /** Resolve a selection to its own transform pivot, including the assembly's
    * placement group above the normalized glTF hierarchy. */
+  /** Detach a sampled world frame. Use after configure, including Look At
+   * and skeletal sampling. Never expose a live object or matrix to the UI. */
+  pointParentMatrix(ref: ModelSelection) {
+    const node = this.nodeFor(ref)
+    if (!node) throw Error('Point parent unavailable.')
+    node.updateWorldMatrix(true, false)
+    return node.matrixWorld.toArray()
+  }
   private nodeFor(s: ModelSelection) {
     if (s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return this.sceneObjects.marker(s.nodeId)
     if (s.instanceId === SHAPE_SELECTION_INSTANCE) return this.shapes.getNode(s.nodeId)
@@ -501,6 +541,7 @@ export class ModelComposition {
     }
     const guides = instance.rigGuides
     return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status,
+      limitedEyes: instance.pose.getLimitedEyes(),
       poseDriverMeasurement: instance.pose.getPoseDriverMeasurement() }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in

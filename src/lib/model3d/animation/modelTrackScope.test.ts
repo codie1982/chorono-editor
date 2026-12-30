@@ -9,6 +9,9 @@ describe('private 3D animation scope', () => {
     expect(modelTrackBelongsToSelection('layers.owner.model3d.modeling.objectsById.box_1.position.z', box)).toBe(true)
     expect(modelTrackBelongsToSelection('layers.owner.model3d.modeling.objectsById.box_2.position.z', box)).toBe(false)
     expect(modelTrackBelongsToSelection('layers.owner.model3d.camera.pitch', box)).toBe(false)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.lookAt.bySource.primitive.box_1.weight', box)).toBe(true)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.lookAt.bySource.instance_asset_1.n1.weight', node)).toBe(true)
+    expect(modelTrackBelongsToSelection('layers.owner.model3d.lookAt.bySource.instance_asset_1.n2.weight', node)).toBe(false)
   })
 
   it('shows imported node channels without attributing shared instance material to it', () => {

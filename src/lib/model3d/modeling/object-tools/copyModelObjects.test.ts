@@ -131,7 +131,11 @@ describe('OBJ-COPY-3D-001 independent object Copy', () => {
 
 beforeAll(() => bootstrapMCPActions())
 it('exposes the same source-read-gated native Copy through MCP', async () => {
-  expect((await getToolCatalog()).some(tool => tool.name === 'duplicate_model3d_objects')).toBe(true)
+  const tool = (await getToolCatalog()).find(tool => tool.name === 'duplicate_model3d_objects')
+  expect(tool).toBeDefined()
+  const fields = tool!.inputSchema.properties
+  for (const field of ['cloneMode', 'layerId', 'objectIds', 'offset']) expect(fields).toHaveProperty(field)
+  for (const field of ['count', 'sourceKind', 'rotation', 'scaleFactor']) expect(fields).not.toHaveProperty(field)
   const capabilities = await getCapabilities()
   expect('boxed3D' in capabilities && capabilities.boxed3D.modeling.objectCopy).toMatchObject({ maxObjects: 16, offsetUnits: 'scene-local metres' })
   await expect(validateToolCall('duplicate_model3d_objects', { layerId: 'model', objectIds: ['box'] })).rejects.toThrow()
@@ -143,6 +147,14 @@ it('exposes the same source-read-gated native Copy through MCP', async () => {
   expect(linked.execute(basis).layers[0].model3d!.modeling!.objects[1]).toMatchObject({ referenceOf: 'box', position: offset })
 })
 
+
+it('remaps Look At driver weight curves and preserves unrelated targets',()=>{
+  const target='layers.model.model3d.lookAt.bySource.primitive.box.weight'
+  const input=[{...newTimeline(),tracks:[{target,keyframes:[{id:'weight',timeMs:20,value:.25,easing:{type:'linear' as const}}]}]}]
+  const result=copyModelTracks(input,'model',{box:'twin'},offset)
+  expect(result[0].tracks.map(t=>t.target)).toEqual([target,target.replace('.box.','.twin.')])
+  expect(result[0].tracks[1].keyframes[0].value).toBe(.25)
+})
 
 describe('native Reference Clone', () => {
   it('persists one reference and independent placement through Undo, Redo and a portable reopen', () => {

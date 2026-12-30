@@ -1,5 +1,8 @@
+import { MODEL_CONTENT_ROOT } from '../animation/ModelContentAnimation'
+import { copiedLookAtWeight } from '../links/lookAtWeight'
+import { copyModelLookAt } from '../links/modelLookAt'
 import { modelLimits } from '@/lib/resources/modelLimits'
-import type { ChronoScene, Track } from '../../types'
+import type { ChronoScene, Track, Timeline } from '../../types'
 import { emptyScene, nextKfId } from '../../defaults'
 import type { Model3DData } from '../types'
 import type { ModelContentInstance, ModelParameter } from '../content/types'
@@ -14,15 +17,17 @@ const characterPrefix = (instanceId: string) => `model3d.content.instances.${ins
  * IDs, material IDs and asset revision stay local to the imported asset. */
 function remapCharacterTrack(track: Track, from: string, to: string): Track[] {
   const parsed = parseTrackTarget(track.target), prefix = characterPrefix(from)
-  if (parsed?.entityType !== 'layer' || !parsed.propertyPath.startsWith(prefix)) return []
-  return [{ ...track, target: rebuildTrackTarget({ ...parsed, propertyPath: characterPrefix(to) + parsed.propertyPath.slice(prefix.length) }) }]
+  if (parsed?.entityType !== 'layer') return []
+  const propertyPath=parsed.propertyPath.startsWith(prefix) ? characterPrefix(to)+parsed.propertyPath.slice(prefix.length)
+    : copiedLookAtWeight(parsed.propertyPath,'instance',{[from]:to})
+  return propertyPath===parsed.propertyPath && !parsed.propertyPath.startsWith(prefix) ? [] : [{...track,target:rebuildTrackTarget({...parsed,propertyPath})}]
 }
 
 /** Select and remap exposed controls and their same-instance wire paths. */
 function characterParameters(model: Model3DData, from: string, to: string): [string, ModelParameter][] {
   const prefix = characterPrefix(from), rewrite = (value: string) => characterPrefix(to) + value.slice(prefix.length)
   return Object.entries(model.content!.parameters).filter(([, p]) => p.target.startsWith(prefix))
-    .map(([id, p]) => [id, { ...p, target: rewrite(p.target), ...(p.wire && { wire: { ...p.wire, source: rewrite(p.wire.source) } }) }])
+    .map(([id, p]) => [id, { ...p, target: rewrite(p.target), ...(p.wire && { wire: { ...p.wire, source: p.wire.source.startsWith(prefix) ? rewrite(p.wire.source) : p.wire.source } }) }])
 }
 
 /** Detach only Texture Sets for one character. Project images remain shared
@@ -42,7 +47,9 @@ export function projectCharacterScene(model: Model3DData, source: Pick<ChronoSce
   if (instance.rig?.ik.contacts?.length && (instance.scale !== 1 ||
     [...Object.values(instance.position), ...Object.values(instance.rotation)].some(value => value !== 0)))
     throw Error('Reset instance placement and recheck foot anchors before packaging ground contacts.')
-  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
+  if (model.lookAt?.links.some(link => link.source.instanceId === instanceId))
+    throw Error('Unlink Look At before isolating this character, or save the full 3D scene.')
+  const { lookAt: _lookAt, modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view, boxShots: _shots, wires: _wires,
     measurement, ...presentation } = model
   const sets = characterTextureSets(model, instanceId, 'primary')
   const clipSource = model.animation
@@ -82,26 +89,68 @@ export function projectCharacterScene(model: Model3DData, source: Pick<ChronoSce
  * and no sampled values enter the clone. The duplicate starts at the same
  * authored placement and can be independently moved immediately. */
 export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId: string): ChronoScene {
-  const layer = scene.layers[0], model = layer?.model3d, content = model?.content
+  const layer = scene.layers[0]
+  if (!layer?.model3d) throw Error('Select an imported character to duplicate.')
+  const model3d = duplicateInstanceSource(layer.model3d,instanceId,newId)
+  return { ...scene, layers: scene.layers.map(l=>l===layer ? {...layer,model3d} : l),
+    timelines: duplicateInstanceTracks(scene.timelines,layer.id,instanceId,newId) }
+}
+
+/** Copy one instance's authored state, leaving GLB, images and external
+ * sources shared. Never sample a pose or mutate the original placement. */
+export function duplicateInstanceSource(source: Model3DData, instanceId: string, newId: string): Model3DData {
+  const content = source.content
+  const prefix = characterPrefix(instanceId)
+  const mapping = { [instanceId]: newId }
+  const remap = (path: string) => {
+    if (path.startsWith(prefix)) return characterPrefix(newId) + path.slice(prefix.length)
+    const driver = copiedLookAtWeight(path, 'instance', mapping)
+    return driver === path ? undefined : driver
+  }
   const original = content?.instances[instanceId]
-  if (!model || !content || !original) throw new Error('Select an imported character to duplicate.')
+  if (!content || !original) throw new Error('Select an imported character to duplicate.')
   if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= modelLimits.instances)
     throw new Error('This scene has reached its model slot limit or contains that instance ID.')
   const duplicate: ModelContentInstance = { ...structuredClone(original), name: `${original.name.slice(0, 113)} Copy`, frozen: false }
-  const copied = structuredClone(characterTextureSets(model, instanceId, newId))
+  const copied = structuredClone(characterTextureSets(source, instanceId, newId))
     .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))
-  const parameters = characterParameters(model, instanceId, newId).map(([, param]) =>
-    [`control_${crypto.randomUUID().replaceAll('-', '')}`, param] as const)
-  const next = { ...model,
+  const parameters = characterParameters(source, instanceId, newId).map(([, param]) =>
+    [`control_${crypto.randomUUID().replaceAll('-', '')}`, param.wire ? {...param,wire:{...param.wire,source:remap(param.wire.source)??param.wire.source}}:param] as const)
+  let model: Model3DData = { ...source,
+    ...(source.animation && { animation: { ...source.animation,
+      clips: duplicateInstanceTracks(source.animation.clips, MODEL_CONTENT_ROOT, instanceId, newId) } }),
     content: { ...content, instances: { ...content.instances, [newId]: duplicate },
       parameters: { ...content.parameters, ...Object.fromEntries(parameters) } },
-    ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...model.textureSets!.sets, ...copied] } }),
+    ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...source.textureSets!.sets, ...copied] } }),
   }
-  return { ...scene, layers: [{ ...layer, model3d: next }], timelines: scene.timelines.map(clip => ({
-    ...clip, tracks: [...clip.tracks, ...clip.tracks.flatMap(track => remapCharacterTrack(track, instanceId, newId)
-      .map(track => {
-        const copy = structuredClone(track)
-        return { ...copy, keyframes: copy.keyframes.map(key => ({ ...key, id: nextKfId() })) }
-      }))],
-  })) }
+  if(source.wires){
+    const copies=source.wires.connections.flatMap(wire=>{
+      const from=remap(wire.source),to=remap(wire.target)
+      return from && to ? [{...structuredClone(wire),id:'wire_'+crypto.randomUUID().replaceAll('-',''),source:from,target:to}] : []
+    })
+    if(copies.length)model={...model,wires:{...source.wires,connections:[...source.wires.connections,...copies]}}
+  }
+  return copyModelLookAt(model, ref => ref.instanceId === instanceId ? { ...ref, instanceId: newId } : undefined)
+}
+
+/** Remap only this owner's tracks. A private clip uses MODEL_CONTENT_ROOT.
+ * Key identities are generated during preparation and reused on redo. */
+function duplicateInstanceTracks<T extends Timeline>(clips:readonly T[],owner:string,from:string,to:string):T[] {
+  const used=new Set(clips.flatMap(c=>c.tracks.flatMap(t=>t.keyframes.map(k=>k.id))))
+  let keyCount=0
+  for(const clip of clips)for(const track of clip.tracks){
+    const target=parseTrackTarget(track.target)
+    if(target?.entityType!=='layer'||target.entityId!==owner||!target.propertyPath.startsWith('model3d.'))continue
+    keyCount+=track.keyframes.length*(1+remapCharacterTrack(track,from,to).length)
+    if(keyCount>8192)throw Error('Copy exceeds the 8192 model clip key budget.')
+  }
+  const keyId=()=>{let id=nextKfId();while(used.has(id))id=nextKfId();used.add(id);return id}
+  return clips.map(clip=>({...clip,tracks:[...clip.tracks,...clip.tracks.flatMap(track=>{
+    const target=parseTrackTarget(track.target)
+    if(target?.entityType!=='layer'||target.entityId!==owner)return []
+    return remapCharacterTrack(track,from,to).map(track=>{
+      const copy=structuredClone(track)
+      return {...copy,keyframes:copy.keyframes.map(key=>({...key,id:keyId()}))}
+    })
+  })]}))
 }

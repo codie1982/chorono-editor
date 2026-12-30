@@ -2,7 +2,7 @@ const {join,dirname,basename,extname}=require('node:path')
 const {mkdtemp,stat,realpath,rename,link,rm}=require('node:fs/promises')
 const {randomUUID}=require('node:crypto')
 const {ensureProjectDirectory,projectPath}=require('../project/files.cjs')
-const {movieLimit}=require('./moviePlan.cjs')
+const {movieLimit,MOVIE_SECONDS}=require('./moviePlan.cjs')
 const {videoProfile}=require('./videoProfiles.cjs')
 const {recoverFrames,checkSpace}=require('./movieRecovery.cjs')
 const {movieAudio}=require('./movieAudio.cjs')
@@ -26,7 +26,7 @@ function validateFile(request) {
   const error=movieLimit(width,height,fps,frameCount,true)
   if(error)throw Error(error)
   if(version!==2||!['saved','direct'].includes(method)||!['sample','picker','exports'].includes(destination)||
-    !Number.isFinite(startTimeMs)||startTimeMs<0||!Number.isFinite(durationMs)||durationMs<=0||durationMs>600000||
+    !Number.isFinite(startTimeMs)||startTimeMs<0||!Number.isFinite(durationMs)||durationMs<=0||durationMs>MOVIE_SECONDS*1000||
     Math.max(1,Math.ceil(durationMs/1000*fps-1e-9))!==frameCount||
     sampleRate!==undefined&&(![44100,48000].includes(sampleRate)||request.format==='webm'&&sampleRate!==48000)||
     repairFrom!==undefined&&(method!=='saved'||!Number.isSafeInteger(repairFrom)||repairFrom<0||repairFrom>=frameCount))

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chorono · Ada’nın saç ve yüz aydınlatması</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;--ink:#f4f6f8;--low:#b3c2ce;--mint:#8ce8d2;--line:#354752}
+body{background:#0a141c;color:var(--ink);margin:0}
+main{max-width:1600px;margin:auto;padding:24px}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(23px,3vw,40px);letter-spacing:-.035em}
+h2{font-size:23px;line-height:1.2;letter-spacing:-.025em}
+b{font-weight:650}
+header,nav,.heading,figcaption,.result{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+nav,section{background:#111f2a;padding:20px 24px;margin:16px 0;border:1px solid var(--line);border-radius:14px}
+select,button{font:inherit;background:#1b2d3b;padding:6px 12px;border:1px solid #49606d;border-radius:7px}
+label{cursor:pointer}
+input{accent-color:var(--mint);vertical-align:middle}
+.kicker{letter-spacing:.12em;color:var(--mint);font-weight:650;font-size:13px}
+p,small{color:var(--low)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.sheet{background:#0e1b25;margin-top:18px;margin-inline:-20px;padding:20px}
+.heading{padding-bottom:6px}
+.heading span{font-size:17px;color:var(--low)}
+figcaption{font-size:21px;font-weight:650;padding:12px 0}
+figcaption span{color:var(--low);font-size:16px;font-weight:450}
+figure+figure figcaption{color:var(--mint)}
+figure img{display:block;width:100%;height:auto}
+.crop{overflow:hidden;position:relative}
+.crop img{position:absolute;width:300%;image-rendering:pixelated;left:-85.9375%}
+.hair{aspect-ratio:256/82}
+.hair img{top:-109.75609756%}
+.face{aspect-ratio:256/154;margin-top:10px}
+.face img{top:-203.89610390%}
+#split{position:relative;margin:12px auto;max-width:768px;--cut:50%}
+#split img{display:block;width:100%}
+#split img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut))}
+#split:after{position:absolute;content:'';height:100%;width:2px;background:white;top:0;left:var(--cut);pointer-events:none}
+#handle{width:100%;margin:10px 0}
+section p{max-width:95ch;margin:8px 0}
+.result{margin:12px 0}
+.result b{font-size:23px;font-variant-numeric:tabular-nums;color:var(--mint)}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;text-align:right;margin:14px 0}
+th,td{padding:10px 4px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+@media(max-width:780px){
+ main{padding:12px}.sheet{margin-inline:-8px;padding:8px}
+ .pair{gap:8px}figcaption,.heading span{font-size:15px}figcaption span{font-size:12px}
+ section,nav{padding:12px}table{font-size:13px}.heading{gap:4px}h2{font-size:18px}
+}
+</style>
+<main>
+<header><div><div class="kicker">CHORONO &nbsp; / &nbsp; CPU PBR &nbsp; / &nbsp; 0.6.4</div>
+<h1>Ada’nın saç ve yüz aydınlatması</h1></div><p>HDRI · 0 EV · 8 taban SPP · OIDN 0,8</p></header>
+<nav>
+<label>Portre &nbsp;<select id="seed">
+<option value="large">768 px · 1006</option>
+<option value="1006">384 px · 1006</option>
+<option value="3101">384 px · 3101</option>
+<option value="3102">384 px · 3102</option>
+</select></label>
+<label><input type="checkbox" id="wipe"> Sürgüyle karşılaştır</label>
+<p id="budget"></p>
+</nav>
+<div id="slide" hidden><div id="split"><img alt="Önce"><img alt="Sonra"></div>
+<label>Önce ve sonra arasındaki sınır<input type="range" id="handle" value="50"></label></div>
+<article id="pair" class="sheet">
+<div class="heading"><h2>Ada · HDRI aydınlatması</h2><span class="caption"></span></div>
+<div class="pair">
+<figure><figcaption>Önce<span></span></figcaption><img alt="Önceki motorun portresi"></figure>
+<figure><figcaption>Sonra<span></span></figcaption><img alt="Yeni motorun portresi"></figure>
+</div>
+</article>
+<article id="detail" class="sheet">
+<div class="heading"><h2>Saç ve yanaklar · Yakın plan</h2><span class="caption"></span></div>
+<div class="pair">
+<figure><figcaption>Önce<span></span></figcaption><div class="crop hair"><img alt="Önceki saç ayrıntısı"></div><div class="crop face"><img alt="Önceki yüz ayrıntısı"></div></figure>
+<figure><figcaption>Sonra<span></span></figcaption><div class="crop hair"><img alt="Yeni saç ayrıntısı"></div><div class="crop face"><img alt="Yeni yüz ayrıntısı"></div></figure>
+</div>
+</article>
+<section>
+<h2>Tekil parlak noktalar</h2>
+<p>Her satırda, doğrusal parlaklığı 0,05’in üzerinde olan ve en parlak komşusunu %25’ten fazla aşan pikseller sayıldı. İki göz ayrı incelendi. Yakın planlar tam portreden alınmış iki ayrı kesit gösteriyor.</p>
+<table><thead><tr><th>Bölge</th><th>Önce</th><th>Sonra</th><th>Ort. ışık farkı</th></tr></thead><tbody></tbody></table>
+<p id="coverage"></p><p id="error"></p>
+<p>Ölçüm, karşılaştırılan görüntülerde tam örtülü 3 × 3 alanlarla sınırlı. Saç ve baş çevresi kulakları ve aksesuarları da içeriyor. Sayılar, küçük yüzey ayrıntılarını da içerebilen bir gürültü göstergesi.</p>
+</section>
+<section>
+<h2>Göz yansımaları</h2>
+<p>1006 numaralı ayrı 64 × 64 kesitler 1080 piksel kamera ölçeğinde ve 4.096 parlak yüzey örneğiyle hesaplandı. Konum ve enerji farkları sekiz sabit referansın ortalamasına göre ölçüldü.</p>
+<div class="result" id="eyes"></div>
+<p>Doğrudan ışık örneklemesi parlak HDRI noktalarının komşulara katkısını izliyor. Düşük bütçede uyarlamalı örnekleme ilk dolaylı yansımayı yumuşatabilir. Sabit örneklemede veya en az 256 taban SPP’de bu ikinci işlem kapalı. Bu çalışma durağan kareleri kapsıyor.</p>
+</section>
+</main>
+<script>
+const {score,frames}=/*RESULTS*/
+const el=id=>document.getElementById(id)
+const number=(n,d=0)=>n.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d})
+/** Swap the native PNG pair and show only measurements from the selected trial. */
+function update(){
+  const key=el('seed').value,large=key==='large',size=large?768:384,seed=large?1006:key
+  const stats=score[size],trial=stats.samples[seed]
+  const sides=['Before','After'].map(k=>trial[k].final)
+  for(const id of ['pair','detail']){
+    const node=el(id)
+    node.querySelector('.caption').textContent='Chorono CPU · '+size+' × '+size+' · Tohum '+seed
+    node.querySelectorAll('figure').forEach((figure,i)=>{
+      figure.querySelectorAll('img').forEach(img=>img.src=frames[key][i])
+      const phase=i?'After':'Before'
+      figure.querySelector('span').textContent=id==='detail'?
+        'Baş bölgesinde '+sides[i].head.counts[25]+' tekil nokta':
+        'CPU · '+score.engines[phase].slice(0,8)
+    })
+  }
+  el('split').querySelectorAll('img').forEach((img,i)=>img.src=frames[key][i])
+  el('budget').textContent='Parlak yüzey alt sınırı · '+number(large?1024:4096)+' örnek'
+  el('coverage').textContent='Ortak ölçüm alanı '+number(stats.pixels.head)+' piksel. Ham karede '+trial.Before.raw.head.counts[25]+' → '+trial.After.raw.head.counts[25]+' tekil nokta görüldü.'
+  el('error').textContent=large?'':"İki sabit 128 SPP ham görüntünün ortalamasına göre doğrusal RGB hatası (RMSE) "+
+    sides.map(side=>number(side.head.rmse,5)).join(' → ')+'.'
+  const body=document.querySelector('tbody')
+  body.replaceChildren()
+  for(const [k,name] of [['hair','Saç ve baş çevresi'],['face','Yüz'],['head','Toplam']]){
+    const [a,b]=sides.map(s=>s[k])
+    const row=body.insertRow()
+    for(const cell of [name,a.counts[25],b.counts[25],'%'+number(100*(b.meanY/a.meanY-1),2)])row.insertCell().textContent=cell
+  }
+}
+for(const [k,label] of [['a','Sol'],['b','Sağ']]){
+  const m=score.eyes[k].samples[1006][4096].filtered
+  const span=document.createElement('b')
+  span.textContent=label+' · '+number(m.deltaPx,3)+' px · %'+number(100*Math.abs(m.deltaEnergy),2)
+  el('eyes').append(span)
+}
+el('seed').onchange=update
+el('handle').oninput=()=>el('split').style.setProperty('--cut',el('handle').value+'%')
+el('wipe').onchange=()=>{el('slide').hidden=!el('wipe').checked;el('pair').hidden=el('wipe').checked}
+update()
+</script>
+</html>

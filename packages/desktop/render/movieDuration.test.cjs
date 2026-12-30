@@ -16,16 +16,36 @@ function tone(rate) {
   return data
 }
 
-for(const fps of [24,30])test('verify ten minutes at '+fps+' fps with actual stereo audio',
+/** Decode the final file independently. A high or low picture coincides
+ * with the tone or silence for every 10 s block, including both sides of
+ * the former 600 s cutoff. AAC padding is excluded via presentation time. */
+function verifyMarkers(file,fps) {
+  const decode = args=>execFileSync('ffmpeg',['-v','error','-i',file,...args,'-'],{maxBuffer:16*1024**2})
+  const gray=decode(['-an','-vf','scale=1:1,format=gray','-f','rawvideo'])
+  const pcm=decode(['-vn','-ar','8000','-ac','1','-f','s16le'])
+  assert.equal(gray.length,720*fps)
+  for(let second=10;second<720;second+=10) {
+    for(const side of [-1,1]) {
+      const frame=second*fps+(side<0?-1:0)
+      const active=Math.floor(frame/(fps*10))%2===0
+      assert.equal(gray[frame]>128,active,'image at '+frame)
+      let power=0
+      const center=Math.round((frame+.5)*8000/fps)
+      for(let i=center-80;i<center+80;i++)power+=pcm.readInt16LE(2*i)**2
+      assert.equal(Math.sqrt(power/160)>1000,active,'audio at '+frame)
+    }
+  }
+}
+
+for(const [fps,sampleRate] of [[24,44100],[24,48000],[30,48000]])test('verify twelve minutes at '+fps+' fps and '+sampleRate+' Hz with actual stereo audio',
   {skip:!process.env.CHORONO_TEST_LONG_MOVIE,timeout:600000},async t=>{
     const profile=await mkdtemp(join(tmpdir(),'chorono-duration-'))
     t.after(()=>rm(profile,{recursive:true,force:true}))
     const runtime=resolve(process.env.CHORONO_TEST_VIDEO||'build/integrated-render')
-    const sampleRate=fps===24?44100:48000
-    const frameCount=600*fps,width=64,height=64
+    const frameCount=720*fps,width=64,height=64
     const signal=new AbortController().signal
     const movie=await beginMovieFile({runtime,profile},{version:2,method:'direct',destination:'exports',
-      format:'mp4',width,height,frameCount,startTimeMs:1000,durationMs:600000,fps,sampleRate},signal)
+      format:'mp4',width,height,frameCount,startTimeMs:1000,durationMs:720000,fps,sampleRate},signal)
     t.after(()=>movie.dispose())
     const silence=tone(sampleRate),sound=tone(sampleRate)
     for(let i=0;i<sampleRate*10;i++){
@@ -34,9 +54,10 @@ for(const fps of [24,30])test('verify ten minutes at '+fps+' fps with actual ste
       sound.writeInt16LE(sample,46+4*i)
     }
     await assert.rejects(movie.audio(1,sound),/window/)
-    for(let i=0;i<60;i++)await movie.audio(i*sampleRate*10,i%2===0?sound:silence)
+    for(let i=0;i<72;i++)await movie.audio(i*sampleRate*10,i%2===0?sound:silence)
     const frame=Buffer.alloc(width*height*4,255)
     for(let i=0;i<frameCount;i++){
+      if(i%(fps*10)===0)frame.fill(i%(fps*20)===0?255:0)
       frame.fill(i%256,0,3)
       await movie.put(i,frame,1000+i*1000/fps)
     }
@@ -45,10 +66,12 @@ for(const fps of [24,30])test('verify ten minutes at '+fps+' fps with actual ste
     const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-count_frames','-show_streams','-of','json',result.path]))
     const [video,audio]=streams
     assert.equal(+video.nb_read_frames,frameCount)
-    assert.equal(+video.duration,600)
+    assert.equal(+video.duration,720)
+    assert.equal(result.audioFrames,720*sampleRate)
     assert.equal(+audio.sample_rate,sampleRate)
     assert.equal(audio.channels,2)
-    assert.ok(Math.abs(+audio.duration-600)<0.024)
+    assert.ok(Math.abs(+audio.duration-720)<0.024)
+    verifyMarkers(result.path,fps)
     console.log({fps,width,height,frames:+video.nb_read_frames,videoSec:video.duration,audioSec:audio.duration,
       sampleRate,audioFrames:result.audioFrames,movieBytes:result.movieBytes})
   })

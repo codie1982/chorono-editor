@@ -15,6 +15,15 @@ const row: FootContact = {
   anchor: { x: 0, y: -1.6, z: 0 },
   sole: 0.1,
 }
+it('plants, releases to FK and replants without history or duplicate cues',()=>{
+  const rows=[row,{...row,id:'next',startMs:700,endMs:1200,engageMs:200}]
+  assertFootContacts(rows)
+  expect([700,800,900,450,500,650,800,1150,1200].map(t=>sampleFootContact(rows,t)?.weight))
+    .toEqual([0,.5,1,.5,undefined,undefined,.5,.5,undefined])
+  expect(contactCues(rows,100,800)).toEqual([{id:'next',timeMs:700}])
+  expect(()=>assertFootContacts([{...row,engageMs:301}])).toThrow()
+})
+
 it('locks in moving prop space under the scene transform with no accumulated drift', () => {
   const scene = new Group(),
     model = new Group(),
@@ -63,6 +72,31 @@ it('locks in moving prop space under the scene transform with no accumulated dri
     ).toBe(status)
   }
 })
+it('compensates only IK rotation, including partial release under a rotated parent',()=>{
+  const scene=new Group(),frame=new Group(),hip=new Bone(),knee=new Bone(),foot=new Bone()
+  scene.rotation.y=.37
+  scene.add(frame)
+  frame.add(hip)
+  hip.add(knee)
+  knee.add(foot)
+  knee.position.y=foot.position.y=-1
+  foot.rotation.x=.15
+  const incoming=foot.quaternion.clone()
+  const expected=foot.getWorldQuaternion(incoming.clone())
+  for(const timeMs of [100,450,500,100]){
+    hip.quaternion.identity()
+    knee.quaternion.identity()
+    foot.quaternion.copy(incoming)
+    const data={content:{timeMs}} as Model3DData
+    const guide=applyModelIk(frame,foot,{tipId:'n2',chainLength:2,targetOffset:origin,
+      poleOffset:{...origin,z:1},influence:1,contacts:[{...row,propId:undefined,preserveOrientation:true}]},data)
+    expect(guide?.status).toBe(timeMs===100?'reached':timeMs===450?'blended':'disabled')
+    expect(foot.getWorldQuaternion(incoming.clone()).angleTo(expected)).toBeLessThan(1e-7)
+    if(timeMs===100)expect(foot.getWorldPosition(new Vector3()).distanceTo(new Vector3(0,-1.5,0))).toBeLessThan(1e-7)
+  }
+  expect(()=>assertFootContacts([{...row,preserveOrientation:1 as unknown as boolean}])).toThrow()
+})
+
 it('checks contacts, releases in the tail, emits a single cue and slides locally', () => {
   expect(contactCues([row], 0, 100)).toEqual([{ id: 'step', timeMs: 100 }])
   expect(contactCues([row], 100, 200)).toEqual([])

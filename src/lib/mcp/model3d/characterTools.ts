@@ -5,6 +5,8 @@ import type { JsonObject } from '../protocol'
 
 const id = { type: 'string', minLength: 1, maxLength: 128, description: 'Stable ID from the current document.' }
 const node = { ...id, pattern: '^n[0-9]+$', description: 'Revision-bound imported node ID.' }
+const vertex={type:'integer',minimum:0,description:'Zero-based source vertex, inclusive.'}
+const weightRange={nodeId:node,meshId:{...id,pattern:'^g[0-9]+$',description:'Primitive from weightedMeshes.'},first:vertex,last:vertex}
 const number = { type: 'number', description: 'Finite scalar.' }
 const unit = { ...number, minimum: 0, maximum: 1, description: 'Normalized weight in [0,1].' }
 const ms = { ...number, minimum: 0, maximum: 86400000, description: 'Time in milliseconds.' }
@@ -42,6 +44,12 @@ const target = {
     nodeId: node,
     index: { type: 'integer', minimum: 0, maximum: 4095, description: 'Zero-based target index.' },
   },
+}
+const faceMask = {
+  type: 'array', minItems: 1, maxItems: 128, uniqueItems: true,
+  items: { anyOf: [{enum:[...FACE_CHANNELS]}, {type:'string',pattern:'^(input|helper)_[a-f0-9]{32}$'}],
+    description:'Bound face role or stable user input/helper ID.' },
+  description: 'Face-only selection. Choose the source of a Wire connection.',
 }
 const values = {
   type: 'object',
@@ -136,7 +144,11 @@ export const characterTools = [
                 description: 'One or two eye bones.',
                 additionalProperties: false,
                 required: ['horizontal', 'vertical'],
-                properties: { leftId: node, rightId: node, horizontal: axis, vertical: axis },
+                properties: { leftId: node, rightId: node, horizontal: axis, vertical: axis,
+                  focus: { type:'object', additionalProperties:false, description:'Optional shared near target. Key eyeFocus for convergence.',
+                    properties:{nodeId:node,offset:{...xyz,description:'Anchor-local offset in asset units.'},
+                      forward:{enum:[1,-1],description:'Sign of horizontal axis crossed with vertical axis.'}},
+                    required:['nodeId','offset','forward'] } },
               },
               morphs: {
                 type: 'object',
@@ -147,6 +159,34 @@ export const characterTools = [
             },
             []
           ),
+          op('set_weights',{...weightRange,boneId:node,weight:unit,lockedBoneIds:{type:'array',items:node,uniqueItems:true,description:'Preserve these influences exactly.'}},
+            [...Object.keys(weightRange),'boneId','weight']),
+          op('reset_weights',weightRange),
+          op('face_board', {
+            rows: { type:'array', maxItems:64, description:'Display order. Pair two distinct sliders for XY. Unlisted inputs follow.',
+              items:{ type:'object', additionalProperties:false, required:['input'], properties:{
+                input:{...id,pattern:'^input_[a-f0-9]{32}$',description:'Existing button, slider or horizontal slider ID.'},
+                y:{...id,pattern:'^input_[a-f0-9]{32}$',description:'Existing vertical slider ID.'},
+                half:{type:'boolean',description:'Request half width for a single control.'},
+              }} },
+          }),
+          op('face_input', {
+            id: { ...id, pattern: '^input_[a-f0-9]{32}$', description: 'Stable face input ID. Reuse it to update an existing control.' },
+            control: { enum: ['slider','button'], description: 'Independent Wire Parameters input.' },
+            name: { ...id, maxLength:60, description:'Control label.' }, value:unit
+          }),
+          op('face_helper', {
+            id: { ...id, pattern: '^helper_[a-f0-9]{32}$', description:'Existing helper picked on the surface in Face Rig.' },
+            jawRange: { description:'Gate this helper by absolute local jaw angle, or clear with null.', anyOf:[
+              {type:'null'}, {type:'object',additionalProperties:false,required:['start','end'],
+                properties:{start:{...number,minimum:0,maximum:90,description:'Zero contribution in degrees.'},
+                  end:{...number,minimum:0,maximum:90,description:'Full contribution in degrees, above start.'}}}]},
+            strength: { ...number, minimum:1,maximum:100,description:'Peak weight in percent.' },
+            falloff: { ...number, minimum:1,maximum:100,description:'Soft edge in percent.' },
+            close: { ...number, minimum:-100,maximum:100,description:'Signed closure in percent.' },
+            x: number, y: number, z: number,
+          },['id']),
+          op('remove_face_endpoint',{id:{...id,pattern:'^(input|helper)_[a-f0-9]{32}$'}}),
           op('clear_face'),
           op('pose', { values, joints }, []),
           op('neutral'),
@@ -154,17 +194,11 @@ export const characterTools = [
             'save_pose',
             {
               name: { ...id, maxLength: 60, description: 'New named pose.' },
-              mask: {
-                type: 'array',
-                items: { enum: [...FACE_CHANNELS], description: 'Bound control.' },
-                uniqueItems: true,
-                minItems: 1,
-                description: 'Optional face-only selection.',
-              },
+              mask: faceMask,
             },
             ['name']
           ),
-          op('apply_pose', { poseId: id }),
+          op('apply_pose', { poseId: id, mask: faceMask, weight: { ...unit, description:'Blend with the current values of the selected mask.' } }, ['poseId']),
           op('driver', {
             measurement,
             hold: unit,
@@ -180,8 +214,13 @@ export const characterTools = [
           op('attach', {
             layerId: id,
             jointId: node,
+            keepTimeMs: { ...ms, description:'Preserve the displayed position at this composition time. Omit xyMode and keepMotion.' },
+            keepMotion: { type:'boolean', description:'Preserve XY motion at composition frames. Omit xyMode and keepTimeMs.' },
             xyMode: { enum: ['pin', 'offset'], description: 'Pin suspends prior XY animation (default). Offset adds the change from the original XY.' },
             socket: { ...xyz, description: 'Offset in glTF bone-local coordinates.' },
+            handoff:{type:'object',additionalProperties:false,description:'Transfer in composition time to another joint on the same model.',
+              properties:{jointId:node,socket:xyz,startMs:ms,endMs:ms,lift:{...number,minimum:-100,maximum:100,description:'Height in world metres along +Y.'}},
+              required:['jointId','socket','startMs','endMs','lift']},
           }, ['layerId', 'jointId', 'socket']),
           op('detach', { layerId: id, timeMs: ms }),
           op('clear_link', { layerId: id }),
